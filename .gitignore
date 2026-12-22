@@ -1,0 +1,8 @@
+node_modules/
+vendor/*.mjs
+*.png
+*.apk
+*.glb
+*.blend
+.env*
+private/
