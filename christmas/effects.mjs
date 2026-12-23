@@ -1,24 +1,37 @@
 // Independent effects in design coordinates (1024 x 1536). The raster plate
 // deliberately contains no baked flame, floating steam, or falling snow.
+import {GLASS_APERTURES} from './window-layers.mjs';
 export const effectsScript = String.raw`
 (function(){
-const canvas=document.querySelector('.effects'),stage=document.querySelector('.stage'),btn=document.querySelector('.pause');
-if(!canvas||!stage||!btn)return;
-const ctx=canvas.getContext('2d');if(!ctx)return;
+const canvas=document.querySelector('.effects'),snowCanvas=document.querySelector('.snow'),stage=document.querySelector('.stage'),btn=document.querySelector('.pause');
+if(!canvas||!snowCanvas||!stage||!btn)return;
+const ctx=canvas.getContext('2d'),snowCtx=snowCanvas.getContext('2d');if(!ctx||!snowCtx)return;
 const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
 let manualPause=false,raf=0,elapsed=0,last=0, painted=-Infinity, sizeScale=1,frames=0;
 const W=1024,H=1536, tau=Math.PI*2;
-const rects=[[512,0,141,127],[683,0,163,127],[880,0,144,127],[512,160,141,155],[683,160,163,155],[880,160,144,155]];
+const rects=${JSON.stringify(GLASS_APERTURES)};
+let textClearance=[];
+function measureTextClearance(){
+ const box=stage.getBoundingClientRect(),scale=1024/box.width;
+ textClearance=[...stage.querySelectorAll('.header p,.header h1')].flatMap(el=>{
+  const range=document.createRange();range.selectNodeContents(el);
+  return [...range.getClientRects()].map(r=>[(r.left-box.left)*scale-14,(r.top-box.top)*scale-11,r.width*scale+28,r.height*scale+22]);
+ });
+}
 function rand(seed){let x=Math.sin(seed*127.1+311.7)*43758.5453;return x-Math.floor(x)}
-const flakes=Array.from({length:98},(_,i)=>({u:rand(i+1),v:rand(i+91),z:rand(i+182),phase:rand(i+273)*tau}));
+const flakes=Array.from({length:120},(_,i)=>({u:rand(i+1),v:rand(i+91),z:rand(i+182),phase:rand(i+273)*tau}));
 function drawSnow(t){
- ctx.save();ctx.beginPath();for(const [x,y,w,h] of rects)ctx.rect(x,y,w,h);ctx.clip();
+ const c=snowCtx;
+ c.save();c.beginPath();for(const [x,y,w,h] of rects)c.rect(x,y,w,h);c.clip();
  for(const f of flakes){
-  const z=f.z,x=510+((f.u*540+t*(4+z*7)+Math.sin(t*.65+f.phase)*7)%540+540)%540;
-  const y=((f.v*366+t*(11+z*23))%366+366)%366-25;
-  ctx.globalAlpha=.22+z*.52;ctx.fillStyle='#f0f5ff';ctx.beginPath();ctx.ellipse(x,y,1+1.9*z,1+2*z,0,0,tau);ctx.fill();
+  const z=f.z,x=510+((f.u*540+t*(3+z*5)+Math.sin(t*.65+f.phase)*7)%540+540)%540;
+  const y=((f.v*366+t*(10+z*19))%366+366)%366-25;
+  c.globalAlpha=.22+z*.40;c.fillStyle='#e6edff';c.beginPath();c.ellipse(x,y,1.2+1.7*z,1.2+1.8*z,0,0,tau);c.fill();
  }
- ctx.restore();
+ c.restore();
+ // UI text is in the room, in front of the window; keep the exterior
+ // particles out of its actual measured glyph-line bounds at every viewport.
+ for(const [x,y,w,h] of textClearance)c.clearRect(x,y,w,h);
 }
 function flameShape(h,w,sway,phase){
  ctx.beginPath();ctx.moveTo(114,331);
@@ -59,8 +72,8 @@ function drawSteam(t){
  }
  ctx.restore();
 }
-function paint(t){canvas.dataset.frames=String(++frames);canvas.dataset.elapsed=t.toFixed(4);ctx.setTransform(sizeScale,0,0,sizeScale,0,0);ctx.clearRect(0,0,W,H);drawSnow(t);drawFlame(t);drawSteam(t);}
-function resize(){sizeScale=Math.min(1,Math.max(.38,stage.clientWidth/1024*Math.min(window.devicePixelRatio||1,2)));canvas.width=Math.floor(W*sizeScale);canvas.height=Math.floor(H*sizeScale);paint(elapsed);}
+function paint(t){canvas.dataset.frames=String(++frames);canvas.dataset.elapsed=t.toFixed(4);ctx.setTransform(sizeScale,0,0,sizeScale,0,0);ctx.clearRect(0,0,W,H);snowCtx.setTransform(sizeScale,0,0,sizeScale,0,0);snowCtx.clearRect(0,0,W,H);drawSnow(t);drawFlame(t);drawSteam(t);}
+function resize(){sizeScale=Math.min(1,Math.max(.38,stage.clientWidth/1024*Math.min(window.devicePixelRatio||1,2)));canvas.width=Math.floor(W*sizeScale);canvas.height=Math.floor(H*sizeScale);snowCanvas.width=canvas.width;snowCanvas.height=canvas.height;measureTextClearance();paint(elapsed);}
 function stopped(){return manualPause||reduced.matches||document.hidden}
 function tick(ms){if(stopped()){raf=0;last=0;return}if(last)elapsed+=Math.min(.066,(ms-last)/1000);last=ms;if(ms-painted>=32){paint(elapsed);painted=ms}raf=requestAnimationFrame(tick)}
 function update(){canvas.dataset.motion=stopped()?'paused':'active';btn.setAttribute('aria-pressed',String(manualPause||reduced.matches));btn.setAttribute('aria-label',manualPause?'Reanudar animación':'Pausar animación');if(stopped()){if(raf)cancelAnimationFrame(raf);raf=0;last=0;paint(elapsed)}else if(!raf){last=0;raf=requestAnimationFrame(tick)}}

@@ -1,11 +1,12 @@
+import {foregroundMask} from './window-layers.mjs';
 export const css = String.raw`
 :root{color-scheme:dark;font-family:Georgia,"Times New Roman",serif;background:#170d09;color:#f6d49d}
 *{box-sizing:border-box}
 html,body{margin:0;min-height:100%;background:#170d09}
 body{min-height:100svh;display:grid;place-items:center;position:relative;isolation:isolate}.ambient{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;filter:blur(36px) brightness(.30);transform:scale(1.10);z-index:-3;pointer-events:none}
 .stage{position:relative;width:min(100vw,720px,calc(100svh * 2 / 3));aspect-ratio:2/3;isolation:isolate;container-type:inline-size;overflow:hidden;background:#27150d}
-.scene,.effects{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;pointer-events:none}
-.scene{z-index:-2}.effects{z-index:-1}
+.scene,.snow,.scene-foreground,.effects{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;pointer-events:none}
+.scene{z-index:-4}.snow{z-index:-3}.scene-foreground{z-index:-2;mask-image:url("${foregroundMask}");mask-size:100% 100%;mask-repeat:no-repeat;mask-mode:alpha}.effects{z-index:-1}
 .header{position:absolute;top:5.1%;left:4%;right:4%;text-align:center;text-shadow:0 2px 5px #180c08}
 .kicker{font-size:2.65cqw;letter-spacing:.21em;margin:0;font-weight:600}
 h1{font-weight:400;font-style:italic;font-size:6.65cqw;line-height:1.05;margin:2.1cqw 0 1.6cqw;white-space:nowrap;letter-spacing:-.045em}
