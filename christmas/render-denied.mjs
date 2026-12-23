@@ -18,7 +18,17 @@ h1{position:absolute;top:66.1%;left:10%;right:10%;font-weight:600;text-align:cen
 .back:hover{background:#eab55b22}.back:focus-visible{outline:2px solid #fff3ce}.back svg{width:5.8cqw;height:5.8cqw}
 @media(max-width:640px){.stage{width:100vw;max-width:none}.back{top:calc(91.3% - max(3.3%,22px))}}
 `;
-const playback=String.raw`(()=>{const v=document.querySelector('.hat'),mq=matchMedia('(prefers-reduced-motion: reduce)');if(!v)return;function update(){if(mq.matches||document.hidden){v.pause();}else if(v.currentTime===0&&!v.ended){void v.play().catch(()=>{});}}mq.addEventListener('change',update);document.addEventListener('visibilitychange',update);update();})();`;
+// One reaction, six seconds to read, then another dismissive gesture.
+export const HAT_REPLAY_DELAY_MS=6000;
+const playback=String.raw`(()=>{const v=document.querySelector('.hat'),mq=matchMedia('(prefers-reduced-motion: reduce)');if(!v)return;let timer=0,count=0;
+const delay=${HAT_REPLAY_DELAY_MS};
+function allowed(){return !mq.matches&&!document.hidden}
+function cancel(){if(timer)clearTimeout(timer);timer=0}
+function play(){if(!allowed())return;if(v.ended){v.currentTime=0;count++;v.dataset.replays=String(count)}void v.play().catch(()=>{});}
+function schedule(){cancel();if(allowed())timer=setTimeout(()=>{timer=0;play()},delay)}
+function update(){if(!allowed()){cancel();v.pause();return}if(v.ended)schedule();else play()}
+v.addEventListener('ended',schedule);mq.addEventListener('change',update);document.addEventListener('visibilitychange',update);
+v.dataset.replays='0';update();})();`;
 export function renderChristmasDenied({nonce,deniedSceneUrl,hatMotionUrl,hatMotionMp4Url,hatRestUrl}={}){
  if(!/^[A-Za-z0-9_-]{16,128}$/.test(nonce||''))throw new TypeError('Nonce required');
  if(![deniedSceneUrl,hatRestUrl].every(localArt)||![hatMotionUrl,hatMotionMp4Url].every(localMotion))throw new TypeError('Only local 404 artwork allowed');
