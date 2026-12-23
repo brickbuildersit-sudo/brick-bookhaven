@@ -1,0 +1,75 @@
+/* R24: Biblioteca is a full themed scene, not a floating generic modal. */
+.app .sheet[data-panel="library"]{inset:0 auto calc(var(--dock)) 50%;transform:translateX(-50%);width:min(100%,480px);max-height:none;height:auto;margin:0;border:0;border-radius:0;box-shadow:none;padding:0;background:#17100e;overscroll-behavior:contain;animation:library-enter .38s cubic-bezier(.2,.7,.2,1) both;scrollbar-width:thin;scrollbar-color:#68452b #241912}
+.sheet[data-panel="library"] .sheethead{position:sticky;top:0;z-index:15;background:#191110;border-bottom:1px solid #745234;padding:10px 17px;min-height:66px}
+.sheet[data-panel="library"] .sheethead h2{font-size:31px;line-height:1}
+.sheet[data-panel="library"] .panel-kicker{letter-spacing:.27em}
+.sheet[data-panel="library"] #close{border-radius:50%;background:#211611}
+.sheet[data-panel="library"] #sheetBody{padding:0 11px 12px;min-height:calc(100% - 66px);background:linear-gradient(180deg,#17100e 0%,#17100e30 22%,#17100e80 68%,#17100e 100%),url('../assets/r24/assets/scene/room-clean-candidate.png') no-repeat;background-size:100% 100%,auto 100%;background-position:center,right center;background-attachment:local}
+.library-source-bar{display:flex;gap:6px;padding-top:8px;justify-content:space-between}
+.library-source-tab{display:flex;flex:1;align-items:center;justify-content:center;gap:7px;min-height:42px;color:#c6a678;background:#251910;border:1px solid #61452d;border-radius:5px;font:600 14px Cormorant,Georgia,serif}
+.library-source-tab[aria-pressed="true"]{background:linear-gradient(#52361e,#302014);color:#f3d9ad;border-color:#ac804b;box-shadow:inset 0 -2px #a87c43}
+.library-source-tab img{width:22px;height:22px;object-fit:contain;filter:brightness(1.25)}
+.library-tools{display:flex;align-items:center;gap:7px;margin:7px 0}
+.library-search{min-width:0;flex:1;min-height:40px;border:1px solid #8d663b;border-radius:20px;background:#17110edc;color:#f3d8ae;font:15px Cormorant,Georgia,serif;padding:5px 12px}
+.library-search::placeholder{color:#ba9f7a}
+.library-tools .file-control{position:absolute;inline-size:1px;block-size:1px;margin:0;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
+.library-tools .file-choose{display:inline-flex;align-items:center;min-height:40px;padding:5px 9px;border:1px solid #8b663e;background:#251810;border-radius:18px;white-space:nowrap;font:600 14px Cormorant,Georgia,serif;cursor:pointer}
+.library-tools .file-control:focus-visible+.file-choose{outline:2px solid #efc97c}
+.library-import-status{font-size:12px;color:#e8cca0;margin:2px 5px}
+.library-import-status:empty{display:none}.library-cabinet-host{min-width:0}
+.sheet[data-panel="library"] .drive-catalog{margin:8px 0 0;padding:8px 0;background:transparent;border:0}
+.sheet[data-panel="library"] .drive-toolbar{padding-inline:6px;background:#19110fdf;border-radius:8px}
+@keyframes library-enter{from{opacity:.2;filter:brightness(.68)}to{opacity:1;filter:none}}
+@media(prefers-reduced-motion:reduce){.app .sheet[data-panel="library"]{animation:none}}
+
+/* R26 one physical shelf. Imported local or Drive books occupy its slots.
+   Source chooser is an intentionally temporary, themed layer, not another shelf. */
+.sheet[data-panel="library"] #sheetBody{position:relative;padding:0 8px 8px;min-height:0}
+.library-tools-r26[hidden],.library-drive-badge[hidden]{display:none!important}
+.library-tools-r26{margin:5px 0 2px}
+.r26-file-input{position:absolute;inline-size:1px;block-size:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap;left:0;top:0}
+.library-search-clear,.library-dialog-close{width:42px;height:42px;display:grid;place-items:center;border-radius:50%;border:1px solid #b2854b;background:#261917;color:#f4d9a3;font:28px Georgia,serif;flex-shrink:0}
+.library-drive-badge{position:absolute;right:12px;top:3px;z-index:9;color:#d5e5ab;background:#17110ef2;border:1px solid #7f6841;border-radius:20px;padding:5px 10px;font:600 .68rem/1 Cormorant,Georgia,serif;pointer-events:none}
+.library-drive-dialog{position:absolute;inset:7px 8px auto;z-index:30;border:1px solid #967043;border-radius:14px;padding:12px 11px 14px;background:linear-gradient(145deg,#301c15,#140e0d);box-shadow:0 12px 40px #000c;color:#eacda0;max-height:calc(100dvh - 150px);overflow:auto;overscroll-behavior:contain}
+.library-dialog-head{display:flex;align-items:center;justify-content:space-between;position:sticky;top:-12px;background:#291a14;z-index:4;padding:5px 0}
+.library-dialog-head h3{font:700 1.5rem/1.1 Cormorant,Georgia,serif;margin:0;color:#f4d29c}
+.library-drive-dialog .drive-catalog{padding:0;margin:0}
+.library-drive-dialog .drive-toolbar{padding:4px 0!important;background:none!important}
+.library-drive-dialog .drive-toolbar h3{font-size:1.12rem}
+.library-drive-dialog .tile{background:#2e1e15;border-color:#a47b4a;color:#f5d29b}
+.library-drive-dialog input[type=checkbox]{accent-color:#a77b43;width:20px;height:20px}
+.library-drive-dialog [role=status]{font-size:.82rem;line-height:1.35}
+/* Center by margins even when reduced-motion explicitly disables transforms. */
+.app .sheet[data-panel="library"]{left:0;right:0;margin-inline:auto;transform:none}
+.library-drive-dialog .drive-import-list{display:grid;gap:6px;margin-top:10px}
+.library-drive-dialog .drive-import-row{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:8px 9px;background:#20140f;border:1px solid #785738;border-radius:8px}
+.library-drive-dialog .drive-import-label{padding:0;display:flex;align-items:center;gap:10px;min-width:0;flex:1}
+.library-drive-dialog .drive-import-label span{display:grid;gap:4px;min-width:0}
+.library-drive-dialog .drive-import-label strong{font:600 1.04rem/1.15 Cormorant,Georgia,serif;overflow-wrap:anywhere;color:#f0d3a1}
+.library-drive-dialog .drive-import-label small{font-size:.75rem}
+.library-drive-dialog .drive-import-actions{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.library-drive-dialog .library-search{width:100%;margin-top:7px}
+
+/* R27 unified in-place progress, keyboard/Android picker stays native, no catalogue modal. */
+.library-sync-strip[hidden]{display:none!important}
+.library-sync-strip{display:flex;align-items:center;gap:7px;margin:4px 0 5px;padding:6px 7px;background:#1b130ff2;border-block:1px solid #7e5936;color:#e8c999;min-width:0;max-width:100%;position:relative;z-index:10}
+.library-sync-source{flex:none;color:#ddb368;width:24px;height:24px;display:grid;place-items:center}
+.library-sync-source svg{width:22px;height:22px}
+.library-sync-track{flex:1;min-width:0;display:grid;gap:3px}
+.library-sync-line{display:flex;min-width:0;align-items:center;justify-content:space-between;gap:5px}
+.library-sync-title,.library-sync-detail{margin:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.library-sync-title{font:700 .85rem/1.15 Cormorant,Georgia,serif;color:#f7dba5}
+.library-sync-detail{font:italic .7rem/1.1 Cormorant,Georgia,serif;color:#c5a77e}
+.library-sync-detail:empty{display:none}
+.library-sync-percent{flex:none;font:600 .72rem/1.2 Georgia,serif}
+.library-sync-progress{appearance:none;width:100%;height:5px;border:1px solid #987040;border-radius:7px;background:#33271a;color:#e5b662;overflow:hidden}
+.library-sync-progress::-webkit-progress-bar{background:#33271a}
+.library-sync-progress::-webkit-progress-value{background:linear-gradient(90deg,#9d6b30,#f4cc78);border-radius:5px}
+.library-sync-progress:indeterminate::-webkit-progress-bar{background:linear-gradient(90deg,#33271a 0,#e8b65c 50%,#33271a 100%);background-size:200% 100%;animation:library-sync-indeterminate 1.8s linear infinite}
+@keyframes library-sync-indeterminate{from{background-position:100% 0}to{background-position:-100% 0}}
+.library-sync-controls{display:flex;gap:2px;flex:none}
+.app button.library-sync-icon[data-bh-control],.library-sync-icon{display:grid;place-items:center;width:40px;height:40px;min-width:40px;border:1px solid #d2ab67;border-radius:50%;background:#362119;color:#f4d5a0;touch-action:manipulation}
+.library-sync-icon svg,.library-search-clear svg{width:20px;height:20px}
+.library-drive-badge{position:relative;display:block;width:max-content;max-width:100%;margin:4px 0 0 auto;top:auto;right:auto;font-size:.68rem}
+@media(prefers-reduced-motion:reduce){.library-sync-progress:indeterminate::-webkit-progress-bar{animation:none}}
+@media(max-width:345px){.library-sync-strip{gap:4px;padding-inline:3px}.library-sync-controls{gap:1px}.app button.library-sync-icon[data-bh-control],.library-sync-icon{width:36px;height:36px;min-width:36px}.library-sync-source{width:18px}.library-sync-source svg{width:17px}}

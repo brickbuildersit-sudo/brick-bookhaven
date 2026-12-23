@@ -1,0 +1,22 @@
+{
+  "candle": false,
+  "chair": {
+    "height": 175.0,
+    "x": 111.0,
+    "y": 405.0
+  },
+  "engine": "Godot authoring MCP / Canvas Android runtime",
+  "fire": {
+    "height": 62.0,
+    "x": 36.0,
+    "y": 221.0
+  },
+  "schema": 1,
+  "telescope": {
+    "asset": "props/telescope_3q",
+    "flip": true,
+    "height": 134.0,
+    "x": 405.0,
+    "y": 295.0
+  }
+}

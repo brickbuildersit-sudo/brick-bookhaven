@@ -1,0 +1,663 @@
+{
+  "schema": 1,
+  "clips": {
+    "massiel/read": {
+      "file": "flow-massiel-read-00.webp",
+      "sheets": [
+        {
+          "file": "flow-massiel-read-00.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "flow-massiel-read-01.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "flow-massiel-read-02.webp",
+          "count": 22,
+          "cols": 5
+        }
+      ],
+      "count": 72,
+      "cols": 5,
+      "w": 385,
+      "h": 396,
+      "fps": 24,
+      "loop": true,
+      "anchor": [
+        192.3676012461059,
+        388.2866043613707
+      ],
+      "displayHeight": 250,
+      "contentHeight": 379.99999999999994,
+      "provenance": "Google Flow Omni 1.2 Flash 720p",
+      "sourceFile": "massiel-read.mp4",
+      "sourceSha256": "3bbb5e1a8896d638722284947308a3f907cad7fef6251d235f4cc38ff506a5a3"
+    },
+    "mushu/idle": {
+      "file": "flow-mushu-idle-00.webp",
+      "sheets": [
+        {
+          "file": "flow-mushu-idle-00.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "flow-mushu-idle-01.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "flow-mushu-idle-02.webp",
+          "count": 22,
+          "cols": 5
+        }
+      ],
+      "count": 72,
+      "cols": 5,
+      "w": 314,
+      "h": 266,
+      "fps": 24,
+      "loop": true,
+      "anchor": [
+        128.25245901639343,
+        260.016393442623
+      ],
+      "displayHeight": 166,
+      "contentHeight": 255.0,
+      "provenance": "Google Flow Omni 1.2 Flash 720p",
+      "sourceFile": "mushu-idle.mp4",
+      "sourceSha256": "13ed179244f0ee9bef4cab1a7247735536991296119734063004906557feaec7",
+      "facing": "left",
+      "mirrorSafe": true
+    },
+    "mushu/walk": {
+      "file": "flow-mushu-walk-00.webp",
+      "sheets": [
+        {
+          "file": "flow-mushu-walk-00.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "flow-mushu-walk-01.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "flow-mushu-walk-02.webp",
+          "count": 22,
+          "cols": 5
+        }
+      ],
+      "count": 72,
+      "cols": 5,
+      "w": 337,
+      "h": 246,
+      "fps": 24,
+      "loop": true,
+      "anchor": [
+        135.90079365079362,
+        238.21428571428572
+      ],
+      "displayHeight": 150,
+      "contentHeight": 230.0,
+      "provenance": "Google Flow Omni 1.2 Flash 720p",
+      "sourceFile": "mushu-walk.mp4",
+      "sourceSha256": "30ff255a61f5a8810b3ebeea7b3460b9f492dee8f51790add58d1343d8755195",
+      "facing": "left",
+      "mirrorSafe": true,
+      "stride": 168
+    },
+    "mushu/jump": {
+      "file": "flow-mushu-jump-00.webp",
+      "sheets": [
+        {
+          "file": "flow-mushu-jump-00.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "flow-mushu-jump-01.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "flow-mushu-jump-02.webp",
+          "count": 22,
+          "cols": 5
+        }
+      ],
+      "count": 72,
+      "cols": 5,
+      "w": 342,
+      "h": 276,
+      "fps": 24,
+      "loop": false,
+      "anchor": [
+        137.5576923076923,
+        270.6923076923077
+      ],
+      "displayHeight": 150,
+      "contentHeight": 230.0,
+      "provenance": "Google Flow Omni 1.2 Flash 720p",
+      "sourceFile": "mushu-jump.mp4",
+      "sourceSha256": "75e135be80ee18ec21c7169314eb84829c2e908348a8c0f0e8edec3ff54e00a8",
+      "facing": "left",
+      "mirrorSafe": true,
+      "includesLanding": true,
+      "travel": [
+        0.36,
+        0.76
+      ]
+    },
+    "mushu/ask": {
+      "file": "flow-mushu-ask-00.webp",
+      "sheets": [
+        {
+          "file": "flow-mushu-ask-00.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "flow-mushu-ask-01.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "flow-mushu-ask-02.webp",
+          "count": 22,
+          "cols": 5
+        }
+      ],
+      "count": 72,
+      "cols": 5,
+      "w": 268,
+      "h": 275,
+      "fps": 24,
+      "loop": false,
+      "anchor": [
+        107.89169675090251,
+        268.8086642599278
+      ],
+      "displayHeight": 166,
+      "contentHeight": 255.0,
+      "provenance": "Google Flow Omni 1.2 Flash 720p",
+      "sourceFile": "mushu-ask.mp4",
+      "sourceSha256": "f1fcce90359bd5667fdf806439a850b3413c5883fddde258253a6d75d1f5e1b8",
+      "facing": "left",
+      "mirrorSafe": true
+    },
+    "mushu/pet": {
+      "file": "flow-mushu-pet-00.webp",
+      "sheets": [
+        {
+          "file": "flow-mushu-pet-00.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "flow-mushu-pet-01.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "flow-mushu-pet-02.webp",
+          "count": 22,
+          "cols": 5
+        }
+      ],
+      "count": 72,
+      "cols": 5,
+      "w": 275,
+      "h": 270,
+      "fps": 24,
+      "loop": false,
+      "anchor": [
+        100.9627118644068,
+        264.50847457627117
+      ],
+      "displayHeight": 166,
+      "contentHeight": 255.0,
+      "provenance": "Google Flow Omni 1.2 Flash 720p",
+      "sourceFile": "mushu-pet.mp4",
+      "sourceSha256": "5d2e792aeeb996634382edccbce9a6afcefc855608040e206388d11bbd80f677",
+      "facing": "left",
+      "mirrorSafe": true
+    },
+    "mushu/sleep": {
+      "file": "flow-mushu-sleep-00.webp",
+      "sheets": [
+        {
+          "file": "flow-mushu-sleep-00.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "flow-mushu-sleep-01.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "flow-mushu-sleep-02.webp",
+          "count": 22,
+          "cols": 5
+        }
+      ],
+      "count": 72,
+      "cols": 5,
+      "w": 278,
+      "h": 170,
+      "fps": 24,
+      "loop": true,
+      "anchor": [
+        141.14525139664806,
+        164.52513966480447
+      ],
+      "displayHeight": 92,
+      "contentHeight": 155.0,
+      "provenance": "Google Flow Omni 1.2 Flash 720p",
+      "sourceFile": "mushu-sleep.mp4",
+      "sourceSha256": "0fb3ad7920322b270860785ec2be9e3aa33959db0816a7fd22ec4e7034737477",
+      "facing": "left",
+      "mirrorSafe": true
+    },
+    "pair/pet": {
+      "file": "flow-pair-pet-00.webp",
+      "sheets": [
+        {
+          "file": "flow-pair-pet-00.webp",
+          "count": 8,
+          "cols": 2
+        },
+        {
+          "file": "flow-pair-pet-01.webp",
+          "count": 8,
+          "cols": 2
+        },
+        {
+          "file": "flow-pair-pet-02.webp",
+          "count": 8,
+          "cols": 2
+        },
+        {
+          "file": "flow-pair-pet-03.webp",
+          "count": 8,
+          "cols": 2
+        },
+        {
+          "file": "flow-pair-pet-04.webp",
+          "count": 8,
+          "cols": 2
+        },
+        {
+          "file": "flow-pair-pet-05.webp",
+          "count": 8,
+          "cols": 2
+        },
+        {
+          "file": "flow-pair-pet-06.webp",
+          "count": 8,
+          "cols": 2
+        },
+        {
+          "file": "flow-pair-pet-07.webp",
+          "count": 8,
+          "cols": 2
+        },
+        {
+          "file": "flow-pair-pet-08.webp",
+          "count": 8,
+          "cols": 2
+        }
+      ],
+      "count": 72,
+      "cols": 2,
+      "w": 694,
+      "h": 423,
+      "fps": 24,
+      "loop": false,
+      "anchor": [
+        196.75015974440896,
+        388.49840255591056
+      ],
+      "displayHeight": 250,
+      "contentHeight": 380.0,
+      "provenance": "Google Flow Omni 1.2 Flash 720p",
+      "sourceFile": "pair-pet.mp4",
+      "sourceSha256": "9623ac64a7ed5e7f8ff0b687fed279277a9e6ecb9349484dbbdb4290a42c911b",
+      "secondaryAnchor": [
+        476.6389776357828,
+        386.0702875399361
+      ]
+    },
+    "effects/window": {
+      "file": "flow-effects-window-00.webp",
+      "sheets": [
+        {
+          "file": "flow-effects-window-00.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "flow-effects-window-01.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "flow-effects-window-02.webp",
+          "count": 22,
+          "cols": 5
+        }
+      ],
+      "count": 72,
+      "cols": 5,
+      "w": 280,
+      "h": 115,
+      "fps": 24,
+      "loop": true,
+      "anchor": [
+        125.88832487309644,
+        104.56852791878173
+      ],
+      "displayHeight": 26,
+      "contentHeight": 100.0,
+      "provenance": "Google Flow Omni 1.2 Flash 720p",
+      "sourceFile": "effects-window.mp4",
+      "sourceSha256": "b4be486f8fb297ff53c9610cc3207451afbb7a7bbf0699117db2db8744933052"
+    },
+    "massiel/page": {
+      "file": "flow-massiel-page-00.webp",
+      "sheets": [
+        {
+          "file": "flow-massiel-page-00.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "flow-massiel-page-01.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "flow-massiel-page-02.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "flow-massiel-page-03.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "flow-massiel-page-04.webp",
+          "count": 25,
+          "cols": 5
+        }
+      ],
+      "count": 125,
+      "cols": 5,
+      "w": 390,
+      "h": 394,
+      "fps": 24,
+      "loop": false,
+      "anchor": [
+        192.31304347826085,
+        386.6086956521739
+      ],
+      "displayHeight": 250,
+      "contentHeight": 380,
+      "source": "Flow001 selective composite",
+      "provenance": "Approved Flow001 video extracted with local segmentation + held Flow idle body",
+      "sourceSha256": "106f28a6ba07800cc180ac74d075239c9eae29d1d424552b14f56861a43b9266"
+    },
+    "mushu/rise": {
+      "file": "flow-mushu-rise-00.webp",
+      "sheets": [
+        {
+          "file": "flow-mushu-rise-00.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "flow-mushu-rise-01.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "flow-mushu-rise-02.webp",
+          "count": 22,
+          "cols": 5
+        }
+      ],
+      "count": 72,
+      "cols": 5,
+      "w": 270,
+      "h": 206,
+      "fps": 24,
+      "loop": false,
+      "anchor": [
+        108.42391304347825,
+        200.32608695652172
+      ],
+      "displayHeight": 159,
+      "contentHeight": 190.0,
+      "provenance": "Google Flow Omni 1.2 Flash 720p",
+      "sourceFile": "mushu-rise.mp4",
+      "sourceSha256": "fb196e97fa272a7d5bb592cf5b4d69d4d1147429c6d2cb12527f3f5f55848995",
+      "facing": "left",
+      "mirrorSafe": true
+    },
+    "mushu/sit": {
+      "file": "flow-mushu-sit-00.webp",
+      "sheets": [
+        {
+          "file": "flow-mushu-sit-00.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "flow-mushu-sit-01.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "flow-mushu-sit-02.webp",
+          "count": 22,
+          "cols": 5
+        }
+      ],
+      "count": 72,
+      "cols": 5,
+      "w": 280,
+      "h": 218,
+      "fps": 24,
+      "loop": false,
+      "anchor": [
+        112.63837638376383,
+        193.19188191881918
+      ],
+      "displayHeight": 150,
+      "contentHeight": 185.0,
+      "provenance": "Google Flow Omni 1.2 Flash 720p",
+      "sourceFile": "mushu-sit.mp4",
+      "sourceSha256": "aecf474d6d333d645e97667ef897d37b92a40781867ff2378276fac2e8556220",
+      "facing": "left",
+      "mirrorSafe": true
+    },
+    "mushu/rest_to_sleep": {
+      "file": "flow-mushu-rest_to_sleep-00.webp",
+      "sheets": [
+        {
+          "file": "flow-mushu-rest_to_sleep-00.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "flow-mushu-rest_to_sleep-01.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "flow-mushu-rest_to_sleep-02.webp",
+          "count": 22,
+          "cols": 5
+        }
+      ],
+      "count": 72,
+      "cols": 5,
+      "w": 218,
+      "h": 242,
+      "fps": 24,
+      "loop": false,
+      "anchor": [
+        87.90035587188612,
+        194.05693950177937
+      ],
+      "displayHeight": 166,
+      "contentHeight": 190.0,
+      "provenance": "Google Flow Omni 1.2 Flash 720p",
+      "sourceFile": "mushu-rest_to_sleep.mp4",
+      "sourceSha256": "20ebe375158aaa56f44ff18fa5f8e13b5781824ee44d5a2acd425ca34a3620fb",
+      "facing": "left",
+      "mirrorSafe": true
+    },
+    "mushu/wake": {
+      "file": "flow-mushu-wake-00.webp",
+      "sheets": [
+        {
+          "file": "flow-mushu-wake-00.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "flow-mushu-wake-01.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "flow-mushu-wake-02.webp",
+          "count": 22,
+          "cols": 5
+        }
+      ],
+      "count": 72,
+      "cols": 5,
+      "w": 292,
+      "h": 240,
+      "fps": 24,
+      "loop": false,
+      "anchor": [
+        117.52601156069362,
+        218.67052023121386
+      ],
+      "displayHeight": 96,
+      "contentHeight": 130.0,
+      "provenance": "Google Flow Omni 1.2 Flash 720p",
+      "sourceFile": "mushu-wake.mp4",
+      "sourceSha256": "e54f386762c48cf3c65e6a2778cd0782121d65f9eac04dddd8dca72f1ba3c348",
+      "facing": "left",
+      "mirrorSafe": true
+    },
+    "massiel/drink": {
+      "file": "flow-massiel-drink-00.webp",
+      "sheets": [
+        {
+          "file": "flow-massiel-drink-00.webp",
+          "count": 20,
+          "cols": 4
+        },
+        {
+          "file": "flow-massiel-drink-01.webp",
+          "count": 20,
+          "cols": 4
+        },
+        {
+          "file": "flow-massiel-drink-02.webp",
+          "count": 20,
+          "cols": 4
+        },
+        {
+          "file": "flow-massiel-drink-03.webp",
+          "count": 20,
+          "cols": 4
+        },
+        {
+          "file": "flow-massiel-drink-04.webp",
+          "count": 20,
+          "cols": 4
+        },
+        {
+          "file": "flow-massiel-drink-05.webp",
+          "count": 20,
+          "cols": 4
+        }
+      ],
+      "count": 120,
+      "cols": 4,
+      "w": 420,
+      "h": 402,
+      "fps": 24.0,
+      "loop": false,
+      "anchor": [
+        225.39923954372622,
+        393.0038022813688
+      ],
+      "displayHeight": 250,
+      "contentHeight": 380,
+      "source": "Flow",
+      "provenance": "Google Flow Omni 1.2 Flash 720p; entire gesture with fixed character/cup; local alpha extraction and shared crop only",
+      "sourceFile": "massiel-drink-candidate3.mp4",
+      "sourceSha256": "10ff5e8c5aaa6769da94b6bfc7bd18559cab7551684644711898bbcc2c3a253a",
+      "ownsCup": true,
+      "cupBottomStartEnd": [
+        [
+          63.22813688212928,
+          405.7186311787072,
+          40.8745247148289
+        ],
+        [
+          63.22813688212928,
+          405.7186311787072,
+          40.8745247148289
+        ]
+      ]
+    },
+    "casual/read": {
+      "file": "casual-read-00.webp",
+      "sheets": [
+        {
+          "file": "casual-read-00.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "casual-read-01.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "casual-read-02.webp",
+          "count": 22,
+          "cols": 5
+        }
+      ],
+      "count": 72,
+      "cols": 5,
+      "w": 385,
+      "h": 396,
+      "fps": 24,
+      "loop": true,
+      "anchor": [
+        192.3676012461059,
+        388.2866043613707
+      ],
+      "displayHeight": 250,
+      "contentHeight": 379.99999999999994,
+      "provenance": "R21 open base held exactly; closed donor aligned -3.45 px, eyelid polygons with bounded feather; 24fps two-frame blink; zero body/face warp",
+      "source": "R22 aligned, bounded eyelid cels (no temporal blending)"
+    }
+  }
+}

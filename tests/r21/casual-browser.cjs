@@ -1,0 +1,31 @@
+const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=require('node:fs');
+(async()=>{const b=await chromium.launch({executablePath:await require('@sparticuz/chromium').default.executablePath(),headless:true,args:require('@sparticuz/chromium').default.args});try{
+const p=await b.newPage({viewport:{width:393,height:852},isMobile:true,hasTouch:true,deviceScaleFactor:1});let errors=[];p.on('pageerror',e=>errors.push(e.message));p.on('requestfailed',r=>errors.push(r.failure()?.errorText+' '+r.url()));
+await p.goto('http://127.0.0.1:4180/prototype/');await p.waitForFunction(()=>window.bookhavenQA?.ready&&window.bookhavenQA.snapshot().massielMotion?.ready);
+const snap=()=>p.evaluate(()=>bookhavenQA.snapshot());
+const scene=p.locator('#scene');const tap=async(x,y)=>{const r=await scene.boundingBox();await p.touchscreen.tap(r.x+x*r.width/480,r.y+y*r.height/570);};
+const equip=async(name,id)=>{
+ await p.locator('#character').tap();await p.getByRole('button',{name,exact:true}).tap();
+ await p.waitForFunction(id=>document.querySelector('.wardrobe-vfx').dataset.outfit===id,id);
+ await p.locator('.wardrobe-equip').tap();await p.waitForFunction(id=>bookhavenQA.snapshot().wardrobeId===id,id);
+ await p.locator('#room').tap();await p.waitForFunction(id=>bookhavenQA.snapshot().houseWall===id,id);
+};
+await equip('Ropa de descanso','casual');
+await p.waitForFunction(()=>bookhavenQA.snapshot().massielMotion?.assetClip==='casual/read');
+assert.equal(await p.locator('#realmLabel').textContent(),'RINCÓN DE LECTURA');
+await p.screenshot({path:'captures/r21/muggle-room.png'});
+const f1=(await snap()).massielMotion.frame;await p.waitForTimeout(600);const f2=(await snap()).massielMotion.frame;assert.notEqual(f1,f2);
+await tap(190,350);await p.waitForFunction(()=>bookhavenQA.snapshot().contextTarget==='massiel');
+assert.equal(await p.locator('#sceneContextMenu').getAttribute('data-theme'),'casual');await p.waitForTimeout(350);await p.screenshot({path:'captures/r21/muggle-menu.png'});
+await tap(365,410);await p.waitForFunction(()=>bookhavenQA.snapshot().contextTarget==='mushu');assert.equal(await p.locator('#sceneContextMenu [data-context-action="pet"]').count(),1);
+await tap(470,530);await p.waitForFunction(()=>bookhavenQA.snapshot().contextTarget===null);
+await tap(65,385);await p.waitForFunction(()=>bookhavenQA.snapshot().contextTarget==='coffee');assert.equal(await p.locator('[data-context-action=drink]').isDisabled(),true);
+await tap(470,530);await p.reload();await p.waitForFunction(()=>window.bookhavenQA?.ready&&bookhavenQA.snapshot().massielMotion?.assetClip==='casual/read');
+assert.equal((await snap()).wardrobeId,'casual');
+await equip('Gryffindor','gryffindor-base');await p.waitForFunction(()=>bookhavenQA.snapshot().massielMotion?.assetClip==='massiel/read');
+await tap(65,385);await p.waitForFunction(()=>bookhavenQA.snapshot().contextTarget==='coffee');assert.equal(await p.locator('[data-context-action=drink]').isDisabled(),false);
+await p.waitForTimeout(300);await p.locator('[data-context-action=drink]').tap();
+await p.waitForFunction(()=>bookhavenQA.snapshot().massielMotion?.assetClip==='massiel/drink'&&bookhavenQA.snapshot().cupVisible===false);
+await p.waitForFunction(()=>bookhavenQA.snapshot().mode==='read'&&bookhavenQA.snapshot().cupVisible===true,{}, {timeout:20000});
+assert.deepEqual(errors,[]);console.log(JSON.stringify({status:'PASS',casualEquip:true,realCasualAsset:true,idleFrameChange:[f1,f2],persistence:true,muggleBanner:true,radialNeutral:true,tapSwitch:true,unapprovedCasualGestureGated:true,originalHouseCoffeeRestored:true,errors},null,2));
+}finally{await b.close()}})().catch(e=>{console.error(e);process.exit(1)});

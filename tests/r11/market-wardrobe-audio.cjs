@@ -1,0 +1,130 @@
+const assert=require('node:assert/strict');
+const {spawn}=require('node:child_process');
+const fs=require('node:fs');
+const {chromium}=require('playwright');
+const path=require('node:path');
+const root=path.resolve(__dirname,'../..'),port=process.env.R11_UI_PORT||'4233';
+const base='http://127.0.0.1:'+port+'/';
+const server=spawn(process.execPath,[path.join(root,'server.cjs'),'--port',port],{stdio:['ignore','pipe','inherit']});
+const captures=path.join(root,'captures/r11');
+let browser;
+(async()=>{
+ await new Promise((resolve,reject)=>{server.stdout.once('data',resolve);server.once('error',reject);server.once('exit',reject);});
+ browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||await require('@sparticuz/chromium').default.executablePath(),args:['--no-sandbox','--enable-unsafe-swiftshader']});
+ const p=await browser.newPage({viewport:{width:393,height:852},hasTouch:true,isMobile:true});
+ p.setDefaultTimeout(10000);
+ const outbound=[],errors=[];
+ const allow=url=>url.startsWith(base)||/^(data|blob):/.test(url);
+ p.on('pageerror',e=>errors.push(e.message));
+ await p.route('**/*',r=>{const url=r.request().url();if(allow(url))return r.continue();outbound.push(url);return r.abort();});
+ const go=async()=>{await p.goto(base+'prototype/');await p.waitForFunction(()=>window.bookhavenQA?.ready);};
+ const dock=async()=>{assert.equal(await p.evaluate(()=>{
+  const nav=document.querySelector('nav[aria-label="Menú principal"]'),r=nav.getBoundingClientRect(),last=document.querySelector('.roomnote').getBoundingClientRect();return Math.abs(r.bottom-innerHeight)<1&&r.left>=0&&r.right<=innerWidth+1&&getComputedStyle(nav).position==='fixed'&&document.documentElement.scrollWidth<=innerWidth+1&&last.bottom<document.querySelector('.app').getBoundingClientRect().bottom;
+ }),true);};
+ await go();await dock();await p.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));await dock();
+ await p.locator('#character').tap();
+ await p.getByText('Tema activo: Harry Potter',{exact:true}).waitFor();
+ await p.getByRole('heading',{name:'Atuendo de la Torre del León'}).waitFor();
+ assert.equal(await p.locator('.wardrobe-grid article').count(),1);
+ assert.deepEqual(await p.locator('.wardrobe-grid img').evaluateAll(imgs=>Promise.all(imgs.map(async i=>{await i.decode();return i.naturalWidth>0}))),[true]);
+ await p.waitForFunction(()=>Number(getComputedStyle(document.querySelector('#sheet')).opacity)>.99);
+ await p.screenshot({path:path.join(captures,'wardrobe-393.png')});
+ await p.locator('#decorate').tap();
+ await p.getByText('Tema activo: Harry Potter',{exact:true}).waitFor();
+ await p.getByRole('button',{name:'Telescopio · Visible'}).tap();
+ await p.getByRole('button',{name:'Telescopio · Oculto'}).waitFor();
+ await p.reload();await p.waitForFunction(()=>window.bookhavenQA?.ready);
+ await p.locator('#decorate').tap();await p.getByRole('button',{name:'Telescopio · Oculto'}).tap();
+ await p.locator('#shop').tap();await p.waitForURL(/\/legacy\/mercado$/);
+ const m=p.locator('#visual-pack-market');
+ await m.getByRole('heading',{name:'Mercado de packs'}).waitFor();
+ await m.locator('.pack-art img').evaluate(i=>i.decode());
+ await m.getByText('Activo · incluido',{exact:true}).waitFor();
+ assert.equal(await p.getByRole('button',{name:'Adquirir gratis'}).count(),0);
+ assert.equal(await p.getByRole('heading',{name:'Mercado de objetos'}).count(),0);
+ await m.getByText('Ver temas en preparación',{exact:true}).tap();
+ assert.equal(await m.getByRole('button',{name:'No disponible en este prototipo'}).count(),4);
+ assert.equal(await m.getByRole('button',{name:'No disponible en este prototipo'}).first().isDisabled(),true);
+ const marketDock=()=>p.evaluate(()=>Math.abs(document.querySelector('.legacy-dock').getBoundingClientRect().bottom-innerHeight)<1&&getComputedStyle(document.querySelector('.legacy-dock')).position==='fixed');
+ assert.equal(await marketDock(),true);
+ await p.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));assert.equal(await marketDock(),true);
+ await p.evaluate(()=>scrollTo(0,0));
+ await p.screenshot({path:path.join(captures,'market-packs-393.png')});
+ await p.evaluate(()=>localStorage.setItem('bookhaven.visual-packs.v1','{"schema":1,"activeId":"medieval","version":1}'));
+ await p.reload();await m.getByText('Activo · incluido',{exact:true}).waitFor();
+ await p.getByRole('link',{name:'← Sala de la Luna'}).tap();
+ await p.waitForFunction(()=>window.bookhavenQA?.ready);
+ await p.locator('#listen').tap();
+ const audio=p.getByRole('region',{name:'Reproductor local'});
+ await audio.getByRole('button',{name:'Reproducir',exact:true}).waitFor();
+ assert.equal(await audio.getByRole('button',{name:'Reproducir',exact:true}).isDisabled(),true);
+ await audio.getByText(/No hay una voz local en español/).waitFor();
+ assert.equal(await audio.getByRole('button',{name:'Exportar esta página a WAV'}).isDisabled(),true);
+ await audio.getByText(/disponible solo en la aplicación Android/).waitFor();
+ await dock();
+ await p.waitForFunction(()=>Number(getComputedStyle(document.querySelector('#sheet')).opacity)>.99);
+ await p.screenshot({path:path.join(captures,'no-offline-voice-and-dock-393.png')});
+ await p.addInitScript(()=>{
+  window.voiceCalls=[];
+  window.BookhavenAndroid={
+   availableVoices(){return JSON.stringify([{lang:'es-CL',voiceURI:'remote',localService:false},{lang:'es-CL',voiceURI:'offline',localService:true}]);},
+   speak(text,id,voice,rate){
+    window.voiceCalls.push(['speak',text,id,voice,rate]);
+    for(const [type,offset] of [['start',0],['range',9]])window.dispatchEvent(new CustomEvent('bh-native-tts',{detail:{id,type,offset}}));
+   },cancel(){window.voiceCalls.push(['cancel']);},
+   exportPassageWav(text,voice,title){
+    window.voiceCalls.push(['export',text,voice,title]);
+    window.dispatchEvent(new CustomEvent('bh-wav-export',{detail:{state:'saved',message:'WAV sintético: puente simulado'}}));
+   }
+  };
+ });
+ await p.reload();await p.waitForFunction(()=>window.bookhavenQA?.ready);await p.locator('#listen').tap();
+ await audio.getByRole('button',{name:'Reproducir',exact:true}).tap();
+ await audio.getByText('Narrando esta página…').waitFor();
+ await audio.getByRole('button',{name:'Pausar',exact:true}).tap();
+ await audio.getByRole('button',{name:'Continuar',exact:true}).tap();
+ let calls=await p.evaluate(()=>voiceCalls.filter(x=>x[0]==='speak'));
+ assert.equal(calls.length,2);assert.equal(calls[0][3],'offline');assert.match(calls[0][1],/^Una luz/);
+ assert.equal(calls[1][1],calls[0][1].slice(9));
+ await audio.getByRole('button',{name:'Detener',exact:true}).tap();
+ await audio.getByText('Reproducción detenida.').waitFor();
+ await audio.getByRole('button',{name:'Exportar esta página a WAV'}).tap();
+ await audio.getByText('WAV sintético: puente simulado',{exact:true}).waitFor();
+ const exportCall=await p.evaluate(()=>voiceCalls.find(x=>x[0]==='export'));
+ assert.deepEqual(exportCall,['export',calls[0][1],'offline','El búho de la luna']);
+ await audio.getByRole('button',{name:'Reproducir',exact:true}).tap();
+ await p.evaluate(()=>{
+  const id=voiceCalls.filter(x=>x[0]==='speak').at(-1)[2];
+  window.dispatchEvent(new CustomEvent('bh-native-tts',{detail:{id,type:'end'}}));
+ });
+ await p.getByText('Página 2 / 2',{exact:true}).waitFor();
+ assert.match(await p.evaluate(()=>voiceCalls.filter(x=>x[0]==='speak').at(-1)[1]),/^con los ojos\./);
+ await p.evaluate(()=>{
+  const id=voiceCalls.filter(x=>x[0]==='speak').at(-1)[2];
+  window.dispatchEvent(new CustomEvent('bh-native-tts',{detail:{id,type:'end'}}));
+ });
+ await audio.getByText('Fin del libro.',{exact:true}).waitFor();
+ 
+ await p.waitForFunction(()=>Number(getComputedStyle(document.querySelector('#sheet')).opacity)>.99);
+ await p.screenshot({path:path.join(captures,'player-and-dock-393.png')});
+ await p.locator('#library').tap();
+ const libraryClassic=p.getByRole('link',{name:/Abrir biblioteca clásica/});
+ await libraryClassic.tap();await p.getByRole('link',{name:'Añadir PDF / TXT'}).tap();
+ await p.getByRole('heading',{name:'Añadir un libro propio'}).waitFor();
+ await p.locator('input[type=file]').first().setInputFiles(path.join(root,'legacy/art/kids/synthetic-demo.pdf'));
+ await p.getByRole('button',{name:'Ponerlo en la estantería'}).tap();
+ await p.waitForURL(/\/legacy\/?$/);
+ const pdf=await p.evaluate(()=>JSON.parse(localStorage.getItem('bookhaven.v1')).books.find(x=>x.kind==='pdf'));
+ assert.equal(pdf.pageCount,2);assert.ok(pdf.fileKey);
+ await p.reload();
+ assert.equal(await p.evaluate(key=>new Promise(resolve=>{const open=indexedDB.open('bookhaven-files',1);open.onsuccess=()=>{const r=open.result.transaction('pdfs').objectStore('pdfs').get(key);r.onsuccess=()=>resolve(r.result?.size);};}),pdf.fileKey),fs.statSync(path.join(root,'legacy/art/kids/synthetic-demo.pdf')).size);
+ await p.setViewportSize({width:320,height:568});await go();await dock();
+ await p.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));await dock();
+ await p.locator('#listen').tap();await audio.getByRole('button',{name:'Reproducir',exact:true}).waitFor();await dock();
+ assert.equal(await p.evaluate(()=>document.querySelector('#sheet').getBoundingClientRect().bottom<document.querySelector('.app > nav').getBoundingClientRect().top),true);
+ await p.waitForFunction(()=>Number(getComputedStyle(document.querySelector('#sheet')).opacity)>.99);
+ await p.screenshot({path:path.join(captures,'player-and-dock-320.png')});
+ assert.deepEqual(errors,[]);assert.deepEqual(outbound,[]);
+ const result={status:'PASS',checks:['Available pack only; pending other themes; forged activeId ignored','Filtered wardrobe and persisted decor toggle','Responsive dock at 393x852 and 320x568, before and after scroll, no player obstruction','Player no-voice state and synthetic native bridge (play, pause, continue at offset, stop, two-page continuous narration + end; simulated WAV bridge)','Classic PDF extraction and original IndexedDB persistence after reload','No origin-external requests or JS errors'],physicalAndroidSpeech:'NOT_RUN',errors,outbound};
+ fs.writeFileSync(path.join(captures,'market-wardrobe-audio.json'),JSON.stringify(result,null,2)+'\n');console.log(JSON.stringify(result));
+})().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{if(browser)await browser.close();server.kill();});

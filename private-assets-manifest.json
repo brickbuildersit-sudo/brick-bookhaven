@@ -1,0 +1,2206 @@
+{
+  "version": "0.32.0",
+  "scope": "private runtime pack and synthetic test fixtures",
+  "files": [
+    {
+      "path": "android-build/release-certificate.der",
+      "sha256": "40cc0c167ed2cad09fc87b4b1ee5b81edefc0704e2d6950fbf74daf96e84ca39",
+      "size": 1050
+    },
+    {
+      "path": "android-build/res/drawable/ic_launcher.png",
+      "sha256": "69486b29463225ef59c76c037e2ecc3ab46c396b798c47a7eec383380e3304bd",
+      "size": 94073
+    },
+    {
+      "path": "assets/backgrounds/exterior.png",
+      "sha256": "796e5ddba755b51806e331bb2a71f49089bb72ae66d94bf26ac38fb52674edef",
+      "size": 3008603
+    },
+    {
+      "path": "assets/backgrounds/house-banners.png",
+      "sha256": "c25c5389d02fbe1f7c1878082a5f32b545ac5fa11286289c71b34f6b1d4bf22a",
+      "size": 1634213
+    },
+    {
+      "path": "assets/backgrounds/room-wall-clean.png",
+      "sha256": "44792c9b53f2854933c0d5e6070f33836dd9a772c6cbec915598ea007a37737b",
+      "size": 2585658
+    },
+    {
+      "path": "assets/backgrounds/room.png",
+      "sha256": "4772055758972205db4c528ffae86be642d2d7e78cac70d5a1f624def210be5f",
+      "size": 2816473
+    },
+    {
+      "path": "assets/decor/broom-body.png",
+      "sha256": "c6706ea83372cb71f9825fc67fbb7ace1803fb8024cf5ef7516e718056da8933",
+      "size": 340584
+    },
+    {
+      "path": "assets/decor/broom-mount.png",
+      "sha256": "385431c038f42b0c12a01d66a740443e7fb4200779949864bce22dd7f6fd70c4",
+      "size": 244563
+    },
+    {
+      "path": "assets/decor/broom.png",
+      "sha256": "6525fa010014a343a030bbebc47925974c9348c5b8484ac40aa6c6deb5eccb88",
+      "size": 131557
+    },
+    {
+      "path": "assets/decor/map.png",
+      "sha256": "ffeff3e0cd21b6fb2f7be745bf1ad6b0904fc31d2a0d29b068c76723e3ed28ad",
+      "size": 279641
+    },
+    {
+      "path": "assets/decor/pedestal.png",
+      "sha256": "766797e3dd8254f262ecfc8de802501c862e192773fe9240793ce292132cbe0a",
+      "size": 612780
+    },
+    {
+      "path": "assets/decor/pensieve.png",
+      "sha256": "4672393d44824e61b0f405c1f08396ae533bfd1be5c01d90d223ddfec6c99e34",
+      "size": 240185
+    },
+    {
+      "path": "assets/decor/portrait-mouth-0.png",
+      "sha256": "6a9e091cf3f4a29022d5ace9fb6802b5870dad1fcbeafd8baa34bf65197b091f",
+      "size": 523345
+    },
+    {
+      "path": "assets/decor/portrait-mouth-1.png",
+      "sha256": "3130450694b63ef254a6100e6b5dcfcde0deadcebbbd2cd8cf8a50825abec6fd",
+      "size": 516245
+    },
+    {
+      "path": "assets/decor/portrait-mouth-2.png",
+      "sha256": "28e45e5894c6b8d852b5be008962670c29b74f87eb3b0bafaf3b07dfbf357df2",
+      "size": 520866
+    },
+    {
+      "path": "assets/decor/portrait-mouth-3.png",
+      "sha256": "29e3ebe729c8f20113fc2da95cd596b1b569ccbc19423b8475db49b833579b0e",
+      "size": 512456
+    },
+    {
+      "path": "assets/decor/portrait.png",
+      "sha256": "6a9e091cf3f4a29022d5ace9fb6802b5870dad1fcbeafd8baa34bf65197b091f",
+      "size": 523345
+    },
+    {
+      "path": "assets/decor/sorting-hat.png",
+      "sha256": "a01b5ad4ad0a3b4eaf0c751280d5495c3cc8fb2df6126d9a6110a623e9bfa3d0",
+      "size": 162587
+    },
+    {
+      "path": "assets/decor/time-turner.png",
+      "sha256": "b46b31c9c25d6f771f667d51eb971d37908ab4b7951c671143365e03dfe11a94",
+      "size": 185510
+    },
+    {
+      "path": "assets/decor/wall-ledge.png",
+      "sha256": "ec9e378c67f70c02f2a382374e58c7129d77142acdb1b917855571cc901f2d9d",
+      "size": 242486
+    },
+    {
+      "path": "assets/decor/wand.png",
+      "sha256": "68890ec6c7358fe33e5631d5368d97fea35225781a614920748c521bbf2cd965",
+      "size": 162970
+    },
+    {
+      "path": "assets/decor32/broom-hook.png",
+      "sha256": "bfd3866bdc9460f9061898b9b003a6a4f1e7a98f11dc630bd0a2b620c0ae5cd0",
+      "size": 48719
+    },
+    {
+      "path": "assets/decor32/broom-upright.png",
+      "sha256": "6d527c9368fbf58d2f1f9d5e503c2a518eb013ded7b83d6dd57137da6ccb7832",
+      "size": 545466
+    },
+    {
+      "path": "assets/decor32/hat-idle.png",
+      "sha256": "d0b66f16029356eeedde28817d189fb7a031089e5e38f72da70cbd8ecc6366df",
+      "size": 156225
+    },
+    {
+      "path": "assets/decor32/hat-pillar.png",
+      "sha256": "ec385776876452197acec915d0002972bd1879e6b3a1ddada7c7508900637fad",
+      "size": 172547
+    },
+    {
+      "path": "assets/decor32/hat-talk.png",
+      "sha256": "2bdb030302712a75772be1e8821e8f98e504251009eebcc32861059bfe8db612",
+      "size": 154587
+    },
+    {
+      "path": "assets/decor32/lectern.png",
+      "sha256": "8b759dbcc128ed16502ca18fd8815f9a3639a105dceb401836742c2ecf597751",
+      "size": 141987
+    },
+    {
+      "path": "assets/decor32/map-folded.png",
+      "sha256": "0d1450a6d5988d557502f19544c442e68556f83e14e29c70a66bb5067719f766",
+      "size": 275322
+    },
+    {
+      "path": "assets/decor32/map-half.png",
+      "sha256": "035572e0c50528ac54d47ff3428b24ef05ad2d4f338b7434f1a110f33edb8385",
+      "size": 485390
+    },
+    {
+      "path": "assets/decor32/map-open.png",
+      "sha256": "739e39162a30de9a989a234a68163ee587a54c70e9d43298100b5fbdcffe029a",
+      "size": 742895
+    },
+    {
+      "path": "assets/decor32/pensieve-base.png",
+      "sha256": "3886d93b8f5bc6231a86390178ae13dc484041954dc69170e7ab56b3ec8572a9",
+      "size": 173569
+    },
+    {
+      "path": "assets/decor32/pensieve-water.png",
+      "sha256": "01fe04bf30f720ca5d5af01d80a3855001bd4bae78da45ac71d409449b1f4321",
+      "size": 41438
+    },
+    {
+      "path": "assets/decor32/portrait-frame.png",
+      "sha256": "16262c910b7a7044ae21cf989efd475408fae7b60fbd85e4aca9e1c56003d8a9",
+      "size": 276876
+    },
+    {
+      "path": "assets/decor32/time-pendant.png",
+      "sha256": "748fdf7930050aa0faf6a53472644eda20de15254ee2d4f0fcf1418af562727d",
+      "size": 278931
+    },
+    {
+      "path": "assets/decor32/time-ring.png",
+      "sha256": "b6af5738cfc94896ff12228fae031cecefbcb360a017a8285792764a07fe3da2",
+      "size": 248169
+    },
+    {
+      "path": "assets/decor32/time-shelf.png",
+      "sha256": "874647c9a2891479018f7b810e5d26a28fcb01a8761576b41868d4ad01d83955",
+      "size": 217850
+    },
+    {
+      "path": "assets/decor32/wand-body.png",
+      "sha256": "f7a424971b7d1be207e1b5a77f2740eba88f09835d7b79cbed46e13e2bef5bc9",
+      "size": 89130
+    },
+    {
+      "path": "assets/decor32/wand-mount.png",
+      "sha256": "976a5076619097d70074c8cebd84a592d025eecb13c7ddcbae28e9e411d7edd2",
+      "size": 152419
+    },
+    {
+      "path": "assets/decor32/witch-idle.png",
+      "sha256": "011d7a33cc5f8a14c4d3428faf2d73bcd58eede6336f9e0346816a80072d8be0",
+      "size": 298065
+    },
+    {
+      "path": "assets/decor32/witch-talk.png",
+      "sha256": "f2e215949af4688cf40caab6bffeffd6c0bfca1fb6fc3caf1194e3472a4fbf32",
+      "size": 345244
+    },
+    {
+      "path": "assets/decor32/witch-turn.png",
+      "sha256": "4cb9272e223578ccbe4cca1ad69f8f7cf1ca9f28c80ad7f1f14678ece98c486b",
+      "size": 282926
+    },
+    {
+      "path": "assets/decoralt/chair_back.png",
+      "sha256": "ac2c863aad796f8995f5e08257634f87bc96cd4a8a8b7544f2168137f67b8faf",
+      "size": 227443
+    },
+    {
+      "path": "assets/decoralt/chair_left.png",
+      "sha256": "fe0ea8c50ce9d26878a075139b3548497718525241ce6b5b2491d22a0156430d",
+      "size": 183768
+    },
+    {
+      "path": "assets/decoralt/lamp_side.png",
+      "sha256": "4e88f15abbded4ad3564c82de526d0eae5106b44be772c5bfa0ad5bf3167eef6",
+      "size": 175200
+    },
+    {
+      "path": "assets/decoralt/mug_right.png",
+      "sha256": "cd9b48ad5c982327b54b9619296ebe1107bde86dd5a60af489e3d7ba46ec9a6d",
+      "size": 192943
+    },
+    {
+      "path": "assets/decoralt/table_side.png",
+      "sha256": "16316263261544a7715ea0211c2946bfb7eab20c96111ff89d7ccd10fdb50861",
+      "size": 195790
+    },
+    {
+      "path": "assets/decoralt/telescope_reverse.png",
+      "sha256": "685ecde19272f4e007e14d125b2e5df025305cf65ee4c3cdb14a4bbc5b5b4b20",
+      "size": 139689
+    },
+    {
+      "path": "assets/decoralt/telescope_side.png",
+      "sha256": "0c83bb926de243d583289adfefce0647c1c52c595515c79344849fe8484ed36d",
+      "size": 136906
+    },
+    {
+      "path": "assets/effects/clouds.png",
+      "sha256": "c57dfb2f70f0398d2d2fd274417f872ef0b4d5abbe4e72624939697c479f0238",
+      "size": 126404
+    },
+    {
+      "path": "assets/effects/embers.png",
+      "sha256": "a46a1be36250220e879a2292b935348c75c2ea964878119f2bd9a59931767135",
+      "size": 74423
+    },
+    {
+      "path": "assets/effects/magic_swirl.png",
+      "sha256": "9c75e6bacc797327db8604d9f019ddecc73960af8228116426eb1d08b54a6fc2",
+      "size": 191806
+    },
+    {
+      "path": "assets/effects/owl_folded.png",
+      "sha256": "2e43755f05e740b9c1b64b9efe38f95af69ac63137ee22b130a2fe91bc765a35",
+      "size": 121298
+    },
+    {
+      "path": "assets/effects/owl_open.png",
+      "sha256": "3ad80c8108c1e231dabbde9bfae5e0ca93d9a07776b324ca32f7edc212bda4d4",
+      "size": 204168
+    },
+    {
+      "path": "assets/effects/paper_castle.png",
+      "sha256": "e375e9d86a0aaf5e895dd43687deec2a932600497e304bdd4f07c4ef478698c1",
+      "size": 166791
+    },
+    {
+      "path": "assets/effects/paper_tree.png",
+      "sha256": "5abb885fcf71bea86f7baf634fb091df5bd79712ec55f1f39dbfacb125db1820",
+      "size": 142988
+    },
+    {
+      "path": "assets/effects/snitch_body.png",
+      "sha256": "f2c47d4310aec31daeedcff4b452862546be28b80020ce20ca7b1a34fd3bf14b",
+      "size": 36965
+    },
+    {
+      "path": "assets/effects/snitch_wing_left.png",
+      "sha256": "23c64a850791f5dfc1a9a07b8faf3fb019861ca90c1fbb56ae1090d752d77dfd",
+      "size": 29851
+    },
+    {
+      "path": "assets/effects/snitch_wing_right.png",
+      "sha256": "58db47694a903f681250e2a43da3e8addadf06e1f1ce22a4900b24c047ae450e",
+      "size": 30320
+    },
+    {
+      "path": "assets/market/wizarding-room.png",
+      "sha256": "eb7e8b211f19d35999c27fa601bbad5ddd16ebd1c08c03e08829f18b14227782",
+      "size": 666093
+    },
+    {
+      "path": "assets/massiel/back.png",
+      "sha256": "0cbbe889ecf2719834e848df5126e05ffd3b4b4c113b908a695ee5d4bec2090a",
+      "size": 334933
+    },
+    {
+      "path": "assets/massiel/casual-read.png",
+      "sha256": "21bc112e4558554d9e568c3402c36641e3069794df8314d2e5c8288eb99422ac",
+      "size": 189739
+    },
+    {
+      "path": "assets/massiel/close.png",
+      "sha256": "96de5e5d5eb5a8cb59f4f4fc13933aa259641d1efb4312f93997f3eed0f76125",
+      "size": 418624
+    },
+    {
+      "path": "assets/massiel/drink.png",
+      "sha256": "2b6ad27d6a2194d9518d30383052162ff850ccc1fbb049f3e1ac8d4932a4054f",
+      "size": 376907
+    },
+    {
+      "path": "assets/massiel/front.png",
+      "sha256": "31bc8b992ed618df7ca80145d233bada2c1668cfd3a7fd570a7e6e693c6bc6f5",
+      "size": 344659
+    },
+    {
+      "path": "assets/massiel/park.png",
+      "sha256": "a7bafe1e3668ef485439fb4c264df75c1597ea181b9cc47dcf19c9026b47f2c0",
+      "size": 444224
+    },
+    {
+      "path": "assets/massiel/pet.png",
+      "sha256": "5aa94bab433055163d50efb42fd0b6d81d3ffda209cf85d7c90a0c817429c4c9",
+      "size": 421219
+    },
+    {
+      "path": "assets/massiel/pet2.png",
+      "sha256": "d18c8ff546d09009bdc6ae64d2a60e62c772659e0afe2ae47c59897862d6fb60",
+      "size": 464329
+    },
+    {
+      "path": "assets/massiel/profile.png",
+      "sha256": "b842612b04225ceb0ec8ab88007b834e052ddc16d83bcbe4b4dbf4adbae42de4",
+      "size": 325377
+    },
+    {
+      "path": "assets/massiel/read.png",
+      "sha256": "ffd2bd39060553480844dc7f27d94c18c64eda7c695a6980d539d07dcab10211",
+      "size": 400348
+    },
+    {
+      "path": "assets/massiel/sip.png",
+      "sha256": "de1633847609d53fad6bd4fb742df78b7547074d0269a376a2a2fdd7fb0bdc7f",
+      "size": 434862
+    },
+    {
+      "path": "assets/mushu/ask_pet.png",
+      "sha256": "873344c0841f7cf634064581ed8a826de2fde789c3d1e2627d9a5e8bf8525ff8",
+      "size": 270681
+    },
+    {
+      "path": "assets/mushu/nuzzle.png",
+      "sha256": "63ae2999239ae36beb854e13276301453cc26a061baf433880351cb7deb7df10",
+      "size": 426734
+    },
+    {
+      "path": "assets/mushu/rise.png",
+      "sha256": "a0d10d2814475ade636bd3f61cf60936c8ec991b54e3f8fac497dcf9b80c0e10",
+      "size": 363152
+    },
+    {
+      "path": "assets/mushu/sit2.png",
+      "sha256": "9ed1547d7cd1a3e891e7bcecc4f1a1ba127e2025aef1f4a7663baadc8ba633d9",
+      "size": 332739
+    },
+    {
+      "path": "assets/mushu/sit_front.png",
+      "sha256": "192456aca738d91681f7993dcc8b3e2dbb5d066ecc074ef09c67b2f7579b7b66",
+      "size": 313796
+    },
+    {
+      "path": "assets/mushu/sit_profile.png",
+      "sha256": "4657b18c2b52956b34d4e2cb021dc5ffad1eb882c21dd2b5f4777f12cf4350e5",
+      "size": 311666
+    },
+    {
+      "path": "assets/mushu/sleep.png",
+      "sha256": "0abf63e87117f240e9aa9cebdd2a1bae506ea7a6769245d04e44e941270b5113",
+      "size": 242735
+    },
+    {
+      "path": "assets/mushu/stand2.png",
+      "sha256": "5204681a7b7d635a548e649ec91112819c0b43418651e9440dbf4f37d3f8ecda",
+      "size": 398856
+    },
+    {
+      "path": "assets/mushu/stand_back.png",
+      "sha256": "b32d05bf5bd7b890e4541c081c6b45325f9d275e08b05254451b1010cb9dc4a1",
+      "size": 248165
+    },
+    {
+      "path": "assets/mushu/stand_profile.png",
+      "sha256": "9805b4009fbe722759a79a086f0a3a7ffc961e133850f1c16d3def83f1928966",
+      "size": 346233
+    },
+    {
+      "path": "assets/mushu/walk_a.png",
+      "sha256": "46776cf74e453e7565ae95730aafe8e037f52bd07176f888cb17ca9e3f83a032",
+      "size": 284049
+    },
+    {
+      "path": "assets/mushu/walk_b.png",
+      "sha256": "461164ab24b52dbc99ea9124f323c22ab2a42b35ce6aaebe551c4656a2e09f1e",
+      "size": 300266
+    },
+    {
+      "path": "assets/packs/bookhaven-wizarding-base/binding/cover-frame.png",
+      "sha256": "d2849b13351774bb56add9e6d323a58399a02f618ff104298d50d4a3da4e5c8d",
+      "size": 3209554
+    },
+    {
+      "path": "assets/packs/bookhaven-wizarding-base/binding/paper.png",
+      "sha256": "867f66bdf19ef538dd8b9dbbc37959d6b61a2bca3cf6b5305167f0cf04dead24",
+      "size": 636497
+    },
+    {
+      "path": "assets/packs/bookhaven-wizarding-base/binding/spine.png",
+      "sha256": "01fd47f4e9bf6632dc4043cb1a7c0cf2218e53fdd58ece57c809c8cad7eec1e5",
+      "size": 658649
+    },
+    {
+      "path": "assets/props/book_closed.png",
+      "sha256": "b6d40a2d782ffc4d741bc90646b9f6996e020913b1073ded7fe1aafbb8382fc4",
+      "size": 173543
+    },
+    {
+      "path": "assets/props/book_open.png",
+      "sha256": "149fac67377a634ffca50783bfb4d0512cc95d76b7b43d9b4df9f15df77cd50f",
+      "size": 200619
+    },
+    {
+      "path": "assets/props/books_stack.png",
+      "sha256": "e54d5d743dd691f9ab11f1c7faf33366a6d7011deef78bcce987450ad8c0c348",
+      "size": 178529
+    },
+    {
+      "path": "assets/props/chair_front.png",
+      "sha256": "14a638aaa112273ed4b89ed7f998e0e4ea99985bf721fcc1018cb5fc157b8863",
+      "size": 181812
+    },
+    {
+      "path": "assets/props/chair_right.png",
+      "sha256": "d895ff51d3947e98ab780a0745466485bb8cf9df37488a1fdd3bd1198c9df426",
+      "size": 119289
+    },
+    {
+      "path": "assets/props/lamp.png",
+      "sha256": "12902a26fa333e06a7e75f5aae6ed859f2744fc5fbdd66e7b8243faa06787659",
+      "size": 125495
+    },
+    {
+      "path": "assets/props/mug_left.png",
+      "sha256": "a51e25e41f254ae1ad192451fcdfd54073b06e9b92d23b02a1aba90c3ea358ea",
+      "size": 116526
+    },
+    {
+      "path": "assets/props/quill.png",
+      "sha256": "3cf67b7dc699ddb0228eb485815606aa66099489d5aca378067d4001a494ae0c",
+      "size": 97225
+    },
+    {
+      "path": "assets/props/rug.png",
+      "sha256": "1a3c91625f705c5d5e3c3b4f6b2c9d96327efe79f995af6a16ffaa2534de82d9",
+      "size": 155510
+    },
+    {
+      "path": "assets/props/table.png",
+      "sha256": "9aa1691c58c4caefd7168a28a6190073d7c21fb5f28e42f6eabc00ba35e7eaf2",
+      "size": 122178
+    },
+    {
+      "path": "assets/props/telescope_3q.png",
+      "sha256": "fc66338af89a70349fe52ada838da1180ec3a5a07b76565fed4c77e831585acd",
+      "size": 108441
+    },
+    {
+      "path": "assets/r24/assets/book/leather-burgundy.png",
+      "sha256": "b7c06dda42719246af33b715409729cdcb5e7f594738fded0990b5bfb91604a1",
+      "size": 654478
+    },
+    {
+      "path": "assets/r24/assets/book/leather-green.png",
+      "sha256": "0d5ff8af2bc41a5916708acef52330bdfdac8990298188e6eaf609f36204842d",
+      "size": 672749
+    },
+    {
+      "path": "assets/r24/assets/book/leather-navy.png",
+      "sha256": "01fd47f4e9bf6632dc4043cb1a7c0cf2218e53fdd58ece57c809c8cad7eec1e5",
+      "size": 658649
+    },
+    {
+      "path": "assets/r24/assets/book/page-edges.png",
+      "sha256": "867f66bdf19ef538dd8b9dbbc37959d6b61a2bca3cf6b5305167f0cf04dead24",
+      "size": 636497
+    },
+    {
+      "path": "assets/r24/assets/cabinet/cabinet-carcass.png",
+      "sha256": "3688877dfd0b8f08004b8eef352052539b880382c5c131a1a47bd78c355017c3",
+      "size": 2050335
+    },
+    {
+      "path": "assets/r24/assets/cabinet/door-left.png",
+      "sha256": "9fa8ba9893c18d4ba27b5c19f2d4f4d77c2ebeaac2291424b86bd7fdd090eb82",
+      "size": 430850
+    },
+    {
+      "path": "assets/r24/assets/cabinet/door-right.png",
+      "sha256": "1cdd1246a3e928d6b566578de18af46c12c5bd370f37b4313172160508e53f66",
+      "size": 434655
+    },
+    {
+      "path": "assets/r24/assets/cabinet/walnut-side-material.png",
+      "sha256": "402e386b5c15439d90db3b1d2d1f047880df0e3d81097003e29473decce6ff50",
+      "size": 72983
+    },
+    {
+      "path": "assets/r24/assets/scene/room-clean-candidate.png",
+      "sha256": "fb76535437c3d4ae5d29f62d94f024aca650e6fc393f817f3ea7cac2991e645f",
+      "size": 2359731
+    },
+    {
+      "path": "assets/r24/assets/scene/room-patch-mask.svg",
+      "sha256": "3b1375e1a0d9e1fcccbd02217c73b3c135208cd745dcde53e94954742dcc6a2c",
+      "size": 439
+    },
+    {
+      "path": "assets/reader/audio_panel.png",
+      "sha256": "563ee13c08d60c8f75c6aab34839100067d5a3223cec48bf5018948e6882895b",
+      "size": 336945
+    },
+    {
+      "path": "assets/reader/book_open_blank.png",
+      "sha256": "8d8537e59348fd3dc9a0830a903bbba74423ba1f5e6206cac954ac287574a952",
+      "size": 615199
+    },
+    {
+      "path": "assets/reader/cover_blue.png",
+      "sha256": "0fb26041236078979f3d3b039b0171355ab9bb205b3335fc09abae018c1cee5f",
+      "size": 465022
+    },
+    {
+      "path": "assets/reader/demo-cover-flat-r25.png",
+      "sha256": "06c3a3aceba2360a2c878c2319a8fe534fdde3289dc88ced641c535732818b66",
+      "size": 3112319
+    },
+    {
+      "path": "assets/reader/journal.png",
+      "sha256": "a305ff3b187c3567f5c470e75f37ad82064380d356d0dc0cc7d122bddc5c8ea7",
+      "size": 399324
+    },
+    {
+      "path": "assets/reader/paper_tabbed.png",
+      "sha256": "0a8aa4eed3f34857002d6752524a3373ef252875f4a4e12ccd4b0a470ac91241",
+      "size": 413910
+    },
+    {
+      "path": "assets/reader/selected_border.png",
+      "sha256": "895b5ec0bf5b27cb13bd59437c40bdf84f9120532bc528fd1335b66638cc4169",
+      "size": 234593
+    },
+    {
+      "path": "assets/rig/massiel_arm_left.png",
+      "sha256": "ac8bc39916962ad0fd5a9a5b36d527ad1652c1eba453ab125edc8d1aff2482ef",
+      "size": 134773
+    },
+    {
+      "path": "assets/rig/massiel_arm_right.png",
+      "sha256": "936ca10886fa05d45738576d6181bca43eeae78298ca961140d6d8a9d3a962fd",
+      "size": 118596
+    },
+    {
+      "path": "assets/rig/massiel_book.png",
+      "sha256": "0d15bd5c61ba2dd243408dda28df52913787809c5d9e73a3aa7cb5a86fa31780",
+      "size": 155445
+    },
+    {
+      "path": "assets/rig/massiel_hair_back.png",
+      "sha256": "10bbf5bd5346658bb0ec0d90347f80651ffffac4dc30a5b8c3bc5d843a75052f",
+      "size": 178277
+    },
+    {
+      "path": "assets/rig/massiel_head.png",
+      "sha256": "4eb4fb57f281da9350073a7b649a62847bc45e504b9d9251ae8502f3856f5ad6",
+      "size": 198914
+    },
+    {
+      "path": "assets/rig/massiel_legs.png",
+      "sha256": "b0f98d96388580382ea96f644489608d1c573669e3ef0a9f7468982e2ea67e58",
+      "size": 115203
+    },
+    {
+      "path": "assets/rig/massiel_scarf.png",
+      "sha256": "30650558d41a9c54bbff050c8d5d7fec0f0b9ad0a135a5943f1290b7663b723a",
+      "size": 167246
+    },
+    {
+      "path": "assets/rig/massiel_torso.png",
+      "sha256": "07b3c9d839f1c7809fa135278f2a9db6c2edd3a32322e3a620a39a38ed82cc93",
+      "size": 178314
+    },
+    {
+      "path": "assets/rig/mushu_body.png",
+      "sha256": "d8b79f111d56e451d970c19d0c0c161d3ccc84848efe1e28faa45f9d2d4ade43",
+      "size": 177498
+    },
+    {
+      "path": "assets/rig/mushu_front_legs.png",
+      "sha256": "0688f21e993d197220bc4294c5e964e99aafdbd9d9de3d2ce835727aea73ea99",
+      "size": 62994
+    },
+    {
+      "path": "assets/rig/mushu_head.png",
+      "sha256": "4b950d3730205e650869067d1f3e7de5f03545bcd0bfe213ca763ee5fb48a5f2",
+      "size": 178896
+    },
+    {
+      "path": "assets/rig/mushu_rear_legs.png",
+      "sha256": "8f903845e6382346ca28616b12faf8d84727bc2c1421448204995403a13ad8b0",
+      "size": 87355
+    },
+    {
+      "path": "assets/rig/mushu_tail.png",
+      "sha256": "c07ece78d2007d425f432c0948b28386662c66836b70a92e1ebaaab4d53e1c83",
+      "size": 115987
+    },
+    {
+      "path": "assets/ui/back.png",
+      "sha256": "a4eb490d0efc05f8ec5e8e46f3b98c8d6fdc4fa3a5800d57e524602294d2e54b",
+      "size": 60454
+    },
+    {
+      "path": "assets/ui/bookmark.png",
+      "sha256": "3cea351bbf733a0952606dd4a627e38425177412a3f47d04febe8f17c2e16357",
+      "size": 68141
+    },
+    {
+      "path": "assets/ui/character.png",
+      "sha256": "b57736d64397e3f51501ce7c0945f045111e7f16a13a86840fad0c6477e95188",
+      "size": 93723
+    },
+    {
+      "path": "assets/ui/check.png",
+      "sha256": "8b8723d92cfd8ef757fb23a5f7d9dc9e8b14d157147e0783499e9725e7a09f39",
+      "size": 65886
+    },
+    {
+      "path": "assets/ui/close.png",
+      "sha256": "dd7c68d7d7e2847461a12800ec560647886a5a6d1864ef662969cefb4b2d82fc",
+      "size": 64909
+    },
+    {
+      "path": "assets/ui/decorate.png",
+      "sha256": "448d0bc87917f0dbdd329725a2ff11ef5a5b881882effd656a89657b7bdb403b",
+      "size": 94170
+    },
+    {
+      "path": "assets/ui/favorite.png",
+      "sha256": "c84a0de07fa19e3122358873994e0139482e85630dd6e2761a4fb668e2f4a8de",
+      "size": 67385
+    },
+    {
+      "path": "assets/ui/headphones.png",
+      "sha256": "f4f6411cf108724c4ce53cad86ff153448949963ad11d8624d2d3b73ed89c871",
+      "size": 58657
+    },
+    {
+      "path": "assets/ui/library.png",
+      "sha256": "41588b55f324f9f5c694876b6e78583fd78b32734ee688e7004f80c778246673",
+      "size": 100368
+    },
+    {
+      "path": "assets/ui/next.png",
+      "sha256": "fd1aa51f88a0856a0e2f1befe05f3a11c19cc4e653238a4d0e16eec2853b1363",
+      "size": 53774
+    },
+    {
+      "path": "assets/ui/next_chapter.png",
+      "sha256": "d15e89b16de46383b389a905cdbb2fdbe8d1136cdd780163c03a7fbaf6e15c52",
+      "size": 51958
+    },
+    {
+      "path": "assets/ui/pause.png",
+      "sha256": "1449c95d86cf3f33b537b5f56a3a45c74e7f619f2f1cb4b510ca2b547460e3fb",
+      "size": 48560
+    },
+    {
+      "path": "assets/ui/paw.png",
+      "sha256": "faccd77ff6eae17a5cdd93c74f0f0c647031e074ece14c36c63617c6007cd8c8",
+      "size": 91030
+    },
+    {
+      "path": "assets/ui/pet.png",
+      "sha256": "75a24e21cadfd7f95efd225e50ed7a8eab71c7ae17e4250a683258478276540d",
+      "size": 91397
+    },
+    {
+      "path": "assets/ui/play.png",
+      "sha256": "b50b2112800252dfb708066051bbc5286bf9605491db2c931ea209338cc40d24",
+      "size": 54990
+    },
+    {
+      "path": "assets/ui/prev_chapter.png",
+      "sha256": "23c08ad8ebc89d0ccdd8b4bcad8f7b7d5f680b16cc8d6b547be5e720f56af8a4",
+      "size": 50916
+    },
+    {
+      "path": "assets/ui/read.png",
+      "sha256": "69486b29463225ef59c76c037e2ecc3ab46c396b798c47a7eec383380e3304bd",
+      "size": 94073
+    },
+    {
+      "path": "assets/ui/rotate.png",
+      "sha256": "84b9ae7db1583477d998676b7318746b5a2021b6d0af74f1e1e3d4f3f89f8e9e",
+      "size": 61010
+    },
+    {
+      "path": "assets/ui/save.png",
+      "sha256": "f20dcb206b5c84d98155595507dfe68e703ad11218eb3efcb631ded45f1beff4",
+      "size": 65439
+    },
+    {
+      "path": "assets/ui/settings.png",
+      "sha256": "1b4c2a8f8071892cfe0df37a0c04a0a9f1e6dc1320fef5d620c51055d0d0b2ce",
+      "size": 71646
+    },
+    {
+      "path": "assets/ui/shop.png",
+      "sha256": "5c75e66fb6b5c42d3e07a0f16a04ab052821505baaabdd80b7406747e041341b",
+      "size": 68649
+    },
+    {
+      "path": "assets/ui/undo.png",
+      "sha256": "274596b142112cd745bc7762d24e62f3c3bf155dc38a4f64d50e2c38b17ea96e",
+      "size": 57888
+    },
+    {
+      "path": "assets/ui/volume.png",
+      "sha256": "f24af80393ac918f6b0d4e28f384e2d94cdc63f8a9fabb0e9571d19f788c03b3",
+      "size": 58183
+    },
+    {
+      "path": "assets/ui/wardrobe.png",
+      "sha256": "beee9cb9372b36479c28c9690a065a60f4723b1b36d2b27f73c47d5b69b97aca",
+      "size": 79476
+    },
+    {
+      "path": "assets/wardrobe/casual.png",
+      "sha256": "c53a9e756e76f823e7c590f62b6c17e3bdb81569e48d27815be6e7a5cce683b7",
+      "size": 298553
+    },
+    {
+      "path": "assets/wardrobe/gryffindor.png",
+      "sha256": "07ded8bb4acedf98769343a469c023198408adfd82b10dd5bf3d74f0557368b9",
+      "size": 390243
+    },
+    {
+      "path": "assets/wardrobe/house-emblems.png",
+      "sha256": "61a1dd938a8df8a1a621964bb5318e9146025af2aaaa9359db7ef509e21ef1c6",
+      "size": 2762491
+    },
+    {
+      "path": "assets/wardrobe/hufflepuff.png",
+      "sha256": "2d151fbc7937f437330c01ca11236e9bee471433e2f053b14ce026635899c442",
+      "size": 395005
+    },
+    {
+      "path": "assets/wardrobe/ravenclaw.png",
+      "sha256": "f621d5510a22a89cc8843f98a466f58f1a074a4d3d88921d914693a67173ca49",
+      "size": 391217
+    },
+    {
+      "path": "assets/wardrobe/slytherin.png",
+      "sha256": "1843556e5286f6d5691309b1db3bdd953d55ceb1d88682fcb1545afdc645a8ef",
+      "size": 387938
+    },
+    {
+      "path": "motion-assets/casual-read-00.webp",
+      "sha256": "87fd5c1a439286bf12c7c834109bf8150bd46f4c63725edbcb46e576c797ac36",
+      "size": 1523788
+    },
+    {
+      "path": "motion-assets/casual-read-01.webp",
+      "sha256": "94fbb77f4cb69eaf838575f617b6d8983fab4743a18089381dead914f0b03570",
+      "size": 1521094
+    },
+    {
+      "path": "motion-assets/casual-read-02.webp",
+      "sha256": "1720d3eb8686d0ad605320c93aaea565141c15ff1bcb2cacda4119b17e25ede8",
+      "size": 1384740
+    },
+    {
+      "path": "motion-assets/flow-effects-window-00.webp",
+      "sha256": "2680e4e8b3382ab88c0b255c1696b98c786a6e61881126d190a5fbd4c1cf6d71",
+      "size": 250078
+    },
+    {
+      "path": "motion-assets/flow-effects-window-01.webp",
+      "sha256": "e628eebf4a193f4f548def37f8f215fa0057cc20f12595e846012e6b39073c29",
+      "size": 304834
+    },
+    {
+      "path": "motion-assets/flow-effects-window-02.webp",
+      "sha256": "9e767ecbc0d3d2da17d2c33ca815576489d55edc4f1dbb9b3c8634b7b078b233",
+      "size": 342114
+    },
+    {
+      "path": "motion-assets/flow-massiel-drink-00.webp",
+      "sha256": "7ba947ee8de3264f7f3e70757482c505d4e0df761b3cb6d5aef76a28cd1feb74",
+      "size": 760970
+    },
+    {
+      "path": "motion-assets/flow-massiel-drink-01.webp",
+      "sha256": "a5cd9132f6e5236edf53908934ed2b03ec91248474c29f07bef979f9c95efea2",
+      "size": 754280
+    },
+    {
+      "path": "motion-assets/flow-massiel-drink-02.webp",
+      "sha256": "96605f6047a3573fda7197c07fe52494d0a6daf6f5d6bc66e04b07b631154f9b",
+      "size": 724744
+    },
+    {
+      "path": "motion-assets/flow-massiel-drink-03.webp",
+      "sha256": "1b3bf897b3c69f2839a3c47b2242d5a807da195124bc4d154e2f9a19a15fd81f",
+      "size": 690866
+    },
+    {
+      "path": "motion-assets/flow-massiel-drink-04.webp",
+      "sha256": "cdfdabf58039b65bfa0af8f5040181ef7a89b2187e2c5174b6e3ba43b116e2f6",
+      "size": 715118
+    },
+    {
+      "path": "motion-assets/flow-massiel-drink-05.webp",
+      "sha256": "2b0e16f18c616ffb7463be93427d051ebddd29d0fffca7ddfe370df936ffcd43",
+      "size": 752820
+    },
+    {
+      "path": "motion-assets/flow-massiel-page-00.webp",
+      "sha256": "55aa4febc2ad07424e4a76f3d7b29331a12ffa25eff8c08913275b5db61ee65f",
+      "size": 878720
+    },
+    {
+      "path": "motion-assets/flow-massiel-page-01.webp",
+      "sha256": "94d9d47d76340c847204dbd25f0074bbf7865e9afa10659304da53372e783935",
+      "size": 922018
+    },
+    {
+      "path": "motion-assets/flow-massiel-page-02.webp",
+      "sha256": "51ad5a6ec7026f24d7d3dda92eb76e967ca28b16e3c9f67360056b352fa3cc73",
+      "size": 891174
+    },
+    {
+      "path": "motion-assets/flow-massiel-page-03.webp",
+      "sha256": "efa8d0f16f19308798832537f3061156cc939759c4a7830a32c88388786a69f2",
+      "size": 884238
+    },
+    {
+      "path": "motion-assets/flow-massiel-page-04.webp",
+      "sha256": "c7d5a21c1064baa5470682bde5bae0fc75f18b716e14e5646feb96447c0dbd95",
+      "size": 890918
+    },
+    {
+      "path": "motion-assets/flow-massiel-read-00.webp",
+      "sha256": "1ea4bf9b7ddf7e83e812a69d9dbbd3e4776ec23289c9da43d8f0631e119b6335",
+      "size": 938154
+    },
+    {
+      "path": "motion-assets/flow-massiel-read-01.webp",
+      "sha256": "2bf9dc9472150bf28ffa670113154e3a72542e4cf73b85552a535745b21fcc4b",
+      "size": 954452
+    },
+    {
+      "path": "motion-assets/flow-massiel-read-02.webp",
+      "sha256": "da8b168a34af8a11c1858833b331fbe88eb9be43f285e144e595a5af98a778d6",
+      "size": 830776
+    },
+    {
+      "path": "motion-assets/flow-mushu-ask-00.webp",
+      "sha256": "ab446faf7b6136ea46c23015cd0f62312a4479faade26e106970f2439a60bfa0",
+      "size": 475856
+    },
+    {
+      "path": "motion-assets/flow-mushu-ask-01.webp",
+      "sha256": "6676e599a937ac0df4d9d4b376dbda6a2603733c730bcf00ad90f7e3e747041b",
+      "size": 501970
+    },
+    {
+      "path": "motion-assets/flow-mushu-ask-02.webp",
+      "sha256": "0ef0dfdcad78a481b49ab11684e5c4ffc580a76dd4b83e125579632c9d9a7a65",
+      "size": 430428
+    },
+    {
+      "path": "motion-assets/flow-mushu-idle-00.webp",
+      "sha256": "cd2bc29d1c4a259e03ab62a21399b1d5fda5bd22ab5ad8f525ad6abdfe3127da",
+      "size": 509480
+    },
+    {
+      "path": "motion-assets/flow-mushu-idle-01.webp",
+      "sha256": "b3bfdf528b7c9bf9fec32df22fe0dcef00bd9fbe71754e6970b7b66322caaa09",
+      "size": 516062
+    },
+    {
+      "path": "motion-assets/flow-mushu-idle-02.webp",
+      "sha256": "fb377063f643d4fbd3dd4429ea51526084c90a7447e8e49cfea7cbe50eac8e7b",
+      "size": 452472
+    },
+    {
+      "path": "motion-assets/flow-mushu-jump-00.webp",
+      "sha256": "30dfcf2b8af9eeecb0ba185897e1683f75ae9d3ceae53d43735887cf9097cf3e",
+      "size": 508250
+    },
+    {
+      "path": "motion-assets/flow-mushu-jump-01.webp",
+      "sha256": "80243efe03fae6dcd096239599dc90c59d26843718ca8758921f94922b1ac3bd",
+      "size": 488288
+    },
+    {
+      "path": "motion-assets/flow-mushu-jump-02.webp",
+      "sha256": "d0db470bc11d81dcddf98e4c70ee5e27287bcecba2339d74df253ae195723030",
+      "size": 464056
+    },
+    {
+      "path": "motion-assets/flow-mushu-pet-00.webp",
+      "sha256": "8148e1e5f2a8720e9a0686199da9c9bdc57bb1628c6e6476e2cd80125abdb296",
+      "size": 452650
+    },
+    {
+      "path": "motion-assets/flow-mushu-pet-01.webp",
+      "sha256": "135124371ec3fb8d140664acd41acb8deb5b7790238c856e979a2015f8da97dc",
+      "size": 467398
+    },
+    {
+      "path": "motion-assets/flow-mushu-pet-02.webp",
+      "sha256": "fc18548481401a501eaf23adfaada7ee094c6a824ef655b4f3cdd35e10e7db8a",
+      "size": 411154
+    },
+    {
+      "path": "motion-assets/flow-mushu-rest_to_sleep-00.webp",
+      "sha256": "44dbbb0901f3501868e5361fd623e965dbb0c10e7f67c47ef5729e1b6982fd9a",
+      "size": 319308
+    },
+    {
+      "path": "motion-assets/flow-mushu-rest_to_sleep-01.webp",
+      "sha256": "c0e670201349f64ebf02b499e72c8f203a1f23860924d43b9f2742e0c302c4c1",
+      "size": 351848
+    },
+    {
+      "path": "motion-assets/flow-mushu-rest_to_sleep-02.webp",
+      "sha256": "de603bcc58d592d0e9e479a1548673f8e6904f3a9202e1cae00e5f2c9da1eec8",
+      "size": 262346
+    },
+    {
+      "path": "motion-assets/flow-mushu-rise-00.webp",
+      "sha256": "0c941c98b89d667da898a9556b07c4fff9f6eebd3a065382dfc9be7fbc890f94",
+      "size": 325998
+    },
+    {
+      "path": "motion-assets/flow-mushu-rise-01.webp",
+      "sha256": "2cc95bfd1382db7b894b9cd0b1bc8ce0bb2143f159434cccf5252283f5650cf1",
+      "size": 389780
+    },
+    {
+      "path": "motion-assets/flow-mushu-rise-02.webp",
+      "sha256": "47b642d0a1d1dcbbc61199631260697717bbfca82d0f5449b3799f499dafbd52",
+      "size": 393042
+    },
+    {
+      "path": "motion-assets/flow-mushu-sit-00.webp",
+      "sha256": "449b3e09b852b98050cba5f506419006c2dd1f32c9e3947829ea71a0f7031f14",
+      "size": 430260
+    },
+    {
+      "path": "motion-assets/flow-mushu-sit-01.webp",
+      "sha256": "4422e0a2da790ea4e0bbff19941c8ddac9249ea31c45ca0a03a2e8cf4ca9fa57",
+      "size": 400302
+    },
+    {
+      "path": "motion-assets/flow-mushu-sit-02.webp",
+      "sha256": "0634c0c6cd23df432dc7f93ce59ba569086397c03c9a715c960fd55d5c2858f2",
+      "size": 311790
+    },
+    {
+      "path": "motion-assets/flow-mushu-sleep-00.webp",
+      "sha256": "cfbbf7d9613e730b1181d02486538a47ff9af8f3d7f1a8d5081d9d1890be9803",
+      "size": 467268
+    },
+    {
+      "path": "motion-assets/flow-mushu-sleep-01.webp",
+      "sha256": "ef2a195a2972a315a2201d4c4d192034d5eed5802f4fd7af5ce28146fd3ebf3c",
+      "size": 491138
+    },
+    {
+      "path": "motion-assets/flow-mushu-sleep-02.webp",
+      "sha256": "49698a9d484b24dacda723d1aff61e34fe6e5dc22ee43e300ae40db1bb170078",
+      "size": 413364
+    },
+    {
+      "path": "motion-assets/flow-mushu-wake-00.webp",
+      "sha256": "9f7867e7f112a6dd9b5b8a73550f3d811532747dbc1f9ce0242b5b527e2a3067",
+      "size": 338592
+    },
+    {
+      "path": "motion-assets/flow-mushu-wake-01.webp",
+      "sha256": "991df261146807ea66167f2f595cd73355e02a15b74ac6541fd5355672aac40c",
+      "size": 416342
+    },
+    {
+      "path": "motion-assets/flow-mushu-wake-02.webp",
+      "sha256": "258eb8eedd6da53def60f64ad1d08a315d1d01e382b8375dea417cf252942ac9",
+      "size": 414456
+    },
+    {
+      "path": "motion-assets/flow-mushu-walk-00.webp",
+      "sha256": "2836229c936c13c16739ae6301be83c616b114e03401ae2667f66514e2dc850d",
+      "size": 618460
+    },
+    {
+      "path": "motion-assets/flow-mushu-walk-01.webp",
+      "sha256": "086e9cba8b25df1b0c3a61d1f01510e83c76a8cdaf3f7a34ecf6bdb144a6207f",
+      "size": 624480
+    },
+    {
+      "path": "motion-assets/flow-mushu-walk-02.webp",
+      "sha256": "f68cda3679c487f97375f282b312bf8b85b52823ed86c818b2d90935b9f70d85",
+      "size": 540768
+    },
+    {
+      "path": "motion-assets/flow-pair-pet-00.webp",
+      "sha256": "9376e59bc0002ec8e5f5bd38808e48b1c26e80284311da621be5ae59a7ffe9aa",
+      "size": 465606
+    },
+    {
+      "path": "motion-assets/flow-pair-pet-01.webp",
+      "sha256": "7a18978233138dc83fbf989473c7b462a970b67e69b03183acc475eb9669502b",
+      "size": 487180
+    },
+    {
+      "path": "motion-assets/flow-pair-pet-02.webp",
+      "sha256": "e3b30890370ca221c23208118fb02449459f469bb0340dc1210ac2e55cb22785",
+      "size": 511468
+    },
+    {
+      "path": "motion-assets/flow-pair-pet-03.webp",
+      "sha256": "e6371c659484361d3ba04160112560b78783290c53340df234adfa926fbd684c",
+      "size": 506086
+    },
+    {
+      "path": "motion-assets/flow-pair-pet-04.webp",
+      "sha256": "2c47c1ebad9b850a9296d1cb9ec2599f347446849685c56e8d05cf98b69db8e9",
+      "size": 509116
+    },
+    {
+      "path": "motion-assets/flow-pair-pet-05.webp",
+      "sha256": "fd09fc10753c05c261c9138af9606ba1a71bd63c64ddc66a414319b849e080b7",
+      "size": 502434
+    },
+    {
+      "path": "motion-assets/flow-pair-pet-06.webp",
+      "sha256": "589a6632cfec396102784b04652ba88fbaa1e685ec39ee642a0bfb80e09c71e4",
+      "size": 489824
+    },
+    {
+      "path": "motion-assets/flow-pair-pet-07.webp",
+      "sha256": "f048754ca2d2782aabc4625929fc2732b81a463d10aa6716fd195bb654af21f0",
+      "size": 463400
+    },
+    {
+      "path": "motion-assets/flow-pair-pet-08.webp",
+      "sha256": "a171952bae260599b6c6df21361d55f5913aca3aaa05b1e527e0a2046f0b7258",
+      "size": 446700
+    },
+    {
+      "path": "prototype/CormorantGaramond.ttf",
+      "sha256": "7b99138ffa3baab8616d8491dc6d75961c5ae568b206c5031fbc7bb127385428",
+      "size": 666632
+    },
+    {
+      "path": "prototype/vendor/fflate/LICENSE",
+      "sha256": "0a1df3a083d0c010560aa342e87959c8c1070e6fd54545741f083f22d0c8b551",
+      "size": 1069
+    },
+    {
+      "path": "prototype/vendor/fflate/index.mjs",
+      "sha256": "5b481cfde32ce03ade6f88e8be3561ffacb56962ae4451da4506b0ed3a6c378c",
+      "size": 95397
+    },
+    {
+      "path": "prototype/vendor/pdfjs/LICENSE",
+      "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+      "size": 10174
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/78-EUC-H.bcmap",
+      "sha256": "d92a261336dc18b8c03a46eb4d462382d33f4338fa195d303256b2031434c874",
+      "size": 2404
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/78-EUC-V.bcmap",
+      "sha256": "61670bebc4e4827b67230c054fd0d820d6e30c3584d02e386804e62bbedc032a",
+      "size": 173
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/78-H.bcmap",
+      "sha256": "ece6415b853d61e1b2560165151407d35cf16e6556932b85a13ea75276b77402",
+      "size": 2379
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/78-RKSJ-H.bcmap",
+      "sha256": "696b1f973c97623496703809eaaa5f9b40696c77540057413f4b826a08edfa7b",
+      "size": 2398
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/78-RKSJ-V.bcmap",
+      "sha256": "53cb6d560ab377da48cf65d6dcacb0bdb31f13fab7066c580de38c12a73a7ff9",
+      "size": 173
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/78-V.bcmap",
+      "sha256": "289000f02fd34872b6975503217f33abae6bee676e7d28f640473a67c8db1712",
+      "size": 169
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/78ms-RKSJ-H.bcmap",
+      "sha256": "a2442595218f5f8bd8e1b42188e368587d876cfe0cc4cd87196f077c878f72e2",
+      "size": 2651
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/78ms-RKSJ-V.bcmap",
+      "sha256": "f8ddceba96bfd9d3740bd1789ee30d1f47c78371520a8084f71f7df58f19be0b",
+      "size": 290
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/83pv-RKSJ-H.bcmap",
+      "sha256": "44040051ec818fe09b9703472bea72efd2759d5eeb5ff0d77c718d6bb5e6d1df",
+      "size": 905
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/90ms-RKSJ-H.bcmap",
+      "sha256": "c13e043e85ff715b75bb03801e8fd0fb8f3a75e4a48496faa6baaf92b5b48ba1",
+      "size": 721
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/90ms-RKSJ-V.bcmap",
+      "sha256": "499bb916ce1adbe4289b6e5811f4dc20eb238cdc2ffad20cf26ae56716885bab",
+      "size": 290
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/90msp-RKSJ-H.bcmap",
+      "sha256": "7b8b3b8bbf821702e9a4df9f3596ce292380c8c1b0925dedadbb4e4b2d80498b",
+      "size": 715
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/90msp-RKSJ-V.bcmap",
+      "sha256": "6296c2b5c07dca8128e96d5296d621a3268803d4fa0e5812a21e52fe2802aacb",
+      "size": 291
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/90pv-RKSJ-H.bcmap",
+      "sha256": "fb5103f03d3a34547e18d316e52b6d9b26e485c662999222f84d2ba54c2e4fa8",
+      "size": 982
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/90pv-RKSJ-V.bcmap",
+      "sha256": "7bcb5ad2ba55b9662ce379e16c2d9cc2b82d621a579807353741172e4af615c2",
+      "size": 260
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Add-H.bcmap",
+      "sha256": "a2ffab28b990998181bcca9b0e914bb2207820f100ae31d5c469444892e5ad8e",
+      "size": 2419
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Add-RKSJ-H.bcmap",
+      "sha256": "b29f4b52e2465d0485856d5e69f1ba69927deb2848d8fd328c8035583b35bb7e",
+      "size": 2413
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Add-RKSJ-V.bcmap",
+      "sha256": "2aa2232c283a3f5d0997c2834a36cead0b79ce2657944cfeed08140c293460ff",
+      "size": 287
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Add-V.bcmap",
+      "sha256": "25125d3b1be64e86b2df5b3344170b45a42bcaa0b46e43a34314ef73c166e542",
+      "size": 282
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Adobe-CNS1-0.bcmap",
+      "sha256": "8c65be9d51a9f269a547dc12460707aaf4031ab67ebe8a2900f4b4cc6b3e450e",
+      "size": 317
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Adobe-CNS1-1.bcmap",
+      "sha256": "73152bc1a59cc594b414ac6068be48e5512b96ae85920c40e32a99269fdb0c04",
+      "size": 371
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Adobe-CNS1-2.bcmap",
+      "sha256": "a1b8d353bdef9584c820464e8f1c9e2013d64ebf433cba0aa831dddf515818c2",
+      "size": 376
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Adobe-CNS1-3.bcmap",
+      "sha256": "2ffc0c75c79fafde506163d3c08c390d183251009f3fbf6ae50d1167d14b9570",
+      "size": 401
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Adobe-CNS1-4.bcmap",
+      "sha256": "98a1f470c878c6b9691a4d7aef776af8ac9b55f5587c9fafa00547f3bf655716",
+      "size": 405
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Adobe-CNS1-5.bcmap",
+      "sha256": "ddd6e29955eb8cb545f2ebd09c628c3bbda5023256eda1b728f743c75fb77829",
+      "size": 406
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Adobe-CNS1-6.bcmap",
+      "sha256": "317bb2db71e0e5b7b0c47b75de1da915c2e22f65f0c0861507f9ca7ba238f8a2",
+      "size": 406
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Adobe-CNS1-UCS2.bcmap",
+      "sha256": "e665837f2197c6bd08cd8955ad4d6932cee2398e2e328b25b00e6bfb3bd72af9",
+      "size": 41193
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Adobe-GB1-0.bcmap",
+      "sha256": "8b81cce8a11d510e505704953cfa4e4ab080c1a0cab991145a3512ee433946b9",
+      "size": 217
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Adobe-GB1-1.bcmap",
+      "sha256": "0426983081788ec7202703e71f1efa4b860f75b936994236010b39d89251a81e",
+      "size": 250
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Adobe-GB1-2.bcmap",
+      "sha256": "e67b37a83b160ab3831306a71a605893b24454ee81ac9b6123bf2d3984d268d5",
+      "size": 465
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Adobe-GB1-3.bcmap",
+      "sha256": "aa299afc3e12a28726147305f191be28c7498078c8b182ece7886ac79cd99078",
+      "size": 470
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Adobe-GB1-4.bcmap",
+      "sha256": "8fbd7d74c2ddb1350c1cecce54a73fde3f5453093d4bed445283ec0033d2097f",
+      "size": 601
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Adobe-GB1-5.bcmap",
+      "sha256": "c22cb2fcff24112fa31dab2111bdc51957006576d31aad5a25e67793ac01428c",
+      "size": 625
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Adobe-GB1-UCS2.bcmap",
+      "sha256": "20507620260c0c935c35afc1e70e5888aa7125d5ec7ffc03cef1959feb2c1641",
+      "size": 33974
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Adobe-Japan1-0.bcmap",
+      "sha256": "464f08905236f5703b1f5cf8358767c8b18e6bcc808840d081f1de2c7ab38134",
+      "size": 225
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Adobe-Japan1-1.bcmap",
+      "sha256": "4c823848722187d1ffe75ae3f5f9126ccd2d7895a05fad14c919fb119e037008",
+      "size": 226
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Adobe-Japan1-2.bcmap",
+      "sha256": "7810fb808e367e70429e90a9478fe6a3fdc3e214f25c7582ce9c2da6a242315c",
+      "size": 233
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Adobe-Japan1-3.bcmap",
+      "sha256": "84deb1828711ad3d390c9899c38abce1bf619d65ff7bf1a326ec95acc45f08f8",
+      "size": 242
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Adobe-Japan1-4.bcmap",
+      "sha256": "3f8a4f974919c2b8bae5d10175ffa2673be140481e00840542c85d48ef184067",
+      "size": 337
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Adobe-Japan1-5.bcmap",
+      "sha256": "1d3ce4ff28d977f8cf37a912ae4ec811f4175c3167b1ec0b2567feec3e79e1db",
+      "size": 430
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Adobe-Japan1-6.bcmap",
+      "sha256": "5609797b9401b30be72ef9645da62a87829f058c3be4b5c623383119f584b1d9",
+      "size": 485
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Adobe-Japan1-UCS2.bcmap",
+      "sha256": "66c5d0dc4964f4093e77b194023f3a0f689324028ec8330e1e1d0570bcba7c2f",
+      "size": 40951
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Adobe-Korea1-0.bcmap",
+      "sha256": "dfb8c3874f0e5a8c3acf597d2c12d2b63e90bc5e4f0fce990ec4c56077d80b32",
+      "size": 241
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Adobe-Korea1-1.bcmap",
+      "sha256": "62f277b7b1c441c007797ae707d5c37258d029ce4661a2b911e2e1ee35e6adc1",
+      "size": 386
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Adobe-Korea1-2.bcmap",
+      "sha256": "1d77068af462f96d7ad28ad7e7d43eef6423c685b479d7dc25ff5df38db0380d",
+      "size": 391
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Adobe-Korea1-UCS2.bcmap",
+      "sha256": "857b723088be97255053562bfa41bd1075a7f7910d3bab59a0645c8bbc7060ff",
+      "size": 23293
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/B5-H.bcmap",
+      "sha256": "718ad0ffbef4c34f8f3f31292c462e519cd567a5511fc8b346c60010d64f4ef9",
+      "size": 1086
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/B5-V.bcmap",
+      "sha256": "b5c37383517477620ced927b6b4ffd4f4cc6230d8051b5b46a21d6768e07f7d8",
+      "size": 142
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/B5pc-H.bcmap",
+      "sha256": "bab6028aead1d6149400e904ab10cfd319082d826473ed4c582c8eeed920f17e",
+      "size": 1099
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/B5pc-V.bcmap",
+      "sha256": "41543142b9767f3b76133899fc8453282b01ad3c653acaeea42d78c5a7d08c63",
+      "size": 144
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/CNS-EUC-H.bcmap",
+      "sha256": "e8f89cd61e6486b948205da46499d659ed0aed949b7095fd3c8e95ffe2b0e7a9",
+      "size": 1780
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/CNS-EUC-V.bcmap",
+      "sha256": "cae422bec2ac6dbe86bf921cec942bacd2d0b733ffcca5f91b3ba14e917025a0",
+      "size": 1920
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/CNS1-H.bcmap",
+      "sha256": "e8487971ab20cd16f3de3e8ac56ec994b72b658ad113f2818239dfd5108f501a",
+      "size": 706
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/CNS1-V.bcmap",
+      "sha256": "42df8076aaa7574505e7304af83a3323ec032c4177d64b1309db8c043d594a8a",
+      "size": 143
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/CNS2-H.bcmap",
+      "sha256": "bc6024d274d440f0625c69e25f37036ef6cb6689432ceaa160d3432a2a716ca7",
+      "size": 504
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/CNS2-V.bcmap",
+      "sha256": "2e4f70a8afd23a121030fc2e5b5f3816e903b11e7ba8b8c09654b31c80399c38",
+      "size": 93
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/ETHK-B5-H.bcmap",
+      "sha256": "d2f10fa519336bc4efcc7b6deb9604b75429946b40d82e311cb3a97a1994c89a",
+      "size": 4426
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/ETHK-B5-V.bcmap",
+      "sha256": "1fea3fd0d9f0f679f80505800851ef2e4131d81127e18c006938ffa2f4c8b247",
+      "size": 158
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/ETen-B5-H.bcmap",
+      "sha256": "87ee6b3f5bfda5fe26fa35431264c7d73070d10dbbf398a75185d63ae322c18d",
+      "size": 1125
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/ETen-B5-V.bcmap",
+      "sha256": "47dc0d2c21e3bde317947aec1675ceabc1d5460a60bf9c24334b8c407a17172c",
+      "size": 158
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/ETenms-B5-H.bcmap",
+      "sha256": "d5f5a73da4173b7da9a3a20e16f26f9cd5d12deb1553409919e0cec6fd37fdee",
+      "size": 101
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/ETenms-B5-V.bcmap",
+      "sha256": "18252fca90f472f479af1bddd60d6ab51c8e1b55dcf6845951426504934543e0",
+      "size": 172
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/EUC-H.bcmap",
+      "sha256": "f9939cd57fccdc65c5d9f4c205fd497ebdbd283643308da5663801a8c1d9c595",
+      "size": 578
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/EUC-V.bcmap",
+      "sha256": "1283a50a706507c4436da83ede9ad7a4440be25378f2e96f6c81a430081426a3",
+      "size": 170
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Ext-H.bcmap",
+      "sha256": "4000ed4e61a1c668ef453bbd0603cfa383defa793abd46a57ed870d7f527350b",
+      "size": 2536
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Ext-RKSJ-H.bcmap",
+      "sha256": "e0d2f0df337660e73813238dd4a725f11f0621b90f3273857db253d0e7694caa",
+      "size": 2542
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Ext-RKSJ-V.bcmap",
+      "sha256": "f617a22b6d67febb187990952006c91a9f5a4db21155d268c656252d0c21985d",
+      "size": 218
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Ext-V.bcmap",
+      "sha256": "c2087fb845a9e3acea0c2922cd40e6af67e11957bec74dcd597f1285edd490ce",
+      "size": 215
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/GB-EUC-H.bcmap",
+      "sha256": "928bad06fd84a48f5ba7150d7716609119fb660f2aaa73eccad81ddab9b9d203",
+      "size": 549
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/GB-EUC-V.bcmap",
+      "sha256": "a9ad88ac2479da529b16dc48abc5952332e27bc355335f91df5729a587533324",
+      "size": 179
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/GB-H.bcmap",
+      "sha256": "1018c777a8910b5bb46d7d54a4aee9d51ca5cff8addb2b41c969d9101cb3fd1c",
+      "size": 528
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/GB-V.bcmap",
+      "sha256": "0b96789143c0bbf9f1641ae7165b3456dccd14dabffcbb0bd654d5bf6f94f863",
+      "size": 175
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/GBK-EUC-H.bcmap",
+      "sha256": "2103fed28650ede096a2281104a1a8a4304dae0db414342c636867522307123b",
+      "size": 14692
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/GBK-EUC-V.bcmap",
+      "sha256": "a7fd35dd14d9dbdb955f34e6c0630618b6620dfd09d4283b2f65a65ce77fcaea",
+      "size": 180
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/GBK2K-H.bcmap",
+      "sha256": "3d919ae72af16c5cc6846ec87a4326a9f125e493c59d3628429d35c2c95fe8c4",
+      "size": 19662
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/GBK2K-V.bcmap",
+      "sha256": "b927fdfd595c07ce9158bf2ec13f4641b2e83b01c70989dadfabd6ed7c6ac2dc",
+      "size": 219
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/GBKp-EUC-H.bcmap",
+      "sha256": "d15ebd8e81fb4fe8a244f1b1e877922e03500ac69eddf5001093e502430451d2",
+      "size": 14686
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/GBKp-EUC-V.bcmap",
+      "sha256": "fdc736d46e642625dccc8ad8c59f2c69fc7db7a13f2e799c6c6b779e707bb97a",
+      "size": 181
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/GBT-EUC-H.bcmap",
+      "sha256": "dc5f44e48a39f3367ae28665027d8ab1d8cedb5a9dcc5068a900acd6709f60f9",
+      "size": 7290
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/GBT-EUC-V.bcmap",
+      "sha256": "a1ad24e63653b8aa388c18fa5e498f007564e43dde699a9f91ccb4645c999be8",
+      "size": 180
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/GBT-H.bcmap",
+      "sha256": "8afda745a505763f3ff54c8126eeb48ef376ea9ed07d9f42ff9a22c5c547ec57",
+      "size": 7269
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/GBT-V.bcmap",
+      "sha256": "cdc2ec5c3c7c7033290c9a8894878202f08674eb9b1ae7d36218430326768771",
+      "size": 176
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/GBTpc-EUC-H.bcmap",
+      "sha256": "7b23e2f7bfdb6c918f567b7324bf858f398bd8cd5f268d74ece19a3c91bf4f32",
+      "size": 7298
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/GBTpc-EUC-V.bcmap",
+      "sha256": "d7a1b13ead9ab511cf2cd01de6ce8b02aa8e8767e84895337d7a3b67f039f93b",
+      "size": 182
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/GBpc-EUC-H.bcmap",
+      "sha256": "3c4a4eb82f05abe51f6650985c630e180438bfdd491318f5d20d2ec29236e1c3",
+      "size": 557
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/GBpc-EUC-V.bcmap",
+      "sha256": "215bdfa2842705624b4cf4cd29b8e3c720f1e192365e0305c11030a424c84d7c",
+      "size": 181
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/H.bcmap",
+      "sha256": "a0233e21047ec00b852125b243cbcf30abee511155b6d8159c24f944384bc9ee",
+      "size": 553
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/HKdla-B5-H.bcmap",
+      "sha256": "5242bce18fb13ab4cc59b146a03eba36e4ce42667eeff09e10981a9d2aa4996b",
+      "size": 2654
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/HKdla-B5-V.bcmap",
+      "sha256": "2e0537f786c0791d41a925f72bad2d4e7268aa6cbf15a1400a722672cec38e2c",
+      "size": 148
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/HKdlb-B5-H.bcmap",
+      "sha256": "fdc8159984bf5dbe475c0d5dfcb621ecee4dea07c38c668bd77f4c679e23b9b3",
+      "size": 2414
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/HKdlb-B5-V.bcmap",
+      "sha256": "b249eb9dcb915ab45057c5d4d7aa55ef88d0efbb092af6bae0b2d4705d139abf",
+      "size": 148
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/HKgccs-B5-H.bcmap",
+      "sha256": "ab64c7fc5e9b2e97750cc4f269b0da14fd8649e49151b7598c8df86599bac591",
+      "size": 2292
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/HKgccs-B5-V.bcmap",
+      "sha256": "02ebdf7cdffb5395fb21091cd58a013a18ae5388922822f9dc6292ef16b98956",
+      "size": 149
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/HKm314-B5-H.bcmap",
+      "sha256": "bfd8bbde6b36a9da4c1c902c74121a30d9807a7079a00eeea218be6adc223cef",
+      "size": 1772
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/HKm314-B5-V.bcmap",
+      "sha256": "2a64a815cfb6fdd480674a868762e3d161fda17543b20c9209978559f0667164",
+      "size": 149
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/HKm471-B5-H.bcmap",
+      "sha256": "49d7c037758826b5b6c0fa329c35bbf25d3943197754e72ecd30c6fb04d745e6",
+      "size": 2171
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/HKm471-B5-V.bcmap",
+      "sha256": "be24c109e78aa4fe3c1f27d30aab3ed0741e783fa1b6b6c2719741072b54b132",
+      "size": 149
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/HKscs-B5-H.bcmap",
+      "sha256": "08599378f41d96b40537adef6e6edcc4a787bc63f5accf47c026df4905a13914",
+      "size": 4437
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/HKscs-B5-V.bcmap",
+      "sha256": "d073542b7dad1c4cbf01c1af5f0cd13218d1281a491956e310c55702fc8705c4",
+      "size": 159
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Hankaku.bcmap",
+      "sha256": "b454701f7aecd7856769016dfd04ca64280a060f2c67a2466d50b4395d24974e",
+      "size": 132
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Hiragana.bcmap",
+      "sha256": "2ed669394756dd9458651cd9995ab29ab691ecb7686659003306cdf22767a414",
+      "size": 124
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/KSC-EUC-H.bcmap",
+      "sha256": "6784e16dbc5861c036c23d3e55f0d4ba0975a3e464da0ee8e49bcfff0be070c4",
+      "size": 1848
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/KSC-EUC-V.bcmap",
+      "sha256": "fdb36bad85e9924823d49db374067988e024cf80fc894711f2c9178951cbbe95",
+      "size": 164
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/KSC-H.bcmap",
+      "sha256": "c1f6d61f1d3304fd539a65ae72624fa567ecc3853bf52e283958a7a2515b3eee",
+      "size": 1831
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/KSC-Johab-H.bcmap",
+      "sha256": "939993d213f68db763bf156217c217ae23af082b91a0eacecf3d11eb4ff8ef8c",
+      "size": 16791
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/KSC-Johab-V.bcmap",
+      "sha256": "5d61967aac0e666def721e8b8d0fed8f95a879a14f2e76ce516c3d11c621e519",
+      "size": 166
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/KSC-V.bcmap",
+      "sha256": "d7da5afd9f1fe74816d79c9325f0139a4efb6438664ebfdf9a7aa92f3034360f",
+      "size": 160
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/KSCms-UHC-H.bcmap",
+      "sha256": "5b70d8f6a4fa9e2283dc649f0ff95d906d56efbee50a20e8d2faec3a8fed078e",
+      "size": 2787
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/KSCms-UHC-HW-H.bcmap",
+      "sha256": "a5e6ba22aceb02fdedee11bfb9ed138463d89e85b87810b9f075b469d936f8ec",
+      "size": 2789
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/KSCms-UHC-HW-V.bcmap",
+      "sha256": "890332a6a26880d463a12f2a6ff048bf9cf7e45077cfb1ca8815b89baa7bf411",
+      "size": 169
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/KSCms-UHC-V.bcmap",
+      "sha256": "1631b531c9a40c8cbe24c2317dba107362e49fa6e18af620414d627c111d570c",
+      "size": 166
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/KSCpc-EUC-H.bcmap",
+      "sha256": "709480682c55cedbb0124b9960d78e28febeee0df2e34607d61aac6601647ec7",
+      "size": 2024
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/KSCpc-EUC-V.bcmap",
+      "sha256": "031707887d6fc2378a36cdb6775334fd7a236c3f95048d8436abf43fe26fc49d",
+      "size": 166
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Katakana.bcmap",
+      "sha256": "3b6ca6642fbf8822da00d5e58a8aa275216d5c32dbf2bd73e934197fc9fc5c53",
+      "size": 100
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/LICENSE",
+      "sha256": "aa92ab5a472974865a96fd4a4e9c13bb41bf6fe1b309cb6b8da48bc9e19839a2",
+      "size": 2080
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/NWP-H.bcmap",
+      "sha256": "286c6c9e335da330928a01edc3c97a3a623f1f7f3c42762b0a7dc2f651b1a78f",
+      "size": 2765
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/NWP-V.bcmap",
+      "sha256": "3a75fb7b59adfb172710758c425d8ac6c93fd5360a64dd4afd5dd04e60ab4b4d",
+      "size": 252
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/RKSJ-H.bcmap",
+      "sha256": "a70de61a22a898f693f02cc011c3e3cff2e10aaa7cddb4661e456a21ae859f78",
+      "size": 534
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/RKSJ-V.bcmap",
+      "sha256": "68c1a64506471a524ea5cfc3b3a9f8f70031989a6bd95427b1351f33ccf50b06",
+      "size": 170
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/Roman.bcmap",
+      "sha256": "1c6b3ef9d9e5cb1aa329142ce9414b90f9b6d7f9182a2a9e927378dab8f0d43f",
+      "size": 96
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniCNS-UCS2-H.bcmap",
+      "sha256": "779428116752f34e2490a1941d24e4634c71e3c22d053b811d2090ae2fb3c704",
+      "size": 48280
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniCNS-UCS2-V.bcmap",
+      "sha256": "1e5cc184b850ea44abc2df8ae5674279df668e8edf5e2a1a2ea2bd77adbd280f",
+      "size": 156
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniCNS-UTF16-H.bcmap",
+      "sha256": "32ff139b3c7b91d6ad25f994701f3ce7b242906022c418fd73e6493fc228bfe5",
+      "size": 50419
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniCNS-UTF16-V.bcmap",
+      "sha256": "278eb1e68d1a236c60ef59472cf0176ee0d45f364285e76ca12419a08d46fb9a",
+      "size": 156
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniCNS-UTF32-H.bcmap",
+      "sha256": "bf26eb67fe19ee5ba915799e80ca72408400aa8342fdf6a244a4f44de8f97336",
+      "size": 52679
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniCNS-UTF32-V.bcmap",
+      "sha256": "f7da3caf83ceb1cb37936fa10700d9ba6e9c3f72c5bc9724e3ac79bff0c0179e",
+      "size": 160
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniCNS-UTF8-H.bcmap",
+      "sha256": "2f2a742bcd1a84a148a4a518b9eed51a8f9c6ca5ed3bc5e2e41fff97de5dc2d8",
+      "size": 53629
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniCNS-UTF8-V.bcmap",
+      "sha256": "b7c3f10780a8c62dd1c8ff6c30dc1e4e23b6cdc87c3a96fcd514cc98ffd3af9d",
+      "size": 157
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniGB-UCS2-H.bcmap",
+      "sha256": "9201569b402e81ad8860650bd86350c4fa28e5dd5971f05fcacaf40f51de18ed",
+      "size": 43366
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniGB-UCS2-V.bcmap",
+      "sha256": "f10282335e4d64203bc2a653a3a47d745ec76c8ae04549f4d50180c1899be216",
+      "size": 193
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniGB-UTF16-H.bcmap",
+      "sha256": "386fd39581245c034da016a92d23f3df1117d169f996100050b264fc09a84e35",
+      "size": 44086
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniGB-UTF16-V.bcmap",
+      "sha256": "0473cfbba612b92dd9918f0ff8aee9112897c48e0ffdc0eb82da3144ed8ea84a",
+      "size": 178
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniGB-UTF32-H.bcmap",
+      "sha256": "f48a145dc4e3ed1dca1dde7111716a72306a2a4191ab05c6bae3a5c3a961cd2f",
+      "size": 45738
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniGB-UTF32-V.bcmap",
+      "sha256": "106acc49b7118bdef944e32107b4f348238f3929a0a15d3b7aab7b9101535993",
+      "size": 182
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniGB-UTF8-H.bcmap",
+      "sha256": "f217b439c80ee5fa1bc2cf6d1defcc319f8d84483d166a00ee199e05a68588df",
+      "size": 46837
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniGB-UTF8-V.bcmap",
+      "sha256": "a64df947632878eacc532fa193c735c92a383b7d66e6f8374ac193af7c64fc63",
+      "size": 181
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniJIS-UCS2-H.bcmap",
+      "sha256": "ad2352f40870880fbf7f8ee5abadff743fbd025fbf9830b8ada472d1c5e4da0b",
+      "size": 25439
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniJIS-UCS2-HW-H.bcmap",
+      "sha256": "16e87edca954177c0881c874859d6783220925d821b5cdfb8755b61ebd93f9ce",
+      "size": 119
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniJIS-UCS2-HW-V.bcmap",
+      "sha256": "1973457e2c0192819947e56068625b34fb9a72ecc8a476ce6d7eaae5f73e2e5c",
+      "size": 680
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniJIS-UCS2-V.bcmap",
+      "sha256": "42a133d8e2ce9dd6d2288018e01592d2bf2435b326d39b94ea0b6e6a44ac33d3",
+      "size": 664
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniJIS-UTF16-H.bcmap",
+      "sha256": "f6a89c5688978548c83fcee990e205bc63c74274d5c69b49032a3bd4c49a05ee",
+      "size": 39443
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniJIS-UTF16-V.bcmap",
+      "sha256": "c67126fc7c73850855186bb0d6482ac0a365057e0b58778c4ab9f234683fef53",
+      "size": 643
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniJIS-UTF32-H.bcmap",
+      "sha256": "96195950ce0fe24443d8eb426fa6b88534ec421d7bef9046f0b2362809cfba73",
+      "size": 40539
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniJIS-UTF32-V.bcmap",
+      "sha256": "ed4dafda402bdd19c4d5d8bf2ab41473c0f86f384552b4c7b963d6627daedeb1",
+      "size": 677
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniJIS-UTF8-H.bcmap",
+      "sha256": "798fb0bf06ab0788d1f6a91c2db7de581612eef03c628f10e8f7ecd8f70ab448",
+      "size": 41695
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniJIS-UTF8-V.bcmap",
+      "sha256": "1021611424f913b2df0bfdbe94bd327c04e224ec89d8e821c6501ea3d21f4265",
+      "size": 678
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniJIS2004-UTF16-H.bcmap",
+      "sha256": "710a32d7cb43fd6bd9dbf30da5971f8c941590f74441e208d852c2be0e74cc97",
+      "size": 39534
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniJIS2004-UTF16-V.bcmap",
+      "sha256": "3b149aff5c5707b57fb3215d1775852c8b1f413ec0f679ea628f25cf87fe098d",
+      "size": 647
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniJIS2004-UTF32-H.bcmap",
+      "sha256": "8d2658e18741af7937d586a57c89729a6fec0d86121197c1f8518aa58b29cdfb",
+      "size": 40630
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniJIS2004-UTF32-V.bcmap",
+      "sha256": "6dd475782f2897648a683c48b2fa015a15b8f06856760bddc8a17a63f418bacb",
+      "size": 681
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniJIS2004-UTF8-H.bcmap",
+      "sha256": "691c614ce432b3e62486efb54e5c84c6da5afe9b51b21253bde4758feb484183",
+      "size": 41779
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniJIS2004-UTF8-V.bcmap",
+      "sha256": "40a8c7ea2d46711c5f78fc9a878a7db68b1543ba5cd60ecf14f519a2deb829b7",
+      "size": 682
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniJISPro-UCS2-HW-V.bcmap",
+      "sha256": "6826f94d789d7bf1960668c1c5819c34c9585c1b23152fbc19ee81c7df08524b",
+      "size": 705
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniJISPro-UCS2-V.bcmap",
+      "sha256": "493de9fd1a08f7946065d8ab58f0c3c9fe489f5a0f109f2d05a3169b4bd5789f",
+      "size": 689
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniJISPro-UTF8-V.bcmap",
+      "sha256": "6181d382cf736c5e09492e8be9f26f31fa25b7462253f23ab16646af432cad81",
+      "size": 726
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniJISX0213-UTF32-H.bcmap",
+      "sha256": "692044e1fb33445668632bc9fe7386805c624864be1ddeb29d65bb0c99fc630c",
+      "size": 40517
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniJISX0213-UTF32-V.bcmap",
+      "sha256": "dd54e16ca7bffb3a886242549b2bf7d78a277087f7c60d2636f118c21a5b0646",
+      "size": 684
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniJISX02132004-UTF32-H.bcmap",
+      "sha256": "f80ea5a989be30ccda5a8804baef6d3b4b044d2b339bf8b31c671b2466171cf6",
+      "size": 40608
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniJISX02132004-UTF32-V.bcmap",
+      "sha256": "94c22bd99e771c5fbe0dd8dc39850570d4db0075074aca13e272813edd7cc57f",
+      "size": 688
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniKS-UCS2-H.bcmap",
+      "sha256": "a1081396ab4adb6f4a5b6c15f896963c244c1c9bcb65ce5616d06096a1b9811c",
+      "size": 25783
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniKS-UCS2-V.bcmap",
+      "sha256": "6cab547431958fbdc1d401d06ebd4dd61a73f5509a10f974df32bcbca11a2e43",
+      "size": 178
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniKS-UTF16-H.bcmap",
+      "sha256": "42d35b396286499dfae1737a07adb3a64500df37b426580bfb1d3ea872938519",
+      "size": 26327
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniKS-UTF16-V.bcmap",
+      "sha256": "5bdb7390c80dcc136cb47d41dc7460082560969c17322ee739fe3020fb642410",
+      "size": 164
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniKS-UTF32-H.bcmap",
+      "sha256": "3a01ec51ed1b828101351e337ffb8250abe11880032e5210f881170fed2588de",
+      "size": 26451
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniKS-UTF32-V.bcmap",
+      "sha256": "dfda895eceaed081af030dbbb962b49629eea817fc3c02bae15db93d0c68acd7",
+      "size": 168
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniKS-UTF8-H.bcmap",
+      "sha256": "3fac9c65145f72d7d42157a3b9c5ed6904632184e6a0888f2b828699afd2002f",
+      "size": 27790
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/UniKS-UTF8-V.bcmap",
+      "sha256": "9ecc6cf30dd354b9778ddba163b6cc7302b087ce9f39d1ba73472d2b75ed13ca",
+      "size": 169
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/V.bcmap",
+      "sha256": "b9ad1c0c09ff14bca52f9a28a9767eb857ad0e8946e64ba14c7387a7eb69866a",
+      "size": 166
+    },
+    {
+      "path": "prototype/vendor/pdfjs/cmaps/WP-Symbol.bcmap",
+      "sha256": "543923bead225732aba30976690ee89095a19628277b5863efecc2c728d5d7bf",
+      "size": 179
+    },
+    {
+      "path": "prototype/vendor/pdfjs/iccs/CGATS001Compat-v2-micro.icc",
+      "sha256": "73e1ba37d2bad5bab2a964f40a9eed96209666efc067c3322626214bbef234a0",
+      "size": 8464
+    },
+    {
+      "path": "prototype/vendor/pdfjs/iccs/LICENSE",
+      "sha256": "286e4fd7b447330b2c88e23890e3cd0a9d38cb398d4a59cb247f578ccbda3213",
+      "size": 6553
+    },
+    {
+      "path": "prototype/vendor/pdfjs/pdf.min.mjs",
+      "sha256": "522ad2c83bc8a0010e7f0cc60d0892b77c8d2bf2c9702dc12288311d94270f42",
+      "size": 537769
+    },
+    {
+      "path": "prototype/vendor/pdfjs/pdf.worker.min.mjs",
+      "sha256": "b4c8353ded0d88d2e2009574a29eb4e0c3ff7e942ecdf51ef5f71566a9667f31",
+      "size": 1327591
+    },
+    {
+      "path": "prototype/vendor/pdfjs/standard_fonts/FoxitDingbats.pfb",
+      "sha256": "845c752392b6c914fb989c75a08b7792b88f542d2499042ef2889f8c814a16ed",
+      "size": 29513
+    },
+    {
+      "path": "prototype/vendor/pdfjs/standard_fonts/FoxitFixed.pfb",
+      "sha256": "b6c8fe53f134b8b6d4578cd2d544df4cee9624c4efa8d51a560fb40ea296101b",
+      "size": 17597
+    },
+    {
+      "path": "prototype/vendor/pdfjs/standard_fonts/FoxitFixedBold.pfb",
+      "sha256": "f1b7159702973f54fc86254ea38bcf3712b2a736eb3a0995751e9f4bb45ad603",
+      "size": 18055
+    },
+    {
+      "path": "prototype/vendor/pdfjs/standard_fonts/FoxitFixedBoldItalic.pfb",
+      "sha256": "8a000945843bd31add06aee63bf9fd41b7578b4f3242a4b7cd46349ad9d24d4d",
+      "size": 19151
+    },
+    {
+      "path": "prototype/vendor/pdfjs/standard_fonts/FoxitFixedItalic.pfb",
+      "sha256": "5007faf8320fa1fcc08b8894b356ad976f60b992ba29ee5272578bbdebaf3876",
+      "size": 18746
+    },
+    {
+      "path": "prototype/vendor/pdfjs/standard_fonts/FoxitSerif.pfb",
+      "sha256": "4f57d2b9d884af8f907bf22df6019b52d86cbf6214fdbd02b1ae05472a543f35",
+      "size": 19469
+    },
+    {
+      "path": "prototype/vendor/pdfjs/standard_fonts/FoxitSerifBold.pfb",
+      "sha256": "0bdf4b04e964139818d51eda03d566ba999fc3ba2421b1c6c51f9dc969022e80",
+      "size": 19395
+    },
+    {
+      "path": "prototype/vendor/pdfjs/standard_fonts/FoxitSerifBoldItalic.pfb",
+      "sha256": "a406cac82583bf98175cb62c87ed5e95c45fbb34eece63a10b0a13e793cb2e10",
+      "size": 20733
+    },
+    {
+      "path": "prototype/vendor/pdfjs/standard_fonts/FoxitSerifItalic.pfb",
+      "sha256": "610ae0687198045c4db5d1a6650fd5e92536631706382eb8b72e38df578d0ae9",
+      "size": 21227
+    },
+    {
+      "path": "prototype/vendor/pdfjs/standard_fonts/FoxitSymbol.pfb",
+      "sha256": "47967d055530e7357088a08403115425643ec2cdfd6201ba8af0fbd7116c1539",
+      "size": 16729
+    },
+    {
+      "path": "prototype/vendor/pdfjs/standard_fonts/LICENSE_FOXIT",
+      "sha256": "b578cdd2345840ada550bd12519533812320d5f1d21cf4c1c7e1b1b0a31c98b7",
+      "size": 1553
+    },
+    {
+      "path": "prototype/vendor/pdfjs/standard_fonts/LICENSE_LIBERATION",
+      "sha256": "d2c4d5b3e115a519cb58eb691aa64538397e2611f9ebe801392cf9667997e7dc",
+      "size": 22154
+    },
+    {
+      "path": "prototype/vendor/pdfjs/standard_fonts/LiberationSans-Bold.ttf",
+      "sha256": "361c61b82d575c5c35fd9157fda8b0194bcfcd0d88ea8521a4fb5dd53d33dddc",
+      "size": 137052
+    },
+    {
+      "path": "prototype/vendor/pdfjs/standard_fonts/LiberationSans-BoldItalic.ttf",
+      "sha256": "a224075ac17495ad0a3af3bc0a419ac0704a8b3fd1095456201fb9b095fc281d",
+      "size": 135124
+    },
+    {
+      "path": "prototype/vendor/pdfjs/standard_fonts/LiberationSans-Italic.ttf",
+      "sha256": "832b4406dbef23628800d3aaad21048534ac84d7e3ad955be83b8172ed8ef512",
+      "size": 162036
+    },
+    {
+      "path": "prototype/vendor/pdfjs/standard_fonts/LiberationSans-Regular.ttf",
+      "sha256": "f8ace1f892b2bd9dc1792ba7f097fa7588f84fed48321480e04de5390828221f",
+      "size": 139512
+    },
+    {
+      "path": "prototype/vendor/pdfjs/wasm/LICENSE_JBIG2",
+      "sha256": "9e66b7f1b934a28b37f3bc4dac97915de1674271e79a0a88182a18ed9731b4d1",
+      "size": 12862
+    },
+    {
+      "path": "prototype/vendor/pdfjs/wasm/LICENSE_OPENJPEG",
+      "sha256": "a6af136f3e15038a666b61f376612a07d9a4e48cb7c01adbf3e33b3f14ab49b6",
+      "size": 2112
+    },
+    {
+      "path": "prototype/vendor/pdfjs/wasm/LICENSE_PDFJS_JBIG2",
+      "sha256": "aad3cce09842e00e9e11ad5e8fef8cc02fbc3a3768fe2f007443b9cee37aaee5",
+      "size": 555
+    },
+    {
+      "path": "prototype/vendor/pdfjs/wasm/LICENSE_PDFJS_OPENJPEG",
+      "sha256": "717fc62da03292dbb4dd0c8280bd4ce7bb8550dcf31d772bc93455fb50313425",
+      "size": 1285
+    },
+    {
+      "path": "prototype/vendor/pdfjs/wasm/LICENSE_PDFJS_QCMS",
+      "sha256": "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1",
+      "size": 1036
+    },
+    {
+      "path": "prototype/vendor/pdfjs/wasm/LICENSE_PDFJS_QUICKJS",
+      "sha256": "7fdaed3d938f3dfce7189db07e74773c23789143a55db81a95d09dcbfda267b0",
+      "size": 1075
+    },
+    {
+      "path": "prototype/vendor/pdfjs/wasm/LICENSE_QCMS",
+      "sha256": "36d847ae882f6574ebc72f56a4f354e4f104fde4a584373496482e97d52d31bc",
+      "size": 1121
+    },
+    {
+      "path": "prototype/vendor/pdfjs/wasm/LICENSE_QUICKJS",
+      "sha256": "598fd7fc928e4350abce36e337ba5a1346923c5c692f5be92c3d8e29ddd7c18d",
+      "size": 1130
+    },
+    {
+      "path": "prototype/vendor/pdfjs/wasm/jbig2.wasm",
+      "sha256": "466f45c2a61a698152fb5400c27e56ff2ceb73dcb71fde3fc366a502308eaab0",
+      "size": 103671
+    },
+    {
+      "path": "prototype/vendor/pdfjs/wasm/jbig2_nowasm_fallback.js",
+      "sha256": "70150223396487e1ccfef7eac61fc780074ad7fcc9e843b702a8a3bc23107494",
+      "size": 132439
+    },
+    {
+      "path": "prototype/vendor/pdfjs/wasm/openjpeg.wasm",
+      "sha256": "7ea4b2b04613370ad4e9c1162da750cc88b4b176eac0d0c164b3caff23fc0a46",
+      "size": 220817
+    },
+    {
+      "path": "prototype/vendor/pdfjs/wasm/openjpeg_nowasm_fallback.js",
+      "sha256": "2855f1590e7fd7abbbf204cd13a5c09d30c92fe2c9313fb72b64aa763fe8b4f3",
+      "size": 338458
+    },
+    {
+      "path": "prototype/vendor/pdfjs/wasm/qcms_bg.wasm",
+      "sha256": "663d86126d5f5fcb1c61490f94353e2a8375660b8c5498ab3ebab5a34b08800e",
+      "size": 96589
+    },
+    {
+      "path": "prototype/vendor/pdfjs/wasm/quickjs-eval.js",
+      "sha256": "fe7930418e869791ce892567dbd0bc4698152b7e550b5cefa553992c56ddc325",
+      "size": 6232
+    },
+    {
+      "path": "prototype/vendor/pdfjs/wasm/quickjs-eval.wasm",
+      "sha256": "7bcacc9f22cacf7e9b23866d2a6d1639693d40c7f144e41b7c69ed37ba9cbe8f",
+      "size": 469105
+    },
+    {
+      "path": "tests/fixtures/binary.txt",
+      "sha256": "949fabd3ca6ec0c475dfba1d815764e879a8f2c87d60dd7510d646a3027647df",
+      "size": 6
+    },
+    {
+      "path": "tests/fixtures/copy-restricted.pdf",
+      "sha256": "5dbf914add07c18c7e13a8678668eac96f436725cbbdceeee0e3614f383dc2fa",
+      "size": 1215
+    },
+    {
+      "path": "tests/fixtures/flow-alpha.webp",
+      "sha256": "9feaf467012736af492d8952b4dbda6643e1f2a8b4e90003c7c7bd04ee873b84",
+      "size": 78
+    },
+    {
+      "path": "tests/fixtures/huge.epub",
+      "sha256": "0291e87e2d0b5a88be8610774a1f87a733f0df05fd3c58aeccf7b80e413c7026",
+      "size": 5590
+    },
+    {
+      "path": "tests/fixtures/no-text.pdf",
+      "sha256": "b37a58fb510237b6b60b1e610deecd3eb013ff71836b831faf66958f83affbe3",
+      "size": 431
+    },
+    {
+      "path": "tests/fixtures/password.pdf",
+      "sha256": "7072263beb32a0763a6e9c4ce43e5d31049703dd4f39cbbeb6549b542fb38d33",
+      "size": 1215
+    },
+    {
+      "path": "tests/fixtures/protected.epub",
+      "sha256": "52e2d49b9b46fd70c7b562ea9d348431a2790d8adc739744ac8494ceed928733",
+      "size": 1705
+    },
+    {
+      "path": "tests/fixtures/remote-href.epub",
+      "sha256": "c796fd2c6d9343bf9abdd5beb86e59d2c6d962cd6c3a6c65a3bf454e94579e2e",
+      "size": 1524
+    },
+    {
+      "path": "tests/fixtures/synthetic-epub-cover.epub",
+      "sha256": "267c9178c894a3eabdea076c2f9b96003da51a75a8c8d5ab0d87020681e0dcaf",
+      "size": 1767
+    },
+    {
+      "path": "tests/fixtures/synthetic-illustrated-covers.pdf",
+      "sha256": "8eeb56522eac9cf00544f816b8e8b0a9fc7ebecd5768fd935e86ad5d57db39f5",
+      "size": 3565
+    },
+    {
+      "path": "tests/fixtures/synthetic-scanned-cover.pdf",
+      "sha256": "7aae1a272b14cc7a9a5a308a1093493c884eae1aa51d0bd9190f916b96e04844",
+      "size": 46432
+    },
+    {
+      "path": "tests/fixtures/synthetic-two-pages.pdf",
+      "sha256": "28b1dd167b3175cbfb4a765276d0bd926bde33b5f318fdf97bdfde646ab687f4",
+      "size": 995
+    },
+    {
+      "path": "tests/fixtures/synthetic.epub",
+      "sha256": "9deb64727d123f17d91dcecc3dd2f08e8e18315c8db4a52fa1554c51c5ba3ff5",
+      "size": 1514
+    },
+    {
+      "path": "tests/fixtures/synthetic.pdf",
+      "sha256": "d25cbe1a78426ddbde7bdb004eadcce4c7d4c3b267db2d004fa14cc72fc9dab0",
+      "size": 799
+    },
+    {
+      "path": "tests/fixtures/synthetic.txt",
+      "sha256": "fc81ab9b2c6a02c219a29aa3dd0a2cc9816b6880e0d11bf5e9a438956944ad97",
+      "size": 54
+    },
+    {
+      "path": "tests/fixtures/unsafe-path.epub",
+      "sha256": "18d7e8f3644934b440bce8bf1462be4b72483bf2e5a1e0e4c94f61f340a12051",
+      "size": 1627
+    },
+    {
+      "path": "tests/fixtures/utf16.txt",
+      "sha256": "e6df0c4346a12044118b52e47c2bdcc02720b91e8bf637bd6f48858356d14683",
+      "size": 94
+    }
+  ]
+}

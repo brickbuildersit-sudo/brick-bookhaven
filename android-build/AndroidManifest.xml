@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.brick.bookhaven">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <queries><intent><action android:name="android.intent.action.TTS_SERVICE" /></intent></queries>
+    <application android:label="BookHaven" android:allowBackup="false" android:fullBackupContent="false" android:icon="@drawable/ic_launcher" android:theme="@style/BookhavenTheme" android:usesCleartextTraffic="false" android:supportsRtl="true">
+        <service android:name="org.brick.bookhaven.r13.ReaderService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
+        <activity android:name="org.brick.bookhaven.r13.MainActivity" android:launchMode="singleTop" android:exported="true" android:screenOrientation="portrait" android:configChanges="keyboardHidden|orientation|screenSize|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

@@ -1,0 +1,23 @@
+const { chromium }=require('playwright'),fs=require('node:fs'),path=require('node:path');
+const assert=require('node:assert/strict');
+(async()=>{
+ const browser=await chromium.launch({executablePath:await require('@sparticuz/chromium').default.executablePath(),headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
+ const p=await browser.newPage({viewport:{width:412,height:915},deviceScaleFactor:1,hasTouch:true,isMobile:true}),errors=[],external=[],events=[];
+ p.on('pageerror',e=>errors.push(String(e)));p.on('request',r=>{if(!r.url().startsWith('http://127.0.0.1:8792/')&&!r.url().startsWith('blob:'))external.push(r.url())});
+ await p.goto('http://127.0.0.1:8792/prototype/');await p.waitForFunction(()=>window.bookhavenQA?.ready);await p.waitForTimeout(250);
+ const client=await p.context().newCDPSession(p); const dest='captures/r6-record';fs.mkdirSync(dest,{recursive:true});let frames=[],stopped=false;
+ client.on('Page.screencastFrame',async f=>{await client.send('Page.screencastFrameAck',{sessionId:f.sessionId}).catch(()=>{});if(stopped)return;const name='frame-'+String(frames.length).padStart(5,'0')+'.jpg';fs.writeFileSync(path.join(dest,name),Buffer.from(f.data,'base64'));frames.push({name,time:f.metadata.timestamp});});
+ await client.send('Page.startScreencast',{format:'jpeg',quality:88,maxWidth:412,maxHeight:915,everyNthFrame:1});
+ const sample=async label=>{let s=await p.evaluate(()=>window.bookhavenQA.snapshot());events.push({label,cat:s.cat,mode:s.mode,massiel:s.massielMotion?.clip,mushu:s.mushuMotion?.clip,collisions:s.collisions});assert.equal(s.collisions.length,0);return s};
+ await sample('idle');await p.waitForTimeout(500);
+ let rect=await p.locator('#scene').boundingBox();await p.locator('#scene').tap({position:{x:rect.width*95/480,y:rect.height*245/570}});
+ await p.waitForFunction(()=>window.bookhavenQA.snapshot().cat.state==='walk',{},{timeout:18000});await p.waitForTimeout(300);await sample('walk');
+ await p.waitForFunction(()=>{const q=window.bookhavenQA.snapshot();return q.cat.onChair&&q.cat.state==='chair'&&!q.cat.route},{},{timeout:35000});await sample('chair');await p.waitForTimeout(800);
+ await p.locator('#pet').tap();await p.waitForFunction(()=>window.bookhavenQA.snapshot().massielMotion?.clip==='pair/pet',{},{timeout:35000});await p.waitForTimeout(1000);await sample('pair');await p.waitForFunction(()=>window.bookhavenQA.snapshot().mode==='read',{},{timeout:12000});await p.waitForTimeout(300);
+ await p.locator('#openbook').tap();await p.getByText('Siguiente ›').tap();await p.locator('#close').tap();await p.waitForFunction(()=>window.bookhavenQA.snapshot().massielMotion?.clip==='massiel/page',{},{timeout:10000});await p.waitForTimeout(2400);await sample('page');await p.waitForFunction(()=>window.bookhavenQA.snapshot().mode==='read',{},{timeout:15000});
+ await p.waitForTimeout(400);stopped=true;await client.send('Page.stopScreencast');
+ assert.equal(errors.length,0);assert.equal(external.length,0);assert(frames.length>100);
+ fs.writeFileSync(path.join(dest,'timestamps.json'),JSON.stringify(frames));fs.writeFileSync('captures/r6-record-qa.json',JSON.stringify({frames:frames.length,elapsed:frames.at(-1).time-frames[0].time,events,errors,external},null,2));
+ console.log(JSON.stringify({frames:frames.length,elapsed:frames.at(-1).time-frames[0].time,events:events.map(e=>[e.label,e.massiel,e.mushu]),errors,external}));
+ await browser.close();
+})().catch(e=>{console.error(e);process.exit(1)});

@@ -1,0 +1,216 @@
+package org.brick.bookhaven.r13;
+import javax.net.ssl.HttpsURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.function.BooleanSupplier;
+
+/** Original protected Bookhaven library only. No WebView session/cookie integration. */
+public final class OriginalDriveClient {
+    public static final String ORIGIN="https://brick-bookhaven.brick-ai-os.workers.dev";
+    static final String ROOT="/__bookhaven";
+    public static final int MAX_CATALOG=512*1024, MAX_PDF=64*1024*1024, MAX_PREVIEW=MAX_PDF, MAX_RANGE=4*1024*1024;
+    static final String COOKIE="__Host-bookhaven";
+    interface RangeTransport { Response request(String path,String cookie,String range)throws IOException; }
+    interface Transport { Response request(String method,String path,String cookie,byte[] body)throws IOException; }
+    static final class Response implements Closeable {
+        final int status;final Map<String,List<String>> headers;final InputStream in;final Runnable cleanup;
+        Response(int status,Map<String,List<String>> headers,InputStream in,Runnable cleanup){this.status=status;this.headers=headers;this.in=in;this.cleanup=cleanup;}
+        List<String> values(String name){for(Map.Entry<String,List<String>> e:headers.entrySet())if(e.getKey()!=null&&e.getKey().equalsIgnoreCase(name))return e.getValue();return Collections.emptyList();}
+        String header(String name){List<String> v=values(name);return v.isEmpty()?null:v.get(0);}
+        public void close()throws IOException{try{if(in!=null)in.close();}finally{if(cleanup!=null)cleanup.run();}}
+    }
+    private final Transport transport;
+    private final RangeTransport rangeTransport;
+    private String cookie;
+    public OriginalDriveClient(){this(OriginalDriveClient::https,(path,cookie,range)->https("GET",path,cookie,null,range));}
+    OriginalDriveClient(Transport transport){this(transport,null);}
+    OriginalDriveClient(Transport transport,RangeTransport rangeTransport){this.transport=transport;this.rangeTransport=rangeTransport;}
+    static boolean validId(String id){return id!=null&&id.matches("[a-z0-9][a-z0-9-]{0,47}");}
+    static boolean allowed(String method,String path){
+        return ("POST".equals(method)&&(path.equals(ROOT+"/login")||path.equals(ROOT+"/logout"))) ||
+            ("GET".equals(method)&&path.equals(ROOT+"/catalog")) ||
+            (("GET".equals(method)||"HEAD".equals(method))&&path.startsWith(ROOT+"/pdf/")&&validId(path.substring((ROOT+"/pdf/").length())));
+    }
+    private static Response https(String method,String path,String cookie,byte[] body)throws IOException{
+        return https(method,path,cookie,body,null);
+    }
+    private static Response https(String method,String path,String cookie,byte[] body,String range)throws IOException{
+        if(!allowed(method,path))throw new IOException("REQUEST_NOT_ALLOWED");
+        HttpsURLConnection c=(HttpsURLConnection)new URL(ORIGIN+path).openConnection();
+        try{
+            c.setInstanceFollowRedirects(false);c.setUseCaches(false);c.setConnectTimeout(12000);c.setReadTimeout(20000);
+            c.setRequestMethod(method);c.setRequestProperty("Accept-Encoding","identity");
+            c.setRequestProperty("Origin",ORIGIN);
+            if(range!=null)c.setRequestProperty("Range",range);
+            c.setRequestProperty("Accept",path.contains("/pdf/")?"application/pdf":path.endsWith("/catalog")?"application/json":"text/html");
+            if(cookie!=null)c.setRequestProperty("Cookie",cookie);
+            if("POST".equals(method)){
+                c.setRequestProperty("Content-Type","application/x-www-form-urlencoded");
+                c.setDoOutput(true);c.setFixedLengthStreamingMode(body==null?0:body.length);
+                try(OutputStream out=c.getOutputStream()){if(body!=null)out.write(body);}
+            }
+            int status=c.getResponseCode();
+            InputStream stream=status>=400?c.getErrorStream():status==303||"HEAD".equals(method)?null:c.getInputStream();
+            return new Response(status,c.getHeaderFields(),stream,c::disconnect);
+        }catch(IOException|RuntimeException e){c.disconnect();throw e;}
+    }
+    static String validCookie(List<String> values)throws IOException{
+        String result=null;
+        for(String raw:values){
+            if(raw==null||!raw.startsWith(COOKIE+"="))continue;
+            String[] parts=raw.split(";");
+            String token=parts[0].substring(COOKIE.length()+1);
+            if(!token.matches("[A-Za-z0-9._~-]{1,8192}")||result!=null)throw new IOException("AUTH_COOKIE_INVALID");
+            Set<String> attrs=new HashSet<>();for(int i=1;i<parts.length;i++)attrs.add(parts[i].trim().toLowerCase(Locale.ROOT));
+            if(!attrs.contains("path=/")||!attrs.contains("secure")||!attrs.contains("httponly")||!attrs.contains("samesite=strict")
+                ||attrs.stream().anyMatch(a->a.startsWith("domain=")))throw new IOException("AUTH_COOKIE_INVALID");
+            result=COOKIE+"="+token;
+        }
+        if(result==null)throw new IOException("AUTH_COOKIE_MISSING");
+        return result;
+    }
+    public synchronized boolean hasSession(){return cookie!=null;}
+    public synchronized void clear(){cookie=null;}
+    public synchronized void login(char[] password)throws IOException{
+        cookie=null;byte[] body=null;
+        try{
+            if(password==null||password.length<12||password.length>256)throw new IOException("INVALID_PASSWORD_LENGTH");
+            body=("password="+URLEncoder.encode(new String(password),"UTF-8")).getBytes(StandardCharsets.UTF_8);
+            if(body.length>4096)throw new IOException("INVALID_PASSWORD_LENGTH");
+            try(Response r=transport.request("POST",ROOT+"/login",null,body)){
+                if(r.status!=303||!"/".equals(r.header("Location")))throw new IOException(r.status==200?"AUTH_NOT_RELEASED_OR_DENIED":"AUTH_DENIED");
+                cookie=validCookie(r.values("Set-Cookie"));
+            }
+        }finally{if(password!=null)Arrays.fill(password,'\0');if(body!=null)Arrays.fill(body,(byte)0);}
+    }
+    private void check(Response r,String type)throws IOException{
+        if(r.status==404||r.status==401||r.status==403){cookie=null;throw new IOException("SESSION_REQUIRED");}
+        if(r.status!=200||r.in==null)throw new IOException("UPSTREAM_UNAVAILABLE_"+r.status);
+        String content=r.header("Content-Type");
+        if(content==null||!content.split(";")[0].trim().equalsIgnoreCase(type))throw new IOException("UNEXPECTED_CONTENT");
+    }
+    private String requireSession()throws IOException{if(cookie==null)throw new IOException("SESSION_REQUIRED");return cookie;}
+    static long copyBounded(InputStream in,OutputStream out,int cap)throws IOException{
+        byte[] buf=new byte[8192];long total=0;
+        for(int n;(n=in.read(buf))!=-1;){if(n==0)continue;if(total+n>cap)throw new IOException("TOO_LARGE");out.write(buf,0,n);total+=n;}
+        return total;
+    }
+    public synchronized byte[] catalog()throws IOException{
+        try(Response r=transport.request("GET",ROOT+"/catalog",requireSession(),null)){
+            check(r,"application/json");
+            ByteArrayOutputStream out=new ByteArrayOutputStream();copyBounded(r.in,out,MAX_CATALOG);return out.toByteArray();
+        }
+    }
+    public synchronized void pdf(String id,File output)throws IOException{
+        if(!validId(id))throw new IOException("INVALID_BOOK_ID");
+        boolean complete=false;
+        try(Response r=transport.request("GET",ROOT+"/pdf/"+id,requireSession(),null)){
+            check(r,"application/pdf");
+            String len=r.header("Content-Length");if(len!=null)try{if(Long.parseLong(len)>MAX_PDF)throw new IOException("TOO_LARGE");}catch(NumberFormatException e){throw new IOException("INVALID_LENGTH");}
+            try(OutputStream out=new FileOutputStream(output)){
+                long written=copyBounded(r.in,out,MAX_PDF);
+                if(len!=null&&written!=Long.parseLong(len))throw new IOException("TRUNCATED_PDF");
+            }
+            try(InputStream in=new FileInputStream(output)){byte[] prefix=new byte[5];if(in.read(prefix)!=5||!Arrays.equals(prefix,"%PDF-".getBytes(StandardCharsets.US_ASCII)))throw new IOException("INVALID_PDF");}
+            complete=true;
+        }finally{if(!complete)output.delete();}
+    }
+    private static void checkCancel(BooleanSupplier cancelled)throws IOException{
+        if(cancelled!=null&&cancelled.getAsBoolean())throw new IOException("PREVIEW_CANCELLED");
+    }
+    private void previewMetadata(Response r)throws IOException{
+        if(r.status==404||r.status==401||r.status==403){cookie=null;throw new IOException("SESSION_REQUIRED");}
+        if(r.status!=200)throw new IOException("UPSTREAM_UNAVAILABLE_"+r.status);
+        String type=r.header("Content-Type");
+        if(type==null||!type.split(";")[0].trim().equalsIgnoreCase("application/pdf"))throw new IOException("UNEXPECTED_CONTENT");
+    }
+    private static long previewLength(Response r,boolean required,int limit)throws IOException{
+        String len=r.header("Content-Length");
+        if(len==null){if(required)throw new IOException("PREVIEW_LENGTH_UNKNOWN");return -1;}
+        try{
+            long bytes=Long.parseLong(len);
+            if(bytes<=0||bytes>limit)throw new IOException("PREVIEW_TOO_LARGE");
+            return bytes;
+        }catch(NumberFormatException e){throw new IOException("PREVIEW_LENGTH_UNKNOWN");}
+    }
+    public synchronized void previewPdf(String id,File output,BooleanSupplier cancelled)throws IOException{
+        previewPdf(id,output,cancelled,false);
+    }
+    public synchronized void previewPdf(String id,File output,BooleanSupplier cancelled,boolean explicit)throws IOException{
+        final int limit=MAX_PREVIEW;
+        if(!validId(id))throw new IOException("INVALID_BOOK_ID");
+        boolean complete=false;
+        try{
+            checkCancel(cancelled);
+            long expected;
+            try(Response head=transport.request("HEAD",ROOT+"/pdf/"+id,requireSession(),null)){
+                previewMetadata(head);expected=previewLength(head,false,limit);
+            }
+            checkCancel(cancelled);
+            try(Response r=transport.request("GET",ROOT+"/pdf/"+id,requireSession(),null)){
+                previewMetadata(r);
+                if(r.in==null)throw new IOException("UNEXPECTED_CONTENT");
+                long announced=previewLength(r,false,limit);
+                if(announced!=-1&&expected!=-1&&announced!=expected)throw new IOException("PREVIEW_LENGTH_CHANGED");
+                // Content-Length is optional. Never allocate based on remote length;
+                // stream into private bounded temp file and require actual EOF.
+                long declared=expected>=0?expected:announced;
+                long cap=declared>=0?declared:limit,total=0;
+                try(OutputStream out=new FileOutputStream(output)){
+                    byte[] buf=new byte[8192];
+                    while(total<cap){
+                        checkCancel(cancelled);
+                        int n=r.in.read(buf,0,(int)Math.min(buf.length,cap-total));
+                        if(n<0)break;if(n==0)continue;
+                        total+=n;out.write(buf,0,n);
+                    }
+                    checkCancel(cancelled);
+                    if(declared>=0&&total!=declared)throw new IOException("PREVIEW_LENGTH_CHANGED");
+                    if(total==cap&&r.in.read()!=-1)throw new IOException(declared>=0?"PREVIEW_LENGTH_CHANGED":"PREVIEW_TOO_LARGE");
+                }
+            }
+            checkCancel(cancelled);
+            try(DataInputStream in=new DataInputStream(new FileInputStream(output))){
+                byte[] prefix=new byte[5];in.readFully(prefix);
+                if(!Arrays.equals(prefix,"%PDF-".getBytes(StandardCharsets.US_ASCII)))throw new IOException("INVALID_PDF");
+            }
+            complete=true;
+        }finally{if(!complete)output.delete();}
+    }
+    static final class RangePart {
+        final long total;final byte[] bytes;
+        RangePart(long total,byte[] bytes){this.total=total;this.bytes=bytes;}
+    }
+    // Fetch only authorized PDF ranges from the fixed Worker. Never accept a
+    // full-body response as a range: some upstreams ignore Range.
+    public synchronized RangePart pdfRange(String id,long start,long end,long expectedTotal)throws IOException{
+        if(!validId(id)||start<0||end<=start||end-start>MAX_RANGE||end>Integer.MAX_VALUE||rangeTransport==null)
+            throw new IOException("INVALID_RANGE");
+        try(Response r=rangeTransport.request(ROOT+"/pdf/"+id,requireSession(),"bytes="+start+"-"+(end-1))){
+            if(r.status==401||r.status==403||r.status==404){cookie=null;throw new IOException("SESSION_REQUIRED");}
+            if(r.status!=206||r.in==null)throw new IOException("RANGE_UNAVAILABLE_"+r.status);
+            String mime=r.header("Content-Type"),header=r.header("Content-Range");
+            if(mime==null||!mime.split(";")[0].trim().equalsIgnoreCase("application/pdf")||header==null)
+                throw new IOException("UNEXPECTED_CONTENT");
+            java.util.regex.Matcher m=java.util.regex.Pattern.compile("bytes ([0-9]+)-([0-9]+)/([0-9]+)").matcher(header);
+            if(!m.matches())throw new IOException("INVALID_RANGE_RESPONSE");
+            long a,b,total;try{a=Long.parseLong(m.group(1));b=Long.parseLong(m.group(2));total=Long.parseLong(m.group(3));}
+            catch(NumberFormatException e){throw new IOException("INVALID_RANGE_RESPONSE");}
+            if(total<=0||total>Integer.MAX_VALUE||a!=start||b!=Math.min(end,total)-1||b<a||expectedTotal>0&&expectedTotal!=total)
+                throw new IOException("INVALID_RANGE_RESPONSE");
+            int count=(int)(b-a+1);
+            ByteArrayOutputStream out=new ByteArrayOutputStream(count);
+            if(copyBounded(r.in,out,count)!=count)throw new IOException("TRUNCATED_RANGE");
+            return new RangePart(total,out.toByteArray());
+        }
+    }
+    public synchronized void logout(){
+        String previous=cookie;cookie=null;
+        if(previous==null)return;
+        try(Response r=transport.request("POST",ROOT+"/logout",previous,new byte[0])){/* Never follow redirects. */}
+        catch(IOException ignored){/* Local session still discarded. */}
+    }
+}

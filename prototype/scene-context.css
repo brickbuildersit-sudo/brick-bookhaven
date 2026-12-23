@@ -1,0 +1,38 @@
+/* Shared radial action medallions; scene-world coordinates, no dialog text. */
+.world .catbadge{bottom:10px;pointer-events:none;z-index:2}
+.scene-context-menu[hidden],.scene-hotspots[hidden]{display:none!important}
+.scene-hotspots,.scene-context-menu{position:absolute;inset:0;pointer-events:none;z-index:6;--radial-accent:#e39a65;--radial-edge:#e2b479;--radial-face:#742c30;--radial-dark:#38171b;--radial-ink:#ffe3bb}
+.scene-context-menu{z-index:8}
+.app .scene-hotspots button,.app .scene-context-menu button{position:absolute;pointer-events:auto;width:44px;height:44px;min-width:44px;min-height:44px;translate:-50% -50%;border-radius:50%;display:grid;place-items:center;padding:0;margin:0;isolation:isolate;color:var(--radial-ink);background:transparent;box-shadow:none;touch-action:manipulation}
+.app .scene-hotspots button::before,.app .scene-context-menu button::before{display:none}
+.scene-hotspots-open{visibility:hidden;pointer-events:none}
+.scene-hotspots-open .scene-hotspot{pointer-events:none!important}
+.scene-medallion{position:relative;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;border:1.4px solid var(--radial-edge);color:var(--radial-ink);background:radial-gradient(circle at 34% 23%,color-mix(in srgb,var(--radial-face),#fff 14%),var(--radial-face) 48%,var(--radial-dark) 92%);box-shadow:inset 0 0 0 2px var(--radial-dark),0 2px 5px #0009,0 0 10px color-mix(in srgb,var(--radial-accent),transparent 62%);transition:filter .16s,box-shadow .16s,scale .16s}
+.scene-medallion svg{width:20px;height:20px;filter:drop-shadow(0 1px 1px #190d0d)}
+.scene-hotspot .scene-medallion{width:22px;height:22px;border-width:1px;opacity:.82;box-shadow:inset 0 0 0 1px var(--radial-dark),0 1px 4px #000b,0 0 6px color-mix(in srgb,var(--radial-accent),transparent 80%)}
+.scene-hotspot .scene-medallion svg{width:13px;height:13px}
+.scene-radial-center .scene-medallion{width:30px;height:30px;border-width:1.6px;background:radial-gradient(circle,var(--radial-dark),#1a120f)}
+.scene-radial-center .scene-medallion svg{width:16px;height:16px}
+.scene-context-action .scene-medallion{width:36px;height:36px;animation:radial-light .35s ease-out both}
+.app .scene-context-menu .scene-context-action{animation:radial-arrive .29s cubic-bezier(.19,.88,.29,1.1) var(--delay,0ms) both}
+.app .scene-context-menu .scene-context-action:disabled{opacity:.52;cursor:not-allowed}
+.scene-context-action:not(:disabled):hover .scene-medallion,.scene-context-action:not(:disabled):focus-visible .scene-medallion,.scene-hotspot:hover .scene-medallion,.scene-hotspot:focus-visible .scene-medallion{filter:brightness(1.3);scale:1.06;box-shadow:inset 0 0 0 2px var(--radial-dark),0 0 13px var(--radial-accent)}
+.scene-context-action:active .scene-medallion,.scene-hotspot:active .scene-medallion{scale:.92}
+.scene-radial-lock{position:absolute;right:0;bottom:0;width:14px;height:14px;display:grid;place-items:center;border:1px solid var(--radial-edge);background:var(--radial-dark);border-radius:50%}
+.scene-radial-lock svg{width:8px;height:8px}
+.scene-radial-hint{display:none;position:absolute;top:41px;left:50%;translate:-50% 0;white-space:nowrap;max-width:118px;overflow:hidden;text-overflow:ellipsis;z-index:4;background:#17100ef5;border:1px solid var(--radial-edge);padding:3px 6px;border-radius:4px;font:11px Georgia,serif;color:var(--radial-ink);pointer-events:none}
+.scene-context-action:focus-visible .scene-radial-hint{display:block}
+@media(hover:hover) and (pointer:fine){.scene-context-action:hover .scene-radial-hint{display:block}}
+@keyframes radial-arrive{0%{opacity:0;transform:translate(var(--from-x),var(--from-y)) scale(.45)}100%{opacity:1;transform:translate(0,0) scale(1)}}
+@keyframes radial-light{0%{box-shadow:0 0 0 var(--radial-accent);filter:brightness(1.6)}100%{filter:brightness(1)}}
+@media(prefers-reduced-motion:reduce){.scene-context-menu .scene-context-action,.scene-context-action .scene-medallion{animation:none!important;transition:none!important}}
+
+/* R20 — artwork stays unobstructed. Keyboard-only object targets are retained
+   for accessibility, but touch interacts with the real scene silhouettes. */
+.app .scene-hotspots .scene-hotspot{opacity:0;pointer-events:none!important;transition:opacity .12s}
+.app .scene-hotspots .scene-hotspot:focus-visible{opacity:1;pointer-events:auto!important;outline:2px solid var(--radial-edge);outline-offset:1px}
+.scene-hotspot .scene-medallion{opacity:1;width:30px;height:30px}
+.scene-hotspot .scene-medallion svg{width:17px;height:17px}
+.scene-radial-center .scene-medallion::after{position:absolute;content:"";inset:-6px;border:1px solid var(--radial-accent);border-radius:50%;pointer-events:none;animation:radial-select-pulse .52s ease-out both}
+@keyframes radial-select-pulse{0%{opacity:.85;scale:.65}100%{opacity:0;scale:1.72}}
+@media(prefers-reduced-motion:reduce){.scene-radial-center .scene-medallion::after{animation:none;opacity:0}}

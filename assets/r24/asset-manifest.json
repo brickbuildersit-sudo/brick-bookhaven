@@ -1,0 +1,244 @@
+{
+  "schema": 1,
+  "status": "AUTHORING_ASSETS_ONLY",
+  "base_sha256": "96096c0073c17792f5454d5465bbc8f8c73777bdb8af867753bc08b2bd2287ea",
+  "references": [
+    "reference/sala-aprobada.png",
+    "reference/librero-aprobado.png"
+  ],
+  "room": {
+    "w": 1448,
+    "h": 1086,
+    "source": "R23 assets/backgrounds/room.png per outfit render",
+    "patchCandidate": "assets/scene/room-clean-candidate.png",
+    "patchMask": "assets/scene/room-patch-mask.svg",
+    "patchMaskStatus": "candidate; validate visually and clip to protected regions",
+    "protectedAreas": {
+      "windowApprox": [
+        736,
+        0,
+        1265,
+        513
+      ],
+      "fireboxApprox": [
+        0,
+        304,
+        275,
+        675
+      ],
+      "bannerApprox": [
+        392,
+        0,
+        604,
+        446
+      ]
+    },
+    "worldCandidate": {
+      "x0": 425,
+      "x1": 478,
+      "y0": 55,
+      "y1": 232,
+      "projection": "rigid perspective plane; do not resize artwork nonuniformly"
+    }
+  },
+  "cabinet": {
+    "width": 904,
+    "height": 1482,
+    "carcass": "assets/cabinet/cabinet-carcass.png",
+    "sourceCrop": [
+      60,
+      28,
+      964,
+      1510
+    ],
+    "doorLeft": {
+      "file": "assets/cabinet/door-left.png",
+      "sourceCrop": [
+        134,
+        62,
+        618,
+        1192
+      ],
+      "closedRect": [
+        61,
+        191,
+        390,
+        922
+      ],
+      "pivotInDoorNormalized": [
+        0.021,
+        0.5
+      ],
+      "axis": "vertical Y",
+      "swingDeg": -105
+    },
+    "doorRight": {
+      "file": "assets/cabinet/door-right.png",
+      "sourceCrop": [
+        636,
+        62,
+        1121,
+        1192
+      ],
+      "closedRect": [
+        451,
+        191,
+        390,
+        922
+      ],
+      "pivotInDoorNormalized": [
+        0.979,
+        0.5
+      ],
+      "axis": "vertical Y",
+      "swingDeg": 105
+    },
+    "shelfOpenings": [
+      {
+        "rect": [
+          86,
+          246,
+          733,
+          260
+        ],
+        "baseY": 506
+      },
+      {
+        "rect": [
+          86,
+          535,
+          733,
+          251
+        ],
+        "baseY": 786
+      },
+      {
+        "rect": [
+          86,
+          815,
+          733,
+          258
+        ],
+        "baseY": 1073
+      }
+    ],
+    "slotLayout": "dynamic real book IDs; up to 6 large thumb-targets per shelf, paginate as necessary; projected mask on shelf edge",
+    "depthOrder": [
+      "carcass",
+      "slot shadows",
+      "slotted books",
+      "shelf lips",
+      "doors/glass",
+      "extracted book in focus",
+      "UI"
+    ],
+    "requiresQA": [
+      "exact door rail/hinge match in native scene",
+      "projection/occlusion in room",
+      "touch hit targets",
+      "shelf collision"
+    ]
+  },
+  "bookMaterialAtlas": {
+    "source": "assets/book/material-atlas-source.png",
+    "swatchResolution": [
+      623,
+      623
+    ],
+    "coordinates": "quadrants, 2px inset",
+    "coverPolicy": "use dynamic verified front and rear data, never use the same front for back",
+    "spine": "leather + text",
+    "pages": "page-edges texture",
+    "neutralInside": "procedural cream page; not a fake document"
+  },
+  "files": {
+    "assets/book/leather-burgundy.png": {
+      "sha256": "b7c06dda42719246af33b715409729cdcb5e7f594738fded0990b5bfb91604a1",
+      "bytes": 654478,
+      "width": 623,
+      "height": 623,
+      "mode": "RGB"
+    },
+    "assets/book/leather-green.png": {
+      "sha256": "0d5ff8af2bc41a5916708acef52330bdfdac8990298188e6eaf609f36204842d",
+      "bytes": 672749,
+      "width": 623,
+      "height": 623,
+      "mode": "RGB"
+    },
+    "assets/book/leather-navy.png": {
+      "sha256": "01fd47f4e9bf6632dc4043cb1a7c0cf2218e53fdd58ece57c809c8cad7eec1e5",
+      "bytes": 658649,
+      "width": 623,
+      "height": 623,
+      "mode": "RGB"
+    },
+    "assets/book/material-atlas-source.png": {
+      "sha256": "29b84ac37d106e570d307f8c0a5cfb8e65e533bc102c97fa8fb40be6c8d5b66e",
+      "bytes": 2960996,
+      "width": 1254,
+      "height": 1254,
+      "mode": "RGB"
+    },
+    "assets/book/page-edges.png": {
+      "sha256": "867f66bdf19ef538dd8b9dbbc37959d6b61a2bca3cf6b5305167f0cf04dead24",
+      "bytes": 636497,
+      "width": 623,
+      "height": 623,
+      "mode": "RGB"
+    },
+    "assets/cabinet/cabinet-carcass-source.png": {
+      "sha256": "123cfed53e97c48c8eadc22537a798002e2e62991c4d7d2f988074ace491429a",
+      "bytes": 2276793,
+      "width": 1024,
+      "height": 1536,
+      "mode": "RGBA"
+    },
+    "assets/cabinet/cabinet-carcass.png": {
+      "sha256": "3688877dfd0b8f08004b8eef352052539b880382c5c131a1a47bd78c355017c3",
+      "bytes": 2050335,
+      "width": 904,
+      "height": 1482,
+      "mode": "RGBA"
+    },
+    "assets/cabinet/door-left.png": {
+      "sha256": "9fa8ba9893c18d4ba27b5c19f2d4f4d77c2ebeaac2291424b86bd7fdd090eb82",
+      "bytes": 430850,
+      "width": 484,
+      "height": 1130,
+      "mode": "RGBA"
+    },
+    "assets/cabinet/door-pair-source.png": {
+      "sha256": "add3d649777242a950555f13f0b59f81e7d8b6644bb058a8ba6162cfc3fb2618",
+      "bytes": 912746,
+      "width": 1254,
+      "height": 1254,
+      "mode": "RGBA"
+    },
+    "assets/cabinet/door-right.png": {
+      "sha256": "1cdd1246a3e928d6b566578de18af46c12c5bd370f37b4313172160508e53f66",
+      "bytes": 434655,
+      "width": 485,
+      "height": 1130,
+      "mode": "RGBA"
+    },
+    "assets/cabinet/walnut-side-material.png": {
+      "sha256": "402e386b5c15439d90db3b1d2d1f047880df0e3d81097003e29473decce6ff50",
+      "bytes": 72983,
+      "width": 270,
+      "height": 190,
+      "mode": "RGBA"
+    },
+    "assets/scene/room-clean-candidate.png": {
+      "sha256": "fb76535437c3d4ae5d29f62d94f024aca650e6fc393f817f3ea7cac2991e645f",
+      "bytes": 2359731,
+      "width": 1448,
+      "height": 1086,
+      "mode": "RGB"
+    },
+    "assets/scene/room-patch-mask.svg": {
+      "sha256": "3b1375e1a0d9e1fcccbd02217c73b3c135208cd745dcde53e94954742dcc6a2c",
+      "bytes": 439
+    }
+  }
+}

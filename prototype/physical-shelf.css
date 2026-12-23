@@ -1,0 +1,222 @@
+/* R24 physical cabinet using the separately authored carcass, hinged leaves,
+ * leather and paper assets. CSS faces are rigid planes, not sprite morphs. */
+.physical-shelf{--physical-gold:#e9be80;--physical-line:#785137;position:relative;color:#eed4a7;min-width:0;margin:.45rem auto;max-width:392px}
+.physical-shelf [hidden]{display:none!important}
+.physical-shelf-toolbar,.physical-shelf-pagination,.physical-shelf-actions{display:flex;align-items:center;flex-wrap:wrap;gap:5px}
+.physical-shelf-toolbar{margin:0 0 5px;min-height:44px}
+.physical-shelf-pagination{justify-content:center;margin-top:.35rem}
+.physical-shelf-pagination button{min-width:44px}
+.physical-shelf-status,.physical-shelf-page{font:600 .72rem/1.35 system-ui,sans-serif;color:#cdb18a}
+.physical-shelf-button{color:#f5d5a0;background:#301e15;border:1px solid #95663d;border-radius:7px;font:700 .8rem/1.1 Georgia,serif;min-height:44px;padding:6px 9px;touch-action:manipulation}
+.physical-shelf-button:disabled{opacity:.46}
+.physical-shelf-button.primary{color:#241207;background:#d9a968;border-color:#dfba7f}
+.physical-shelf-button:focus-visible,.physical-shelf-hit:focus-visible,.physical-shelf-front:focus-visible{outline:2px solid #ffcf79;outline-offset:2px}
+.physical-shelf-stage{position:relative;isolation:isolate;aspect-ratio:904/1482;width:min(100%,350px,max(215px,60dvh));margin:auto;perspective:1050px;perspective-origin:center 46%;border-radius:12px;overflow:hidden}
+.physical-shelf-body,.physical-shelf-shadows,.physical-shelf-slots,.physical-shelf-lips,.physical-shelf-hinges,.physical-shelf-front,.physical-shelf-hit-layer{position:absolute;inset:0;pointer-events:none}
+.physical-shelf-body{z-index:1}
+.physical-shelf-body img{display:block;width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 12px 16px #070302b8)}
+.physical-shelf-shadows{z-index:2}.physical-shelf-slots{z-index:3;transform-style:preserve-3d}
+.physical-shelf-lips{z-index:4}.physical-shelf-hinges{z-index:5;transform-style:preserve-3d}
+.physical-shelf-front{z-index:6;transform-style:preserve-3d}
+.physical-shelf-hit-layer{z-index:7}
+.physical-shelf-door,.physical-shelf-slot-foot,.physical-shelf-lip,.physical-shelf-hit{position:absolute;display:block}
+.physical-shelf-door{pointer-events:none;backface-visibility:visible;box-shadow:1px 0 #6a3b2b85}
+.physical-shelf-lip{background:linear-gradient(0deg,#562d1a90,#a5713d55 90%,#52241520);border-radius:0 0 3px 3px}
+.physical-shelf-slot-foot{background:#08040395;filter:blur(2px);border-radius:50%}
+.physical-shelf-slot-foot[data-empty="true"]{opacity:.25}
+.physical-shelf-hit{border:1px solid transparent;border-radius:5px;background:none;color:transparent;pointer-events:auto;touch-action:manipulation}
+.physical-shelf-hit[data-empty="true"]{pointer-events:none}
+.physical-shelf-hit:disabled{pointer-events:none}
+.physical-shelf[data-doors="closed"] .physical-shelf-hit-layer{visibility:hidden}
+.physical-shelf-stage[data-inspecting="true"] .physical-shelf-front{pointer-events:auto;touch-action:pan-y}
+.physical-shelf-stage[data-inspecting="true"] .physical-shelf-hit-layer{pointer-events:none;z-index:4}
+.physical-shelf-stage[data-inspecting="true"] .physical-shelf-hit{pointer-events:none}
+.physical-shelf-stage[data-inspecting="true"] .physical-shelf-body{filter:brightness(.76)}
+.physical-book-object{position:absolute;top:0;left:0;width:var(--book-width);height:var(--book-height);transform-style:preserve-3d;transform-origin:top left;pointer-events:none}
+.physical-book-volume{position:absolute;inset:0;transform-style:preserve-3d}
+.physical-book-hinge{position:absolute;inset:0;transform-origin:0 50%;transform-style:preserve-3d}
+.physical-book-face{position:absolute;display:block;backface-visibility:hidden}
+.physical-book-face.book-face-front,.physical-book-face.book-face-back,.physical-book-face.book-face-inside,.physical-book-pages{inset:0;border:1px solid #e0ae685d;border-radius:2px 5px 5px 2px}
+.physical-book-face.book-face-front,.physical-book-face.book-face-back,.physical-book-face.book-face-spine{
+ background:linear-gradient(108deg,#08030355,transparent 42%,#190b06a0),var(--leather) center/cover;
+ box-shadow:inset 0 0 10px #150705af;color:#ffe1ab;
+}
+.physical-book-face.book-face-front{transform:translateZ(calc(var(--book-thickness)/2))}
+.physical-book-face.book-face-inside{transform:rotateY(180deg) translateZ(calc(-1 * var(--book-thickness)/2 + 1px));background:#bdad83}
+.physical-book-face.book-face-back{transform:rotateY(180deg) translateZ(calc(var(--book-thickness)/2))}
+.physical-book-face.book-face-spine,.physical-book-face.book-face-fore{width:var(--book-thickness);height:100%;top:0;left:50%;transform-origin:center}
+.physical-book-face.book-face-spine{transform:translateX(-50%) rotateY(-90deg) translateZ(calc(var(--book-width)/2));border:1px solid #d1a3668c;border-radius:2px}
+.physical-book-face.book-face-fore{transform:translateX(-50%) rotateY(90deg) translateZ(calc(var(--book-width)/2 - 1px))}
+.physical-book-face.book-face-top,.physical-book-face.book-face-bottom{width:calc(100% - 3px);height:var(--book-thickness);left:1.5px;top:50%;transform-origin:center}
+.physical-book-face.book-face-top{transform:translateY(-50%) rotateX(90deg) translateZ(calc(var(--book-height)/2 - 1px))}
+.physical-book-face.book-face-bottom{transform:translateY(-50%) rotateX(-90deg) translateZ(calc(var(--book-height)/2 - 1px))}
+.physical-book-face.book-face-fore,.physical-book-face.book-face-top,.physical-book-face.book-face-bottom{border:1px solid #967449;background:linear-gradient(90deg,#81684370,#d7be8a60,#876e4660),var(--paper-edge) center/cover}
+.physical-book-pages{position:absolute;transform:translateZ(calc(var(--book-thickness)/2 - 1px));border:1px solid #8a693c;inset:3px 3px 3px 2px;display:grid;place-items:center;background:#e0c89c;color:#392510;text-align:center;padding:6px}
+.physical-book-inner-page,.physical-book-title{font:700 15px/1.1 Cormorant,Georgia,serif;overflow-wrap:anywhere}
+.physical-book-title{position:absolute;inset:8px;display:grid;place-items:center;border:1px solid #dbbd8066;text-align:center;padding:4px}
+.physical-book-spine-title{position:absolute;inset:6px 1px;display:grid;place-items:center;writing-mode:vertical-rl;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#f7d49b;font:700 13px/1.12 Cormorant,Georgia,serif;text-shadow:0 1px 1px #170d07}
+.physical-book-face .book-covers{position:absolute;inset:1px 2px;display:block;overflow:hidden;border-radius:2px 4px 4px 2px}
+.physical-book-face .book-covers img{display:block;width:100%;height:100%;object-fit:contain;background:#d7bd8b}
+.physical-shelf-details{position:relative;z-index:8;margin:6px 0 0;padding:8px 9px;border:1px solid #795335;border-radius:8px;background:#2c1d14}
+.physical-shelf-detail-title{color:var(--physical-gold);font:700 1.22rem/1.05 Cormorant,Georgia,serif;margin:0;overflow-wrap:anywhere}
+.physical-shelf-detail-meta{margin:.2rem 0 .34rem;color:#cbb18a;font:400 .77rem/1.4 Georgia,serif}
+.physical-shelf-unavailable{font:400 .8rem/1.3 Georgia,serif}
+.physical-shelf-fallback-row strong{display:block;margin:.4rem 0}
+.physical-shelf-cover-inputs{display:flex;flex-wrap:wrap;gap:5px;margin-top:.45rem}
+.physical-shelf-cover-input{position:absolute;inline-size:1px;block-size:1px;clip-path:inset(50%);overflow:hidden}
+.physical-shelf-cover-input:focus-visible+.cover-file{outline:2px solid #ffcf79;outline-offset:2px}
+.physical-shelf-cover-input:disabled+.cover-file{opacity:.5;pointer-events:none}
+.physical-shelf-button.cover-file{display:inline-flex;align-items:center;margin:0;cursor:pointer}
+
+/* R25: one rigid hardcover, with independently replaceable art and pack mask.
+   The actual artwork is never a second pictured book pasted onto the scene. */
+.physical-book-face.book-face-front,.physical-book-face.book-face-back{
+ border:0;border-radius:3px 5px 5px 3px;overflow:hidden;
+ background:var(--binding-color);
+ box-shadow:0 0 0 .5px var(--binding-edge),inset 0 0 2px #000a;
+ isolation:isolate;
+}
+.physical-book-face.book-face-front{--face-texture:var(--binding-front)}
+.physical-book-face.book-face-back{--face-texture:var(--binding-back)}
+.physical-book-face.book-face-front,.physical-book-face.book-face-back{
+ background:var(--face-texture) center/100% 100% no-repeat,var(--binding-color);
+}
+.physical-book-face .book-binding-mask{
+ position:absolute;inset:0;z-index:3;pointer-events:none;
+ background:var(--face-texture) center/100% 100% no-repeat;
+ clip-path:var(--binding-ring);
+}
+.physical-book-face .book-covers{
+ position:absolute;inset:var(--binding-inset);display:block;
+ z-index:2;overflow:hidden;border-radius:0;
+ background:transparent;
+}
+.physical-book-face .book-covers[hidden]{display:none!important}
+.physical-book-face .book-covers img{
+ display:block;width:100%;height:100%;object-fit:contain;
+ background:transparent;
+}
+.physical-book-title{
+ inset:var(--binding-inset);border:0;color:var(--binding-text);
+ font-size:clamp(10px,2vw,15px);padding:14%;text-shadow:0 1px 3px #000;
+}
+.physical-book-face:has(.book-covers:not([hidden])) .physical-book-title{visibility:hidden}
+.physical-book-face.book-face-spine{
+ background:linear-gradient(90deg,#0008,transparent 25%,#ffffff10 55%,#0008),
+ linear-gradient(0deg,transparent 4%,var(--binding-rib) 5%,#372316 6%,transparent 7%,transparent 24%,var(--binding-rib) 25%,#372316 26%,transparent 27%,transparent 73%,var(--binding-rib) 74%,#372316 75%,transparent 76%,transparent 93%,var(--binding-rib) 94%,#372316 95%,transparent 96%),
+ var(--binding-spine) center/cover;
+ border:1px solid var(--binding-edge);border-radius:3px;box-shadow:inset 0 0 3px #0008;
+}
+.physical-book-spine-title{color:var(--binding-text);inset:27% 1px;white-space:normal;text-align:center}
+.physical-book-face.book-face-fore,.physical-book-face.book-face-top,.physical-book-face.book-face-bottom{
+ background:linear-gradient(90deg,#81684340,#d7be8a20,#876e4640),var(--binding-paper) center/cover;
+ border:1px solid var(--binding-edge);
+}
+.physical-book-face.book-face-inside{background:linear-gradient(90deg,#0003,transparent 18%),var(--binding-spine) center/cover;border-color:var(--binding-edge)}
+
+/* R26: one scene, the same room context medallions, no card of text buttons. */
+.physical-shelf-toolbar{min-height:0;margin:0;position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.physical-shelf-stage{width:min(100%,350px,max(215px,65dvh));overflow:visible}
+.physical-shelf-stage[data-inspecting="true"] .physical-shelf-front{pointer-events:none;touch-action:auto}
+.physical-shelf-stage[data-inspecting="true"] .physical-shelf-hit-layer{pointer-events:none;z-index:4}
+.physical-shelf-stage[data-inspecting="true"] .physical-shelf-hit:not([data-empty="true"]):not(:disabled){pointer-events:auto}
+.physical-shelf-stage[data-inspecting="true"] .physical-book-object[data-location="inspection"]{pointer-events:auto;touch-action:pan-y}
+.physical-shelf-stage .shelf-radial{z-index:15}
+.physical-shelf-stage .shelf-crest{position:absolute;z-index:12;top:8%;left:50%;transform:translate(-50%,-50%);width:44px;height:44px;border:none;background:none;display:grid;place-items:center;padding:0;touch-action:manipulation;--radial-edge:#e2b479;--radial-face:#742c30;--radial-dark:#38171b;--radial-ink:#ffe3bb;--radial-accent:#e39a65}
+.shelf-crest .scene-medallion{width:26px;height:26px}
+
+.physical-shelf-details{border:0;background:none;color:#eed4a7;text-align:center;margin:4px 0;padding:4px}
+.physical-shelf-detail-title{font-style:italic;text-shadow:0 2px 3px #000}
+.physical-shelf-detail-meta{font-style:italic}
+.physical-shelf-pagination .physical-shelf-button{border-radius:50%;width:38px;height:38px;min-width:38px;min-height:38px;background:#301e15b0}
+.physical-shelf{width:100%}
+/* Global UI effects register buttons dynamically. Preserve the explicit hitbox
+   coordinates and radial scene geometry after that registration. */
+.app .physical-shelf-stage button.physical-shelf-hit[data-bh-control],
+.app .physical-shelf-stage button.shelf-crest[data-bh-control],
+.app .physical-shelf-stage .shelf-radial button[data-bh-control]{position:absolute}
+.app .physical-shelf-stage button.shelf-crest{transform:none;translate:-50% -50%}
+.app .physical-shelf-stage button.shelf-crest[data-bh-control]::before,
+.app .physical-shelf-stage button.physical-shelf-hit[data-bh-control]::before{display:none}
+.app .physical-shelf-stage button.physical-shelf-hit[data-bh-control]{background:transparent;border-color:transparent;box-shadow:none;transform:none}
+
+/* R27: real vacant slots share the physical book projection. These are
+   aria-hidden, non-interactive placeholders, never catalog entries. */
+.physical-empty-slot,.physical-empty-slot *{pointer-events:none!important}
+.physical-empty-slot .physical-book-face.book-face-front,
+.physical-empty-slot .physical-book-face.book-face-spine{
+ background:#f6e6c31a;
+ border:2.25px dashed #f7e4bccd;
+ box-shadow:none;
+ border-radius:4px;
+}
+.physical-empty-slot .physical-book-face.book-face-spine{background:#d8bd9020;border-right-color:transparent}
+.physical-empty-slot[data-pending="true"] .physical-book-face{background:#ffd27819;border-color:#ffcb74;box-shadow:0 0 10px #ffc97866}
+.physical-empty-slot-ring{
+ position:absolute;left:50%;top:50%;width:48px;height:48px;
+ translate:-50% -50%;border:4px solid #f1bd6752;border-top-color:#ffca75;
+ border-radius:50%;animation:shelf-pending-spin .9s linear infinite;
+}
+@keyframes shelf-pending-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.physical-empty-slot-ring{animation:none}}
+
+/* R28: one local, orthographic cabinet plane. The 3D volumes have identical
+   orientation and scale at rest; global camera perspective belongs to the
+   extracted book and the hinged cabinet doors only. */
+.physical-shelf-slots{transform-style:flat}
+.physical-book-object[data-location="slot"],.physical-empty-slot{perspective:650px;perspective-origin:50% 50%;transform-style:flat}
+.physical-book-object[data-location="slot"] .physical-book-volume,.physical-empty-slot .physical-book-volume{transform-style:preserve-3d}
+.physical-book-object[data-location="slot"] .book-face-top,
+.physical-book-object[data-location="slot"] .book-face-bottom{visibility:hidden}
+.physical-book-face.book-face-fore{
+ transform:translateX(-50%) rotateY(90deg) translateZ(calc(var(--book-width)/2 - .25px));
+ border:0;border-radius:0;
+ /* Thin physical board lips flank the paper block; interleaved vertical grain
+    stays connected to both covers as this whole solid rotates. */
+ background:linear-gradient(90deg,var(--binding-color) 0 1.5px,#d2a96e 1.5px 2px,transparent 2px calc(100% - 2px),#d2a96e calc(100% - 2px) calc(100% - 1.5px),var(--binding-color) calc(100% - 1.5px)),
+ repeating-linear-gradient(90deg,#c59c64 0 .45px,#eddbb0 .45px 1.15px,#d4b583 1.15px 1.8px);
+ box-shadow:inset 0 0 5px #8f6e4660;
+}
+.physical-book-face.book-face-top,.physical-book-face.book-face-bottom{
+ width:100%;left:0;border:0;border-radius:0;
+ background:linear-gradient(0deg,var(--binding-color) 0 1.5px,transparent 1.5px calc(100% - 1.5px),var(--binding-color) calc(100% - 1.5px)),
+ repeating-linear-gradient(0deg,#c59c64 0 .5px,#ead5a4 .5px 1.2px,#d4b583 1.2px 1.8px);
+}
+.physical-book-face.book-face-top{transform:translateY(-50%) rotateX(90deg) translateZ(calc(var(--book-height)/2 - .25px))}
+.physical-book-face.book-face-bottom{transform:translateY(-50%) rotateX(-90deg) translateZ(calc(var(--book-height)/2 - .25px))}
+/* Keep selected book title and three actions within compact phone viewport. */
+@media(max-height:650px){
+ .physical-shelf-stage{width:min(100%,350px,max(215px,calc((100dvh - 180px) * .61)))}
+}
+
+/* No cabinet or book actions while the closed book travels to its slot. */
+
+
+/* R30 — a diegetic moon seal. Never replace or obscure the photographed moon. */
+.physical-shelf{padding-top:58px}
+.app .physical-shelf-stage button.shelf-crest{
+ top:6.6808%;left:50%;width:17.7%;height:9.1%;min-width:44px;min-height:44px;
+ z-index:16;background:transparent;border:0;box-shadow:none;border-radius:50%;
+ padding:0;overflow:visible;opacity:1;pointer-events:auto;isolation:isolate;
+}
+.app .physical-shelf-stage button.shelf-crest:disabled{opacity:1;cursor:default}
+.app .physical-shelf-stage button.shelf-crest:focus-visible{outline:1px solid #ffe5a0;outline-offset:2px}
+.moon-seal{width:100%;height:100%;overflow:visible;pointer-events:none;filter:drop-shadow(0 0 2px #d89a3f70)}
+.moon-engraving{opacity:.88;animation:moon-breathe 4.2s ease-in-out infinite}
+.physical-shelf[data-doors="open"] .moon-engraving{opacity:1;filter:drop-shadow(0 0 3px #ffc462)}
+.moon-trace,.moon-burst,.moon-spark{opacity:0;pointer-events:none}
+.moon-burst{transform-origin:50% 50%}
+.shelf-crest.is-casting .moon-trace{animation:moon-travel .83s ease-out both}
+.shelf-crest.is-casting .moon-burst{animation:moon-ripple .9s cubic-bezier(.2,.65,.3,1) both}
+.shelf-crest.is-casting .moon-spark{animation:moon-spark-fly .8s ease-out var(--spark-delay) both}
+.shelf-crest.is-casting .moon-engraving{animation:moon-ignite .95s ease-out both}
+@keyframes moon-breathe{0%,100%{opacity:.76;filter:drop-shadow(0 0 1px #edaa4280)}50%{opacity:1;filter:drop-shadow(0 0 4px #ffe0a385)}}
+@keyframes moon-travel{0%{opacity:0;stroke-dashoffset:100}14%{opacity:1}75%{opacity:.95}100%{opacity:0;stroke-dashoffset:0}}
+@keyframes moon-ripple{0%{opacity:0;transform:scale(.86)}15%{opacity:.75}100%{opacity:0;transform:scale(1.56)}}
+@keyframes moon-spark-fly{0%{opacity:0;transform:translate(0,0)}18%{opacity:1}100%{opacity:0;transform:translate(var(--spark-x),var(--spark-y))}}
+@keyframes moon-ignite{0%{filter:drop-shadow(0 0 2px #e9b557);opacity:.8}30%{filter:drop-shadow(0 0 7px #fff0a0);opacity:1}100%{filter:drop-shadow(0 0 2px #e9b557);opacity:.9}}
+.moon-action-arc{position:absolute;top:-58px;left:0;width:100%;height:calc(100% + 58px);overflow:visible;pointer-events:none}
+.moon-action-arc path{fill:none;stroke:#edc27e;stroke-width:1;opacity:.72;filter:drop-shadow(0 0 3px #ffcb74)}
+@media(prefers-reduced-motion:reduce){.moon-engraving,.shelf-crest.is-casting .moon-trace,.shelf-crest.is-casting .moon-burst,.shelf-crest.is-casting .moon-spark,.shelf-crest.is-casting .moon-engraving{animation:none!important}.shelf-crest.is-casting .moon-engraving{filter:drop-shadow(0 0 3px #ffdc88);opacity:1}}
+
+.shelf-crest.is-casting .moon-trace,.shelf-crest.is-casting .moon-burst,.shelf-crest.is-casting .moon-spark{filter:drop-shadow(0 0 3px #ffda78) drop-shadow(0 0 5px #ffa43a)}

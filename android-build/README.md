@@ -1,0 +1,46 @@
+# Bookhaven R14: single-interface Android lab
+
+Rebuild (Linux amd64, Java runtime, zip/unzip, Python; official pinned Android SDK):
+```bash
+./bootstrap-tools.sh
+./build.sh .. Bookhaven-R14.apk
+node test-web-assets.cjs > dist/Bookhaven-R14.browser.json
+node test-page-player-contract.cjs > dist/Bookhaven-R14.page-player-contract.json
+```
+No external deployment. Keep signing/, toolchain/, work/ and APK staging out of source archives. The R14 update uses the R13 package `org.brick.bookhaven.r13` and original signing certificate with increasing versionCode 1400, preserving existing R13 app data, SDK26/35. Previous classic /legacy routes and runtime assets are excluded. There is one home, library, wardrobe, décor, pack market, reader/audio and child popup. The former companion HTML and browser-only QA clients are not packaged. No private books, service credentials or synthetic PDF fixture are embedded.
+
+## Original protected Drive library
+Verified deployed contract from the original Worker read by the authorized backend investigator:
+- Fixed HTTPS origin `https://brick-bookhaven.brick-ai-os.workers.dev`.
+- POST `/__bookhaven/login`, exact Origin, form password (existing user-entered key, 12–256 characters). Success requires 303 Location / and one `__Host-bookhaven` cookie with Secure, HttpOnly, Path=/, SameSite=Strict and no Domain; 200 countdown/denial is not success. Never follow redirects or open /, the old room.
+- GET `/__bookhaven/catalog`, success 200 JSON, max 512KiB/200 validated catalog items with bounded display title/theme and strict opaque IDs. Only after this succeeds does UI receive connected+catalog events.
+- GET `/__bookhaven/pdf/{id}` only for selected authorized catalog ID; max16MiB, expected PDF type and signature, private temporary file. Native single-use 32-lowerhex token exposes one exact same-origin local response to the renderer, no arbitrary path/host, no untrusted top-level navigation, no range on this response, no cookie sent to JavaScript. Temp files cleaned after stream close/expiry/disconnect and on next activity startup after a crash.
+- POST `/__bookhaven/logout` explicit disconnect, clear opaque session in memory even if server logout fails. Session expiry/auth errors clear the UI/catalog. No login retry without user input.
+- The secure native password dialog has password field, no autofill/suggestions, secure window, clears input after submit/dismiss. Password is never passed into JS, logs, app preferences, file storage, or account APIs. Cookie held only by native in-memory client; never copied to WebView cookie manager. All network off UI thread with finite timeout; no arbitrary host or method accepted.
+- INTERNET is declared specifically for native client native HTTPS transport, in addition to the two existing foreground media permissions. The local WebView remains network-blocked, content/file access restricted, only local assets and one-time import token allowed.
+
+Actual key, catalog and PDFs not accessed in test. Java synthetic transport fixture verifies contract and failures; Chromium synthetic bridge tests the UI with synthetic PDF. No claims about actual login/network/Android execution.
+
+## Reused local audio/reader
+No online QA converter bridge in R13; original service login was unavailable (503) and not embedded. Existing Android local Spanish voice filter, original ReaderService/MediaSession, original local reading-position SQLite bridge and page WAV synthesis/Saving via SAF retained. Source provenance: original `brickbuildersit/brick-bookhaven-app@8952866f5065a91f46d4816042ac63ff361fffbb`, ReaderService blob 694cd1c7f3bac10f1f50f5378520944b42fc05ba with package rename. Page WAV is actual Android TTS synthesis only (max3000 chars, 16MiB, 120s, validated RIFF), not claimed complete book conversion.
+
+## JVM tests
+```bash
+mkdir -p work/drive-test work/wav-test
+java -jar toolchain/ecj-3.40.0.jar -8 -proc:none -nowarn -d work/drive-test src/org/brick/bookhaven/r13/OriginalDriveClient.java tests/OriginalDriveClientTest.java
+java -cp work/drive-test org.brick.bookhaven.r13.OriginalDriveClientTest
+java -jar toolchain/ecj-3.40.0.jar -8 -proc:none -nowarn -d work/wav-test src/org/brick/bookhaven/r13/WavValidator.java tests/WavValidatorTest.java
+java -cp work/wav-test org.brick.bookhaven.r13.WavValidatorTest
+```
+Native Android compilation verified. Device execution, actual protected login, Android TTS synthesis/foreground media panel, SAF import and WAV save remain NOT_RUN. Device acceptance: update R13 without uninstalling, confirm existing local books/progress survive, open library, enter existing key only on native prompt, observe sanitized catalog, select a known authorized PDF, read it, disconnect and confirm local copy remains; confirm wrong key, canceled dialog, no network, expired session and failed/oversized PDF show errors and never open previous room. Test with local synthetic book and installed Spanish voice for playback and current-page WAV.
+
+## R14 automatic catalog covers, no bulk import
+The original protected catalog supplies only id/title/theme; no cover endpoint is fabricated. R14 allows native `previewOriginalPdf(id)` automatically for eligible catalog IDs, up to 16 MiB per temporary PDF, and keeps the explicit method for compatibility with the same cap. No fixed native title-count limit; the frontend schedules one at a time, can cancel and retry a cancelled ID. There is a single native worker. Both use exact existing authenticated HEAD first, validate Content-Length within cap when present, allow bounded streamed GET when missing, then exact GET of the same ID and validate MIME, byte count and PDF magic; no redirect or extra host. Unknown length uses the same actual-byte cap; oversized, changed lengths and invalid formats fail and delete temporary files. Cancel uses generation guard before requests and during stream reads; partial temp is deleted. Successful temporary PDF is exposed via exact one-use native token with 30-second expiry, never persisted/imported by native preview route. Disconnect or new operation clears pending preview files; startup deletes stale cache prefixes. The renderer may derive first/last-page image(s) in volatile memory from this one preview; actual native network and UI authentication still require testing on Android with user input. No real books accessed during tests.
+
+Preview contract fixture:
+```bash
+mkdir -p work/preview-test
+java -jar toolchain/ecj-3.40.0.jar -8 -proc:none -nowarn -d work/preview-test src/org/brick/bookhaven/r13/OriginalDriveClient.java tests/OriginalDrivePreviewTest.java
+java -cp work/preview-test org.brick.bookhaven.r13.OriginalDrivePreviewTest
+```
+Synthetic transport tests passed small preview, automatic previews beyond the former 512 KiB cap, automatic and explicit caps, cancellation retry, optional Content-Length and actual-stream overflow, oversize HEAD, changed/extra content, invalid routes, cancellation before/during transfer and temporary file removal. This is not an actual Drive fetch.

@@ -1,18 +1,15 @@
 {
   "name": "bookhaven-app",
-  "version": "0.1.0",
   "private": true,
-  "type": "module",
   "scripts": {
-    "test": "node --test tests/*.test.mjs",
-    "start": "python3 -m http.server 8765 --bind 127.0.0.1",
-    "vendor": "node scripts/vendor-three.mjs",
-    "test:browser": "node tests/browser.cjs"
-  },
-  "dependencies": {
-    "three": "0.187.0"
+    "dev": "node server.cjs",
+    "start": "node server.cjs",
+    "test": "node --test $(find tests -name \"*.test.mjs\" -type f | sort)",
+    "test:browser": "mkdir -p captures/r32-final && node tests/r32/final-physical.cjs ."
   },
   "devDependencies": {
-    "playwright": "1.62.1"
-  }
+    "playwright": "1.62.1",
+    "@sparticuz/chromium": "158.0.1"
+  },
+  "version": "0.32.0"
 }

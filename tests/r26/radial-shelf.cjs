@@ -1,0 +1,16 @@
+const {chromium}=require('playwright'), sp=require('@sparticuz/chromium').default,assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+(async()=>{const browser=await chromium.launch({executablePath:await sp.executablePath(),args:sp.args,headless:true});try{
+const page=await browser.newPage({viewport:{width:393,height:852},isMobile:true,hasTouch:true,reducedMotion:'reduce'});
+await page.route('**/prototype/test-fixture.html',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><link rel=stylesheet href="style.css"><link rel=stylesheet href="scene-context.css"><link rel=stylesheet href="physical-shelf.css"><style>body{margin:0}.app{height:852px;overflow:auto}</style><main class=app id=test></main>'}));await page.goto('http://127.0.0.1:4187/prototype/test-fixture.html');
+await page.evaluate(async()=>{const {mountShelf}=await import('/prototype/physical-shelf.mjs');
+new MutationObserver(()=>document.querySelectorAll('button:not([data-bh-control])').forEach(b=>b.dataset.bhControl='true')).observe(document.body,{childList:true,subtree:true});window.shelf=mountShelf(document.querySelector('#test'),Array.from({length:18},(_,i)=>({id:'b'+i,title:'Libro '+(i+1)})),{cabinetActions:[{label:'Importar local',icon:'local',run:()=>window.didImport=true},{label:'Importar Drive',icon:'drive',run:()=>window.didDrive=true}],theme:'gryffindor-base',actions:b=>[{label:'Leer',run:()=>{}},{label:'Escuchar',run:()=>{}}]});
+});
+const tapBook=async n=>{const el=page.getByRole('button',{name:'Abrir ficha de Libro '+n,exact:true});await el.scrollIntoViewIfNeeded();const pos=await el.evaluate(e=>{const r=e.getBoundingClientRect();for(const y of [.5,.2,.8,.1,.9])for(const x of [.5,.2,.8,.1,.9]){const a=r.left+r.width*x,b=r.top+r.height*y;if(document.elementFromPoint(a,b)===e)return {x:a,y:b};}return null});assert.ok(pos,'Libro '+n+' requiere al menos un área visible seleccionable');await page.touchscreen.tap(pos.x,pos.y);};const wait=async()=>page.waitForFunction(()=>window.shelf.getState().phase==='ready'||window.shelf.getState().phase==='inspecting');
+await wait();await page.waitForFunction(()=>window.shelf.getState().doorsOpen);await page.getByRole('button',{name:'Acciones del librero'}).tap();await page.getByRole('button',{name:'Importar local'}).tap();assert.ok(await page.evaluate(()=>window.didImport));await page.getByRole('button',{name:'Cerrar acciones'}).tap();
+for(const n of [1,2,4,5,8,9,12]){await tapBook(n); await page.waitForFunction(n=>window.shelf.getState().selectedId==='b'+(n-1),n);await wait();assert.equal(await page.getByRole('button',{name:'Leer',exact:true}).count(),1);}
+await page.screenshot({path:'captures/r26/radial-book-selected.png'});
+await page.getByRole('button',{name:'Devolver al estante'}).tap();await page.waitForFunction(()=>window.shelf.getState().selectedId===null);await wait();
+await page.getByRole('button',{name:'Página siguiente del librero'}).tap();await wait();
+for(const n of [13,15,18]){await tapBook(n);await page.waitForFunction(n=>window.shelf.getState().selectedId==='b'+(n-1),n);await wait();}
+console.log('PASS 18 books / multiple selected / 2 pages / radial action');
+}finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});

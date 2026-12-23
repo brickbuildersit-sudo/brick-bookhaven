@@ -1,0 +1,10 @@
+const fs=require('node:fs');const {chromium}=require('playwright');
+(async()=>{const b=await chromium.launch({executablePath:await require('@sparticuz/chromium').default.executablePath(),headless:true,args:require('@sparticuz/chromium').default.args});try{
+ const page=await b.newPage({viewport:{width:393,height:852},deviceScaleFactor:2,isMobile:true,hasTouch:true});
+ await page.goto('http://127.0.0.1:4178/prototype/?panel=vestuario');await page.waitForFunction(()=>window.bookhavenQA?.ready&&document.querySelector('.wardrobe-vfx')?.dataset.garmentBounds);
+ await page.waitForTimeout(250);
+ const recording=page.evaluate(async()=>{const source=document.querySelector('.wardrobe-vfx'),preview=document.createElement('canvas');preview.width=source.width;preview.height=source.height;const c=preview.getContext('2d');let raf,stopped=false;function draw(){if(stopped)return;const x=preview.width,y=preview.height,g=c.createRadialGradient(x/2,y*.46,0,x/2,y*.5,x*.64);g.addColorStop(0,'#332330');g.addColorStop(1,'#100d14');c.fillStyle=g;c.fillRect(0,0,x,y);c.drawImage(source,0,0);raf=requestAnimationFrame(draw);}draw();const rec=new MediaRecorder(preview.captureStream(30),{mimeType:'video/webm;codecs=vp8',videoBitsPerSecond:2400000});const chunks=[];rec.ondataavailable=e=>chunks.push(e.data);const done=new Promise(ok=>rec.onstop=async()=>{stopped=true;cancelAnimationFrame(raf);const a=new Uint8Array(await new Blob(chunks,{type:'video/webm'}).arrayBuffer());let s='';for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode(...a.subarray(i,i+8192));ok(btoa(s));});rec.start();setTimeout(()=>rec.stop(),11500);return await done;});
+ await page.waitForTimeout(550);
+ for(const name of ['Ravenclaw','Hufflepuff','Slytherin','Ropa de descanso']){await page.getByRole('button',{name,exact:true}).click();await page.waitForTimeout(1620);}
+ fs.writeFileSync('captures/r18/wardrobe-real-motion.webm',Buffer.from(await recording,'base64'));
+}finally{await b.close()}})().catch(e=>{console.error(e);process.exit(1)});
