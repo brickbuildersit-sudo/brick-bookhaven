@@ -25,6 +25,6 @@ const {chromium}=require('playwright'), sp=require('@sparticuz/chromium').defaul
  if(reduced!=='reduce'){await page.getByRole('button',{name:'Reanudar animación'}).click();await page.waitForTimeout(500);const d=await regions();assert.ok(d.every((v,i)=>v.hash!==c[i].hash));}
  await page.screenshot({path:'/tmp/christmas-'+w+'.png'});
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);console.log('PASS',w,h,reduced,'3 independent effects, pause, viewport, no network errors');
- if(w===393){await page.locator('#password').fill('fixture-only');await page.locator('.submit').click();await page.getByRole('status').waitFor();assert.match(await page.locator('.error').innerText(),/no se validó ni se guardó/);}
+ if(w===393){await page.locator('#password').fill('fixture-only');const [response]=await Promise.all([page.waitForNavigation(),page.locator('.submit').click()]);assert.equal(response.status(),404);await page.locator('.hat').waitFor();assert.match(await page.locator('h1').innerText(),/Este regalo no es/);assert.equal(await page.locator('input').count(),0);await page.getByRole('link',{name:'Volver a la entrada'}).click();await page.locator('#password').waitFor();}
  await context.close();
  }}finally{await browser.close()}})().catch(e=>{console.error(e);process.exit(1)});

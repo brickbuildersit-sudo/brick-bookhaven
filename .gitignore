@@ -35,3 +35,4 @@ tests/fixtures/
 
 # Generated Worker asset module, never duplicate binary scene in git.
 christmas/scene.generated.mjs
+christmas/denied.generated.mjs
