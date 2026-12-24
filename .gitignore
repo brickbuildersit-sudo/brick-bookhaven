@@ -32,3 +32,6 @@ prototype/*.ttf
 android-build/release-certificate.der
 android-build/res/**/*.png
 tests/fixtures/
+
+!prototype/vendor/prepare-libarchive.sh
+!prototype/vendor/LIBARCHIVE-LICENSE.txt

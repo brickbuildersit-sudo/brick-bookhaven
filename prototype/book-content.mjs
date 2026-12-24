@@ -15,22 +15,26 @@ async function run(mode,fn){
   tx.oncomplete=()=>ok(result);tx.onerror=tx.onabort=()=>fail(Error('No se pudo guardar o leer el texto del libro.'));
  });}finally{db.close();}
 }
-export async function storeBookText(content){
+export async function storeBookText(content,structure=null){
  if(typeof content!=='string'||content.length>900000)throw Error('Texto demasiado grande.');
- const key=crypto.randomUUID();await run('readwrite',s=>s.add(content,key));return key;
+ const key=crypto.randomUUID();await run('readwrite',s=>s.add(structure?{content,structure}:content,key));return key;
 }
 export async function forgetBookText(key){if(KEY.test(key||''))await run('readwrite',s=>s.delete(key));}
 export function metadataOnly(books){return books.map(book=>{
  if(!book.textKey)return book;
- const {content,...record}=book;return record;
+ const {content,structure,...record}=book;return record;
 });}
 export async function hydrateBookContents(books){
  const records=books.filter(b=>KEY.test(b.textKey||''));
  if(!records.length){for(const b of books)if(typeof b.content!=='string')b.content='';return books;}
  try{
   const requests=await run('readonly',store=>records.map(b=>store.get(b.textKey)));
-  records.forEach((b,i)=>{const result=requests[i]?.result;if(typeof result==='string')b.content=result;else{b.content=typeof b.content==='string'?b.content:'';b.textUnavailable=true;}});
+  records.forEach((b,i)=>{const result=requests[i]?.result;if(typeof result==='string')b.content=result;else if(result&&typeof result.content==='string'){b.content=result.content;b.hasStructure=!!result.structure;}else{b.content=typeof b.content==='string'?b.content:'';b.textUnavailable=true;}});
  }catch{for(const b of records){b.content=typeof b.content==='string'?b.content:'';b.textUnavailable=true;}}
  for(const b of books)if(typeof b.content!=='string')b.content='';
  return books;
 }
+
+export async function updateBookStructure(key,content,structure){if(!KEY.test(key||''))return;await run('readwrite',s=>s.put({content,structure},key));}
+
+export async function loadBookStructure(key){if(!KEY.test(key||''))return null;const r=await run('readonly',s=>s.get(key));return r?.result?.structure||null;}

@@ -12,6 +12,7 @@ ANDROID_JAR="$BUILD/toolchain/android-35/android.jar"
 ECJ="$BUILD/toolchain/ecj-3.40.0.jar"
 for f in "$BT/aapt2" "$BT/d8" "$BT/zipalign" "$BT/apksigner" "$ANDROID_JAR" "$ECJ"; do test -f "$f" || { echo "Run bootstrap-tools.sh first";exit 2;}; done
 test -f "$SRCROOT/prototype/index.html"; test -f "$SRCROOT/prototype/game.mjs"
+for f in prototype/vendor/libarchive/libarchive.js prototype/vendor/libarchive/worker-bundle.js prototype/vendor/libarchive/libarchive.wasm prototype/vendor/libarchive/LICENSE; do test -s "$SRCROOT/$f" || { echo "Restore CBR vendor: sh prototype/vendor/prepare-libarchive.sh"; exit 2; }; done
 STAGE="$BUILD/work"
 rm -rf "$STAGE"; mkdir -p "$STAGE/assets" "$STAGE/classes" "$STAGE/dex" "$BUILD/dist"
 for d in prototype assets motion-assets flow-assets flow-animations; do
@@ -49,7 +50,7 @@ if old.exists():old.unlink()
 PYKEEP
 fi
 "$BT/aapt2" compile --dir "$BUILD/res" -o "$STAGE/res.zip"
-"$BT/aapt2" link --manifest "$BUILD/AndroidManifest.xml" -I "$ANDROID_JAR" --min-sdk-version 26 --target-sdk-version 35 --version-code 3200 --version-name "0.32.0" --no-auto-version -A "$STAGE/assets" -o "$STAGE/unsigned-res.apk" "$STAGE/res.zip"
+"$BT/aapt2" link --manifest "$BUILD/AndroidManifest.xml" -I "$ANDROID_JAR" --min-sdk-version 26 --target-sdk-version 35 --version-code 3300 --version-name "0.33.0" --no-auto-version -A "$STAGE/assets" -o "$STAGE/unsigned-res.apk" "$STAGE/res.zip"
 java -jar "$ECJ" -8 -proc:none -nowarn -classpath "$ANDROID_JAR" -d "$STAGE/classes" $(find "$BUILD/src" -name '*.java' -print)
 (cd "$STAGE/classes"; zip -q -r "$STAGE/classes.jar" .)
 "$BT/d8" --min-api 26 --lib "$ANDROID_JAR" --output "$STAGE/dex" "$STAGE/classes.jar"
