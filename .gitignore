@@ -35,3 +35,7 @@ tests/fixtures/
 
 !prototype/vendor/prepare-libarchive.sh
 !prototype/vendor/LIBARCHIVE-LICENSE.txt
+
+!prototype/vendor/page-flip/
+!prototype/vendor/page-flip/page-flip.mjs
+!prototype/vendor/page-flip/LICENSE

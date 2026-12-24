@@ -854,7 +854,6 @@ function showLibrary(){
       },
       actions:book=>[
         {id:'read',icon:'read',label:'Leer',run:()=>useBook(book.index),primary:true},
-        {id:'audio',icon:'audio',label:'Escuchar',run:()=>useBook(book.index,true),disabled:!book.content.trim()},
       ],
     });libraryMotion=unmountLocal;
   }
