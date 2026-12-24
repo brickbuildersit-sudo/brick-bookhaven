@@ -65,5 +65,14 @@ const csp="default-src 'self' data: blob:; script-src 'self' 'wasm-unsafe-eval';
  console.log('PASS no-fold zoom/pinch, guide and vertical navigation; standard restored');
  await p.getByRole('button',{name:'Preparar audiolibro',exact:true}).tap();await waitMeta(b.pdfKey,m=>m?.status==='ready');await p.getByRole('button',{name:'Audiolibro preparado'}).tap();
  await p.waitForFunction(()=>document.querySelector('.rv2-foot')?.textContent==='Pág. 2 / 4 (original)');await p.getByRole('button',{name:'Ver página original del PDF'}).tap();await at(2);
+ // R39: deliberately fail ephemeral snapshot export. Committed navigation
+ // must still advance exactly one source page, with no stuck fold lock.
+ if(!reduced){
+  await p.evaluate(()=>{window.bhExportFailures=0;window.bhRealExport=HTMLCanvasElement.prototype.toDataURL;HTMLCanvasElement.prototype.toDataURL=function(){window.bhExportFailures++;throw Error('Synthetic snapshot failure');};});
+  await p.getByRole('button',{name:'Página siguiente',exact:true}).tap();await at(3);
+  assert.ok(await p.evaluate(()=>window.bhExportFailures>0));assert.equal(await curl.count(),0);assert.equal(await p.locator('.cr2').getAttribute('data-turning'),'false');
+  await p.evaluate(()=>{HTMLCanvasElement.prototype.toDataURL=window.bhRealExport;});await arrow(-1,3,2);
+  console.log('PASS R39 snapshot error fallback: exact page advance, unlock, subsequent real fold');
+ }
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);console.log('PASS original↔transcript page 2 synchronized, no external network/runtime errors');
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});

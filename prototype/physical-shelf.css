@@ -220,3 +220,20 @@
 @media(prefers-reduced-motion:reduce){.moon-engraving,.shelf-crest.is-casting .moon-trace,.shelf-crest.is-casting .moon-burst,.shelf-crest.is-casting .moon-spark,.shelf-crest.is-casting .moon-engraving{animation:none!important}.shelf-crest.is-casting .moon-engraving{filter:drop-shadow(0 0 3px #ffdc88);opacity:1}}
 
 .shelf-crest.is-casting .moon-trace,.shelf-crest.is-casting .moon-burst,.shelf-crest.is-casting .moon-spark{filter:drop-shadow(0 0 3px #ffda78) drop-shadow(0 0 5px #ffa43a)}
+
+/* R39: real closed-door and empty-slot targets, consistent cabinet projection. */
+.physical-shelf[data-doors="closed"] .physical-shelf-hit-layer{visibility:visible}
+.app .physical-shelf-stage button.physical-shelf-handles{position:absolute;z-index:13;min-width:44px;min-height:44px;border:1px solid transparent;background:transparent;pointer-events:auto;border-radius:18px;transform:none}
+.app .physical-shelf-stage button.physical-shelf-handles::before{display:none}
+.physical-shelf-handles:focus-visible,.physical-shelf-vacant-hit:focus-visible{outline:2px solid #ffd58a;outline-offset:0}
+.physical-shelf-handles[hidden]{display:none}
+.physical-shelf[data-doors="closed"] .physical-shelf-hit:active,.physical-shelf-vacant-hit:active{border-color:#f3cc85aa;background:#f4ca6612}
+.physical-shelf .shelf-onboarding{position:absolute;inset:2px 5px auto;z-index:17;margin:0 auto;max-width:350px}
+@media(max-height:740px){
+ .physical-shelf{margin:.25rem auto;padding-top:58px}
+ .physical-shelf-stage{width:min(100%,350px,max(160px,calc((100dvh - 265px - env(safe-area-inset-bottom,0px)) * .61)))}
+ .physical-shelf-details{padding:2px;margin:2px 0}
+ .physical-shelf-detail-title{font-size:1.06rem;line-height:1.1}
+ .physical-shelf-detail-meta{margin:2px 0;font-size:.7rem}
+ .sheet[data-panel="library"]:has(.library-sync-strip:not([hidden])) .physical-shelf-stage{width:min(100%,350px,max(150px,calc((100dvh - 310px - env(safe-area-inset-bottom,0px)) * .61)))}
+}

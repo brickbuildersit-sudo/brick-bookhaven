@@ -560,7 +560,7 @@ cv.addEventListener('keydown',e=>{
  contextMenu.open({id:'objects',title:'Habitación',x:240,y:300,actions:objects.map(s=>({id:s.id,label:s.title,icon:s.icon,run:()=>openContext(s.id)}))},{keyboard:true});
 });
 $('openbook').onclick=()=>openReader();$('listen').onclick=()=>openReader(true);$('popup').onclick=story;
-const backgroundRegions=[...document.querySelectorAll('.app > header,.app > .world,.app > .reading,.app > .experiences')];
+const backgroundRegions=[...document.querySelectorAll('.app > .room-scroll')];
 const sheetInert=()=>backgroundRegions.forEach(el=>el.inert=!$('sheet').hidden);
 new MutationObserver(sheetInert).observe($('sheet'),{attributes:true,attributeFilter:['hidden']});
 function sheet(title){
@@ -794,6 +794,7 @@ function localPause(){if(localBatch.busy){localBatch.pauseRequested=true;if(!loc
 function localResume(){if(localBatch.busy){localBatch.pauseRequested=false;localBatch.paused=false;updateDriveState();void localNext();}}
 function localCancel(){if(localBatch.busy){localBatch.cancelRequested=true;localBatch.paused=false;localBatch.pauseRequested=false;updateDriveState();void localNext();}}
 let libraryQuery='',librarySelection=null;
+let lastLibraryProgressKey='',lastLibraryProgressAt=0;
 function showLibrary(){
   const b=sheet('Biblioteca');
   const tools=el('div',null,'library-tools library-tools-r26');tools.hidden=!libraryQuery;
@@ -806,7 +807,7 @@ function showLibrary(){
   const sourceIcon=el('span',null,'library-sync-source'),track=el('div',null,'library-sync-track'),line=el('div',null,'library-sync-line'),status=el('p',null,'library-sync-title'),sub=el('p',null,'library-sync-detail'),bar=el('progress',null,'library-sync-progress'),percent=el('span',null,'library-sync-percent'),controls=el('div',null,'library-sync-controls');
   status.setAttribute('role','status');status.setAttribute('aria-live','polite');bar.setAttribute('aria-label','Archivos procesados');line.append(status,percent);track.append(line,bar,sub);strip.append(sourceIcon,track,controls);b.append(strip);
   const shelfHost=el('div',null,'library-cabinet-host');b.append(shelfHost);
-  let unmountLocal,active=true,iconSource='',controlSignature='';
+  let unmountLocal,active=true,iconSource='',controlSignature='',progressTimer=0;
   const state=()=>localState().busy?{...localState(),source:'local'}:driveState().busy?{...driveState(),source:'drive'}:lastSource==='local'?{...localState(),source:'local'}:{...driveState(),source:'drive'};
   const busy=()=>localState().busy||driveState().busy;
   function clearFilter(){libraryQuery='';librarySelection=null;search.value='';tools.hidden=true;}
@@ -814,13 +815,18 @@ function showLibrary(){
   function displayProgress(){
     const d=driveState(),s=state();
     badge.hidden=!d.connected;badge.textContent=d.connected?'● Drive conectado':'';
-    strip.hidden=!s.busy&&!s.message&&!s.total;
+    const key=[s.source,s.busy,s.total,s.done,s.message,s.failed,s.cancelled,s.lastError].join('|');
+    if(key!==lastLibraryProgressKey){lastLibraryProgressKey=key;lastLibraryProgressAt=Date.now();clearTimeout(progressTimer);progressTimer=0;}
+    const success=!s.busy&&!s.failed&&!s.cancelled&&s.total>0&&s.done>=s.total;
+    strip.hidden=(!s.busy&&!s.message&&!s.total)||(success&&Date.now()-lastLibraryProgressAt>=3000);
+    strip.dataset.complete=String(success);
+    if(success&&!strip.hidden&&!progressTimer)progressTimer=setTimeout(()=>{progressTimer=0;if(active)displayProgress();},Math.max(1,3000-(Date.now()-lastLibraryProgressAt)));
     const icon=s.source==='local'?'local':'drive';
     if(icon!==iconSource){iconSource=icon;sourceIcon.replaceChildren(actionIcon(icon));}
     let label=s.busy?(s.cancelRequested?'Finalizando importación…':s.paused?'Importación en pausa':s.pauseRequested?'Pausando después de este libro…':s.phase==='connecting'?'Conectando Drive…':s.phase==='refreshing'?'Buscando libros nuevos…':s.total?'Importando '+s.done+' de '+s.total:'Preparando biblioteca…'):(s.message||'Sin libros nuevos');
     status.textContent=label;
     const n=s.total?Math.floor(100*s.done/s.total):0;bar.max=Math.max(1,s.total||0);if(s.total)bar.value=Math.min(s.done,s.total);else if(s.busy)bar.removeAttribute('value');else bar.value=0;
-    percent.textContent=s.total?n+'%':'';
+    percent.textContent=s.total&&!success?n+'%':'';bar.hidden=success;
     sub.textContent=s.busy?(s.currentTitle||'Sin duplicados'):(s.failed&&s.lastError?s.lastError:'');sub.title=sub.textContent;
     const sig=[s.source,!!s.busy,!!s.paused,!!s.pauseRequested,!!s.cancelRequested,s.phase].join('|');
     if(controlSignature!==sig){
@@ -873,7 +879,7 @@ function showLibrary(){
   search.addEventListener('input',()=>{libraryQuery=search.value;librarySelection=null;drawShelf();});
   clearSearch.onclick=()=>{clearFilter();drawShelf();};
   updateUnifiedLibrary=refreshShelf;updateDriveState=refreshShelf;drawShelf();
-  closeShelf=()=>{active=false;updateUnifiedLibrary=()=>{};updateDriveState=()=>{};unmountLocal?.();unmountLocal=null;};
+  closeShelf=()=>{active=false;clearTimeout(progressTimer);updateUnifiedLibrary=()=>{};updateDriveState=()=>{};unmountLocal?.();unmountLocal=null;};
   input.onchange=()=>{const files=Array.from(input.files||[]);input.value='';if(files.length)localStart(files);};
 }
 $('library').onclick=async()=>{

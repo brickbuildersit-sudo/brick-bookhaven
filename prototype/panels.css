@@ -123,8 +123,8 @@
 .shelf-cover-gallery p:empty{display:none}
 .shelf-preview-side{position:relative;aspect-ratio:.78;overflow:hidden;border-radius:4px;background:#251910}
 .shelf-preview-side img{height:100%;width:100%;object-fit:contain}
-#openbook{display:grid;place-items:center;flex:none;inline-size:44px;block-size:44px}
-#openbook img{display:block;width:28px;height:28px;object-fit:contain;transform:translate(-1.8px,-2.65px)}
+.reading-medal{display:grid;place-items:center;flex:none;inline-size:44px;block-size:44px}
+.reading-medal img{display:block;width:28px;height:28px;object-fit:contain;transform:translate(-1.8px,-2.65px)}
 #activeBookCover{position:relative;isolation:isolate;overflow:hidden;border-radius:4px}
 #activeBookCover .book-covers{inset:1px}
 #activeBookCover .book-covers[hidden]{display:none}

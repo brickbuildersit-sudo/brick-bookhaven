@@ -97,3 +97,39 @@
 .cr2-curl-anchor{position:absolute;pointer-events:none;visibility:hidden}
 .cr2-curl-buffer{position:absolute!important;flex:none!important;visibility:hidden!important;pointer-events:none!important;overflow:hidden!important}
 .cr2-curl-image{display:block;width:100%;height:100%;object-fit:fill;user-select:none;pointer-events:none}
+
+/* Preserve reflow anchors, including when bars toggle, by reserving genuine
+ * parchment margins rather than placing bars over the words. */
+.rv2[data-source-page="false"] .rv2-page,
+.rv2[data-source-page="false"][data-chrome="true"] .rv2-page,
+.rv2[data-source-page="false"][data-chrome="true"]:has(.rv2-bottom:not([hidden])) .rv2-page{padding-top:68px;padding-bottom:68px}
+.rv2[data-source-page="false"] .rv2-gesture-hint{position:absolute;z-index:4;top:9px;left:12px;right:12px}
+.rv2[data-source-page="false"][data-chrome="true"] .rv2-gesture-hint{top:auto;bottom:9px}
+.rv2[data-source-page="false"][data-chrome="true"]:has(.rv2-bottom:not([hidden])) .rv2-gesture-hint{display:none}
+.rv2[data-source-page="true"] .rv2-gesture-hint{flex:none;margin:0 0 5px}
+.rv2[data-source-page="false"] .rv2-foot{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.rv2-icon[data-audio-state="ready"][aria-pressed="false"]{color:#a9d7a1;background:transparent;border-color:#73996d;box-shadow:none}
+.rv2-icon[data-audio-state="ready"][aria-pressed="true"]{background:#385b31;outline:1px solid #d6efb9;outline-offset:1px}
+
+
+/* PDF original: chrome and status no longer cover the canvas. */
+.cr2[data-pdf="true"]{padding:6px;gap:4px}
+.cr2[data-pdf="true"] .cr2-top,.cr2[data-pdf="true"] .cr2-bar,
+.cr2[data-pdf="true"] .cr2-status{position:relative;inset:auto;flex:none;margin:0}
+.cr2[data-pdf="true"] .cr2-status{padding:3px 4px;background:transparent}
+.cr2[data-pdf="true"][data-chrome="false"] .cr2-top,
+.cr2[data-pdf="true"][data-chrome="false"] .cr2-bar{display:none}
+.cr2[data-pdf="true"][data-chrome="false"] .cr2-status{visibility:visible;font-size:12px}
+.cr2[data-pdf="true"]:not([data-mode="vertical"]) .cr2-page{height:100%;max-height:100%}
+.cr2[data-pdf="true"]:not([data-mode="vertical"]) .cr2-page canvas{max-height:100%;max-width:100%;object-fit:contain}
+.cr2[data-pdf="true"] .pdf-preparation{position:relative;inset:auto;display:flex;align-items:center;gap:6px;flex:none;margin:0;border-radius:9px;padding:4px 7px;text-align:left;box-shadow:none}
+.cr2[data-pdf="true"] .pdf-preparation[hidden]{display:none!important}
+.pdf-preparation-track{flex:1;min-width:0}
+.cr2[data-pdf="true"] .pdf-preparation p{font:12px/1.35 Georgia,serif;margin:2px 0}
+.cr2[data-pdf="true"] .pdf-preparation progress{height:5px;accent-color:#e3b362}
+.cr2[data-pdf="true"] .pdf-preparation button{min-width:42px;margin:0}
+.pdf-preparation[data-status="ready"]{border-color:#719766;background:#23331fe8;color:#d6e9bc}
+.rv2-icon[data-audio-state="unprepared"]{opacity:1;border-color:#aa946e;color:#bfbab1;background:#39332d}
+.rv2-icon[data-audio-state="preparing"]{opacity:1;animation:bh-prepare-glow 1.6s ease-in-out infinite}
+@keyframes bh-prepare-glow{50%{box-shadow:0 0 8px #e7b95b88;color:#ffe3a0}}
+@media(prefers-reduced-motion:reduce){.rv2-icon[data-audio-state="preparing"]{animation:none}}

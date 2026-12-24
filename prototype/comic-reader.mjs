@@ -6,13 +6,14 @@ import {getPdfPreparation,preparePdfAudio} from './pdf-audio.mjs';
 import {bookIdentity} from './reader-v2.mjs';
 import {makePageTurn} from './reader-page-turn.mjs';
 import {panelsForImage} from './comic-panels.mjs';
+import {hintSeen,markHintSeen} from './context-hints.mjs';
 const key='bookhaven.comic.reader.v1';
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
 function read(){try{return JSON.parse(localStorage.getItem(key)||'{}')}catch{return{}}}
 export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},initialPage=null,onPrepared=null,showAudioHint=false}={}){
  const pdfMode=!!book.pdfKey&&!book.comicKey;const state=read(),id=bookIdentity(book),p={index:0,mode:book.metadata?.direction==='rtl'?'rtl':'ltr',double:false,brightness:1,margin:false,...state[id]};if(pdfMode){p.graphic=p.graphic===true;if(!p.graphic){p.mode='ltr';p.double=false;}if(Number.isFinite(initialPage))p.index=Math.max(0,initialPage-1);}
  const stage=el('section','cr2'),top=el('div','cr2-top'),stageBody=el('div','cr2-body'),bar=el('div','cr2-bar'),status=el('div','cr2-status','Abriendo…');
- stage.append(top,stageBody,bar,status);target.append(stage);let pages=[],doc=null,task=null,pdfOpened=null,pdfFile=null,pdfTotal=0,preparation=null,preparing=false,reopening=false,prepareController=null,dead=false,urls=new Set(),generation=0,zoom=1,panel=-1,chrome=true,detected=[],pinch=null,turning=null,rendering=false,foldLoading=false;
+ stage.dataset.pdf=String(pdfMode);stage.append(top,stageBody,status,bar);target.append(stage);let pages=[],doc=null,task=null,pdfOpened=null,pdfFile=null,pdfTotal=0,preparation=null,preparing=false,reopening=false,prepareController=null,dead=false,urls=new Set(),generation=0,zoom=1,panel=-1,chrome=true,detected=[],pinch=null,turning=null,rendering=false,foldLoading=false;
  const max=()=>doc?.numPages||pdfTotal||pages.length;
  const panoramic=i=>pages[i]&&pages[i].width>pages[i].height*1.18;
  const pairing=i=>p.double&&p.mode!=='vertical'&&panel<0&&i+1<max()&&!panoramic(i)&&!panoramic(i+1);
@@ -26,17 +27,20 @@ export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},i
  const zoomIn=textBtn('+','Ampliar',()=>{zoom=Math.min(4,zoom+.5);render();}),zoomOut=textBtn('−','Reducir',()=>{zoom=Math.max(1,zoom-.5);render();});
  const brightness=el('input');brightness.type='range';brightness.min='.45';brightness.max='1';brightness.step='.05';brightness.value=p.brightness;brightness.setAttribute('aria-label','Luminosidad');brightness.oninput=()=>{p.brightness=Number(brightness.value);stage.style.filter='brightness('+p.brightness+')';save();};
  const scrub=el('input');scrub.type='range';scrub.min='0';scrub.value=String(p.index);scrub.setAttribute('aria-label','Ir a página');scrub.onchange=()=>{if(preparing||reopening||turning||rendering||foldLoading){scrub.value=String(p.index);return;}p.index=Number(scrub.value);panel=-1;zoom=1;save();render();};
- const audioButton=btn('audio','Preparar audiolibro',()=>activateAudio()),prepPanel=el('section','pdf-preparation'),prepText=el('p',null,''),prepProgress=el('progress'),cancel=btn('close','Pausar preparación',()=>prepareController?.abort()),dismiss=btn('close','Cerrar aviso de preparación',()=>{prepPanel.hidden=true;});
- prepText.setAttribute('role','status');prepText.setAttribute('aria-live','polite');prepProgress.setAttribute('aria-label','Progreso de preparación por páginas');prepPanel.append(prepText,prepProgress,cancel,dismiss);prepPanel.hidden=true;stage.append(prepPanel);
+ const audioButton=btn('audio','Preparar audiolibro',()=>activateAudio()),prepPanel=el('section','pdf-preparation'),prepText=el('p',null,''),prepProgress=el('progress'),cancel=btn('close','Pausar preparación',()=>prepareController?.abort()),dismiss=btn('close','Cerrar aviso de preparación',()=>{markHintSeen('pdf-audio-prepare');prepPanel.hidden=true;});
+ prepText.setAttribute('role','status');prepText.setAttribute('aria-live','polite');prepProgress.setAttribute('aria-label','Progreso de preparación por páginas');const prepTrack=el('div','pdf-preparation-track');prepTrack.append(prepText,prepProgress);
+ prepPanel.append(prepTrack,cancel,dismiss);prepPanel.hidden=true;top.after(prepPanel);
+ let prepMessageTimer=0;
  function updateAudio(meta){preparation=meta||null;const phase=preparing?'preparing':meta?.status==='preparing'?'paused':meta?.status||'unprepared';audioButton.dataset.audioState=phase;audioButton.setAttribute('aria-pressed','false');audioButton.setAttribute('aria-label',phase==='ready'?'Audiolibro preparado':phase==='preparing'?'Preparando audiolibro':phase==='paused'||phase==='error'?'Continuar preparación del audiolibro':phase==='needs-ocr'?'Audiolibro no disponible: PDF sin texto extraíble':'Preparar audiolibro');audioButton.title=audioButton.getAttribute('aria-label');audioButton.disabled=preparing||reopening||!pdfFile;
-   if(preparing){prepPanel.hidden=false;prepProgress.hidden=false;cancel.hidden=false;dismiss.hidden=true;prepProgress.max=Math.max(1,meta?.total||max()||1);prepProgress.value=meta?.done||0;prepText.textContent='Preparando el texto · '+(meta?.done||0)+' / '+(meta?.total||max()||'…')+' páginas. Se guarda localmente; puedes pausar y continuar.';}
+   if(preparing){clearTimeout(prepMessageTimer);prepPanel.dataset.status='preparing';prepPanel.hidden=false;prepProgress.hidden=false;cancel.hidden=false;dismiss.hidden=true;prepProgress.max=Math.max(1,meta?.total||max()||1);prepProgress.value=meta?.done||0;prepText.textContent='Preparando el texto · '+(meta?.done||0)+' / '+(meta?.total||max()||'…')+' páginas. Se guarda localmente; puedes pausar y continuar.';}
  }
- function showPrepMessage(message){prepPanel.hidden=false;prepText.textContent=message;prepProgress.hidden=true;cancel.hidden=true;dismiss.hidden=false;}
+ function showPrepMessage(message,{ready=false,brief=false}={}){clearTimeout(prepMessageTimer);prepPanel.dataset.status=ready?'ready':'notice';prepPanel.hidden=false;prepText.textContent=message;prepProgress.hidden=true;cancel.hidden=true;dismiss.hidden=false;if(brief)prepMessageTimer=setTimeout(()=>{if(!dead&&!preparing)prepPanel.hidden=true;},5000);}
  async function openVisualPdf(){if(dead||!pdfFile)return;const opened=await openPdfBlob(pdfFile);pdfOpened=opened;task=opened.task;doc=await task.promise;if(dead){await opened.dispose();return;}pdfTotal=doc.numPages;}
  async function activateAudio(){
   if(dead||preparing||reopening||turning||foldLoading||!pdfFile)return;
+  markHintSeen('pdf-audio-prepare');clearTimeout(prepMessageTimer);prepPanel.hidden=true;
   if(preparation?.status==='ready'){onPrepared?.(preparation,p.index+1);return;}
-  if(preparation?.status==='needs-ocr'){showPrepMessage('Este PDF no contiene texto extraíble. Necesita OCR previamente; no se ha generado un audiolibro. Puedes seguir leyendo sus páginas originales.');return;}
+  if(preparation?.status==='needs-ocr'){showPrepMessage('Este libro está escaneado o no contiene texto extraíble. Todavía no se puede narrar; puedes leer el PDF original. Se necesita reconocer el texto (OCR).');return;}
   preparing=true;generation++;prepareController=new AbortController();[prev,next,scrub,zoomIn,zoomOut].forEach(x=>x.disabled=true);updateAudio(preparation);
   try{
    // Release the rendering worker before starting transcription to avoid two
@@ -44,8 +48,8 @@ export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},i
    await pdfOpened?.dispose();pdfOpened=null;task=null;doc=null;
    const meta=await preparePdfAudio(book.pdfKey,pdfFile,{signal:prepareController.signal,onProgress:m=>{if(!dead)updateAudio(m);}});
    if(dead)return;preparing=false;updateAudio(meta);
-   if(meta.status==='ready')showPrepMessage('Audiolibro preparado. '+meta.textPages.length+' de '+meta.total+' páginas tienen texto narrable.'+(meta.emptyPages?' '+meta.emptyPages+' páginas sin texto; consúltalas en el PDF original.':'')+' Pulsa el botón verde para escuchar.');
-   else showPrepMessage('Este PDF no contiene texto extraíble. Necesita OCR antes de poder narrarlo.');
+   if(meta.status==='ready')showPrepMessage('Audiolibro preparado. '+meta.textPages.length+' de '+meta.total+' páginas narrables.'+(meta.emptyPages?' '+meta.emptyPages+(meta.emptyPages===1?' página':' páginas')+' sin texto: consulta el PDF original.':'')+' Pulsa los auriculares verdes.',{ready:true,brief:!meta.emptyPages});
+   else showPrepMessage('Este libro está escaneado o no contiene texto extraíble. Todavía no se puede narrar; puedes leer el PDF original. Se necesita reconocer el texto (OCR).');
   }catch(error){if(!dead){preparing=false;try{updateAudio(await getPdfPreparation(book.pdfKey));}catch{updateAudio(null);}showPrepMessage(error.message||'No se pudo preparar el audiolibro. Puedes reintentar.');}}
   finally{if(!dead){preparing=false;reopening=true;updateAudio(preparation);try{await openVisualPdf();if(!dead)await render();}catch{if(!dead)status.textContent='No se pudo reabrir el PDF original.';}finally{reopening=false;if(!dead){updateAudio(preparation);[prev,next,scrub,zoomIn,zoomOut].forEach(x=>x.disabled=false);}}}}
  }
@@ -53,10 +57,10 @@ export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},i
  else top.append(btn('left','Cerrar cómic',onClose),direction,spread,guide,zoomOut,zoomIn);
  bar.append(prev,scrub,next,brightness);
  const clear=()=>{for(const u of urls)URL.revokeObjectURL(u);urls.clear();stageBody.replaceChildren();};
- async function draw(i,container,token){
+ async function draw(i,container,token,foldRect=null){
   if(i<0||i>=max())return false;
   const wrap=el('div','cr2-page');wrap.dataset.index=String(i);container.append(wrap);
-  if(doc){const source=await doc.getPage(i+1);if(dead||token!==generation){source.cleanup();return false;}const base=source.getViewport({scale:1});const scale=Math.min(2.8,1400/base.width,2200/base.height);const v=source.getViewport({scale});const c=el('canvas');c.width=Math.ceil(v.width);c.height=Math.ceil(v.height);c.setAttribute('aria-label','Página '+(i+1));wrap.append(c);try{await source.render({canvas:c,viewport:v}).promise;}catch(error){if(!dead&&!preparing&&token===generation&&container===stageBody)status.textContent='No se pudo mostrar esta página.';wrap.remove();return false;}finally{source.cleanup();}}
+  if(doc){const source=await doc.getPage(i+1);if(dead||token!==generation){source.cleanup();return false;}const base=source.getViewport({scale:1});const scale=Math.min(2.8,(foldRect?Math.min(1200,foldRect.width*2):1400)/base.width,(foldRect?Math.min(1600,foldRect.height*2):2200)/base.height);const v=source.getViewport({scale});const c=el('canvas');c.width=Math.ceil(v.width);c.height=Math.ceil(v.height);c.setAttribute('aria-label','Página '+(i+1));wrap.append(c);try{await source.render({canvas:c,viewport:v}).promise;}catch(error){if(!dead&&!preparing&&token===generation&&container===stageBody)status.textContent='No se pudo mostrar esta página.';wrap.remove();return false;}finally{source.cleanup();}}
   else{const info=pages[i],u=URL.createObjectURL(info.blob);urls.add(u);const img=el('img');img.src=u;img.alt='Página '+(i+1);img.width=info.width;img.height=info.height;img.draggable=false;wrap.append(img);}
   if(panel>=0){const visual=wrap.querySelector('img,canvas');if(visual?.tagName==='IMG')try{await visual.decode();}catch{}
    detected=visual?panelsForImage(visual,p.mode==='rtl'):[];const count=detected.length||4;panel=Math.min(panel,count-1);
@@ -108,8 +112,14 @@ export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},i
   cx.beginPath();cx.rect(0,0,srcBounds.width,srcBounds.height);cx.clip();
   const layers=[...container.querySelectorAll('.cr2-page canvas')];if(!layers.length)throw Error('Página no renderizada.');
   for(const source of layers){const r=source.getBoundingClientRect(),wrap=source.parentElement.getBoundingClientRect();if(!source.width||!source.height||!r.width||!r.height)throw Error('Página no renderizada.');cx.save();cx.beginPath();cx.rect(wrap.left-srcBounds.left,wrap.top-srcBounds.top,wrap.width,wrap.height);cx.clip();cx.drawImage(source,r.left-srcBounds.left,r.top-srcBounds.top,r.width,r.height);cx.restore();}
-  const blob=await new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error('Sin imagen del PDF.')),'image/png'));c.width=c.height=0;
-  const url=URL.createObjectURL(blob);owned.add(url);const img=el('img','cr2-curl-image');img.src=url;img.draggable=false;img.alt='';await img.decode();return img;
+  // A detached canvas toBlob callback can stall on mobile Chromium after
+  // leaving a long vertical stack. Encode this bounded viewport snapshot
+  // synchronously, retain the Blob URL, and only wait for its actual load.
+  const png=c.toDataURL('image/png');c.width=c.height=0;
+  if(!png.startsWith('data:image/png;base64,'))throw Error('Sin imagen del PDF.');
+  const raw=atob(png.slice(22)),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+  const url=URL.createObjectURL(new Blob([bytes],{type:'image/png'}));owned.add(url);const img=el('img','cr2-curl-image');img.draggable=false;img.alt='';
+  await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(Error('Sin imagen del PDF.'));img.src=url;if(img.complete&&img.naturalWidth)resolve();});return img;
  }
  function startPdfCurl(dir){
   const index=targetIndex(dir);if(!canFold()||index===p.index)return null;
@@ -118,10 +128,12 @@ export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},i
   const anchor=el('div','cr2-curl-anchor');anchor.setAttribute('aria-hidden','true');anchor.inert=true;const stageRect=stage.getBoundingClientRect();Object.assign(anchor.style,{width:rect.width+'px',height:rect.height+'px',left:(rect.left-stageRect.left)+'px',top:(rect.top-stageRect.top)+'px'});stage.append(anchor);
   const buffer=el('div','cr2-body cr2-curl-buffer');buffer.setAttribute('aria-hidden','true');buffer.inert=true;
   Object.assign(buffer.style,{width:viewport.width+'px',height:viewport.height+'px',left:(viewport.left-stageRect.left)+'px',top:(viewport.top-stageRect.top)+'px'});
-  stage.append(buffer);let done=false,effect=null,lastDrag=null,released=null,ready=false,frame=0;
-  const cleanup=()=>{buffer.remove();anchor.remove();for(const u of owned)URL.revokeObjectURL(u);owned.clear();};
+  // Re-render the current source page offscreen at fold size. Copying the live
+  // canvas triggers costly compositor readback on mobile after vertical stacks.
+  const oldBuffer=buffer.cloneNode(false);stage.append(oldBuffer,buffer);let done=false,effect=null,lastDrag=null,released=null,ready=false,frame=0,deadline=0;
+  const cleanup=()=>{oldBuffer.remove();buffer.remove();anchor.remove();for(const u of owned)URL.revokeObjectURL(u);owned.clear();};
   const finish=commit=>{
-   if(done)return;done=true;cancelAnimationFrame(frame);turning=null;stage.dataset.turning='false';
+   if(done)return;done=true;clearTimeout(deadline);cancelAnimationFrame(frame);turning=null;foldLoading=false;stage.dataset.turning='false';
    if(commit&&ready&&!dead&&token===generation){p.index=index;zoom=1;clear();stageBody.append(...buffer.children);display();save();}
    cleanup();
   };
@@ -140,16 +152,21 @@ export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},i
    cancel(){if(effect)effect.cancel();else finish(false);}
   };
   turning=proxy;foldLoading=true;stage.dataset.turning='true';
+  // Any failed/slow adjacency must restore navigation, never leave a frozen reader.
+  const safeFallback=()=>{if(done)return;const commit=released?.commit;finish(false);foldLoading=false;if(commit&&!dead&&token===generation){p.index=index;zoom=1;save();render();}};
+  deadline=setTimeout(safeFallback,7000);
   (async()=>{
    try{for(const i of indicesAt(index)){if(done||dead||token!==generation)return;if(!await draw(i,buffer,token))throw Error('Página adyacente no disponible.');}
     if(done||dead||token!==generation)return;
-    const old=await bitmap(stageBody,owned,rect);if(done||dead){cleanup();return;}
-    const next=await bitmap(buffer,owned,rect);if(done||dead||token!==generation){cleanup();return;}ready=true;
+    for(const i of indicesAt(p.index)){if(done||dead||token!==generation)return;if(!await draw(i,oldBuffer,token,rect))throw Error('Página actual no disponible.');}
+    if(done||dead||token!==generation)return;
+    const old=await bitmap(oldBuffer,owned,rect);if(done||dead){cleanup();return;}
+    const next=await bitmap(buffer,owned,rect);if(done||dead||token!==generation){cleanup();return;}ready=true;clearTimeout(deadline);
     effect=makePageTurn(stage,anchor,old,next,physical,commit=>finish(Boolean(commit&&released?.commit)));
     if(!effect){finish(Boolean(released?.commit));return;}
     if(lastDrag&&!released)effect.drag(...lastDrag);
     if(released){if(released.commit)animateCommit();else effect.release(released.x,released.y,false);}
-   }catch{if(!done)finish(false);else cleanup();}finally{foldLoading=false;}
+   }catch{if(!done)safeFallback();else cleanup();}finally{if(!turning||turning===proxy)foldLoading=false;}
   })();
   return proxy;
  }
@@ -178,6 +195,6 @@ export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},i
   if(Math.abs(dx)>threshold&&Math.abs(dx)>Math.abs(dy)&&p.mode!=='vertical'&&zoom===1)step((dx<0?1:-1)*(p.mode==='rtl'?-1:1));else if(Math.abs(dx)<10&&Math.abs(dy)<10){chrome=!chrome;stage.dataset.chrome=String(chrome);}
  });
  let scrollTimer=0,ignoreScrollUntil=0;stageBody.addEventListener('scroll',()=>{if(p.mode!=='vertical'||rendering||turning||performance.now()<ignoreScrollUntil)return;clearTimeout(scrollTimer);const token=generation;scrollTimer=setTimeout(()=>{if(dead||rendering||turning||token!==generation)return;const items=[...stageBody.querySelectorAll('.cr2-page')],middle=stageBody.getBoundingClientRect().top+stageBody.clientHeight*.4;const distance=n=>{const r=n.getBoundingClientRect();return middle<r.top?r.top-middle:middle>=r.bottom?middle-r.bottom:0;};const near=items.reduce((best,n)=>!best||distance(n)<distance(best)?n:best,null);if(near){const i=Number(near.dataset.index);if(i!==p.index){p.index=i;save();status.textContent='Página '+(i+1)+' / '+max();scrub.value=i;if(i>=Number(items.at(-1)?.dataset.index)-1&&i<max()-1)render();}}},180);});
- (async()=>{try{if(book.comicKey)pages=await getComic(book.comicKey)||[];else if(book.pdfKey){pdfFile=await getStoredPdf(book.pdfKey);if(!pdfFile)throw Error();await openVisualPdf();if(dead)return;try{updateAudio(await getPdfPreparation(book.pdfKey));}catch{updateAudio(null);}if(showAudioHint&&preparation?.status==='ready'){onPrepared?.(preparation,p.index+1);return;}if(showAudioHint)showPrepMessage('Pulsa los auriculares para preparar el audiolibro localmente. No se crea al importar el PDF.');}if(dead){task?.destroy();return;}if(!max())throw Error();await render();}catch{if(!dead)status.textContent=pdfMode?'No se pudo abrir el PDF original.':'No se pudo abrir el archivo gráfico.';}})();
- return {destroy(){dead=true;generation++;turning?.cancel();prepareController?.abort();clearTimeout(scrollTimer);clear();if(pdfOpened)pdfOpened.dispose();else task?.destroy();stage.remove();}};
+ (async()=>{try{if(book.comicKey)pages=await getComic(book.comicKey)||[];else if(book.pdfKey){pdfFile=await getStoredPdf(book.pdfKey);if(!pdfFile)throw Error();await openVisualPdf();if(dead)return;try{updateAudio(await getPdfPreparation(book.pdfKey));}catch{updateAudio(null);}if(showAudioHint&&preparation?.status==='ready'){onPrepared?.(preparation,p.index+1);return;}if(showAudioHint&&preparation?.status==='needs-ocr')showPrepMessage('Este libro está escaneado o no contiene texto extraíble. Todavía no se puede narrar; puedes leer el PDF original. Se necesita reconocer el texto (OCR).');else if(showAudioHint||(!hintSeen('pdf-audio-prepare')&&!preparation))showPrepMessage('✦ Toca los auriculares grises para preparar el audiolibro localmente.');}if(dead){task?.destroy();return;}if(!max())throw Error();await render();}catch{if(!dead)status.textContent=pdfMode?'No se pudo abrir el PDF original.':'No se pudo abrir el archivo gráfico.';}})();
+ return {destroy(){dead=true;generation++;turning?.cancel();prepareController?.abort();clearTimeout(scrollTimer);clearTimeout(prepMessageTimer);clear();if(pdfOpened)pdfOpened.dispose();else task?.destroy();stage.remove();}};
 }
