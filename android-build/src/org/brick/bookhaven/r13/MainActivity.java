@@ -87,8 +87,8 @@ public final class MainActivity extends Activity {
     private volatile Map<String,String> driveTitles=Collections.emptyMap();
     private volatile int driveGeneration;
     private static final class DriveV2Book {
-        final String id,title,format,version; final long size;
-        DriveV2Book(String id,String title,String format,String version,long size){this.id=id;this.title=title;this.format=format;this.version=version;this.size=size;}
+        final String id,title,format,version; final long size; final boolean importable;
+        DriveV2Book(String id,String title,String format,String version,long size,boolean importable){this.id=id;this.title=title;this.format=format;this.version=version;this.size=size;this.importable=importable;}
     }
     private final Map<String,DriveV2Book> driveV2Books=new ConcurrentHashMap<>();
     private final Set<String> driveV2Folders=ConcurrentHashMap.newKeySet();
@@ -545,8 +545,8 @@ public final class MainActivity extends Activity {
         if(code.equals("AUTH_NOT_RELEASED_OR_DENIED")||code.startsWith("AUTH_"))message="La clave no fue aceptada o la biblioteca aún no está habilitada. No se abrió una sesión.";
         else if(code.equals("INVALID_PASSWORD_LENGTH"))message="Introduce una clave de entre 12 y 256 caracteres.";
         else if(code.equals("SESSION_REQUIRED"))message="La sesión de la biblioteca venció o no está autorizada. Vuelve a conectar.";
-        else if(code.equals("TOO_LARGE"))message="El archivo supera el límite de importación de 64 MiB.";
-        else if(code.equals("INVALID_PDF")||code.equals("UNEXPECTED_CONTENT"))message="La biblioteca no devolvió un documento PDF válido.";
+        else if(code.equals("TOO_LARGE"))message="El archivo supera el límite de importación admitido para su formato.";
+        else if(code.equals("INVALID_PDF")||code.equals("UNEXPECTED_CONTENT"))message="La biblioteca no devolvió un archivo válido para el formato solicitado.";
         final String result=message;
         runOnUiThread(()->{if(generation!=driveGeneration||destroyed)return;driveBusy=false;driveV2Operation=false;
             if(code.equals("SESSION_REQUIRED")||code.startsWith("AUTH_")){driveTitles=Collections.emptyMap();clearDriveV2();}
@@ -657,9 +657,13 @@ public final class MainActivity extends Activity {
                             if(!OriginalDriveClient.v2Id(id)||title.isEmpty()||!nextFolders.add(id))throw new IOException("INVALID_CATALOG");
                             folders.put(new JSONObject().put("id",id).put("title",title));}
                         for(int n=0;n<bs.length();n++){JSONObject b=bs.getJSONObject(n);String id=b.getString("id"),title=safeCatalogText(b.getString("title"),160),format=b.getString("format"),version=b.getString("modifiedTime"),theme=safeCatalogText(b.optString("theme",""),80);long bytes=b.getLong("size");
-                            if(!OriginalDriveClient.v2Id(id)||title.isEmpty()||!OriginalDriveClient.v2Version(version)||bytes<=0||bytes>Integer.MAX_VALUE||(!"cbr".equals(format)&&OriginalDriveClient.mimeFor(format)==null)||nextBooks.containsKey(id))throw new IOException("INVALID_CATALOG");
-                            nextBooks.put(id,new DriveV2Book(id,title,format,version,bytes));
-                            books.put(new JSONObject().put("id",id).put("title",title).put("format",format).put("modifiedTime",version).put("size",bytes).put("theme",theme).put("importable",OriginalDriveClient.capFor(format)>=bytes));}
+                            if(!OriginalDriveClient.v2Id(id)||title.isEmpty()||!OriginalDriveClient.v2Version(version)||bytes<=0||bytes>9007199254740991L||(!"cbr".equals(format)&&OriginalDriveClient.mimeFor(format)==null)||nextBooks.containsKey(id))throw new IOException("INVALID_CATALOG");
+                            boolean importable=b.optBoolean("importable",true)&&OriginalDriveClient.capFor(format)>=bytes;
+                            nextBooks.put(id,new DriveV2Book(id,title,format,version,bytes,importable));
+                            JSONObject item=new JSONObject().put("id",id).put("title",title).put("format",format).put("modifiedTime",version).put("size",bytes).put("theme",theme).put("importable",importable);
+                            String legacyId=b.optString("legacyId","");
+                            if("pdf".equals(format)&&legacyId.matches("[a-f0-9]{40}"))item.put("legacyId",legacyId);
+                            books.put(item);}
                         String next=data.isNull("nextCursor")?"":data.getString("nextCursor");
                         if(!next.isEmpty()&&!OriginalDriveClient.v2Cursor(next))throw new IOException("INVALID_CATALOG");
                         runOnUiThread(()->{if(generation!=driveGeneration||destroyed)return;driveBusy=false;driveV2Operation=false;
@@ -689,7 +693,7 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void importOriginalBook(String id,String format,String modifiedTime,long size){
             runOnUiThread(()->{
                 if(!trustedDrivePage())return;DriveV2Book book=id==null?null:driveV2Books.get(id);
-                if(book==null||!book.format.equals(format)||!book.version.equals(modifiedTime)||book.size!=size||OriginalDriveClient.capFor(format)<size){
+                if(book==null||!book.importable||!book.format.equals(format)||!book.version.equals(modifiedTime)||book.size!=size||OriginalDriveClient.capFor(format)<size){
                     driveEvent("error","Archivo no autorizado, formato no habilitado o tamaño superior al límite local.",null);return;
                 }
                 if(driveBusy&&!drivePreview){driveEvent("error","Otra operación en curso.",null);return;}

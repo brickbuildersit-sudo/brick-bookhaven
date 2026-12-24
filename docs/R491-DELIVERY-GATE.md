@@ -1,0 +1,12 @@
+# R49.1 — Drive catalogue integration and import UX
+Correction isolated from R48 official gift. Base R49 branch `a8dba4ca86380065d16456e7c7b24b9d0cfa452c`.
+
+## Acceptance
+- Exact v76 gateway authorization/release/role bindings remain authoritative. Add only v2 catalogue routes and adapter; preserve v1 and all existing Christmas endpoints/assets/configuration.
+- Metadata of nested collections is paginated. The owner connector verified 401 archive files: 368 CBR, 33 CBZ, 5,906,912,571 bytes; no automatic media downloads. Two actual private cloud files were copied under owner authorization and matched Drive MD5; local reader opened 11-page CBR and 36-page CBZ with covers. Metadata and files are not committed or embedded.
+- A private browser contract run used the real 401 metadata records and those two actual archives, exercising the v2 handler and native-bridge-shaped transport locally. 401 entries, 11 catalogue calls, 3 precise ranges, 2 imports, no errors. This is not a live authenticated Worker verification.
+- Import dialog has one scroll region and persistent action/selection footer at small mobile sizes. Legacy fallback clearly identifies PDF-only and permits retry without silently implying comics are available.
+- Known PDF references reconcile legacy and opaque V2 IDs without deleting/duplicating local files, bookmarks or reading position. New items enter only with user selection.
+- Test: 140 unit and 20 Christmas tests passed; three responsive viewports and complete 454-item synthetic flow passed. Real Android physical execution not available on cloud. Do not claim user entrypoint works live until final authenticated test passes.
+- Exact v76 entrypoint audit additionally found the outer route allowlist blocked v2; both guarded insertions reverse byte-for-byte. Three full gateway regression tests passed: before release deny, developer legacy/v2 range + gift pin, post-release role isolation and gift card/HEAD. Binary assets remain unchanged; synthetic binary stand-ins used for local routing tests.
+- Gate before delivery: explicit authorized Worker activation; check original live R48 gift pin and one email schedule remain unchanged. Verify authenticated real developer library: nested folder count 401, no media transfer on list, open a selected real CBR/CBZ with range validation. Browser/Android testing boundaries documented. Actual R48 release remains unchanged; R49.1 uses separate Preview package/signature.

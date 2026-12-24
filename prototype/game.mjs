@@ -24,7 +24,7 @@ import {createRoomLibraryRenderer,roomLibraryHit} from './room-library.mjs';
 import {storeCoverWithColor,forgetAssignedCover} from './assigned-covers.mjs';
 import {mountBookCovers,persistPdfCoverPair} from './book-covers.mjs';
 import {createOriginalCatalog} from './original-catalog-r49.mjs';
-import {readCatalog,mergeCatalog,uniteBooks,selectView,types,numberOf} from './library-catalog-r49.mjs';
+import {readCatalog,mergeCatalog,uniteBooks,selectView,types,numberOf,knownCatalogUpdates} from './library-catalog-r49.mjs';
 import {mountDriveSelection} from './library-drive-dialog-r49.mjs';
 import {mountPdfReader,storePdf,forgetPdf,getStoredPdf} from './pdf-library.mjs';
 import {PROP_POINTS,spriteAttachment,clipFireplace,glowAmount,drawSteam} from './scene-effects.mjs';
@@ -736,7 +736,7 @@ function useBook(index,audio=false){
   save();meta();openReader(audio);
 }
 async function importBook(file,{source,progress}={}){
-  if(source&&driveIndex(source.id)>=0)return {...books[driveIndex(source.id)],duplicate:true};
+  if(source&&driveIndex(source.id,source.legacyId)>=0)return {...books[driveIndex(source.id,source.legacyId)],duplicate:true};
   let contentHash=null;
   // Only hash bounded imports; do not duplicate the underlying source bytes in storage.
   if(file.size<=64*1024*1024&&globalThis.crypto?.subtle){
@@ -781,7 +781,7 @@ async function importBook(file,{source,progress}={}){
   books=next;bookIndex=savedIndex;page=savedPage;meta();
   return record;
 }
-const driveIndex=id=>books.findIndex(book=>book.driveId===id||(Array.isArray(book.driveIds)&&book.driveIds.includes(id)));
+const driveIndex=(id,legacyId=null)=>{const v2=remoteCatalog.find(b=>b.legacyId===id)?.id;const keys=[id,legacyId,v2].filter(Boolean);return books.findIndex(book=>keys.includes(book.driveId)||(Array.isArray(book.driveIds)&&book.driveIds.some(key=>keys.includes(key))));};
 let updateUnifiedLibrary=()=>{}, updateDriveState=()=>{};
 let remoteCatalog=readCatalog(localStorage);
 const pendingKey='bookhaven-library-download-pending-r49';
@@ -791,9 +791,10 @@ function persistPending(){try{localStorage.setItem(pendingKey,JSON.stringify([..
 
 const driveLibrary=createOriginalCatalog({
   importBook:async(file,source)=>importBook(file,{source}),
-  alreadyImported:id=>driveIndex(id)>=0,
+  alreadyImported:(id,book)=>driveIndex(id,book?.legacyId)>=0,
   onImported:(record,source)=>{pendingDownloads.delete(source.id);persistPending();updateUnifiedLibrary();},
   onBatchComplete:()=>updateDriveState(),
+  onCatalogComplete:entries=>{const known=knownCatalogUpdates(books,remoteCatalog,entries);if(known.length)remoteCatalog=mergeCatalog(localStorage,remoteCatalog,known);},
   onStateChange:()=>updateDriveState(),
 });
 let localBatch={busy:false,total:0,done:0,imported:0,failed:0,duplicates:0,paused:false,pauseRequested:false,cancelRequested:false,cancelled:0,currentTitle:'',message:'',queue:[]},localRunning=false,lastSource='drive';
@@ -844,15 +845,17 @@ function showLibrary(){
   const state=()=>localState().busy?{...localState(),source:'local'}:driveState().busy?{...driveState(),source:'drive'}:lastSource==='local'?{...localState(),source:'local'}:{...driveState(),source:'drive'};
   const busy=()=>localState().busy||driveState().busy;
   function clearFilter(){libraryQuery='';librarySelection=null;search.value='';tools.hidden=true;}
-  const hasCatalog=id=>remoteCatalog.some(b=>b.id===id)||driveIndex(id)>=0;
+  const hasCatalog=id=>remoteCatalog.some(b=>b.id===id||b.legacyId===id)||driveIndex(id)>=0;
+  const sourceFor=id=>driveLibrary.getCatalog().find(b=>b.id===id)||remoteCatalog.find(b=>b.id===id);
+  const hasLocal=id=>driveIndex(id,sourceFor(id)?.legacyId)>=0;
   function runDrive(selectedId=null){
     if(dialog||localState().busy||driveState().busy)return;
     lastSource='drive';
-    dialog=mountDriveSelection(b,{getCatalog:()=>driveLibrary.getCatalog(),getFolders:()=>driveLibrary.getFolders(),getState:()=>driveState(),alreadyCatalogued:hasCatalog,alreadyLocal:id=>driveIndex(id)>=0,canDownload:driveLibrary.canDownload,getConstraints:driveLibrary.constraints,getPending:()=>[...pendingDownloads],initialIds:selectedId?[selectedId]:[],
-      onConfirm:(selected,{offline,wifiOnly})=>{remoteCatalog=mergeCatalog(localStorage,remoteCatalog,selected);if(offline){for(const book of selected)if(driveLibrary.canDownload(book)&&driveIndex(book.id)<0)pendingDownloads.add(book.id);persistPending();driveLibrary.download(selected,{wifiOnly});}refreshShelf();},
+    dialog=mountDriveSelection($('sheet'),{getCatalog:()=>driveLibrary.getCatalog(),getFolders:()=>driveLibrary.getFolders(),getState:()=>driveState(),alreadyCatalogued:hasCatalog,alreadyLocal:hasLocal,canDownload:driveLibrary.canDownload,getConstraints:driveLibrary.constraints,getPending:()=>[...pendingDownloads],initialIds:selectedId?[selectedId]:[],
+      onConfirm:(selected,{offline,wifiOnly})=>{remoteCatalog=mergeCatalog(localStorage,remoteCatalog,selected);if(offline){for(const book of selected)if(driveLibrary.canDownload(book)&&driveIndex(book.id,book.legacyId)<0)pendingDownloads.add(book.id);persistPending();driveLibrary.download(selected,{wifiOnly});}refreshShelf();},
       onClose:()=>{dialog=null;if(['connecting','refreshing'].includes(driveState().phase))driveLibrary.cancel();nav.inert=false;shelfHost.inert=false;tools.inert=false;},
-      onCancel:()=>driveLibrary.cancel()});
-    nav.inert=true;shelfHost.inert=true;tools.inert=true;$('sheet').scrollTop=0;driveLibrary.startSync();dialog?.render();
+      onCancel:()=>driveLibrary.cancel(),onRetry:()=>{if(!busy())driveLibrary.startSync();}});
+    nav.inert=true;shelfHost.inert=true;tools.inert=true;driveLibrary.startSync();dialog?.render();
   }
   function downloadCloud(book){
     if(busy())return;

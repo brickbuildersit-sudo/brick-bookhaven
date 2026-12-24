@@ -11,7 +11,7 @@ const un64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),x=>x.c
 const failure=(status)=>new Response(JSON.stringify({error:status===401?'SESSION_REQUIRED':status===416?'INVALID_RANGE':status===409?'VERSION_CHANGED':'UNAVAILABLE'}),{status,headers:{'Content-Type':'application/json','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 const json=o=>new Response(JSON.stringify(o),{headers:{'Content-Type':'application/json','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 function format(entry){const f=String(entry.name||'').match(/\.([^.]+)$/)?.[1]?.toLowerCase();const type=String(entry.mimeType||'').toLowerCase().split(';')[0];return f&&mimes[f]?.includes(type)?f:(f&&caps[f]&&type==='application/octet-stream'?f:null);}
-function version(x){const s=String(x||'');return /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/.test(s)&&Number.isFinite(Date.parse(s))?s:null;}
+function version(x){const s=String(x||'');return /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z(?:\.v[0-9]{1,20})?$/.test(s)&&Number.isFinite(Date.parse(s.split('.v')[0]))?s:null;}
 const title=s=>String(s||'').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,160);
 function range(value,size){const m=/^bytes=(\d+)-(\d+)$/.exec(value||'');if(!m)return null;const a=+m[1],b=+m[2];if(!Number.isSafeInteger(a)||!Number.isSafeInteger(b)||a<0||b<a||b>=size||b-a+1>RANGE)return null;return [a,b];}
 export async function createDriveV2({authorize,provider,secret,clock=Date.now}){
@@ -46,7 +46,7 @@ export async function createDriveV2({authorize,provider,secret,clock=Date.now}){
      if(entry.mimeType==='application/vnd.google-apps.folder'){folders.push({id:await issue({scope:scope.key,kind:'folder',id:entry.id},true),title:title(entry.name)});continue;}
      const f=format(entry),size=Number(entry.size),modifiedTime=version(entry.modifiedTime);
      if(!f||!Number.isSafeInteger(size)||size<=0||!modifiedTime)continue;
-     books.push({id:await issue({scope:scope.key,kind:'file',id:entry.id},true),title:title(entry.name),format:f,size,modifiedTime,theme:'',importable:size<=caps[f]});
+     books.push({id:await issue({scope:scope.key,kind:'file',id:entry.id},true),title:title(entry.name),format:f,size,modifiedTime,theme:'',importable:size<=caps[f],...(f==='pdf'&&typeof entry.legacyId==='string'&&/^[a-f0-9]{40}$/.test(entry.legacyId)?{legacyId:entry.legacyId}:{})});
     }
     let nextCursor=null;if(result.nextPageToken){if(typeof result.nextPageToken!=='string'||result.nextPageToken.length>1800||result.nextPageToken===pageToken)return failure(502);nextCursor=await issue({scope:scope.key,kind:'cursor',id,exp:clock()+15*60_000,pageToken:result.nextPageToken});}
     return json({folders,books,nextCursor});

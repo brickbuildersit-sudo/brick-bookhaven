@@ -23,28 +23,31 @@ export function normalizeRemote(raw,path=[]){
  const id=raw?.id,title=safeText(raw?.title),format=safeText(raw?.format,10).toLowerCase();
  const size=Number(raw?.size),modifiedTime=safeText(raw?.modifiedTime,100);
  if(!opaque(id)||!title||!formats.has(format)||!Number.isSafeInteger(size)||size<0||!modifiedTime)return null;
- return {id,title,format,size,modifiedTime,theme:safeText(raw.theme,80),importable:raw.importable!==false,path:path.filter(p=>opaque(p.id)&&safeText(p.title)).map(p=>({id:p.id,title:safeText(p.title)}))};
+ return {id,title,format,size,modifiedTime,theme:safeText(raw.theme,80),importable:raw.importable!==false,...(format==='pdf'&&/^[a-f0-9]{40}$/.test(raw.legacyId||'')?{legacyId:raw.legacyId}:{}),path:path.filter(p=>opaque(p.id)&&safeText(p.title)).map(p=>({id:p.id,title:safeText(p.title)}))};
 }
 export function readCatalog(storage){
  try{const data=JSON.parse(storage.getItem(CATALOG_KEY)||'[]');if(!Array.isArray(data))return [];
- const map=new Map();for(const raw of data.slice(0,MAX_ENTRIES)){const b=normalizeRemote(raw,raw.path||[]);if(b)map.set(b.id,b);}return [...map.values()];}catch{return [];}
+ const map=new Map();for(const raw of data.slice(0,MAX_ENTRIES)){const b=normalizeRemote(raw,raw.path||[]);if(b)map.set(b.id,b);}for(const b of map.values())if(b.legacyId&&map.get(b.legacyId)?.modifiedTime==='legacy-v1')map.delete(b.legacyId);return [...map.values()];}catch{return [];}
 }
 export function mergeCatalog(storage,existing,selected){
  const map=new Map(existing.map(b=>[b.id,b]));
- for(const raw of selected){const b=normalizeRemote(raw,raw.path||[]);if(b)map.set(b.id,b);}
+ for(const raw of selected){const b=normalizeRemote(raw,raw.path||[]);if(b){if(b.legacyId&&map.get(b.legacyId)?.modifiedTime==='legacy-v1')map.delete(b.legacyId);if(b.modifiedTime==='legacy-v1'&&[...map.values()].some(v=>v.legacyId===b.id))continue;map.set(b.id,b);}}
  if(map.size>MAX_ENTRIES)throw Error('El catálogo local alcanzó el límite de '+MAX_ENTRIES+' metadatos.');
  const next=[...map.values()];storage.setItem(CATALOG_KEY,JSON.stringify(next));return next;
 }
 export function uniteBooks(local,remote){
  const byId=new Map(remote.map(b=>[b.id,b])),claimed=new Set();
+ // Stable V2 aliases identify the same PDF as the former HMAC ID. Metadata
+ // only: do not mutate the local file key, bookIndex, bookmarks or progress.
+ for(const b of remote)if(b.legacyId)byId.set(b.legacyId,b);
  const union=local.map((book,index)=>{
  const ids=[book.driveId,...(book.driveIds||[])].filter(Boolean);
- for(const id of ids)claimed.add(id);
+ for(const id of ids){claimed.add(id);const match=byId.get(id);if(match)claimed.add(match.id);}
  const cloud=ids.map(id=>byId.get(id)).find(Boolean);
  const path=cloud?.path??book.collectionPath??(book.metadata?.series?[{id:'series:'+String(book.metadata.series),title:String(book.metadata.series)}]:[]);
  return {...book,index,id:book.pdfKey||book.comicKey||book.driveId||'local:'+index,demo:!book.format,path,remoteId:cloud?.id??book.driveId,availability:'local',type:typeOf({...book,path,theme:cloud?.theme})};
  });
- for(const b of remote){if(claimed.has(b.id))continue;union.push({...b,remoteId:b.id,id:'cloud:'+b.id,availability:'cloud',type:typeOf(b)});}
+ for(const b of remote){if(claimed.has(b.id)||b.modifiedTime==='legacy-v1'&&byId.get(b.id)?.id!==b.id)continue;union.push({...b,remoteId:b.id,id:'cloud:'+b.id,availability:'cloud',type:typeOf(b)});}
  return union;
 }
 const localGroup={id:'@ungrouped',title:'Sin colección'};
@@ -81,3 +84,11 @@ export function selectView(items,options){
 }
 export function selectedBytes(items){return items.reduce((s,x)=>s+(Number.isSafeInteger(x.size)?x.size:0),0);}
 export function bytesLabel(n){if(n<1024)return n+' B';if(n<1024**2)return (n/1024).toLocaleString('es',{maximumFractionDigits:1})+' KiB';if(n<1024**3)return (n/1024**2).toLocaleString('es',{maximumFractionDigits:1})+' MiB';return (n/1024**3).toLocaleString('es',{maximumFractionDigits:1})+' GiB';}
+
+// A successful catalog refresh may enrich records already known to the user.
+// Never add a new/unselected cloud entry and never write local reader records.
+export function knownCatalogUpdates(local,stored,scanned){
+ const known=new Set(stored.flatMap(b=>[b.id,b.legacyId]).filter(Boolean));
+ for(const b of local){if(b.driveId)known.add(b.driveId);if(Array.isArray(b.driveIds))for(const id of b.driveIds)known.add(id);}
+ return scanned.filter(b=>known.has(b.id)||b.legacyId&&known.has(b.legacyId));
+}
