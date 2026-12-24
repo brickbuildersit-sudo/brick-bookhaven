@@ -61,3 +61,19 @@ El script `build.sh` permite compilación general desde recursos privados comple
 incluido vendor OCR restaurado con `tools/prepare-ocr-vendor.sh`; no usarlo para
 reconstruir a ciegas el artefacto cuyo digest fija el Worker. Una nueva compilación
 puede producir bytes distintos. No generar reemplazo de la clave de firma original.
+
+## R46 oficial
+La promoción usa el APK R40 estable y la R46 Preview aprobada, ambos exactos,
+en vez de reconstruir arte privado de código público. Conserva los recursos de
+identidad de R40 y copia byte a byte el runtime y DEX de R46.
+```sh
+bash android-build/bootstrap-tools.sh
+bash android-build/build-stable-r46.sh /private/R40.apk /private/R46-Preview.apk /private/stable-key.p12 /private/password-file
+```
+El resultado es `android-build/dist/BookHaven.apk`, v0.46.0/código 4600.
+El APK de entrega se verificó con SHA256 ddc171b2fc97938af38a7e86e94762f23a1536ef34fe673c281ec0cc7c099898.
+No se publican los archivos privados ni se regenera la clave de firma.
+El build general desde recursos autorizados requiere el pack de audio R46,
+y los Ogg de música deben almacenarse sin compresión ZIP adicional para
+que MediaPlayer pueda abrirlos por descriptor. La voz pertenece a Android;
+solo se seleccionan voces locales instaladas.

@@ -1,3 +1,4 @@
+import {emitSound} from './sound-mixer.mjs';
 import {mountEnchantment,centerThumb} from './enchantment-vfx.mjs';
 // R17 - wardrobe belongs to the current thematic pack, never a separate purchase.
 export const OUTFIT_KEY='bookhaven.wardrobe.v1';
@@ -31,7 +32,7 @@ export function mountWardrobe(root,{wardrobe,activeId,onEquip}){
  stage.append(intro,display,racks,equip,status);root.append(stage);
  let chosen=wardrobe.find(o=>o.id===activeId)||wardrobe[0], busy=false, selectSerial=0;
  const buttons=new Map();
- const enchantment=mountEnchantment(canvas,chosen);
+ const enchantment=mountEnchantment(canvas,chosen,{onState:state=>{if(state==='equip')emitSound('wardrobe:cast',{durationMs:1250});}});
  const refresh=()=>{
   stage.style.setProperty('--house',chosen.tone);name.textContent=chosen.name;sub.textContent=chosen.sub;
   for(const o of wardrobe){const b=buttons.get(o.id);b.setAttribute('aria-pressed',String(o.id===chosen.id));b.dataset.equipped=String(o.id===activeId);b.querySelector('small').textContent=o.id===activeId?'Equipado':o.playable?'Disponible':'Próximamente';}

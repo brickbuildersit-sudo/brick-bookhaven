@@ -1,3 +1,4 @@
+import {emitNarration} from './sound-mixer.mjs';
 import {ARTIFACTS,DECOR_BY_ID,placementFor} from './decor-catalog.mjs';
 const tau=Math.PI*2,clamp=(v,a,b)=>Math.min(b,Math.max(a,v)),mix=(a,b,k)=>a+(b-a)*k;
 const smooth=k=>k*k*(3-2*k);
@@ -11,9 +12,9 @@ export function createDecorRuntime({config,art,context,save,notify,event,getTime
  const age=(id,t)=>{const e=effects[id];return e?clamp((t-e.start)/e.duration,0,1):1;};
  function clear(id){
   delete effects[id];if(id==='wand')light=false;if(id==='time-turner')rewound=false;
-  if(id==='map')mapped=false;if(id==='broom')broomLift=false;if(id==='portrait'){portraitMode='';portraitAway=false;try{window.speechSynthesis?.cancel();}catch{}}
+  if(id==='map')mapped=false;if(id==='broom')broomLift=false;if(id==='portrait'){portraitMode='';portraitAway=false;try{window.speechSynthesis?.cancel();emitNarration('ended');}catch{}}
  }
- function speak(line){try{if(window.speechSynthesis&&typeof SpeechSynthesisUtterance==='function'){window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(line);u.lang='es-ES';u.rate=.91;window.speechSynthesis.speak(u);}}catch{}}
+ function speak(line){try{if(window.speechSynthesis&&typeof SpeechSynthesisUtterance==='function'){window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(line);u.lang='es-ES';u.rate=.91;u.onstart=()=>emitNarration('playing');u.onend=u.onerror=()=>emitNarration('ended');window.speechSynthesis.speak(u);}}catch{}}
  const busy=id=>!!effects[id]&&age(id,getTime())<1;
  function stateAmount(id,on,t,onKind,offKind){if(isReduced()||!config.motion)return on?1:0;const e=effects[id],k=age(id,t);if(!e||k>=1)return on?1:0;return e.kind===onKind?smooth(k):e.kind===offKind?1-smooth(k):on?1:0;}
  const actions={

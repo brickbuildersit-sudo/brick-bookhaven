@@ -93,11 +93,13 @@ public final class MainActivity extends Activity {
     private final Map<String,PreviewRange> driveRanges=new ConcurrentHashMap<>();
     private boolean driveBusy,drivePrompt,drivePreview;
     private volatile boolean destroyed;
+    private volatile RoomMusicController roomMusic;
 
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         readingDb=new ReadingDb(this);
+        roomMusic=new RoomMusicController(new AndroidRoomMusic(this));
         File[] stale=getCacheDir().listFiles();if(stale!=null)for(File f:stale)if(f.getName().startsWith("bookhaven-drive-")||f.getName().startsWith("bookhaven-speech-"))f.delete();
         Window window = getWindow();
         window.setStatusBarColor(0xff17100e);
@@ -319,6 +321,7 @@ public final class MainActivity extends Activity {
             case "cbr": return "application/vnd.comicbook-rar";
             case "mp4": return "video/mp4";
             case "webm": return "video/webm";
+            case "ogg": return "audio/ogg";
             default:
                 String mime=MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
                 return mime==null?"application/octet-stream":mime;
@@ -353,8 +356,8 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private static boolean isInstalledSpanishVoice(Voice v) {
-        return v!=null && v.getLocale()!=null && "es".equals(v.getLocale().getLanguage())
+    static boolean isInstalledLocalVoice(Voice v) {
+        return v!=null && v.getLocale()!=null && !v.getLocale().getLanguage().isEmpty()
             && !v.isNetworkConnectionRequired() && (v.getFeatures()==null || !v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED));
     }
     private Voice localVoice(String name) {
@@ -362,11 +365,11 @@ public final class MainActivity extends Activity {
         Set<Voice> voices=tts.getVoices();if(voices==null)return null;
         Voice fallback=null;
         for(Voice v:voices) {
-            if(!isInstalledSpanishVoice(v))continue;
+            if(!isInstalledLocalVoice(v))continue;
             if(v.getName().equals(name))return v;
-            if(fallback==null||(!fallback.getLocale().getCountry().equals("CL")&&v.getLocale().getCountry().equals("CL")))fallback=v;
+            if("es".equals(v.getLocale().getLanguage()) && (fallback==null||(!fallback.getLocale().getCountry().equals("CL")&&v.getLocale().getCountry().equals("CL"))))fallback=v;
         }
-        return fallback;
+        return (name==null||name.isEmpty())?fallback:null;
     }
     public final class LocalSpeech {
         @JavascriptInterface public String voices() {
@@ -374,8 +377,8 @@ public final class MainActivity extends Activity {
             if(ttsReady&&tts!=null) {
                 Set<Voice> vs=tts.getVoices();
                 ArrayList<Voice> ordered=new ArrayList<>();
-                if(vs!=null)for(Voice v:vs)if(isInstalledSpanishVoice(v))ordered.add(v);
-                ordered.sort(Comparator.comparingInt(v->"CL".equals(v.getLocale().getCountry())?0:1));
+                if(vs!=null)for(Voice v:vs)if(isInstalledLocalVoice(v))ordered.add(v);
+                ordered.sort(Comparator.comparingInt((Voice v)->"CL".equals(v.getLocale().getCountry())?0:1).thenComparing(v->v.getLocale().toLanguageTag()).thenComparing(Voice::getName));
                 for(Voice v:ordered) {
                     try {JSONObject j=new JSONObject();j.put("name",v.getName());j.put("voiceURI",v.getName());j.put("lang",v.getLocale().toLanguageTag());j.put("localService",true);result.put(j);}catch(Exception ignored){}
                 }
@@ -681,7 +684,7 @@ public final class MainActivity extends Activity {
                 Voice selected=localVoice(voiceURI);
                 if(selected==null||!selected.getName().equals(voiceURI)||text==null||text.trim().isEmpty()||
                     text.length()>Math.min(3000,TextToSpeech.getMaxSpeechInputLength())){
-                    exportEvent("error","Selecciona una voz española sin conexión y un pasaje de hasta 3000 caracteres.");return;
+                    exportEvent("error","Selecciona una voz sin conexión y un pasaje de hasta 3000 caracteres.");return;
                 }
                 if(tts.setVoice(selected)!=TextToSpeech.SUCCESS){exportEvent("error","No se pudo activar la voz local.");return;}
                 tts.setSpeechRate(0.95f);
@@ -759,6 +762,21 @@ public final class MainActivity extends Activity {
             runOnUiThread(() -> ReaderService.clear(MainActivity.this));
         }
 
+        @JavascriptInterface public void setRoomMusic(String track,double gain,boolean enabled) {
+            if(!Double.isFinite(gain)||!("herbs".equals(track)||"snow".equals(track)))return;
+            runOnUiThread(()->{if(!destroyed&&roomMusic!=null&&view!=null&&isLocal(Uri.parse(view.getUrl()==null?"":view.getUrl())))roomMusic.configure(track,(float)gain,enabled);});
+        }
+        @JavascriptInterface public String roomMusicState() {
+            RoomMusicController m=roomMusic;if(m==null)return "{}";
+            try{return new JSONObject().put("track",m.track()).put("phase",m.phase()).put("target",m.target()).put("native",true).put("paused",!"playing".equals(m.phase())).toString();}catch(Exception e){return "{}";}
+        }
+        @JavascriptInterface public void installLocalVoices() {
+            runOnUiThread(()->{if(destroyed||isFinishing())return;
+                try {startActivity(new Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA));}
+                catch(ActivityNotFoundException e){try{startActivity(new Intent("com.android.settings.TTS_SETTINGS"));}catch(ActivityNotFoundException ignored){Toast.makeText(MainActivity.this,"Abre Ajustes de texto a voz de Android e instala el idioma.",Toast.LENGTH_LONG).show();}}
+            });
+        }
+        @JavascriptInterface public boolean speechReady() { return ttsReady; }
         @JavascriptInterface public String availableVoices() { return new LocalSpeech().voices(); }
         @JavascriptInterface public void speak(String text,String id,String voice,double rate) {
             if(id==null || !id.matches("(bh|kids)-[0-9]{1,12}"))return;
@@ -800,7 +818,7 @@ public final class MainActivity extends Activity {
         if(view==null){super.onBackPressed();return;}
         view.evaluateJavascript("(function(){var x=document.getElementById('sheet');if(x&&!x.hidden){var y=document.getElementById('close');if(y){y.click();return true;}}return false;})();",result->{if(!"true".equals(result))finish();});
     }
-    @Override protected void onPause(){if(!ReaderService.hasSession()){if(view!=null)view.onPause();if(tts!=null)tts.stop();if(exportFile!=null&&!exportSaving)finishExport("cancelled","Exportación cancelada al salir de la aplicación.");}super.onPause();}
-    @Override protected void onResume(){super.onResume();if(view!=null)view.onResume();}
-    @Override protected void onDestroy(){destroyed=true;driveGeneration++;driveTitles=Collections.emptyMap();clearDriveFiles();driveExecutor.execute(originalDrive::clear);driveExecutor.shutdown();if(exportFile!=null)finishExport("cancelled","Exportación cancelada.");ReaderService.clear(this);if(readingDb!=null){readingDb.close();readingDb=null;}if(chooser!=null){chooser.onReceiveValue(null);chooser=null;}if(tts!=null){tts.stop();tts.shutdown();tts=null;}if(view!=null){view.removeJavascriptInterface("BookhavenLocalSpeech");view.removeJavascriptInterface("BookhavenAndroid");view.destroy();view=null;}super.onDestroy();}
+    @Override protected void onPause(){if(roomMusic!=null)roomMusic.foreground(false);if(!ReaderService.hasSession()){if(view!=null)view.onPause();if(tts!=null)tts.stop();if(exportFile!=null&&!exportSaving)finishExport("cancelled","Exportación cancelada al salir de la aplicación.");}super.onPause();}
+    @Override protected void onResume(){super.onResume();if(view!=null){view.onResume();view.evaluateJavascript("window.dispatchEvent(new CustomEvent('bh-native-tts',{detail:{type:'voices',id:''}}));window.dispatchEvent(new Event('bh-native-resume'));",null);}if(roomMusic!=null)roomMusic.foreground(true);}
+    @Override protected void onDestroy(){destroyed=true;if(roomMusic!=null){roomMusic.close();roomMusic=null;}driveGeneration++;driveTitles=Collections.emptyMap();clearDriveFiles();driveExecutor.execute(originalDrive::clear);driveExecutor.shutdown();if(exportFile!=null)finishExport("cancelled","Exportación cancelada.");ReaderService.clear(this);if(readingDb!=null){readingDb.close();readingDb=null;}if(chooser!=null){chooser.onReceiveValue(null);chooser=null;}if(tts!=null){tts.stop();tts.shutdown();tts=null;}if(view!=null){view.removeJavascriptInterface("BookhavenLocalSpeech");view.removeJavascriptInterface("BookhavenAndroid");view.destroy();view=null;}super.onDestroy();}
 }

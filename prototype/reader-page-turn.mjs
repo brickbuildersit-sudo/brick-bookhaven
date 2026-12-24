@@ -1,3 +1,4 @@
+import {emitSound} from './sound-mixer.mjs';
 // StPageFlip is a visual-only layer. Live text stays in the semantic reader.
 // Two local clones: no capture, transfer, or persistence of book text.
 import {PageFlip} from './vendor/page-flip/page-flip.mjs';
@@ -25,7 +26,7 @@ export function makePageTurn(host,page,oldPage,newPage,direction,onDone){
  const whenReady=fn=>{if(ready)fn();else queued=fn;};
  return {
    drag(x0,y0,x,y){if(done||settling)return;whenReady(()=>{if(!this.started){this.started=true;flip.startUserTouch(at(x0,y0));}flip.userMove(at(x,y),true);});},
-   release(x,y,commit){if(done)return;settling=true;whenReady(()=>{if(this.started){flip.userStop(at(x,y),true);flip.getFlipController().stopMove(commit);}else if(commit){flip.flipNext('top');}else finish(false);});timer=setTimeout(()=>finish(flip.getCurrentPageIndex()!==start),850);},
+   release(x,y,commit){if(done||settling)return;settling=true;whenReady(()=>{if(commit)emitSound('reader:page');if(this.started){flip.userStop(at(x,y),true);flip.getFlipController().stopMove(commit);}else if(commit){flip.flipNext('top');}else finish(false);});timer=setTimeout(()=>finish(flip.getCurrentPageIndex()!==start),850);},
    cancel(){finish(false);}
  };
 }

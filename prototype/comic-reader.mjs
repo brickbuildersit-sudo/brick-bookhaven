@@ -1,3 +1,4 @@
+import {emitSound} from './sound-mixer.mjs';
 import {actionIcon} from './radial-icons.mjs';
 import {getComic} from './comic-library.mjs';
 import {getStoredPdf} from './pdf-library.mjs';
@@ -153,7 +154,7 @@ export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},i
   };
   turning=proxy;foldLoading=true;stage.dataset.turning='true';
   // Any failed/slow adjacency must restore navigation, never leave a frozen reader.
-  const safeFallback=()=>{if(done)return;const commit=released?.commit;finish(false);foldLoading=false;if(commit&&!dead&&token===generation){p.index=index;zoom=1;save();render();}};
+  const safeFallback=()=>{if(done)return;const commit=released?.commit;finish(false);foldLoading=false;if(commit&&!dead&&token===generation){emitSound('reader:page');p.index=index;zoom=1;save();render();}};
   deadline=setTimeout(safeFallback,7000);
   (async()=>{
    try{for(const i of indicesAt(index)){if(done||dead||token!==generation)return;if(!await draw(i,buffer,token))throw Error('Página adyacente no disponible.');}
@@ -163,14 +164,14 @@ export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},i
     const old=await bitmap(oldBuffer,owned,rect);if(done||dead){cleanup();return;}
     const next=await bitmap(buffer,owned,rect);if(done||dead||token!==generation){cleanup();return;}ready=true;clearTimeout(deadline);
     effect=makePageTurn(stage,anchor,old,next,physical,commit=>finish(Boolean(commit&&released?.commit)));
-    if(!effect){finish(Boolean(released?.commit));return;}
+    if(!effect){if(released?.commit)emitSound('reader:page');finish(Boolean(released?.commit));return;}
     if(lastDrag&&!released)effect.drag(...lastDrag);
     if(released){if(released.commit)animateCommit();else effect.release(released.x,released.y,false);}
    }catch{if(!done)safeFallback();else cleanup();}finally{if(!turning||turning===proxy)foldLoading=false;}
   })();
   return proxy;
  }
- function step(dir){if(preparing||reopening||rendering||turning||foldLoading)return;if(panel>=0&&panel+dir>=0&&panel+dir<(detected.length||4)){panel+=dir;render();return;}const index=targetIndex(dir);if(index===p.index)return;if(panel<0){const fold=startPdfCurl(dir);if(fold){fold.release(0,0,true);return;}}if(panel>=0)panel=dir>0?0:3;p.index=index;zoom=1;save();render();}
+ function step(dir){if(preparing||reopening||rendering||turning||foldLoading)return;if(panel>=0&&panel+dir>=0&&panel+dir<(detected.length||4)){panel+=dir;render();return;}const index=targetIndex(dir);if(index===p.index)return;if(panel<0){const fold=startPdfCurl(dir);if(fold){fold.release(0,0,true);return;}}if(panel>=0)panel=dir>0?0:3;emitSound('reader:page');p.index=index;zoom=1;save();render();}
  const pointers=new Map();let gesture=null,multiTouch=false;
  stageBody.addEventListener('pointerdown',e=>{
   if(preparing||reopening||rendering||(foldLoading&&!turning))return;

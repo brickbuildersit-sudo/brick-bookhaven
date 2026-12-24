@@ -1,3 +1,4 @@
+import {emitSound} from './sound-mixer.mjs';
 import {BOOK_IMPORT_LIMITS,openLocalPdfDocument} from './local-books.mjs';
 const DB='bookhaven-library-r12', STORE='pdf-sources';
 async function database(){
@@ -61,7 +62,7 @@ export function mountPdfReader(target,key,{page=1,savePage=()=>{}}={}){
       renderHandle=sourcePage.render({canvas,viewport});
       await renderHandle.promise;
       if(!active||!frame.isConnected)return;
-      page=at;canvas.setAttribute('aria-label','Página '+page+' del PDF');
+      if(page!==at)emitSound('reader:page');page=at;canvas.setAttribute('aria-label','Página '+page+' del PDF');
       canvas.dataset.pdfPage=String(page);
       label.textContent='PDF · Página '+page+' de '+documentHandle.numPages;
       savePage(page);

@@ -137,3 +137,8 @@
 
 /* The card is now a button, but its book art is not a 28px action icon. */
 .reading .cover > img{width:100%;height:100%;object-fit:contain}
+
+/* R41 private laboratory sound controls */
+.sound-settings{margin:0 0 1.4rem}.sound-slider{gap:10px}.sound-control{display:flex;align-items:center;gap:6px;min-width:40%;max-width:52%}.sound-control input[type=range]{width:100%;min-width:45px;accent-color:#d6b167}.sound-control output{min-width:36px;text-align:right;font-size:.75rem;color:#dfc48b}.sound-settings .muted{font-size:.78rem;line-height:1.4}
+
+.music-label{margin-top:1.4rem}.music-track-row{gap:10px}.music-track-row select{max-width:52%;min-width:0;background:#24170f;color:#f5dfb2;border:1px solid #9d7844;border-radius:8px;padding:9px 6px;font-family:inherit;font-size:.78rem}.music-credits{font-size:.77rem;color:#dfc48b;margin-top:10px}.music-credits p{margin:.45rem 0;line-height:1.4}.music-credits a{color:#dfc48b}.music-credits summary{cursor:pointer}

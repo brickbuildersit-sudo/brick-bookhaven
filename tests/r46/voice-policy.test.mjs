@@ -1,0 +1,28 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {autoBookLanguage,detectNarrationLanguage,pickLocalVoices,voiceLocale,normalizeLanguageTag} from '../../prototype/voice-policy.mjs';
+import {createNarrator} from '../../prototype/reader-narrator.mjs';
+const en="The morning was quiet and the library was warm. The reader opened a new book and read the first paragraph. There were many stories on the shelf, and she loved every one. When the sun rose, the cat was sleeping by the window. This was a peaceful day for reading and learning.";
+const es="La mañana estaba tranquila y la biblioteca tenía una luz cálida. La lectora abrió un libro nuevo y leyó el primer párrafo. Había muchas historias en el estante, pero quería leer la que le regalaron. Cuando salió el sol, el gato se quedó junto a la ventana.";
+const pt="Uma manhã tranquila estava à nossa espera. Os livros são muito importantes para a formação das pessoas, e uma biblioteca está sempre aberta para isso. Não havia ninguém com ela quando abriu as portas.";
+const fr="Une matinée dans la bibliothèque était très calme. Les lecteurs sont venus pour ouvrir des livres avec leurs amis, mais nous sommes restés dans cette pièce parce que le temps était mauvais.";
+const v=(lang,name=lang,localService=true)=>({lang,voiceURI:name,name,localService});
+const esES=v('es-ES'),cl=v('es-CL'),mx=v('es-MX'),la=v('es-419'),us=v('en-US'),gb=v('en-GB'),online=v('es-CL','remote',false);
+const doc=t=>({blocks:[{kind:'paragraph',text:t}]});
+test('detect Spanish and English from actual body, not title',()=>{assert.equal(detectNarrationLanguage(es),'es');assert.equal(detectNarrationLanguage(en),'en')});
+test('additional languages and unknown conservatively',()=>{assert.equal(detectNarrationLanguage(pt),'pt');assert.equal(detectNarrationLanguage(fr),'fr');assert.equal(detectNarrationLanguage('X A 42'), '')});
+test('TXT & EPUB: English content beats mislabeled Spanish metadata',()=>assert.equal(autoBookLanguage({doc:doc(en),book:{metadata:{language:'es-ES'}}}),'en'));
+test('Spanish copy always requests LATAM by default even metadata Spain',()=>assert.equal(autoBookLanguage({doc:doc(es),book:{metadata:{language:'es-ES'}}}),'es-419'));
+test('prepared PDF keeps book-level language across short quote pages',()=>assert.equal(autoBookLanguage({doc:doc(en),sourceMeta:{language:'es-ES'}}),'es-419'));
+test('prepared PDF unknown metadata detects page content',()=>assert.equal(autoBookLanguage({doc:doc(en),sourceMeta:{language:''}}),'en'));
+test('Latin America first regardless of enumeration order',()=>{assert.equal(pickLocalVoices([esES,mx,online,cl,la],'es')[0],cl);assert.equal(pickLocalVoices([esES,mx,la],'es-419')[0],la);assert.equal(pickLocalVoices([esES,mx],'es-419')[0],mx)});
+test('no automatic Spain or unverified generic voice, not even as fallback',()=>assert.deepEqual(pickLocalVoices([esES,v('es'),online],'es-419'),[]));
+test('Spanish Spain is available only on deliberate choice',()=>{assert.deepEqual(pickLocalVoices([cl,esES,mx],'es-ES'),[esES]);assert.equal(autoBookLanguage({doc:doc(es),override:'es-ES'}),'es-ES')});
+test('English uses only English; US default or GB if available',()=>{assert.equal(pickLocalVoices([cl,gb,us],'en')[0],us);assert.equal(pickLocalVoices([cl,gb],'en')[0],gb)});
+test('engine locale in voice name recovers Latin American tag',()=>assert.equal(voiceLocale(v('es','es-mx-x-voice-local')),'es-MX'));
+test('ISO-639 fallback tags normalized',()=>{assert.equal(normalizeLanguageTag('spa'),'es');assert.equal(normalizeLanguageTag('ES_419'),'es-419');assert.equal(normalizeLanguageTag('eng'),'en')});
+test('native reader selects Chile with Spain first, no network voice or wrong accent',()=>{
+ const host=new EventTarget();const calls=[],states=[];host.setTimeout=setTimeout;host.clearTimeout=clearTimeout;host.BookhavenAndroid={availableVoices:()=>JSON.stringify([esES,online,mx,cl,us]),speak:(text,id,voice)=>calls.push(voice),cancel:()=>{}};
+ let n=createNarrator(host,[{text:es,pause:1}],{language:'es-419',onState:(p)=>states.push(p)});n.play();assert.deepEqual(calls,['es-CL']);n.destroy();
+ n=createNarrator(host,[{text:en,pause:1}],{language:'en'});n.play();assert.equal(calls.at(-1),'en-US');n.destroy();
+ n=createNarrator(host,[{text:es,pause:1}],{language:'es-ES'});n.play();assert.equal(calls.at(-1),'es-ES');n.destroy();
+});

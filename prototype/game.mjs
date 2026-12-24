@@ -1,3 +1,4 @@
+import {roomAudio,addSoundSettings} from './sound-runtime.mjs';
 import {ARTIFACTS,DECOR_ASSETS,DECOR_BY_ID,readDecoration,placeDecoration,placementFor} from './decor-catalog.mjs';
 import {createDecorEditor} from './decor-editor.mjs';
 import {createDecorRuntime} from './decor-runtime.mjs';
@@ -81,7 +82,7 @@ const ENV_KEYS=[];
 const DEFAULT_KEYS=['massiel/read','mushu/idle',...ENV_KEYS];
 const blends={massiel:null,mushu:null};const priorActors={massiel:null,mushu:null};
 const stats={frames:0,mode:'read',catState:'rest',events:[],loaded:files.length,collisions:[],missingClips:{},maxBusy:0};
-function event(name,extra={}){stats.events.push({name,ms:Math.round(t*1000),...extra});stats.events=stats.events.slice(-90);}
+function event(name,extra={}){stats.events.push({name,ms:Math.round(t*1000),...extra});stats.events=stats.events.slice(-90);roomAudio.cue(name,extra);}
 const windowGame=createWindowInteraction({initialOpen:config.windowOpen,emit:name=>{
  event(name);if(name==='window:open'||name==='window:closed'){config.windowOpen=name==='window:open';save();}
  if(name==='snitch:entering')msg('¡Una snitch dorada ha entrado!');
@@ -98,7 +99,7 @@ refreshPins();
 await preloadClips(DEFAULT_KEYS.filter(hasClip));
 function catState(s,key='mushu/idle'){if(priorActors.mushu?.ready)blends.mushu={...priorActors.mushu,start:t};cat.state=s;cat.clip=key;cat.segmentStart=t;cat.phase=0;stats.catState=s;event('mushu:'+s,{x:cat.x,y:cat.y,depth:depthForCat(cat.y,s,cat.onChair,cat.transfer)});}
 function setMode(m,keys=[],duration=0,resources=[]){
- if(priorActors.massiel?.ready)blends.massiel={...priorActors.massiel,start:t};mode=m;modeStart=t;stats.mode=m;action=m==='read'?null:{id:m,start:t,end:t+duration,keys,resources};event('massiel:'+m,{resources});refreshPins();
+ if(priorActors.massiel?.ready)blends.massiel={...priorActors.massiel,start:t};mode=m;modeStart=t;stats.mode=m;action=m==='read'?null:{id:m,start:t,end:t+duration,keys,resources};event('massiel:'+m,{resources,ready:keys.length>0});refreshPins();
 }
 function isActorBusy(){return !!(action||petRequested||loadingAction);}
 function canStart(name){return !isActorBusy()&&!(name==='pet'&&(route||cat.transfer));}
@@ -183,7 +184,7 @@ function advanceRoute(dt){
  let phase=q;if(s.kind==='jump'&&Array.isArray(clipInfo(s.clip)?.travel)){const [a,b]=clipInfo(s.clip).travel;if(Number.isFinite(a)&&Number.isFinite(b)&&a>=0&&b<=1&&b>a)phase=clamp((q-a)/(b-a),0,1);}
  const k=s.kind==='walk'?q:smooth(phase);
  cat.x=lerp(s.from.x,s.to.x,k);cat.y=lerp(s.from.y,s.to.y,k);
- cat.distance+=distance(previous,cat);
+ const distanceBefore=cat.distance;cat.distance+=distance(previous,cat);
  cat.visualY=cat.y-(s.kind==='jump'?Math.sin(phase*Math.PI)*55:0);
  if(s.kind==='walk'){
   const sample=walkFrame(clipInfo(s.clip),cat.distance,perspectiveForCat(cat.y,cat.onChair)*CAT_WALK_SCALE);
@@ -191,6 +192,7 @@ function advanceRoute(dt){
   cat.phase=sample.phase;cat.visualY=cat.y; // contact row is resolved by sampleCel
   const hit=collisionAt(cat.x,cat.y,config);
   if(hit){stats.collisions.push({kind:'runtime',hit,x:cat.x,y:cat.y});cat.x=previous.x;cat.y=previous.y;cat.visualY=previous.y;abortRoute(hit);return;}
+  const cadence=walkKinematics(clipInfo(s.clip),perspectiveForCat(cat.y,cat.onChair)*CAT_WALK_SCALE);if(cadence){const quarter=cadence.stride/4,step=Math.floor(cat.distance/quarter);if(step>Math.floor(distanceBefore/quarter))roomAudio.cue('mushu:step',{x:cat.x,variant:step%2});}
  }else cat.phase=s.holdTerminal?1:q;
  if(q>=1){
   cat.x=s.to.x;cat.y=s.to.y;cat.visualY=cat.y;
@@ -231,7 +233,7 @@ async function startPetContact(){
  if(!paired){for(const k of independent)if(!isClipReady(k))missing(k);if(!pairScaleApproved)missing('pair/pet','La toma conjunta anterior tiene proporciones incompatibles; requiere nueva animación.');}
  const duration=paired?clipDuration(pair,3):Math.max(...keys.map(k=>clipDuration(k,3)),2.5);
  setMode('pet',keys,duration,['cat','hand','book','contact-zone']);action.paired=!!paired;
- event('contact:begin',{cat:{x:cat.x,y:cat.y},massiel:{...MASSIEL_ANCHOR},paired:!!paired});msg(paired||independent.every(isClipReady)?'Un momento de cariño entre páginas.':'Mushu responde a tu llamada. La caricia conjunta sigue pendiente.');
+ event('contact:begin',{cat:{x:cat.x,y:cat.y},massiel:{...MASSIEL_ANCHOR},paired:!!paired,contactReady:!!paired||independent.every(isClipReady)});msg(paired||independent.every(isClipReady)?'Un momento de cariño entre páginas.':'Mushu responde a tu llamada. La caricia conjunta sigue pendiente.');
 }
 async function startPetAsk(){
  if(!petRequested)return;
@@ -240,7 +242,7 @@ async function startPetAsk(){
    catState('ask','mushu/ask');contactAskUntil=t+clipDuration('mushu/ask',1.6);msg('Mushu pide un poco de cariño.');return;
   }
  }
- missing('mushu/ask');await startPetContact();
+ missing('mushu/ask');event('mushu:call');await startPetContact();
 }
 async function startPet(){
  if(!canStart('pet'))return queueAction('pet');
@@ -298,8 +300,11 @@ async function idleCat(){
  if(catCycle%4===0&&hasClip('mushu/ask')&&canStart('pet')){await startPet();return;}
  /* R7: no automatic front/back movement using the lateral source. */
 }
+let nextAudioSync=0,lastWingTick=-1,lastWingAt=-Infinity;
 function update(dt){
- t+=dt;windowGame.step(dt,config.window);advanceRoute(dt);if(contactAskUntil!==null&&t>=contactAskUntil){contactAskUntil=null;startPetContact();}
+ t+=dt;windowGame.step(dt,config.window);const ws=windowGame.snapshot();if(t>=nextAudioSync){nextAudioSync=t+.10;roomAudio.setScene({fire:config.fire,window:config.window,windowAmount:Math.round(ws.amount*20)/20,snitchVisible:!!ws.flightPoint,snitchTransit:ws.transit,snitchX:ws.flightPoint?.x||240});}
+ // Natural recorded multi-wing flutter, paced by the same visual wing frequency; no repeated individual clicks.
+ if(config.window&&ws.flightPoint&&ws.transit>.06&&$('sheet').hidden){const speed=ws.flight==='inside'?4.2:5.5;const tick=Math.floor((ws.clock*speed+.25)/4);if(tick!==lastWingTick&&t-lastWingAt>.69){lastWingTick=tick;lastWingAt=t;roomAudio.cue('snitch:flap',{transit:ws.transit,x:ws.flightPoint.x,y:ws.flightPoint.y,variant:tick%2,durationMs:740});}}else if(lastWingTick!==-1){lastWingTick=-1;lastWingAt=-Infinity;roomAudio.cue('snitch:stop');}advanceRoute(dt);if(contactAskUntil!==null&&t>=contactAskUntil){contactAskUntil=null;startPetContact();}
  if(action&&t>=action.end){
   if(mode==='pet'){event('contact:end');petRequested=false;catState('rest');catIdle=t+9;}
   setMode('read');msg('De vuelta al libro.');autoAt=Math.max(autoAt,t+6);
@@ -486,7 +491,7 @@ function warmCup(){steamBoostUntil=t+2;msg('El café todavía está caliente.');
 function actionsFor(id){
  if(id==='library')return {title:'Librero',actions:[{id:'open-library',icon:'read',label:'Abrir biblioteca',run:()=>$('library').click()}]};
  if(id==='mushu')return {title:'Mushu',actions:[
-  {id:'pet',icon:'pet',label:'Llamar a Mushu',description:'Mushu reacciona al cariño; la caricia con la mano todavía no está animada.',enabled:!isActorBusy()&&!route&&hasClip('mushu/pet'),run:pet},
+  {id:'pet',icon:'pet',label:'Llamar a Mushu',description:'Mushu responde con un maullido; la toma conjunta de la caricia está pendiente.',enabled:!isActorBusy()&&!route&&(hasClip('mushu/ask')||hasClip('mushu/pet')),run:pet},
   {id:'cat-info',icon:'cat',label:'Conocer a Mushu',run:()=>{const b=sheet('Mushu');const i=el('img');i.src='../assets/mushu/sit_front.png';i.alt='Mushu';i.style.cssText='width:100%;max-height:230px;object-fit:contain';b.append(i,el('p','Mushu · '+$('catstatus').textContent));button('Volver a la sala',()=>{$('sheet').hidden=true;},b);}}]};
  if(id==='coffee'&&cupVisible())return {title:'Taza de café',actions:[
   {id:'drink',icon:'drink',label:'Tomar café',enabled:drinkApproved()&&!isActorBusy(),description:drinkApproved()?'':'Animación de Massiel pendiente',run:tea},
@@ -562,7 +567,7 @@ cv.addEventListener('keydown',e=>{
 $('openbook').onclick=()=>openReader();$('listen').onclick=()=>openReader(true);$('popup').onclick=story;
 const backgroundRegions=[...document.querySelectorAll('.app > .room-scroll')];
 const sheetInert=()=>backgroundRegions.forEach(el=>el.inert=!$('sheet').hidden);
-new MutationObserver(sheetInert).observe($('sheet'),{attributes:true,attributeFilter:['hidden']});
+new MutationObserver(()=>{sheetInert();if($('sheet').hidden)roomAudio.setScene({scene:'room',narrating:false});}).observe($('sheet'),{attributes:true,attributeFilter:['hidden']});
 function sheet(title){
   decorEditor?.close();
   libraryNavEpoch++;libraryCamera?.cancel();libraryCamera=null;
@@ -570,7 +575,7 @@ function sheet(title){
   contextMenu.close();stopVoice();closeShelf?.();closeShelf=null;libraryMotion=null;
   const panel=$('sheet');
   panel.dataset.panel=title==='Vestuario de Massiel'?'wardrobe':title==='Biblioteca'?'library':(['Lectura','Audiolibro','PDF original'].includes(title)?'reader':'short');
-  $('sheetTitle').textContent=title;$('sheetBody').replaceChildren();panel.hidden=false;sheetInert();panel.scrollTop=0;
+  $('sheetTitle').textContent=title;$('sheetBody').replaceChildren();panel.hidden=false;sheetInert();panel.scrollTop=0;roomAudio.setScene({scene:panel.dataset.panel==='reader'?'reader':panel.dataset.panel==='library'?'library':title==='Vestuario de Massiel'?'wardrobe':'menu',narrating:false});
   return $('sheetBody');
 }
 function el(tag,txt,cls){let n=document.createElement(tag);if(txt!=null)n.textContent=txt;if(cls)n.className=cls;return n;}
@@ -579,7 +584,7 @@ function closeToRoom(){
  decorEditor?.close();
  libraryNavEpoch++;libraryCamera?.cancel();libraryCamera=null;readerReturnLibrary=false;librarySelection=null;
  const panel=$('sheet'),wasLibrary=!panel.hidden&&panel.dataset.panel==='library';
- panel.hidden=true;sheetInert();stopVoice();closeShelf?.();closeShelf=null;libraryMotion=null;
+ panel.hidden=true;sheetInert();stopVoice();roomAudio.setScene({scene:'room',narrating:false});closeShelf?.();closeShelf=null;libraryMotion=null;
  if(wasLibrary&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&config.motion){
    libraryCamera=cv.animate([{transform:'translateX(-35%) scale(2.5)',transformOrigin:'92% 25%'},{transform:'none',transformOrigin:'92% 25%'}],{duration:450,easing:'cubic-bezier(.2,.7,.2,1)'});
  }
@@ -646,7 +651,7 @@ function openReaderLegacy(audio=false){
     try{save();}catch{}
     return ps[page];
   }:undefined;
-  localPlayer=createLocalPlayer({play,pause,stop,status,exportButton,exportStatus,title:books[bookIndex].title,onPageEnd});
+  localPlayer=createLocalPlayer({play,pause,stop,status,exportButton,exportStatus,title:books[bookIndex].title,bookLanguage:current.metadata?.language,onPageEnd});
   localPlayer.setPage(ps[page]);
 }
 async function openReader(audio=false){
@@ -905,7 +910,7 @@ decorEditor=createDecorEditor({app:document.querySelector('.app'),world:cv.close
 $('decorate').onclick=()=>{if(decorEditor.active){decorEditor.close();$('room').click();return;}closeToRoom();libraryCamera?.cancel();libraryCamera=null;decorEditor.open();};
 window.addEventListener('keydown',e=>{if(e.key==='Escape'&&decorEditor.active){decorEditor.close();$('room').click();}});
 $('character').onclick=()=>{
- const b=sheet('Vestuario de Massiel'),{wardrobe}=themeItems();
+ const b=sheet('Vestuario de Massiel'),{wardrobe}=themeItems();event('wardrobe:open');
  mountWardrobe(b,{wardrobe,activeId:readOutfit(localStorage,wardrobe),onEquip:async id=>{
    if(isActorBusy())return {ok:false,reason:'action-in-progress'};
    if(!await preloadClip('massiel/read',id))return {ok:false,reason:'missing-animation'};
@@ -918,6 +923,7 @@ $('character').onclick=()=>{
 $('shop').onclick=()=>sheet('Mercado de packs').append(buildPackMarket(()=>$('room').click()));
 $('settings').onclick=()=>{
   const b=sheet('Ajustes');
+  addSoundSettings(b);
   b.append(el('p','Ambiente de la sala','theme-label'));
   for(const [key,label,description] of [['motion','Movimiento ambiental','Animaciones del entorno'],['fire','Chimenea','Resplandor y llamas'],['window','Paisaje de ventana','Ambiente del exterior']]){
     const row=el('label',null,'setting-row'),text=el('span'),toggle=el('input');
