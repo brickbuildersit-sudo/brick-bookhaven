@@ -133,3 +133,11 @@
 .rv2-icon[data-audio-state="preparing"]{opacity:1;animation:bh-prepare-glow 1.6s ease-in-out infinite}
 @keyframes bh-prepare-glow{50%{box-shadow:0 0 8px #e7b95b88;color:#ffe3a0}}
 @media(prefers-reduced-motion:reduce){.rv2-icon[data-audio-state="preparing"]{animation:none}}
+
+/* R40: the turned sheet is its own paper surface, never a copy of type.
+   StPageFlip clips and shadows it; the source/target faces remain real. */
+.rv2-curl-leaf[data-bh-verso="true"]{background:var(--rv2-paper);box-shadow:inset 0 0 18px #0000000b;pointer-events:none}
+
+/* Reverse uses mirrored physical geometry, never mirrored lettering. */
+.rv2-curl[data-bh-reverse="true"]{transform:scaleX(-1)!important;transform-origin:center}
+.rv2-curl[data-bh-reverse="true"] .rv2-curl-leaf> *{transform:scaleX(-1);transform-origin:center}

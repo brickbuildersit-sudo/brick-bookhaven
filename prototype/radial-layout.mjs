@@ -33,3 +33,23 @@ export function radialLayout({width,height,x,y,count,preferred=-90,diameter=44,r
  const points=Array.from({length:count},(_,i)=>{const a=(preferred+i*360/count)*deg;return {x:safe.x+62*Math.cos(a),y:safe.y+62*Math.sin(a),angle:a};});
  return {center:safe,points,radius:62};
 }
+
+// The cabinet is centered under a reserved 58px crown, unlike free-form room
+// targets. Keep its fan symmetric: shrink radius before rotating the sector.
+// Its three/four actions remain above the first shelf and outside the moon.
+export function cabinetRadialLayout({width,height,x,y,count,diameter=44,offset=58}){
+ const margin=diameter/2+3,center={x,y};
+ if(!count)return {center,points:[],radius:0};
+ const arc=count===1?0:count===2?80:count===3?130:170;
+ const half=arc*deg/2,axis=width/2-margin;
+ const maxR=Math.min(66,y+offset-margin,half>0?axis/Math.sin(half):Infinity);
+ const minR=count>1?(diameter+2)/(2*Math.sin((arc/(count-1))*deg/2)):0;
+ // Normal supported cabinet dimensions permit the required radius. For
+ // atypical extra actions/very tight containers use the general safe solver.
+ if(count>4||maxR<Math.max(minR,diameter+2)){
+  const plan=radialLayout({width,height:height+offset,x,y:y+offset,count,diameter,preferred:-90,radii:[Math.max(46,maxR),54,62],arcChoices:[arc||0]});
+  plan.center.y-=offset;for(const p of plan.points)p.y-=offset;return plan;
+ }
+ const radius=maxR,points=Array.from({length:count},(_,i)=>{const a=(-90+(count===1?0:(i/(count-1)-.5)*arc))*deg;return{x:x+Math.cos(a)*radius,y:y+Math.sin(a)*radius,angle:a};});
+ return {center,points,radius};
+}

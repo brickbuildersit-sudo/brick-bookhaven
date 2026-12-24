@@ -46,9 +46,9 @@ export function pdfBlocks(pages){
    if(margin&&/^\d+$/.test(text))kind='page-number';
    else if(margin&&(occurrences.get(text.toLocaleLowerCase('es'))||0)>=2)kind='running-header';
    else if(heading(text)||(line.size>typical*1.25&&text.length<130))kind='heading';
-   else if(/^(?:\d+\s+)?(?:nota al pie|nota editorial|footnote)\b/i.test(text))kind='note';
+   else if(/^(?:\d+\s+)?(?:nota al pie|nota editorial|footnote)\b/i.test(text)||(line.y<page.height*.20&&line.size<typical*.80&&/^(?:\d+[.)]?|[*†‡])\s+\p{L}/u.test(text)))kind='note';
    if(kind!=='paragraph'){flush();result.push({kind,text,sourcePage:page.number});last=null;continue;}
-   if(last&&Math.abs(last.y-line.y)>typical*1.8)flush();
+   if(last&&(Math.abs(last.y-line.y)>typical*1.8||last.region!==line.region||(last.paragraphGroup&&line.paragraphGroup&&last.paragraphGroup!==line.paragraphGroup)))flush();
    paragraph.push(text);last=line;
   }flush();
   for(const a of page.annotations||[])if(a.text)result.push({kind:'annotation',text:a.text,sourcePage:page.number,sourceRef:a.id});

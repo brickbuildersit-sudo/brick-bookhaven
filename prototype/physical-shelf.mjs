@@ -1,7 +1,7 @@
 import {mountBookCovers} from './book-covers.mjs';
 import {applyBookBinding,currentBookBinding} from './book-binding.mjs';
 import {actionIcon} from './radial-icons.mjs';
-import {radialLayout,themeFor} from './radial-layout.mjs';
+import {radialLayout,cabinetRadialLayout,themeFor} from './radial-layout.mjs';
 import {moonSeal} from './moon-seal.mjs';
 import {makeHint} from './context-hints.mjs';
 
@@ -380,8 +380,7 @@ export function mountShelf(host,books,opts={}){
    // A reserved area above the crest lets the cabinet fan open upward without
    // covering the moon, the first shelf or pushing the cabinet mid-animation.
    const offset=menu==='cabinet'?58:0;
-   const plan=radialLayout({width:w,height:h+offset,x:centerX,y:centerY+offset,count:items.length,preferred:-90,diameter:44,radii:menu==='cabinet'?[66,74,82]:[62,72,82],arcChoices:menu==='cabinet'?[130,150,170]:[120,140,160]});
-   plan.center.y-=offset;for(const point of plan.points)point.y-=offset;
+   const plan=menu==='cabinet'?cabinetRadialLayout({width:w,height:h,x:centerX,y:centerY,count:items.length,diameter:44,offset}):radialLayout({width:w,height:h,x:centerX,y:centerY,count:items.length,preferred:-90,diameter:44,radii:[62,72,82],arcChoices:[120,140,160]});
    if(menu==='cabinet'&&items.length>1){
      const ns='http://www.w3.org/2000/svg', arc=document.createElementNS(ns,'svg');
      arc.setAttribute('class','moon-action-arc');arc.setAttribute('viewBox',`0 ${-offset} ${w} ${h+offset}`);arc.setAttribute('aria-hidden','true');

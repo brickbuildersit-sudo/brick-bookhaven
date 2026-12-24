@@ -25,6 +25,8 @@ const csp="default-src 'self' data: blob:; script-src 'self' 'wasm-unsafe-eval';
  const imageHash=()=>live.locator('canvas').first().evaluate(c=>c.toDataURL().length);
  const verifyFold=async(old,shot)=>{
   try{await curl.waitFor({timeout:15000});}catch(e){console.log('FOLD_TIMEOUT',old,await p.locator('.cr2').evaluate(n=>({dataset:{...n.dataset},status:n.querySelector('.cr2-status')?.textContent,curled:n.querySelectorAll('.rv2-curl').length,buffer:n.querySelectorAll('.cr2-curl-buffer').length,canvas:[...n.querySelectorAll('canvas')].map(c=>[c.width,c.height])})));throw e;}assert.ok((await status.textContent()).startsWith('Página '+old+' / 4'));assert.equal((await state()).pdfPositions[b.pdfKey],old);
+  const verso=curl.locator('.rv2-curl-leaf[data-bh-verso="true"]');await verso.waitFor({state:'visible',timeout:7000});
+  const face=await verso.evaluate(n=>({children:n.childElementCount,text:n.textContent,background:getComputedStyle(n).backgroundColor,clip:getComputedStyle(n).clipPath,z:Number(n.style.zIndex)}));assert.deepEqual([face.children,face.text,face.background],[0,'','rgb(255, 255, 255)']);assert.match(face.clip,/polygon/);assert.ok(face.z>3);
   const bitmap=await p.evaluate(()=>Array.from(document.querySelectorAll('.rv2-curl .cr2-curl-image')).filter(i=>i.complete&&i.naturalWidth>0).slice(0,2).map(i=>{const c=document.createElement('canvas');c.width=128;c.height=160;const x=c.getContext('2d');x.drawImage(i,0,0,128,160);const d=x.getImageData(0,0,128,160).data;let white=0,dark=0;for(let j=0;j<d.length;j+=4){if(d[j]>220&&d[j+1]>220&&d[j+2]>220)white++;if(d[j]<125&&d[j+1]<125&&d[j+2]<125)dark++;}return {white,dark,w:i.naturalWidth,h:i.naturalHeight,src:i.src.startsWith('blob:')}}));
   assert.equal(bitmap.length,2);for(const q of bitmap){assert.ok(q.white>100&&q.dark>10&&q.src);assert.ok(q.w<=1200&&q.h<=1600);}if(shot)await p.screenshot({path:path.join(fixtures,shot)});
  };
@@ -32,7 +34,7 @@ const csp="default-src 'self' data: blob:; script-src 'self' 'wasm-unsafe-eval';
   console.log('arrow',dir,old,next);
   await p.evaluate(()=>{window.foldAudit=null;window.foldObserver?.disconnect();const host=document.querySelector('.cr2');window.foldObserver=new MutationObserver(()=>{const overlay=host.querySelector('.rv2-curl');if(overlay&&!window.foldAudit){window.foldAudit={start:performance.now(),old:host.querySelector('.cr2-status').textContent,images:overlay.querySelectorAll('.cr2-curl-image').length};}else if(!overlay&&window.foldAudit&&!window.foldAudit.end){window.foldAudit.end=performance.now();window.foldObserver.disconnect();}});window.foldObserver.observe(host,{childList:true,subtree:true});});
   await p.getByRole('button',{name:dir>0?'Página siguiente':'Página anterior',exact:true}).tap();
-  if(!reduced){await p.waitForFunction(()=>window.foldAudit?.end,{},{timeout:15000});const record=await p.evaluate(()=>window.foldAudit);console.log('arrow fold ms',Math.round(record.end-record.start));assert.ok(record.end-record.start>120);assert.ok(record.old.startsWith('Página '+old+' / 4'));assert.ok(record.images>=2);}else assert.equal(await curl.count(),0);await at(next);
+  if(!reduced){try{await p.waitForFunction(()=>window.foldAudit?.end,{},{timeout:15000});}catch(e){console.log('R40 arrow timeout',await p.locator('.cr2').evaluate(n=>({dataset:{...n.dataset},status:n.querySelector('.cr2-status')?.textContent,foldAudit:window.foldAudit,buf:n.querySelectorAll('.cr2-curl-buffer').length,verso:n.querySelectorAll('[data-bh-verso=true]').length})));throw e;}const record=await p.evaluate(()=>window.foldAudit);console.log('arrow fold ms',Math.round(record.end-record.start));assert.ok(record.end-record.start>120);assert.ok(record.old.startsWith('Página '+old+' / 4'));assert.ok(record.images>=2);}else assert.equal(await curl.count(),0);await at(next);
  };
  const touch=await ctx.newCDPSession(p);
  const swipe=async(physical,old,next,{short=false,shot='',fold=true}={})=>{
@@ -52,7 +54,7 @@ const csp="default-src 'self' data: blob:; script-src 'self' 'wasm-unsafe-eval';
  await arrow(1,2,4);await arrow(-1,4,2);
  await p.getByRole('button',{name:'Páginas dobles'}).tap();await at(2);
  await p.getByRole('button',{name:'Modo de lectura'}).tap();await at(2);assert.equal(await p.locator('.cr2').getAttribute('data-mode'),'rtl');
- await swipe(-1,2,3,{shot:'r38-rtl-curl-'+(process.argv[4]||393)+'.png'});await swipe(1,3,2);
+ await swipe(-1,2,3,{shot:'r38-rtl-curl-'+(process.argv[4]||393)+'.png'});await swipe(1,3,2,{shot:'r40-pdf-rtl-back-'+(process.argv[4]||393)+'.png'});
  console.log('PASS explicit graphic PDF: LTR spread advance/back, RTL physical swipe next/back, original page numbers retained');
  await p.getByRole('button',{name:'Ampliar',exact:true}).tap();await at(2);assert.equal(await live.locator('[data-zoom=true]').count(),1);
  await swipe(-1,2,2,{fold:false});await p.getByRole('button',{name:'Reducir',exact:true}).tap();await at(2);
