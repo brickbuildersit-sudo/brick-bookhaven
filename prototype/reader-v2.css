@@ -73,3 +73,15 @@
 .pdf-prepared-wrap{height:100%;position:relative}
 .rv2-icon[hidden]{display:none}
 .cr2-top{flex-wrap:wrap}
+
+/* R36 PDF: one semantic source page, readable type with independent vertical
+ * scrolling. In-flow controls reserve actual space and never cover prose. */
+.rv2[data-source-page="true"] .rv2-top,.rv2[data-source-page="true"] .rv2-bottom{position:relative;inset:auto;flex:none;align-self:stretch;margin:0 0 8px;flex-wrap:wrap}
+.rv2[data-source-page="true"] .rv2-bottom{margin:8px 0 0}
+.rv2[data-source-page="true"][data-chrome="false"] .rv2-top,.rv2[data-source-page="true"][data-chrome="false"] .rv2-bottom{display:none}
+.rv2[data-source-page="true"] .rv2-text{overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;scrollbar-width:thin;scrollbar-color:#a6804c transparent;touch-action:pan-y}
+.rv2[data-source-page="true"] .rv2-status{position:relative;inset:auto;flex:none;margin:4px 0 0;line-height:1.35}
+.rv2[data-source-page="true"] .rv2-running-header,.rv2[data-source-page="true"] .rv2-page-number{font-size:.72em;text-align:center;opacity:.66}
+.rv2[data-source-page="true"] .rv2-no-text{font-size:.86em;text-align:center;padding:1em;opacity:.8}
+.rv2[data-source-page="true"] .rv2-text:focus-visible{outline:1px solid #a6804c;outline-offset:2px}
+.rv2[data-source-page="true"] .rv2-block[data-magic]{opacity:1!important;animation:none}

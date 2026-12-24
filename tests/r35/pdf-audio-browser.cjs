@@ -33,11 +33,11 @@ const csp="default-src 'self' data: blob:; script-src 'self' 'wasm-unsafe-eval';
  const green=p.getByRole('button',{name:'Audiolibro preparado'});await green.waitFor();await p.waitForFunction(()=>!document.querySelector('[data-audio-state=ready]').disabled);assert.equal(await green.getAttribute('data-audio-state'),'ready');await p.screenshot({path:path.join(fixtures,'pdf-ready.png')});await green.tap();
  await p.locator('.rv2-block').first().waitFor();const audio=p.getByRole('button',{name:'Audiolibro',exact:true});assert.equal(await audio.getAttribute('aria-pressed'),'true');assert.equal(await p.locator('.rv2-bottom').isVisible(),true);
  await p.getByRole('button',{name:'Reproducir narración',exact:true}).tap();await p.waitForFunction(()=>calls.some(c=>c.kind==='speak'));assert.ok((await p.evaluate(()=>calls.find(c=>c.kind==='speak'))).voice==='es-mock');
- await p.getByRole('button',{name:'Pausar narración',exact:true}).tap();await p.screenshot({path:path.join(fixtures,'pdf-audio-active.png')});
+ if(await p.locator('.rv2').getAttribute('data-chrome')==='false'){const b=await p.locator('.rv2-text').boundingBox();await p.touchscreen.tap(b.x+b.width*.5,b.y+b.height*.5);}await p.getByRole('button',{name:'Pausar narración',exact:true}).tap();await p.screenshot({path:path.join(fixtures,'pdf-audio-active.png')});
  await audio.tap();assert.equal(await audio.getAttribute('aria-pressed'),'false');assert.equal(await p.locator('.rv2-bottom').isVisible(),false);
  await p.getByRole('button',{name:'Índice',exact:true}).tap();await p.getByRole('spinbutton',{name:'Ir a página original'}).fill('844');await p.getByRole('button',{name:'Ir a página original',exact:true}).tap();
  await p.waitForFunction(()=>document.querySelector('.rv2-foot')?.textContent.includes('Pág. 844 / 845'));
- for(let i=0;i<30;i++){const foot=await p.locator('.rv2-foot').textContent();if(foot.includes('Pág. 845 / 845'))break;const b=await p.locator('.rv2-text').boundingBox();await p.touchscreen.tap(b.x+b.width*.94,b.y+b.height*.45);await p.waitForTimeout(70);}
+ for(let i=0;i<30;i++){const foot=await p.locator('.rv2-foot').textContent();if(foot.includes('Pág. 845 / 845'))break;await p.locator('.rv2-text').focus();await p.keyboard.press('ArrowRight');await p.waitForTimeout(70);}
  await p.waitForFunction(()=>document.querySelector('.rv2-foot')?.textContent.includes('Pág. 845 / 845'));console.log('PASS bounded page 844→845, 845 pages and '+meta.charCount+' extracted chars, audio selected and voice es');
  // Explicitly restore toolbar if hidden, then original PDF must preserve page.
  if(await p.locator('.rv2').getAttribute('data-chrome')==='false'){const b=await p.locator('.rv2-text').boundingBox();await p.touchscreen.tap(b.x+b.width*.5,b.y+b.height*.5);}
@@ -53,7 +53,7 @@ const csp="default-src 'self' data: blob:; script-src 'self' 'wasm-unsafe-eval';
  // the next source page must open and continue automatically.
  await p.evaluate(()=>{window.doneCalls=0;});for(let i=0;i<340;i++){await p.evaluate(()=>{const c=calls[window.doneCalls];if(c){window.doneCalls++;window.dispatchEvent(new CustomEvent('bh-native-tts',{detail:{id:c.id,type:'end'}}));}});if((await p.locator('.rv2-foot').textContent().catch(()=>''))?.includes('Pág. 2 / 3'))break;await p.waitForTimeout(12);}
  await p.waitForFunction(()=>document.querySelector('.rv2-foot')?.textContent.includes('Pág. 2 / 3'),{},{timeout:30000});
- console.log('PASS automatic narration spans source pages with bounded queue');await p.getByRole('button',{name:'Cerrar libro'}).tap();
+ console.log('PASS automatic narration spans source pages with bounded queue');if(await p.locator('.rv2').getAttribute('data-chrome')==='false'){const b=await p.locator('.rv2-text').boundingBox();await p.touchscreen.tap(b.x+b.width*.5,b.y+b.height*.5);}await p.getByRole('button',{name:'Cerrar libro'}).tap();
  await select(blank.pdfKey);await p.getByRole('button',{name:'Preparar audiolibro',exact:true}).tap();await p.getByRole('button',{name:/Audiolibro no disponible/}).waitFor({timeout:120000});assert.equal((await getMeta(blank.pdfKey)).status,'needs-ocr');assert.ok((await p.locator('.pdf-preparation').innerText()).includes('OCR'));
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);console.log('PASS original→prepared→original, English voice, no false OCR, no external network, no runtime errors');
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});
