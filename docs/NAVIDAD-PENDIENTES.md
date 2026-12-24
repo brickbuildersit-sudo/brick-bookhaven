@@ -1,8 +1,13 @@
-# Cierre navideño — dos entregables pendientes
+# Cierre navideño — candidata R40 (24 dic. 2026)
 
-R32 es la línea base congelada y aprobada. Estos cambios serán una entrega posterior, no forman parte de 0.32.0.
-
-1. **Correo al llegar el contador a cero.** Auditar el contador existente en el Worker original, su fecha, zona horaria, estado persistente y flujo de envío disponible. El disparo debe depender de la fecha real del servidor, no de que el navegador esté abierto, tener idempotencia para que no se duplique el correo ante reinicios, registrar resultado y soportar prueba simulada sin contactar a la destinataria. Confirmar destinatario, texto, fecha/hora y canal antes del envío real; no exponer secretos ni habilitar disparadores por adelantado.
-2. **Vista navideña del Worker.** Inspeccionar la vista actualmente desplegada y recuperar sus contratos de cuenta atrás, acceso, autenticación y biblioteca. Proponer primero diseño visual coherente con la habitación R32 y la sorpresa de Navidad; conservar comportamiento y accesibilidad. Una vez aprobado, probar en entorno aislado con reloj simulado (antes, durante y después de cero), no modificar producción hasta autorización.
-
-Pendiente adicional no bloqueante del motor de juego: clip conjunto de caricia la lectora/la mascota cuando vuelvan los créditos gratuitos y validación física de Android. El minijuego Meshy no aprobado permanece fuera de esta entrega.
+- **Contador y acceso:** versión 69 desplegada y verificada en lectura pública;
+  fecha 25 dic. 00:00 Santiago (03:00 UTC). Mantener Worker, bindings y secretos.
+- **Correo:** plantilla V2 aprobada; borrador privado conserva tres imágenes
+  inline y marcador de clave. No hay cron de correo Worker. Programación Gmail
+  a medianoche pendiente de completar destinataria/clave y autorización final.
+- **APK:** R32 es la versión vigente; R40 candidata conserva paquete, firma y
+  recursos aprobados. Hash/tamaño de R40 en rama candidata; cambio conjunto de
+  Drive y Worker pendiente de autorización y verificación. Ver christmas/README.md.
+- **No bloquear la entrega por:** clip conjunto de caricia pendiente de créditos;
+  minijuego Meshy no aprobado, fuera de alcance.
+- **Pruebas no realizadas:** Android físico, voz TTS real y entrega real del correo.

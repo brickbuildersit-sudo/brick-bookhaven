@@ -1,0 +1,11 @@
+const {chromium}=require('playwright'),sp=require('@sparticuz/chromium').default,assert=require('node:assert/strict');
+(async()=>{const browser=await chromium.launch({executablePath:await sp.executablePath(),args:sp.args,headless:true});try{
+ for(const [w,h,reduce] of [[393,852,'no-preference'],[320,568,'reduce'],[1440,1024,'no-preference']]){
+ const page=await browser.newPage({viewport:{width:w,height:h},deviceScaleFactor:1,reducedMotion:reduce});let errs=[],ext=[];page.on('pageerror',e=>errs.push(e.message));page.on('request',r=>{if(/^https?:/.test(r.url())&&!r.url().startsWith('http://127.0.0.1:4173/'))ext.push(r.url())});
+ await page.goto('http://127.0.0.1:4173/');await page.locator('#password').fill('fixture-only');const [r]=await Promise.all([page.waitForNavigation(),page.locator('.submit').click()]);assert.equal(r.status(),404);assert.match(await page.title(),/404/);await page.locator('.hat-rest').evaluate(i=>i.decode());await page.waitForFunction(()=>document.querySelector('video.hat').readyState>=2);assert.match(await page.locator('h1').innerText(),/Este regalo no es/);assert.equal(await page.locator('input').count(),0);
+ const img=await page.locator('.hat').evaluate(i=>({width:i.videoWidth,paused:i.paused,src:i.currentSrc.length}));assert.ok(img.width>=720);assert.ok(img.src>10000);if(reduce==='reduce')assert.ok(img.paused);
+ const back=await page.locator('.back').boundingBox();assert.ok(back.height>=44&&back.width>100);assert.ok(back.y+back.height<=h+1);
+ await page.screenshot({path:'/tmp/denied-'+w+'-start.png'});await page.waitForTimeout(2250);if(reduce!=='reduce')assert.ok(await page.locator('.hat').evaluate(v=>v.currentTime>0.5));else assert.ok(await page.locator('.hat').evaluate(v=>v.currentTime===0));await page.screenshot({path:'/tmp/denied-'+w+'-reaction.png'});await page.waitForTimeout(2700);await page.screenshot({path:'/tmp/denied-'+w+'-end.png'});
+ await page.getByRole('link',{name:'Volver a la entrada'}).click();await page.locator('#password').waitFor();assert.deepEqual(errs,[]);assert.deepEqual(ext,[]);console.log('PASS',w,reduce,'actual 404, proper art, return to gate, no errors');await page.close();
+ }
+ }finally{await browser.close()}})().catch(e=>{console.error(e);process.exit(1)});
