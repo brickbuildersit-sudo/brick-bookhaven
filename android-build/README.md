@@ -44,3 +44,20 @@ java -jar toolchain/ecj-3.40.0.jar -8 -proc:none -nowarn -d work/preview-test sr
 java -cp work/preview-test org.brick.bookhaven.r13.OriginalDrivePreviewTest
 ```
 Synthetic transport tests passed small preview, automatic previews beyond the former 512 KiB cap, automatic and explicit caps, cancellation retry, optional Content-Length and actual-stream overflow, oversize HEAD, changed/extra content, invalid routes, cancellation before/during transfer and temporary file removal. This is not an actual Drive fetch.
+
+## R40 liberación oficial (candidata)
+La vía verificada de promoción es `build-stable-r40.sh`, que reutiliza
+507 assets idénticos de R40 Preview autorizado, recompila la misma DEX y verifica
+el APK estable R32 y su certificado antes de firmar el candidato. No publica nada.
+Se requiere restaurar archivos privados fuera de Git y herramientas oficiales:
+```sh
+bash android-build/bootstrap-tools.sh
+bash android-build/build-stable-r40.sh /private/approved-R40-preview.apk /private/original-R32.apk /private/stable-key.p12 /private/password-file
+```
+El resultado es android-build/dist/BookHaven.apk (0.40.0, código 4000, paquete
+org.brick.bookhaven, etiqueta BookHaven). SHA-256 de la entrega candidata:
+15139460c1e1625ccbd062c20107556abb31253df570aead031edeeb22f0c59e, 107672627 bytes.
+El script `build.sh` permite compilación general desde recursos privados completos,
+incluido vendor OCR restaurado con `tools/prepare-ocr-vendor.sh`; no usarlo para
+reconstruir a ciegas el artefacto cuyo digest fija el Worker. Una nueva compilación
+puede producir bytes distintos. No generar reemplazo de la clave de firma original.

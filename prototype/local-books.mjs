@@ -1,3 +1,4 @@
+import {documentFromText,documentFromBlocks,pdfBlocks} from './reader-document.mjs';
 /**
  * Read user-selected local books as safe plain text. No HTML insertion, network
  * URL loads, DRM bypass, OCR, or document scripting. The library UI persists
@@ -63,7 +64,7 @@ function ensureNotBinary(s){
 function textRecord(data,file){
   const warnings=[];
   const text=decodeText(data,warnings);ensureNotBinary(text);
-  return {title:fallbackTitle(file),content:boundedContent(text),format:'txt',metadata:{},warnings};
+  const content=boundedContent(text);return {title:fallbackTitle(file),content,structure:documentFromText(content),format:'txt',metadata:{},warnings};
 }
 
 let pdfLoading;
@@ -88,6 +89,58 @@ export async function openLocalPdfDocument(data,{forCover=false,range=null,lengt
     isEvalSupported:false,
   });
   return {pdfjs,task};
+}
+// PDF Blob range transport: reads only requested local ranges. It never sends a URL.
+export async function openPdfBlob(file,{signal}={}){
+  const pdfjs=await pdfModule();let task,stopped=false;
+  const initial=new Uint8Array(await file.slice(0,Math.min(file.size,256*1024)).arrayBuffer());
+  if(!txtDecoder.decode(initial.subarray(0,1024)).includes('%PDF-'))fail('FORMAT','El archivo no tiene un encabezado PDF válido.');
+  class BlobRange extends pdfjs.PDFDataRangeTransport{
+    constructor(){super(file.size,initial,true);}
+    requestDataRange(begin,end){
+      if(stopped)return;
+      file.slice(begin,end).arrayBuffer().then(data=>{if(!stopped)this.onDataRange(begin,new Uint8Array(data))},()=>{stopped=true;task?.destroy().catch(()=>{});});
+    }
+    abort(){stopped=true;}
+  }
+  const range=new BlobRange();
+  const opened=await openLocalPdfDocument(undefined,{range,length:file.size});task=opened.task;
+  const abort=()=>{stopped=true;task.destroy().catch(()=>{});};
+  signal?.addEventListener('abort',abort,{once:true});
+  if(signal?.aborted)abort();
+  return {pdfjs,task,dispose:async()=>{stopped=true;signal?.removeEventListener('abort',abort);try{await task.destroy()}catch{}}};
+}
+export async function checkPdfCopyPermissions(doc,pdfjs){
+  const perms=await doc.getPermissions();
+  const copyAllowed=perms===null||(perms instanceof Set?perms.has(pdfjs.PermissionFlag.COPY):Array.isArray(perms)&&perms.includes(pdfjs.PermissionFlag.COPY));
+  if(!copyAllowed)fail('PROTECTED','El PDF tiene restricciones de copia/extracción; usa una versión autorizada sin restricciones.');
+}
+export async function readPdfMetadata(doc){
+  let metadata={pages:doc.numPages};
+  try{
+    const m=await doc.getMetadata(),get=name=>{try{return m.metadata?.get(name)}catch{return null}};
+    metadata={pages:doc.numPages,title:boundedName(m.info?.Title||get('dc:title')),author:boundedName(m.info?.Author||get('dc:creator')),language:boundedName(get('dc:language')||m.info?.Language,36)};
+  }catch{}
+  if(/^(?:untitled|anonymous|sin título|documento sin título)$/iu.test(metadata.title||''))metadata.title='';
+  return metadata;
+}
+async function pdfMetadataRecord(file,{signal,onProgress}){
+  let opened,timer;
+  try{
+    cancelIfNeeded(signal);opened=await openPdfBlob(file,{signal});
+    timer=setTimeout(()=>opened.task.destroy().catch(()=>{}),limit.pdfTimeoutMs);
+    const doc=await opened.task.promise;cancelIfNeeded(signal);
+    if(doc.numPages<1||doc.numPages>limit.pdfPages)fail('PAGES_LIMIT','El PDF supera '+limit.pdfPages+' páginas; divide el archivo en secciones.');
+    const metadata=await readPdfMetadata(doc);progress(onProgress,1,1);
+    // Import the original even if text is unavailable. Copy permission is
+    // evaluated again before any transcription; no text extraction here.
+    return {title:metadata.title||fallbackTitle(file),content:'',format:'pdf',structure:null,metadata,warnings:[]};
+  }catch(error){
+    if(error instanceof BookImportError)throw error;
+    if(signal?.aborted)fail('CANCELLED','Importación cancelada.',error);
+    if(error?.name==='PasswordException')fail('PROTECTED','El PDF está cifrado o tiene contraseña; esta versión no abre documentos protegidos.',error);
+    fail('PDF_INVALID','No se pudo abrir el PDF original. Comprueba que esté completo.',error);
+  }finally{clearTimeout(timer);await opened?.dispose();}
 }
 async function pdfRecord(data,file,{signal,onProgress,allowVisualOnly=false}){
   // The PDF signature must be present near the beginning; a PDF.js data
@@ -124,17 +177,18 @@ async function pdfRecord(data,file,{signal,onProgress,allowVisualOnly=false}){
     }
     // PDF generators sometimes populate generic metadata instead of a title.
     if(/^(?:untitled|anonymous|sin título|documento sin título)$/iu.test(metadata.title||''))metadata.title='';
-    const pieces=[];let total=0,visualTextLimit=false;
+    const pieces=[],structuredPages=[];let total=0,visualTextLimit=false;
     let pagesWithoutText=0;
     for(let i=1;i<=doc.numPages;i++){
       cancelIfNeeded(signal);
       if(timedout)fail('TIMEOUT','El PDF tardó demasiado en procesarse. Prueba un archivo más pequeño.');
       const page=await doc.getPage(i);
       const tc=await page.getTextContent({disableNormalization:false});
-      let prevY=null;const row=[];
+      let prevY=null;const row=[],lines=[];let line=null;
       for(const word of tc.items){
         if(typeof word.str!=='string')continue;
         const y=word.transform?.[5];
+        if(word.str&&Number.isFinite(y)){if(!line||Math.abs(line.y-y)>Math.max(3,(word.height||8)*.55)){line={text:'',y,size:word.height||Math.abs(word.transform?.[3])||12};lines.push(line);}line.text+=(line.text&&!/\s$/.test(line.text)&&!/^\s/.test(word.str)?' ':'')+word.str;line.size=Math.max(line.size,word.height||0);}
         // PDF stores positioned spans: break lines for actual EOL or sizable
         // baseline changes. Plain extraction is best effort for multi-column
         // and complex layouts, not visual page reproduction.
@@ -147,6 +201,8 @@ async function pdfRecord(data,file,{signal,onProgress,allowVisualOnly=false}){
         if(Number.isFinite(y))prevY=y;
       }
       const part=normalized(row.join(''));
+      let annotations=[];try{annotations=(await page.getAnnotations()).filter(a=>a.subtype!=='Popup'&&(a.contentsObj?.str||a.contents)).map(a=>({id:a.id,text:a.contentsObj?.str||a.contents}));}catch{}
+      structuredPages.push({number:i,height:page.getViewport({scale:1}).height,lines,annotations});
       if(part){
         total+=part.length+2;
         if(total>limit.extractedChars){
@@ -162,7 +218,7 @@ async function pdfRecord(data,file,{signal,onProgress,allowVisualOnly=false}){
     const warnings=[];
     if(pagesWithoutText)warnings.push(pagesWithoutText+' página(s) sin texto extraíble; no se aplicó OCR.');
     if(visualTextLimit)warnings.push('PDF guardado para lectura visual; el texto completo supera el límite de narración local.');
-    return {title:metadata.title||fallbackTitle(file),content:allowVisualOnly&&!pieces.length?'':boundedContent(pieces.join('\n\n')),format:'pdf',metadata,warnings};
+    return {title:metadata.title||fallbackTitle(file),content:allowVisualOnly&&!pieces.length?'':boundedContent(pieces.join('\n\n')),format:'pdf',structure:visualTextLimit?null:pdfBlocks(structuredPages),metadata,warnings};
   }catch(error){
     if(error instanceof BookImportError)throw error;
     if(timedout)fail('TIMEOUT','El PDF tardó demasiado en procesarse. Prueba un archivo más pequeño.',error);
@@ -272,6 +328,22 @@ function extractBody(doc){
   }
   return normalized(chunks.join('').replace(/ {2,}/g,' '));
 }
+function epubSemantic(doc,sourceRef){
+ const result=[];const root=nodes(doc,'body')[0]||doc.documentElement;
+ const walk=(node)=>{
+  if(node.nodeType!==1)return;
+  const tag=String(node.localName||'').toLowerCase(),type=node.getAttributeNS?.('http://www.idpf.org/2007/ops','type')||node.getAttribute?.('epub:type')||'';
+  if(skipTags.has(tag)||node.hasAttribute('hidden')||node.getAttribute('aria-hidden')==='true')return;
+  if(/(?:^|\s)pagebreak(?:\s|$)/.test(type)){result.push({kind:'page-number',text:node.textContent||node.getAttribute('title'),sourceRef});return;}
+  if(/(?:footnote|endnote)/.test(type)){result.push({kind:'note',text:node.textContent,sourceRef});return;}
+  if(/^h[1-6]$/.test(tag)||['p','li','blockquote','figcaption'].includes(tag)){
+   const copy=node.cloneNode(true);for(const a of [...copy.getElementsByTagName('*')]){const t=a.getAttribute?.('epub:type')||a.getAttributeNS?.('http://www.idpf.org/2007/ops','type')||'';if(/(?:noteref|pagebreak)/.test(t))a.remove();}
+   result.push({kind:/^h[1-6]$/.test(tag)?'heading':'paragraph',text:copy.textContent,sourceRef});return;
+  }
+  let loose='';const flush=()=>{if(loose.trim())result.push({kind:'paragraph',text:loose,sourceRef});loose='';};
+  for(const c of node.childNodes){if(c.nodeType===3||c.nodeType===4)loose+=c.nodeValue||'';else if(c.nodeType===1){flush();walk(c);}}flush();
+ };walk(root);return result;
+}
 let zipLoading;
 async function epubRecord(bytes,file,{signal,onProgress}){
   verifyZip(bytes);
@@ -308,7 +380,7 @@ async function epubRecord(bytes,file,{signal,onProgress}){
     if(manifestMap.size!==nodes(manifest,'item').length)fail('EPUB_INVALID','Identificadores duplicados en el manifiesto EPUB.');
     const items=nodes(spine,'itemref').filter(n=>n.getAttribute('linear')!=='no');
     if(!items.length||items.length>limit.epubEntries)fail('EPUB_INVALID','El EPUB no contiene un orden de lectura válido.');
-    const parts=[];let contentChars=0,chapters=0;
+    const parts=[],semantic=[];let contentChars=0,chapters=0;
     const warnings=[];
     for(let i=0;i<items.length;i++){
       cancelIfNeeded(signal);
@@ -322,8 +394,8 @@ async function epubRecord(bytes,file,{signal,onProgress}){
       const chapter=z[pathname];
       if(!chapter)fail('EPUB_INVALID','No se encontró un capítulo local: '+pathname);
       let part;
-      if(type==='text/plain'){part=normalized(decodeText(chapter,warnings));ensureNotBinary(part)}
-      else part=extractBody(parseXml(chapter,pathname));
+      if(type==='text/plain'){part=normalized(decodeText(chapter,warnings));ensureNotBinary(part);semantic.push(...documentFromText(part).blocks)}
+      else {const doc=parseXml(chapter,pathname);part=extractBody(doc);semantic.push(...epubSemantic(doc,pathname));}
       if(part){contentChars+=part.length+2;if(contentChars>limit.extractedChars)fail('TEXT_LIMIT','El EPUB supera el límite local de texto. Divide el archivo en secciones.');parts.push(part);chapters++}
       progress(onProgress,i+1,items.length);
       // Yield to the event loop between chapters to keep mobile UI responsive.
@@ -341,7 +413,7 @@ async function epubRecord(bytes,file,{signal,onProgress}){
         const payload=coverZip[path];if(payload?.length&&payload.length<=5*1024*1024)embeddedCover=new Blob([payload],{type:mime});else throw Error('cover size');
       }catch{warnings.push('La portada integrada del EPUB no se pudo cargar.');}
     }
-    return {title:metadata.title||fallbackTitle(file),content:boundedContent(parts.join('\n\n')),format:'epub',metadata,warnings:[...new Set(warnings)],...(embeddedCover?{embeddedCover}:{})};
+    return {title:metadata.title||fallbackTitle(file),content:boundedContent(parts.join('\n\n')),format:'epub',structure:semantic.length?documentFromBlocks(semantic,'epub'):documentFromText(parts.join('\n\n'),'epub'),metadata,warnings:[...new Set(warnings)],...(embeddedCover?{embeddedCover}:{})};
   }catch(error){
     if(error instanceof BookImportError)throw error;
     if(signal?.aborted)fail('CANCELLED','Importación cancelada.',error);
@@ -355,6 +427,7 @@ export async function readLocalBook(file,options={}){
   const type=detectType(file),max=limit[type+'Bytes'];
   if(!Number.isFinite(file.size)||file.size<1)fail('EMPTY','El archivo está vacío.');
   if(file.size>max)fail('SIZE_LIMIT','El archivo supera '+prettySize(max)+' para '+type.toUpperCase()+'.');
+  if(type==='pdf'&&options.deferPdf)return pdfMetadataRecord(file,options);
   let bytes;
   try{bytes=new Uint8Array(await file.arrayBuffer())}
   catch(error){fail('READ_ERROR','No se pudo leer el archivo local.',error)}

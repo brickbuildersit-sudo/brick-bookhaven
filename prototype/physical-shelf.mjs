@@ -1,8 +1,9 @@
 import {mountBookCovers} from './book-covers.mjs';
 import {applyBookBinding,currentBookBinding} from './book-binding.mjs';
 import {actionIcon} from './radial-icons.mjs';
-import {radialLayout,themeFor} from './radial-layout.mjs';
+import {radialLayout,cabinetRadialLayout,themeFor} from './radial-layout.mjs';
 import {moonSeal} from './moon-seal.mjs';
+import {makeHint} from './context-hints.mjs';
 
 const baseURL=new URL('../assets/r24/',import.meta.url);
 const manifestPromises=new Map();
@@ -92,11 +93,15 @@ export function mountShelf(host,books,opts={}){
  const hits=element('div','physical-shelf-hit-layer');
  const radial=element('div','scene-context-menu shelf-radial');radial.hidden=true;
  const crest=button('',()=>void toggleMoon(),'shelf-crest');crest.setAttribute('aria-label','Luna del librero');crest.setAttribute('aria-controls',stageID);crest.title='Luna del librero';crest.append(moonSeal());
- stage.append(body,shadows,slotLayer,lips,hinged,frontLayer,hits,crest,radial);
+ const handles=button('',()=>void toggleMoon(),'physical-shelf-handles');
+ handles.setAttribute('aria-label','Abrir librero por los tiradores');handles.title='Abrir librero';
+ const shelfHint=makeHint('shelf-open','Toca la luna o los tiradores para abrir tu librero.');
+ shelfHint.node.classList.add('shelf-onboarding');
+ stage.append(body,shadows,slotLayer,lips,hinged,frontLayer,hits,handles,crest,radial);
 
  const pager=element('div','physical-shelf-pagination');
  const details=element('section','physical-shelf-details');details.hidden=true;details.id=id+'-detail';
- panel.append(toolbar,stage,details,pager);host.append(panel);
+ panel.append(toolbar,shelfHint.node,stage,details,pager);host.append(panel);
  const initial=initialId==null?-1:books.findIndex(book=>book.id===initialId);
  let layout,doorsOpen=false,page=Math.floor(Math.max(0,initial)/capacity),phase='loading',closed=false;
  let selected=null, turning=false, yaw=0, hinge=0,pointer=null,invalidations=[];
@@ -110,9 +115,11 @@ export function mountShelf(host,books,opts={}){
    doorToggle.textContent=doorsOpen?'Cerrar librero':'Abrir librero';
    doorToggle.setAttribute('aria-expanded',String(doorsOpen));
    for(const entry of mounted){
-     entry.hit.disabled=!doorsOpen||closed||lock();entry.hit.setAttribute('aria-expanded',String(entry===selected));
+     entry.hit.disabled=closed||lock();entry.hit.setAttribute('aria-expanded',String(entry===selected));entry.hit.setAttribute('aria-label',doorsOpen?'Abrir ficha de '+entry.book.title:'Abrir librero: '+entry.book.title);
      entry.hit.dataset.empty=String(entry===selected);
    }
+   handles.hidden=doorsOpen;handles.disabled=closed||lock();
+   for(const entry of vacant)entry.hit.disabled=closed||lock()||!!selected;
    pager.querySelectorAll('button').forEach(b=>b.disabled=!doorsOpen||closed||lock()||b.dataset.bound==='1');
    details.querySelectorAll('button').forEach(b=>b.disabled=closed||lock()||b.dataset.blocked==='1');
    crest.disabled=closed||lock();crest.setAttribute('aria-expanded',String(doorsOpen));crest.title=doorsOpen?'Cerrar librero':'Abrir librero y acciones';renderMenu();
@@ -305,6 +312,7 @@ export function mountShelf(host,books,opts={}){
  }
  async function setDoors(open){
    if(closed||!layout||lock()||open===doorsOpen)return false;
+   if(open)shelfHint.dismiss();
    if(!open&&selected){await returnBook({focus:false});if(closed||selected)return false;}
    if(!open&&menu){
      const dismissal=++op;setPhase('return-menu');radial.inert=true;
@@ -372,8 +380,7 @@ export function mountShelf(host,books,opts={}){
    // A reserved area above the crest lets the cabinet fan open upward without
    // covering the moon, the first shelf or pushing the cabinet mid-animation.
    const offset=menu==='cabinet'?58:0;
-   const plan=radialLayout({width:w,height:h+offset,x:centerX,y:centerY+offset,count:items.length,preferred:-90,diameter:44,radii:menu==='cabinet'?[66,74,82]:[62,72,82],arcChoices:menu==='cabinet'?[130,150,170]:[120,140,160]});
-   plan.center.y-=offset;for(const point of plan.points)point.y-=offset;
+   const plan=menu==='cabinet'?cabinetRadialLayout({width:w,height:h,x:centerX,y:centerY,count:items.length,diameter:44,offset}):radialLayout({width:w,height:h,x:centerX,y:centerY,count:items.length,preferred:-90,diameter:44,radii:[62,72,82],arcChoices:[120,140,160]});
    if(menu==='cabinet'&&items.length>1){
      const ns='http://www.w3.org/2000/svg', arc=document.createElementNS(ns,'svg');
      arc.setAttribute('class','moon-action-arc');arc.setAttribute('viewBox',`0 ${-offset} ${w} ${h+offset}`);arc.setAttribute('aria-hidden','true');
@@ -400,7 +407,7 @@ export function mountShelf(host,books,opts={}){
  function createEntry(book,idx){
    const row=Math.floor(idx/columns),col=idx%columns;
    const spec=layout.shelfOpenings[row],units=spec.rect[2]/columns;
-   const hit=button('',()=>void select(entry),'physical-shelf-hit');
+   const hit=button('',()=>{if(!doorsOpen){void toggleMoon();return;}void select(entry);},'physical-shelf-hit');
    hit.setAttribute('aria-label','Abrir ficha de '+book.title);hit.title=book.title;hit.setAttribute('aria-controls',details.id);
    const shadow=element('span','physical-shelf-slot-foot');
    place(hit,[spec.rect[0]+col*units,spec.rect[1],units,spec.rect[3]],layout);
@@ -414,7 +421,7 @@ export function mountShelf(host,books,opts={}){
  function disposeEntry(entry){
    entry.clean();entry.object.remove();entry.hit.remove();entry.shadow.remove();
  }
- function clearVacant(){for(const entry of vacant)entry.object.remove();vacant=[];}
+ function clearVacant(){for(const entry of vacant){entry.object.remove();entry.hit.remove();}vacant=[];}
  function clearPage(){for(const entry of mounted)disposeEntry(entry);mounted=[];clearVacant();}
  function lastPage(){return Math.max(0,Math.ceil((books.length+(importing?pendingCount:0))/capacity)-1);}
  function createVacant(idx,globalIndex){
@@ -429,7 +436,10 @@ export function mountShelf(host,books,opts={}){
      object.dataset.pending='true';
      const ring=element('span','physical-empty-slot-ring');object.append(ring);
    }
-   const entry={object,volume,row,col};
+   const hit=button('',async()=>{if(closed||lock()||selected)return;if(!doorsOpen){await toggleMoon();if(closed||!doorsOpen)return;}menu='cabinet';renderMenu();announce('Elige importar desde dispositivo o Drive.');},'physical-shelf-hit physical-shelf-vacant-hit');
+   hit.title='Añadir un libro';hit.setAttribute('aria-label','Añadir un libro en este espacio');const spec=layout.shelfOpenings[row],units=spec.rect[2]/columns;
+   place(hit,[spec.rect[0]+col*units,spec.rect[1],units,spec.rect[3]],layout);
+   const entry={object,volume,row,col,hit};hits.append(hit);
    slotLayer.append(object);object.style.transform=position(entry,true);rotateTo(entry,SHELF_YAW);
    return entry;
  }
@@ -485,7 +495,7 @@ export function mountShelf(host,books,opts={}){
      const frontChanged=entry.book.coverFront!==book.coverFront||entry.book.pdfKey!==book.pdfKey;
      const backChanged=entry.book.coverBack!==book.coverBack||entry.book.pdfKey!==book.pdfKey;
      Object.assign(entry.book,book);
-     entry.hit.title=book.title;entry.hit.setAttribute('aria-label','Abrir ficha de '+book.title);
+     entry.hit.title=book.title;entry.hit.setAttribute('aria-label',doorsOpen?'Abrir ficha de '+book.title:'Abrir librero: '+book.title);
      if(frontChanged)entry.repaint();if(backChanged)entry.repaint(true);
      return entry;
    });
@@ -513,6 +523,7 @@ export function mountShelf(host,books,opts={}){
  function install(m){
    if(closed)return;
    layout=m;stage.style.aspectRatio=m.width+'/'+m.height;
+   place(handles,[m.width*.44,m.height*.39,m.width*.12,m.height*.09],m);
    body.append(image(new URL(m.carcass,base)));
    for(const s of m.shelfOpenings){
      const lip=element('span','physical-shelf-lip');

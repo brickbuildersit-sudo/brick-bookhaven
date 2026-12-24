@@ -12,6 +12,8 @@ ANDROID_JAR="$BUILD/toolchain/android-35/android.jar"
 ECJ="$BUILD/toolchain/ecj-3.40.0.jar"
 for f in "$BT/aapt2" "$BT/d8" "$BT/zipalign" "$BT/apksigner" "$ANDROID_JAR" "$ECJ"; do test -f "$f" || { echo "Run bootstrap-tools.sh first";exit 2;}; done
 test -f "$SRCROOT/prototype/index.html"; test -f "$SRCROOT/prototype/game.mjs"
+for f in prototype/vendor/libarchive/libarchive.js prototype/vendor/libarchive/worker-bundle.js prototype/vendor/libarchive/libarchive.wasm prototype/vendor/libarchive/LICENSE; do test -s "$SRCROOT/$f" || { echo "Restore CBR vendor: sh prototype/vendor/prepare-libarchive.sh"; exit 2; }; done
+for f in prototype/vendor/ocr/worker.min.js prototype/vendor/ocr/models/spa.traineddata.gz prototype/vendor/ocr/models/eng.traineddata.gz; do test -s "$SRCROOT/$f" || { echo "Restore offline OCR: bash tools/prepare-ocr-vendor.sh"; exit 2; }; done
 STAGE="$BUILD/work"
 rm -rf "$STAGE"; mkdir -p "$STAGE/assets" "$STAGE/classes" "$STAGE/dex" "$BUILD/dist"
 for d in prototype assets motion-assets flow-assets flow-animations; do
@@ -19,7 +21,7 @@ for d in prototype assets motion-assets flow-assets flow-animations; do
   cp -a "$SRCROOT/$d" "$STAGE/assets/$d"
 done
 # Include only runtime file extensions; strip authoring docs/logs, dotfiles, nested dependencies.
-find "$STAGE/assets" -type f ! \( -iname '*.html' -o -iname '*.css' -o -iname '*.js' -o -iname '*.mjs' -o -iname '*.json' -o -iname '*.webp' -o -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.svg' -o -iname '*.ttf' -o -iname '*.otf' -o -iname '*.woff' -o -iname '*.woff2' -o -iname '*.webm' -o -iname '*.mp4' -o -iname '*.mp3' -o -iname '*.wav' -o -iname '*.ogg' -o -iname '*.pdf' -o -iname '*.epub' -o -iname '*.wasm' -o -iname '*.bcmap' -o -iname '*.pfb' -o -iname '*.icc' -o -iname '*.txt' -o -iname '*.gif' -o -iname 'LICENSE*' -o -path '*/prototype/vendor/README.md' \) -delete
+find "$STAGE/assets" -type f ! \( -iname '*.html' -o -iname '*.css' -o -iname '*.js' -o -iname '*.mjs' -o -iname '*.json' -o -iname '*.webp' -o -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.svg' -o -iname '*.ttf' -o -iname '*.otf' -o -iname '*.woff' -o -iname '*.woff2' -o -iname '*.webm' -o -iname '*.mp4' -o -iname '*.mp3' -o -iname '*.wav' -o -iname '*.ogg' -o -iname '*.pdf' -o -iname '*.epub' -o -iname '*.wasm' -o -iname '*.traineddata.gz' -o -path '*/prototype/vendor/ocr/NOTICE.md' -o -iname '*.bcmap' -o -iname '*.pfb' -o -iname '*.icc' -o -iname '*.txt' -o -iname '*.gif' -o -iname 'LICENSE*' -o -path '*/prototype/vendor/README.md' \) -delete
 find "$STAGE/assets" -type l -delete
 # R13 contains a single home/reader; do not package former classic UI or inactive
 # browser-only backend contract adapters. No private or demo books are embedded.
@@ -49,7 +51,7 @@ if old.exists():old.unlink()
 PYKEEP
 fi
 "$BT/aapt2" compile --dir "$BUILD/res" -o "$STAGE/res.zip"
-"$BT/aapt2" link --manifest "$BUILD/AndroidManifest.xml" -I "$ANDROID_JAR" --min-sdk-version 26 --target-sdk-version 35 --version-code 3200 --version-name "0.32.0" --no-auto-version -A "$STAGE/assets" -o "$STAGE/unsigned-res.apk" "$STAGE/res.zip"
+"$BT/aapt2" link --manifest "$BUILD/AndroidManifest.xml" -I "$ANDROID_JAR" --min-sdk-version 26 --target-sdk-version 35 --version-code 4000 --version-name "0.40.0" --no-auto-version -A "$STAGE/assets" -o "$STAGE/unsigned-res.apk" "$STAGE/res.zip"
 java -jar "$ECJ" -8 -proc:none -nowarn -classpath "$ANDROID_JAR" -d "$STAGE/classes" $(find "$BUILD/src" -name '*.java' -print)
 (cd "$STAGE/classes"; zip -q -r "$STAGE/classes.jar" .)
 "$BT/d8" --min-api 26 --lib "$ANDROID_JAR" --output "$STAGE/dex" "$STAGE/classes.jar"

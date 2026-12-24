@@ -73,3 +73,7 @@
 .library-drive-badge{position:relative;display:block;width:max-content;max-width:100%;margin:4px 0 0 auto;top:auto;right:auto;font-size:.68rem}
 @media(prefers-reduced-motion:reduce){.library-sync-progress:indeterminate::-webkit-progress-bar{animation:none}}
 @media(max-width:345px){.library-sync-strip{gap:4px;padding-inline:3px}.library-sync-controls{gap:1px}.app button.library-sync-icon[data-bh-control],.library-sync-icon{width:36px;height:36px;min-width:36px}.library-sync-source{width:18px}.library-sync-source svg{width:17px}}
+
+.library-sync-strip[data-complete="true"]{border-color:#759262;background:#24321fcf}
+.library-sync-strip[data-complete="true"] .library-sync-title,.library-sync-strip[data-complete="true"] .library-sync-source{color:#c5e0ab}
+.library-sync-progress[hidden]{display:none}

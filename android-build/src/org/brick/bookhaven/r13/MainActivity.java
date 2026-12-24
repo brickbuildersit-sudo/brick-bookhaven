@@ -163,6 +163,8 @@ public final class MainActivity extends Activity {
                         String candidate=item.trim();
                         if(candidate.startsWith("."))candidate=mime("file"+candidate);
                         if(candidate.contains("/"))accepted.add(candidate);
+                        if("application/vnd.comicbook+zip".equals(candidate)){accepted.add("application/zip");}
+                        if("application/vnd.comicbook-rar".equals(candidate)){accepted.add("application/vnd.rar");accepted.add("application/x-rar-compressed");}
                     }
                 }
                 if(accepted.size()==1)open.setType(accepted.iterator().next());
@@ -313,6 +315,8 @@ public final class MainActivity extends Activity {
             case "webp": return "image/webp";
             case "svg": return "image/svg+xml";
             case "epub": return "application/epub+zip";
+            case "cbz": return "application/vnd.comicbook+zip";
+            case "cbr": return "application/vnd.comicbook-rar";
             case "mp4": return "video/mp4";
             case "webm": return "video/webm";
             default:

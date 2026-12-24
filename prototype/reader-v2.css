@@ -1,0 +1,143 @@
+/* Full screen reading surface, the room remains a quiet backdrop. */
+.sheet[data-panel="reader-v2"]{inset:0;position:absolute;width:100%;height:100dvh;max-height:100dvh;min-height:0;padding:0;border:0;border-radius:0;background:#140f0da8;backdrop-filter:blur(14px);box-shadow:none;overflow:hidden;z-index:50}
+.sheet[data-panel="reader-v2"]>.sheethead{display:none}
+.sheet[data-panel="reader-v2"] #sheetBody{padding:0;height:100%;display:block}
+.rv2{--rv2-size:19px;--rv2-space:1.56;--rv2-margin:20px;--rv2-brightness:1;--rv2-paper:#ead5a9;--rv2-ink:#342416;position:relative;display:flex;flex-direction:column;height:100%;padding:8px 8px max(8px,env(safe-area-inset-bottom));filter:brightness(var(--rv2-brightness));font-family:Georgia,serif;color:#f4d5a0}
+.rv2[data-theme="light"]{--rv2-paper:#f6f0e1;--rv2-ink:#24211c}
+.rv2[data-theme="dark"]{--rv2-paper:#25211e;--rv2-ink:#e6d3b1}
+.rv2-page{flex:1;position:relative;min-height:0;display:flex;flex-direction:column;padding:16px var(--rv2-margin) 10px;color:var(--rv2-ink);background:var(--rv2-paper);border-radius:4px 9px 9px 4px;border:1px solid #a6804c;box-shadow:inset 3px 0 6px #44291644,0 0 0 3px #43271c,0 0 0 4px #a47b49;overflow:hidden}
+.rv2-text{flex:1;min-height:0;overflow:hidden;touch-action:pan-y;user-select:text;font-size:var(--rv2-size);line-height:var(--rv2-space);overscroll-behavior:none}
+.rv2-block{margin:0 0 .9em;overflow-wrap:anywhere;white-space:pre-wrap}
+.rv2-heading{font:700 1.42em/1.2 Cormorant,Georgia,serif;text-align:center;margin:.45em 0 1em}
+.rv2-note,.rv2-annotation{font-size:.78em;border-top:1px solid currentColor;padding-top:.55em;margin-top:.7em;opacity:.84}
+.rv2-foot{text-align:center;font-size:12px;padding:4px 0 0;flex:none;opacity:.78}
+.rv2-top,.rv2-bottom{display:flex;justify-content:center;align-items:center;gap:2px;padding:5px;position:absolute;z-index:3;left:10px;right:10px;background:#21160ee8;border:1px solid #b28c58;border-radius:12px;box-shadow:0 5px 15px #0007;backdrop-filter:blur(8px)}
+.rv2-top{top:10px;height:auto}.rv2-bottom{bottom:max(10px,env(safe-area-inset-bottom));height:auto}
+.rv2[data-chrome="false"] .rv2-top,.rv2[data-chrome="false"] .rv2-bottom{visibility:hidden;pointer-events:none;opacity:0}
+.rv2-bottom[hidden],.rv2-overlay[hidden]{display:none}
+.rv2-icon{background:transparent;border:1px solid transparent;color:#e7be79;min-width:42px;min-height:44px;display:inline-grid;place-items:center;padding:3px;border-radius:9px;font:600 15px Georgia,serif;flex-shrink:0}
+.rv2-icon svg{width:22px;height:22px}.rv2-icon:active,.rv2-icon[aria-pressed="true"]{color:#ffe4a2;background:#614120;border-color:#c79c58}
+.rv2-overlay{position:absolute;left:12px;right:12px;bottom:16px;z-index:4;max-height:68%;overflow:auto;border:1px solid #ad8751;border-radius:15px;background:#21160fee;backdrop-filter:blur(16px);box-shadow:0 10px 28px #0009;padding:12px;color:#f0d4a7}
+.rv2-pane-head{display:flex;align-items:center;justify-content:space-between;font:600 23px Cormorant,Georgia,serif;border-bottom:1px solid #967044}
+.rv2-row{display:flex;flex-direction:column;gap:4px;width:100%;color:inherit;background:none;text-align:left;padding:12px 4px;border-bottom:1px solid #805c393e;font-size:15px;min-height:44px}
+.rv2-row small{opacity:.7}.rv2-query{font:inherit;color:inherit;background:#120e0a;border:1px solid #ae8853;border-radius:8px;width:100%;padding:12px;margin:8px 0}
+.rv2-range{display:grid;gap:5px;margin:10px 0;font-size:14px}.rv2-range input{width:100%;accent-color:#c99e5b}.rv2-pref-icons{display:flex;gap:8px;margin:6px 0}
+.rv2-highlight{background:#cfad5877}.rv2-speaking{background:#c69a407f;border-radius:3px}
+.rv2-status{position:absolute;z-index:5;top:54px;left:12px;right:12px;font-size:12px;text-align:center;margin:0;color:#eacc93;text-shadow:0 1px 4px #000;pointer-events:none}.rv2-status:empty{display:none}
+@media(max-width:340px){.rv2-icon{min-width:37px;min-height:44px}.rv2{padding:6px}.rv2-top,.rv2-bottom{gap:0;padding:3px}}
+.cr2{position:relative;display:flex;flex-direction:column;height:100%;background:#0d0b09;color:#e8c88e;isolation:isolate}
+.cr2-body{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;gap:2px;overflow:auto;touch-action:pan-y pinch-zoom}
+.cr2-page{position:relative;display:grid;place-items:center;flex:1;min-width:0;max-height:100%;overflow:hidden}.cr2-page img,.cr2-page canvas{display:block;max-width:100%;max-height:calc(100dvh - 10px);width:auto;height:auto;object-fit:contain;user-select:none}
+.cr2[data-mode="vertical"] .cr2-body{display:block}.cr2[data-mode="vertical"] .cr2-page{display:block;width:100%;max-height:none}.cr2[data-mode="vertical"] .cr2-page img,.cr2[data-mode="vertical"] .cr2-page canvas{width:100%;height:auto;max-height:none}
+.cr2-page[data-panel="true"] img,.cr2-page[data-panel="true"] canvas{transform:scale(2);transform-origin:var(--cx) var(--cy)}.cr2-page[data-zoom="true"]{overflow:auto}.cr2-page[data-zoom="true"] img,.cr2-page[data-zoom="true"] canvas{transform-origin:center;transform:scale(var(--scale))}
+.cr2-top,.cr2-bar{display:flex;position:absolute;z-index:2;left:10px;right:10px;padding:4px;align-items:center;justify-content:center;gap:3px;background:#22170ee3;border:1px solid #967343;border-radius:11px;backdrop-filter:blur(8px)}
+.cr2-top{top:10px}.cr2-bar{bottom:10px}.cr2-bar input{min-width:0;flex:1;accent-color:#d3a960}.cr2-bar input:last-child{max-width:60px}
+.cr2-status{position:absolute;z-index:2;bottom:72px;left:10px;right:10px;text-align:center;text-shadow:0 1px 4px #000;font-size:13px;pointer-events:none;background:#0006}
+.cr2[data-chrome="false"] .cr2-top,.cr2[data-chrome="false"] .cr2-bar,.cr2[data-chrome="false"] .cr2-status{visibility:hidden;pointer-events:none}
+/* Controls are shown outside the text flow, never over a line of prose. */
+.rv2[data-chrome="true"] .rv2-page{padding-top:68px}
+.rv2[data-chrome="true"]:has(.rv2-bottom:not([hidden])) .rv2-page{padding-bottom:68px}
+.rv2[data-chrome="true"] .rv2-status{top:68px}
+.rv2-page{background-image:radial-gradient(ellipse at center,transparent 50%,#7b4b1710);border-radius:7px 10px 10px 7px}
+.rv2[data-theme="dark"] .rv2-page{background-image:radial-gradient(ellipse at center,transparent 60%,#0003)}
+/* Reuse the book material already shipped in BookHaven, with a cropped CSS
+ * texture layer beneath the live text. Keep independent of page content. */
+.rv2-page{background-image:linear-gradient(#ead5a9a6,#ead5a9a6),url('../assets/reader/book_open_blank.png');background-size:100% 100%,345% 180%;background-position:center,21% 46%;background-repeat:no-repeat}
+.rv2[data-theme="light"] .rv2-page{background-image:linear-gradient(#f6f0e1da,#f6f0e1da),url('../assets/reader/book_open_blank.png')}
+.rv2[data-theme="dark"] .rv2-page{background-image:linear-gradient(#25211ef2,#25211ef2),url('../assets/reader/book_open_blank.png')}
+.cr2-page[data-panel="true"] img,.cr2-page[data-panel="true"] canvas{transform:scale(var(--panel-scale,2))}
+.cr2[data-mode="ltr"] .cr2-body,.cr2[data-mode="rtl"] .cr2-body{touch-action:none}
+
+/* R34: a single reading surface. Toolbars do not change pagination. */
+.rv2[data-chrome="true"] .rv2-page{padding-top:16px;padding-bottom:10px}
+.rv2[data-chrome="true"]:has(.rv2-bottom:not([hidden])) .rv2-page{padding-bottom:10px}
+.rv2[data-chrome="false"] .rv2-page{box-shadow:none;border-color:transparent;background-image:none;border-radius:0}
+.rv2-top,.rv2-bottom{transition:opacity .18s ease,visibility .18s;background:#21160ed4}
+.rv2[data-enchanted="true"] .rv2-block{transition:opacity .65s ease,filter .65s ease;opacity:1}
+.rv2[data-enchanted="true"] .rv2-block[data-magic="past"]{opacity:.12}
+.rv2[data-enchanted="true"] .rv2-block[data-magic="future"]{opacity:0}
+.rv2[data-enchanted="true"] .rv2-block[data-magic="current"]{animation:rv2-ink .65s ease-out}
+@keyframes rv2-ink{from{opacity:.15;filter:blur(2px)}to{opacity:1;filter:blur(0)}}
+.rv2-curl{position:absolute!important;pointer-events:none;z-index:2;overflow:hidden}
+.rv2-curl-leaf{background:var(--rv2-paper);overflow:hidden}
+.rv2-curl-leaf>.rv2-page{height:100%;width:100%;box-sizing:border-box;box-shadow:none;border-radius:0;border:0}
+@media(prefers-reduced-motion:reduce){.rv2-top,.rv2-bottom,.rv2-block{transition:none!important;animation:none!important}}
+
+/* R35: the preparation status and audio pane selection are independent. */
+.rv2-icon[data-audio-state="unprepared"],.rv2-icon[data-audio-state="paused"],.rv2-icon[data-audio-state="error"],.rv2-icon[data-audio-state="needs-ocr"]{color:#aaa6a1;border-color:#786e65;background:#39332d;opacity:.92}
+.rv2-icon[data-audio-state="preparing"]{color:#e8c88e;border-color:#9c7845;background:#493316}
+.rv2-icon[data-audio-state="ready"]{color:#a8e5a8;border-color:#628b61;background:#253e26}
+.rv2-icon[data-audio-state="ready"][aria-pressed="true"]{color:#e2ffd3;background:#385b31;border-color:#b3daa0;box-shadow:0 0 8px #91c98266}
+.pdf-preparation{position:absolute;z-index:4;left:14px;right:14px;bottom:115px;border:1px solid #b18c57;background:#21160fee;border-radius:12px;color:#f1d8ae;padding:12px;text-align:center;box-shadow:0 5px 20px #000a}
+.pdf-preparation[hidden]{display:none}.pdf-preparation progress{width:100%;accent-color:#91bd77}.pdf-preparation p{margin:5px 0;font-size:13px;line-height:1.4}.pdf-preparation button{margin:4px}
+.pdf-prepared-wrap{height:100%;position:relative}
+.rv2-icon[hidden]{display:none}
+.cr2-top{flex-wrap:wrap}
+
+/* R36 PDF: one semantic source page, readable type with independent vertical
+ * scrolling. In-flow controls reserve actual space and never cover prose. */
+.rv2[data-source-page="true"] .rv2-top,.rv2[data-source-page="true"] .rv2-bottom{position:relative;inset:auto;flex:none;align-self:stretch;margin:0 0 8px;flex-wrap:wrap}
+.rv2[data-source-page="true"] .rv2-bottom{margin:8px 0 0}
+.rv2[data-source-page="true"][data-chrome="false"] .rv2-top,.rv2[data-source-page="true"][data-chrome="false"] .rv2-bottom{display:none}
+.rv2[data-source-page="true"] .rv2-text{overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;scrollbar-width:thin;scrollbar-color:#a6804c transparent;touch-action:pan-y}
+.rv2[data-source-page="true"] .rv2-status{position:relative;inset:auto;flex:none;margin:4px 0 0;line-height:1.35}
+.rv2[data-source-page="true"] .rv2-running-header,.rv2[data-source-page="true"] .rv2-page-number{font-size:.72em;text-align:center;opacity:.66}
+.rv2[data-source-page="true"] .rv2-no-text{font-size:.86em;text-align:center;padding:1em;opacity:.8}
+.rv2[data-source-page="true"] .rv2-text:focus-visible{outline:1px solid #a6804c;outline-offset:2px}
+.rv2[data-source-page="true"] .rv2-block[data-magic]{opacity:1!important;animation:none}
+
+/* R37 source-page curl: the snapshot is clipped to the live reading viewport,
+ * not reflowed or scrolled by PageFlip's temporary DOM copies. */
+.rv2-curl-text{overflow:hidden!important;pointer-events:none}
+.rv2-curl-content{display:flow-root;transform-origin:top left}
+
+/* R38 original PDF: local bitmap leaves are not focusable; the live canvas
+ * and its progress remain authoritative until the curl settles. */
+.cr2 .rv2-curl{z-index:1;--rv2-paper:#fff}
+.cr2-curl-anchor{position:absolute;pointer-events:none;visibility:hidden}
+.cr2-curl-buffer{position:absolute!important;flex:none!important;visibility:hidden!important;pointer-events:none!important;overflow:hidden!important}
+.cr2-curl-image{display:block;width:100%;height:100%;object-fit:fill;user-select:none;pointer-events:none}
+
+/* Preserve reflow anchors, including when bars toggle, by reserving genuine
+ * parchment margins rather than placing bars over the words. */
+.rv2[data-source-page="false"] .rv2-page,
+.rv2[data-source-page="false"][data-chrome="true"] .rv2-page,
+.rv2[data-source-page="false"][data-chrome="true"]:has(.rv2-bottom:not([hidden])) .rv2-page{padding-top:68px;padding-bottom:68px}
+.rv2[data-source-page="false"] .rv2-gesture-hint{position:absolute;z-index:4;top:9px;left:12px;right:12px}
+.rv2[data-source-page="false"][data-chrome="true"] .rv2-gesture-hint{top:auto;bottom:9px}
+.rv2[data-source-page="false"][data-chrome="true"]:has(.rv2-bottom:not([hidden])) .rv2-gesture-hint{display:none}
+.rv2[data-source-page="true"] .rv2-gesture-hint{flex:none;margin:0 0 5px}
+.rv2[data-source-page="false"] .rv2-foot{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.rv2-icon[data-audio-state="ready"][aria-pressed="false"]{color:#a9d7a1;background:transparent;border-color:#73996d;box-shadow:none}
+.rv2-icon[data-audio-state="ready"][aria-pressed="true"]{background:#385b31;outline:1px solid #d6efb9;outline-offset:1px}
+
+
+/* PDF original: chrome and status no longer cover the canvas. */
+.cr2[data-pdf="true"]{padding:6px;gap:4px}
+.cr2[data-pdf="true"] .cr2-top,.cr2[data-pdf="true"] .cr2-bar,
+.cr2[data-pdf="true"] .cr2-status{position:relative;inset:auto;flex:none;margin:0}
+.cr2[data-pdf="true"] .cr2-status{padding:3px 4px;background:transparent}
+.cr2[data-pdf="true"][data-chrome="false"] .cr2-top,
+.cr2[data-pdf="true"][data-chrome="false"] .cr2-bar{display:none}
+.cr2[data-pdf="true"][data-chrome="false"] .cr2-status{visibility:visible;font-size:12px}
+.cr2[data-pdf="true"]:not([data-mode="vertical"]) .cr2-page{height:100%;max-height:100%}
+.cr2[data-pdf="true"]:not([data-mode="vertical"]) .cr2-page canvas{max-height:100%;max-width:100%;object-fit:contain}
+.cr2[data-pdf="true"] .pdf-preparation{position:relative;inset:auto;display:flex;align-items:center;gap:6px;flex:none;margin:0;border-radius:9px;padding:4px 7px;text-align:left;box-shadow:none}
+.cr2[data-pdf="true"] .pdf-preparation[hidden]{display:none!important}
+.pdf-preparation-track{flex:1;min-width:0}
+.cr2[data-pdf="true"] .pdf-preparation p{font:12px/1.35 Georgia,serif;margin:2px 0}
+.cr2[data-pdf="true"] .pdf-preparation progress{height:5px;accent-color:#e3b362}
+.cr2[data-pdf="true"] .pdf-preparation button{min-width:42px;margin:0}
+.pdf-preparation[data-status="ready"]{border-color:#719766;background:#23331fe8;color:#d6e9bc}
+.rv2-icon[data-audio-state="unprepared"]{opacity:1;border-color:#aa946e;color:#bfbab1;background:#39332d}
+.rv2-icon[data-audio-state="preparing"]{opacity:1;animation:bh-prepare-glow 1.6s ease-in-out infinite}
+@keyframes bh-prepare-glow{50%{box-shadow:0 0 8px #e7b95b88;color:#ffe3a0}}
+@media(prefers-reduced-motion:reduce){.rv2-icon[data-audio-state="preparing"]{animation:none}}
+
+/* R40: the turned sheet is its own paper surface, never a copy of type.
+   StPageFlip clips and shadows it; the source/target faces remain real. */
+.rv2-curl-leaf[data-bh-verso="true"]{background:var(--rv2-paper);box-shadow:inset 0 0 18px #0000000b;pointer-events:none}
+
+/* Reverse uses mirrored physical geometry, never mirrored lettering. */
+.rv2-curl[data-bh-reverse="true"]{transform:scaleX(-1)!important;transform-origin:center}
+.rv2-curl[data-bh-reverse="true"] .rv2-curl-leaf> *{transform:scaleX(-1);transform-origin:center}

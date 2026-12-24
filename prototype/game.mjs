@@ -6,10 +6,15 @@ import {mountWardrobe,readOutfit,equipOutfit} from './wardrobe.mjs';
 import {setRobe,getRobe} from './robe-material.mjs';
 import {createSceneContextMenu} from './scene-context.mjs';
 import {actionIcon} from './radial-icons.mjs';
-import {storeBookText,forgetBookText,metadataOnly,hydrateBookContents} from './book-content.mjs';
+import {storeBookText,forgetBookText,metadataOnly,hydrateBookContents,updateBookStructure,loadBookStructure} from './book-content.mjs';
 import {WALK_POLICY,PENDING_DIRECTIONS,walkCalibration,walkKinematics,walkFrame,unsupportedRoute} from './locomotion.mjs';
 import {readLocalBook,BOOK_INPUT_ACCEPT} from './local-books.mjs';
 import {createLocalPlayer} from './local-player.mjs';
+import {mountReaderV2,readAnchor} from './reader-v2.mjs';
+import {importComic,importImageEpub,forgetComic} from './comic-library.mjs';
+import {mountComicReader} from './comic-reader.mjs';
+import {mountPreparedPdfReader} from './pdf-prepared-reader.mjs';
+import {documentFromText} from './reader-document.mjs';
 import {activePackItems} from './pack-catalog.mjs';
 import {buildPackMarket} from './pack-market.mjs';
 import {mountShelf} from './physical-shelf.mjs';
@@ -17,7 +22,7 @@ import {createRoomLibraryRenderer,roomLibraryHit} from './room-library.mjs';
 import {storeCoverWithColor,forgetAssignedCover} from './assigned-covers.mjs';
 import {mountBookCovers,persistPdfCoverPair} from './book-covers.mjs';
 import {createOriginalLibrary} from './original-library.mjs';
-import {mountPdfReader,storePdf,forgetPdf} from './pdf-library.mjs';
+import {mountPdfReader,storePdf,forgetPdf,getStoredPdf} from './pdf-library.mjs';
 import {PROP_POINTS,spriteAttachment,clipFireplace,glowAmount,drawSteam} from './scene-effects.mjs';
 import {ROOM_LAYOUT} from './scene-layout.mjs';
 import {drawFire,fireState} from './flame-field.mjs';
@@ -555,7 +560,7 @@ cv.addEventListener('keydown',e=>{
  contextMenu.open({id:'objects',title:'Habitación',x:240,y:300,actions:objects.map(s=>({id:s.id,label:s.title,icon:s.icon,run:()=>openContext(s.id)}))},{keyboard:true});
 });
 $('openbook').onclick=()=>openReader();$('listen').onclick=()=>openReader(true);$('popup').onclick=story;
-const backgroundRegions=[...document.querySelectorAll('.app > header,.app > .world,.app > .reading,.app > .experiences')];
+const backgroundRegions=[...document.querySelectorAll('.app > .room-scroll')];
 const sheetInert=()=>backgroundRegions.forEach(el=>el.inert=!$('sheet').hidden);
 new MutationObserver(sheetInert).observe($('sheet'),{attributes:true,attributeFilter:['hidden']});
 function sheet(title){
@@ -586,8 +591,9 @@ function pages(){let text=books[bookIndex].content,arr=[],rest=text;while(rest.l
 function meta(){
   const current=books[bookIndex],ps=pages();roomLibrary.syncBooks(books);page=clamp(page,0,ps.length-1);
   $('booktitle').textContent=current.title;
-  $('bookstatus').textContent=!current.content.trim()&&current.pdfKey?'PDF original':'Página '+(page+1)+' de '+ps.length;
-  $('progress').style.width=((page+1)/ps.length*100)+'%';
+  const anchor=readAnchor(current),block=current.structure?.blocks.find(x=>x.id===anchor?.block);
+  $('bookstatus').textContent=current.comicKey?'Lectura gráfica · '+(current.metadata?.pages||0)+' páginas':block?(block.sourcePage?'Pág. '+block.sourcePage+' (original)':'Progreso: '+Math.round(100*(block.offset+(anchor.offset||0))/Math.max(1,current.structure.length))+' %'):!current.content.trim()&&current.pdfKey?'PDF · Pág. '+(pdfPositions[current.pdfKey]||1)+' / '+(current.metadata?.pages||'?'):'Continuar lectura';
+  $('progress').style.width=(current.pdfKey?Math.min(100,100*(pdfPositions[current.pdfKey]||1)/Math.max(1,current.metadata?.pages||1)):(page+1)/ps.length*100)+'%';
   if(activeCoverBook!==current){
     activeCoverBook=current;closeActiveCover?.();closeActiveCover=null;
     const cover=$('activeBookCover');cover.replaceChildren();
@@ -599,7 +605,7 @@ function meta(){
 meta();
 function stopVoice(){localPlayer?.destroy();localPlayer=null;closePdf?.();closePdf=null;}
 window.addEventListener('pagehide',stopVoice);
-function openReader(audio=false){
+function openReaderLegacy(audio=false){
   const current=books[bookIndex];
   if(current.textUnavailable&&!current.pdfKey){const unavailable=sheet('Lectura');unavailable.append(el('p','El texto guardado no está disponible. Vuelve a importar el archivo original.','muted'));return;}
   if(!audio&&current.pdfKey&&!current.content.trim()){openPdf();return;}
@@ -642,6 +648,39 @@ function openReader(audio=false){
   }:undefined;
   localPlayer=createLocalPlayer({play,pause,stop,status,exportButton,exportStatus,title:books[bookIndex].title,onPageEnd});
   localPlayer.setPage(ps[page]);
+}
+async function openReader(audio=false){
+ const current=books[bookIndex];
+ if(current.comicKey||current.pdfKey){
+  // First opening of a legacy short PDF: map its old semantic anchor to
+  // an original page without reimporting or removing its legacy text record.
+  if(current.pdfKey&&current.textKey&&!pdfPositions[current.pdfKey])try{
+   const anchor=readAnchor(current);if(anchor){const old=await loadBookStructure(current.textKey);const source=old?.blocks?.find(b=>b.id===anchor.block)?.sourcePage;if(source)pdfPositions[current.pdfKey]=source;}
+  }catch{}
+  if(books[bookIndex]!==current)return;openGraphic(current,{audio});return;
+ }
+ if(!current.content?.trim()||current.textUnavailable){if(current.pdfKey){openPdf();return;}openReaderLegacy(audio);return;}
+ const target=sheet(audio?'Audiolibro':'Lectura');$('sheet').dataset.panel='reader-v2';
+ target.append(el('p','Abriendo el libro…','readerfoot'));
+ if(!current.structure&&current.textKey){try{current.structure=await loadBookStructure(current.textKey);}catch{}}
+ if(!target.isConnected||$('sheet').hidden||$('sheet').dataset.panel!=='reader-v2'||books[bookIndex]!==current)return;
+ current.structure ||= documentFromText(current.content,current.format);
+ target.replaceChildren();
+ localPlayer=mountReaderV2(target,current,current.structure,{audio,onClose:()=>$('close').click(),onPdf:current.pdfKey?()=>openGraphic(current):null,onAnchor:a=>{
+  const b=current.structure.blocks.find(x=>x.id===a.block);
+  if(!b)return;
+  page=clamp(Math.floor((b.offset+(a.offset||0))/Math.max(1,current.structure.length)*pages().length),0,pages().length-1);
+  try{save();meta();}catch{}
+ }});
+}
+function openGraphic(current,{audio=false,pageAt=null}={}){
+ const target=sheet('PDF original');$('sheet').dataset.panel='reader-v2';
+ localPlayer=mountComicReader(target,current,{initialPage:pageAt??pdfPositions[current.pdfKey]??null,showAudioHint:audio,onClose:()=>$('close').click(),onPrepared:(meta,page)=>openPreparedPdf(current,meta,page),onProgress:(i,total)=>{if(current.pdfKey)pdfPositions[current.pdfKey]=i+1;try{save();}catch{}}});
+}
+function openPreparedPdf(current,meta,sourcePage){
+ if(books[bookIndex]!==current)return;
+ const target=sheet('Audiolibro');$('sheet').dataset.panel='reader-v2';
+ localPlayer=mountPreparedPdfReader(target,current,meta,{page:sourcePage,audio:true,onClose:()=>$('close').click(),onOriginal:pageAt=>openGraphic(current,{pageAt}),onProgress:pageAt=>{pdfPositions[current.pdfKey]=pageAt;try{save();}catch{}}});
 }
 function openPdf(){
   const current=books[bookIndex];
@@ -691,7 +730,7 @@ async function importBook(file,{source,progress}={}){
     }
     return {...existing,duplicate:true};
   }
-  const record=await readLocalBook(file,{onProgress:progress,allowVisualOnly:true});
+  const record=/\.(cbz|cbr)$/i.test(file.name)?await importComic(file):(/\.epub$/i.test(file.name)?await importImageEpub(file):null)||await readLocalBook(file,{onProgress:progress,allowVisualOnly:true,deferPdf:true});
   if(contentHash)record.contentHash=contentHash;
   if(record.format==='pdf'){
     record.pdfKey=await storePdf(file);
@@ -705,8 +744,8 @@ async function importBook(file,{source,progress}={}){
     record.driveId=source.id;
     if(source.title)record.title=source.title;
   }
-  try{if(record.content)record.textKey=await storeBookText(record.content);}catch(error){
-    if(record.pdfKey)await forgetPdf(record.pdfKey).catch(()=>{});
+  try{if(record.content)record.textKey=await storeBookText(record.content,record.structure);}catch(error){
+    if(record.pdfKey)await forgetPdf(record.pdfKey).catch(()=>{});if(record.comicKey)await forgetComic(record.comicKey).catch(()=>{});
     for(const key of [record.coverFront,record.coverBack])if(key)await forgetAssignedCover(key).catch(()=>{});
     throw error;
   }
@@ -715,7 +754,7 @@ async function importBook(file,{source,progress}={}){
   const savedIndex=bookIndex,savedPage=page;
   try{
     localStorage.setItem('bookhaven-lab-state',JSON.stringify({...config,books:metadataOnly(next),bookIndex:savedIndex,page:savedPage,positions,pdfPositions,bookmarks,chispas}));
-  }catch{if(record.pdfKey)await forgetPdf(record.pdfKey).catch(()=>{});for(const key of [record.coverFront,record.coverBack])if(key)await forgetAssignedCover(key).catch(()=>{});if(record.textKey)await forgetBookText(record.textKey).catch(()=>{});throw Error('No hay espacio local suficiente para guardar este libro.');}
+  }catch{if(record.pdfKey)await forgetPdf(record.pdfKey).catch(()=>{});if(record.comicKey)await forgetComic(record.comicKey).catch(()=>{});for(const key of [record.coverFront,record.coverBack])if(key)await forgetAssignedCover(key).catch(()=>{});if(record.textKey)await forgetBookText(record.textKey).catch(()=>{});throw Error('No hay espacio local suficiente para guardar este libro.');}
   books=next;bookIndex=savedIndex;page=savedPage;meta();
   return record;
 }
@@ -755,19 +794,20 @@ function localPause(){if(localBatch.busy){localBatch.pauseRequested=true;if(!loc
 function localResume(){if(localBatch.busy){localBatch.pauseRequested=false;localBatch.paused=false;updateDriveState();void localNext();}}
 function localCancel(){if(localBatch.busy){localBatch.cancelRequested=true;localBatch.paused=false;localBatch.pauseRequested=false;updateDriveState();void localNext();}}
 let libraryQuery='',librarySelection=null;
+let lastLibraryProgressKey='',lastLibraryProgressAt=0;
 function showLibrary(){
   const b=sheet('Biblioteca');
   const tools=el('div',null,'library-tools library-tools-r26');tools.hidden=!libraryQuery;
   const search=el('input',null,'library-search');search.type='search';search.placeholder='Buscar en mis libros';search.setAttribute('aria-label','Buscar un libro');search.value=libraryQuery;
   const clearSearch=el('button',null,'library-search-clear');clearSearch.type='button';clearSearch.setAttribute('aria-label','Cerrar búsqueda');clearSearch.append(actionIcon('close'));
   tools.append(search,clearSearch);b.append(tools);
-  const input=el('input',null,'file-control r26-file-input');input.id='local-book-input';input.type='file';input.accept=BOOK_INPUT_ACCEPT;input.multiple=true;input.setAttribute('aria-label','Seleccionar archivo de libro');b.append(input);
+  const input=el('input',null,'file-control r26-file-input');input.id='local-book-input';input.type='file';input.accept=BOOK_INPUT_ACCEPT+',.cbz,.cbr,application/vnd.comicbook+zip,application/vnd.comicbook-rar';input.multiple=true;input.setAttribute('aria-label','Seleccionar archivo de libro');b.append(input);
   const badge=el('span',null,'library-drive-badge');badge.setAttribute('role','status');b.append(badge);
   const strip=el('section',null,'library-sync-strip');strip.hidden=true;strip.setAttribute('aria-label','Progreso de importación');
   const sourceIcon=el('span',null,'library-sync-source'),track=el('div',null,'library-sync-track'),line=el('div',null,'library-sync-line'),status=el('p',null,'library-sync-title'),sub=el('p',null,'library-sync-detail'),bar=el('progress',null,'library-sync-progress'),percent=el('span',null,'library-sync-percent'),controls=el('div',null,'library-sync-controls');
   status.setAttribute('role','status');status.setAttribute('aria-live','polite');bar.setAttribute('aria-label','Archivos procesados');line.append(status,percent);track.append(line,bar,sub);strip.append(sourceIcon,track,controls);b.append(strip);
   const shelfHost=el('div',null,'library-cabinet-host');b.append(shelfHost);
-  let unmountLocal,active=true,iconSource='',controlSignature='';
+  let unmountLocal,active=true,iconSource='',controlSignature='',progressTimer=0;
   const state=()=>localState().busy?{...localState(),source:'local'}:driveState().busy?{...driveState(),source:'drive'}:lastSource==='local'?{...localState(),source:'local'}:{...driveState(),source:'drive'};
   const busy=()=>localState().busy||driveState().busy;
   function clearFilter(){libraryQuery='';librarySelection=null;search.value='';tools.hidden=true;}
@@ -775,13 +815,18 @@ function showLibrary(){
   function displayProgress(){
     const d=driveState(),s=state();
     badge.hidden=!d.connected;badge.textContent=d.connected?'● Drive conectado':'';
-    strip.hidden=!s.busy&&!s.message&&!s.total;
+    const key=[s.source,s.busy,s.total,s.done,s.message,s.failed,s.cancelled,s.lastError].join('|');
+    if(key!==lastLibraryProgressKey){lastLibraryProgressKey=key;lastLibraryProgressAt=Date.now();clearTimeout(progressTimer);progressTimer=0;}
+    const success=!s.busy&&!s.failed&&!s.cancelled&&s.total>0&&s.done>=s.total;
+    strip.hidden=(!s.busy&&!s.message&&!s.total)||(success&&Date.now()-lastLibraryProgressAt>=3000);
+    strip.dataset.complete=String(success);
+    if(success&&!strip.hidden&&!progressTimer)progressTimer=setTimeout(()=>{progressTimer=0;if(active)displayProgress();},Math.max(1,3000-(Date.now()-lastLibraryProgressAt)));
     const icon=s.source==='local'?'local':'drive';
     if(icon!==iconSource){iconSource=icon;sourceIcon.replaceChildren(actionIcon(icon));}
     let label=s.busy?(s.cancelRequested?'Finalizando importación…':s.paused?'Importación en pausa':s.pauseRequested?'Pausando después de este libro…':s.phase==='connecting'?'Conectando Drive…':s.phase==='refreshing'?'Buscando libros nuevos…':s.total?'Importando '+s.done+' de '+s.total:'Preparando biblioteca…'):(s.message||'Sin libros nuevos');
     status.textContent=label;
     const n=s.total?Math.floor(100*s.done/s.total):0;bar.max=Math.max(1,s.total||0);if(s.total)bar.value=Math.min(s.done,s.total);else if(s.busy)bar.removeAttribute('value');else bar.value=0;
-    percent.textContent=s.total?n+'%':'';
+    percent.textContent=s.total&&!success?n+'%':'';bar.hidden=success;
     sub.textContent=s.busy?(s.currentTitle||'Sin duplicados'):(s.failed&&s.lastError?s.lastError:'');sub.title=sub.textContent;
     const sig=[s.source,!!s.busy,!!s.paused,!!s.pauseRequested,!!s.cancelRequested,s.phase].join('|');
     if(controlSignature!==sig){
@@ -794,7 +839,7 @@ function showLibrary(){
       }
     }
   }
-  function matches(){const query=libraryQuery.trim().toLocaleLowerCase('es');return books.map((book,index)=>({...book,index,id:book.pdfKey||book.driveId||'local:'+index,demo:!book.format})).filter(book=>!query||book.title.toLocaleLowerCase('es').includes(query)||String(book.metadata?.author||'').toLocaleLowerCase('es').includes(query));}
+  function matches(){const query=libraryQuery.trim().toLocaleLowerCase('es');return books.map((book,index)=>({...book,index,id:book.pdfKey||book.comicKey||book.driveId||'local:'+index,demo:!book.format})).filter(book=>!query||book.title.toLocaleLowerCase('es').includes(query)||String(book.metadata?.author||'').toLocaleLowerCase('es').includes(query)||String(book.metadata?.series||'').toLocaleLowerCase('es').includes(query)).sort((a,b)=>a.metadata?.series&&b.metadata?.series?a.metadata.series.localeCompare(b.metadata.series)||String(a.metadata.number||a.metadata.volume||'').localeCompare(String(b.metadata.number||b.metadata.volume||''),'es',{numeric:true}):a.metadata?.series?1:b.metadata?.series?-1:a.index-b.index);}
   function placeholderState(){const s=state();return {importing:!!s.busy&&!s.paused&&!s.pauseRequested&&!s.cancelRequested&&!libraryQuery,pendingCount:libraryQuery?0:Math.max(0,(s.total||0)-(s.done||0))};}
   function refreshShelf(){
     if(!active)return;displayProgress();
@@ -815,7 +860,7 @@ function showLibrary(){
       describe:book=>{
         const kind=book.demo?'Cuento de Bookhaven':book.format?.toUpperCase()||'Archivo';
         const author=book.metadata?.author;
-        return kind+(author?' · '+author:'')+(book.driveId||book.driveIds?.length?' · Copia local de Drive':'');
+        return kind+(book.metadata?.series?' · '+book.metadata.series+(book.metadata.number?' #'+book.metadata.number:''):'')+(author?' · '+author:'')+(book.driveId||book.driveIds?.length?' · Copia local de Drive':'');
       },
       hasRear:book=>!!(book.coverBack && ['assigned','pdf-back-cover'].includes(book.coverBackKind)),
       onAssignCover:async(book,side,file)=>{
@@ -828,14 +873,13 @@ function showLibrary(){
       },
       actions:book=>[
         {id:'read',icon:'read',label:'Leer',run:()=>useBook(book.index),primary:true},
-        {id:'audio',icon:'audio',label:'Escuchar',run:()=>useBook(book.index,true),disabled:!book.content.trim()},
       ],
     });libraryMotion=unmountLocal;
   }
   search.addEventListener('input',()=>{libraryQuery=search.value;librarySelection=null;drawShelf();});
   clearSearch.onclick=()=>{clearFilter();drawShelf();};
   updateUnifiedLibrary=refreshShelf;updateDriveState=refreshShelf;drawShelf();
-  closeShelf=()=>{active=false;updateUnifiedLibrary=()=>{};updateDriveState=()=>{};unmountLocal?.();unmountLocal=null;};
+  closeShelf=()=>{active=false;clearTimeout(progressTimer);updateUnifiedLibrary=()=>{};updateDriveState=()=>{};unmountLocal?.();unmountLocal=null;};
   input.onchange=()=>{const files=Array.from(input.files||[]);input.value='';if(files.length)localStart(files);};
 }
 $('library').onclick=async()=>{

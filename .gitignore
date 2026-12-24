@@ -32,3 +32,16 @@ prototype/*.ttf
 android-build/release-certificate.der
 android-build/res/**/*.png
 tests/fixtures/
+
+!prototype/vendor/prepare-libarchive.sh
+!prototype/vendor/LIBARCHIVE-LICENSE.txt
+
+!prototype/vendor/page-flip/
+!prototype/vendor/page-flip/page-flip.mjs
+!prototype/vendor/page-flip/LICENSE
+
+# Pinned local OCR build output (tools/prepare-ocr-vendor.sh)
+prototype/vendor/ocr/
+# Generated Worker asset module, never duplicate binary scene in git.
+christmas/scene.generated.mjs
+christmas/denied.generated.mjs
