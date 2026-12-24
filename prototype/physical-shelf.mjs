@@ -1,3 +1,4 @@
+import {emitSound} from './sound-mixer.mjs';
 import {mountBookCovers} from './book-covers.mjs';
 import {applyBookBinding,currentBookBinding} from './book-binding.mjs';
 import {actionIcon} from './radial-icons.mjs';
@@ -108,7 +109,7 @@ export function mountShelf(host,books,opts={}){
  let mounted=[],vacant=[],frame=0,op=0,doorEls=[],menu=null,pendingUpdate=null,magicTimer=0;
  let importing=Boolean(opts.importing),pendingCount=Math.max(0,Math.floor(Number(opts.pendingCount)||0));
  const announce=msg=>status.textContent=msg;
- const setPhase=state=>{phase=state;panel.dataset.phase=state;};
+ const setPhase=state=>{phase=state;panel.dataset.phase=state;emitSound('shelf:'+state,{durationMs:state==='door-opening'?560:state==='extracting'?530:state==='returning'?530:0});};
  const lock=()=>['loading','door-opening','door-closing','extracting','return-menu','returning','book-opening','book-closing'].includes(phase)||turning;
  function syncControls(){
    doorToggle.disabled=closed||phase==='loading'||phase==='unavailable'||lock();
@@ -333,13 +334,13 @@ export function mountShelf(host,books,opts={}){
      img.style.transform=to;return waitAnimation(img,[{transform:from},{transform:to}],560);
    }));
    if(closed||op!==sequence)return false;
-   setPhase('ready');syncControls();updatePositions();announce(open?(books.length?'Elige un libro.':'Aún no hay libros en este librero.'):'Puertas cerradas.');
+   setPhase('ready');if(!open)emitSound('shelf:door-closed',{durationMs:280});syncControls();updatePositions();announce(open?(books.length?'Elige un libro.':'Aún no hay libros en este librero.'):'Puertas cerradas.');
    return true;
  }
  async function toggleMoon(){
    if(closed||!layout||lock())return;
    crest.classList.remove('is-casting');void crest.offsetWidth;
-   crest.classList.add('is-casting');clearTimeout(magicTimer);
+   crest.classList.add('is-casting');emitSound('shelf:moon',{durationMs:1050});clearTimeout(magicTimer);
    magicTimer=setTimeout(()=>crest.classList.remove('is-casting'),1050);
    if(doorsOpen){await setDoors(false);return;}
    if(await setDoors(true)){if(!closed&&doorsOpen&&!selected){menu='cabinet';renderMenu();}}

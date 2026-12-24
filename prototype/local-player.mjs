@@ -1,26 +1,22 @@
+import {emitNarration} from './sound-mixer.mjs';
+import {autoBookLanguage,pickLocalVoices,localVoiceInventory,languageLabel} from './voice-policy.mjs';
 /** Page narration only. Never select a browser voice that might need network. */
 let nextNativeId=Date.now()%100000000000;
 export function createLocalPlayer(controls, host=window) {
-  const {play,pause,stop,status,exportButton,exportStatus,title,onPageEnd} = controls;
+  const {play,pause,stop,status,exportButton,exportStatus,title,onPageEnd,bookLanguage} = controls;
   let phase='ready', offset=0, token=0, nativeId=null, utterance=null, pageText='', startTimer=0, exporting=false;
   const bridge=()=>host.BookhavenAndroid;
   const synth=()=>host.speechSynthesis;
-  const voices=()=>{
-    try {
-      const native=bridge();
-      const candidates=native ? JSON.parse(native.availableVoices()) : synth()?.getVoices()||[];
-      return candidates.filter(v=>v?.localService===true&&/^es(?:-|$)/i.test(v.lang||''))
-        .sort((a,b)=>Number(b.lang.toLowerCase()==='es-cl')-Number(a.lang.toLowerCase()==='es-cl'));
-    } catch {return [];}
-  };
-  const render=(message='')=>{
+  const language=()=>autoBookLanguage({doc:{blocks:[{kind:'paragraph',text:pageText}],language:bookLanguage}});
+  const voices=()=>pickLocalVoices(localVoiceInventory(host),language());
+  const render=(message='')=>{emitNarration(phase);
     if(exporting){play.disabled=true;pause.disabled=true;stop.disabled=true;return;}
     if(exportButton)exportButton.disabled=typeof bridge()?.exportPassageWav!=='function'||!voices().length||!pageText.trim()||pageText.length>3000;
     play.disabled=phase==='starting'||phase==='playing'||!pageText.trim()||!voices().length;
     pause.disabled=phase!=='playing';
     stop.disabled=phase==='ready';
     play.textContent=phase==='paused'?'Continuar':'Reproducir';
-    status.textContent=message||(!pageText.trim()?'Esta página no contiene texto narrable.':voices().length?'Voz local en español · sin conexión.':'No hay una voz local en español disponible. Instala una voz sin conexión en los ajustes de texto a voz del dispositivo.');
+    status.textContent=message||(!pageText.trim()?'Esta página no contiene texto narrable.':voices().length?'Voz local · '+languageLabel(language())+' · sin conexión.':'No hay una voz local para '+languageLabel(language())+'. Instala una voz sin conexión en Android.');
   };
   const cancel=()=>{
     host.clearTimeout(startTimer);token++;nativeId=null;utterance=null;
@@ -94,7 +90,7 @@ export function createLocalPlayer(controls, host=window) {
   synth()?.addEventListener?.('voiceschanged',onVoices);
   return {
     setPage(text){pageText=text;render();},
-    destroy(){
+    destroy(){emitNarration('destroyed');
       if(phase==='starting'||phase==='playing')cancel();
       host.removeEventListener('bh-native-tts',nativeEvents);
       host.removeEventListener('bh-wav-export',wavEvent);

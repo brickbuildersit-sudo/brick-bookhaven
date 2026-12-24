@@ -3,6 +3,8 @@
 import {BOOK_IMPORT_LIMITS,openPdfBlob,checkPdfCopyPermissions,readPdfMetadata} from './local-books.mjs';
 import {createPdfOcrSession} from './pdf-ocr.mjs';
 import {pdfBlocks,visibleBlocks,searchDocument} from './reader-document.mjs';
+import {detectNarrationLanguage,normalizeLanguageTag} from './voice-policy.mjs';
+export {detectNarrationLanguage} from './voice-policy.mjs';
 const DB='bookhaven-pdf-audio-v1',PAGES='pages',META='preparations',SCHEMA=2;
 const KEY=/^[a-f0-9-]{36}$/i;
 const MAX_PAGE_CHARS=100_000;
@@ -43,16 +45,7 @@ function mergeMarginText(ocr,native,height,width,regions){
  }
  return lines;
 }
-function readableLanguage(value){
- const tag=String(value||'').trim().replace('_','-').match(/^[a-z]{2,3}(?:-[a-z0-9]{2,8}){0,3}$/i)?.[0];return tag||'';
-}
-// A conservative, local fallback for common languages, not translation.
-export function detectNarrationLanguage(sample){
- const words=(String(sample||'').toLowerCase().match(/\p{L}+/gu)||[]).slice(0,1500);
- const markers={es:new Set(['el','la','los','las','de','del','que','una','en','por','para','con','se','sus','y','pero','como']),en:new Set(['the','and','of','to','in','is','was','for','that','you','with','this','from','are','it','but']),pt:new Set(['os','as','uma','dos','das','não','com','que','para','por','isso','são','está','também']),fr:new Set(['les','des','une','dans','pour','avec','est','sont','qui','pas','sur','mais','nous','vous','était']),de:new Set(['der','die','das','und','den','dem','des','ein','eine','ist','nicht','mit','von','zu','auf'])};
- const ranked=Object.entries(markers).map(([lang,set])=>[lang,words.filter(w=>set.has(w)).length]).sort((a,b)=>b[1]-a[1]);
- return ranked[0][1]>=5&&ranked[0][1]>=ranked[1][1]*1.4?ranked[0][0]:'';
-}
+const readableLanguage=normalizeLanguageTag;
 export function classifySourcePage(neighbors,number,language=''){
  const doc=pdfBlocks(neighbors),blocks=doc.blocks.filter(b=>b.sourcePage===number);let offset=0,chapter=null;
  const ids=new Map(blocks.map((b,i)=>[b.id,'p'+number+'-b'+i]));
@@ -110,7 +103,11 @@ async function runPreparation(key,file,{signal,onProgress=()=>{}}){
     cancelled(signal);for(let n=Math.max(1,i-2);n<=Math.min(meta.total,i+2);n++){if(!cache.has(n))cache.set(n,await readPage(doc,n,signal,ocrSession));}
     const neighbors=[...cache.values()].filter(x=>Math.abs(x.number-i)<=2);
     const current=cache.get(i);
-    if(!meta.language&&sample.length<16000){sample+=(current.lines.map(l=>l.text).join(' ')+' ').slice(0,16000-sample.length);meta.language=detectNarrationLanguage(sample);}
+    if(!meta.detectedLanguage&&sample.length<16000){
+     sample+=(current.lines.filter(l=>l.y<current.height*.92&&l.y>current.height*.085).map(l=>l.text).join(' ')+' ').slice(0,16000-sample.length);
+     const detected=detectNarrationLanguage(sample),words=(sample.match(/\p{L}+/gu)||[]).length;
+     if(detected&&(!meta.language||words>=80||i===meta.total)){meta.language=detected;if(words>=80||i===meta.total)meta.detectedLanguage=detected;}
+    }
     const parsed=classifySourcePage(neighbors,i,meta.language);
     const narrable=visibleBlocks(parsed).some(b=>['heading','paragraph','note'].includes(b.kind)&&b.text.trim());
     const next={...meta,done:i,textPages:narrable?[...meta.textPages,i]:meta.textPages,emptyPages:meta.emptyPages+(narrable?0:1),charCount:meta.charCount+parsed.length,ocrPages:current.extraction==='ocr'?[...(meta.ocrPages||[]),i]:(meta.ocrPages||[]),ocrAttemptedPages:(meta.ocrAttemptedPages||0)+(current.ocrAttempted?1:0),ocrLowConfidencePages:(meta.ocrLowConfidencePages||0)+(current.extraction==='ocr'&&Number.isFinite(current.ocrConfidence)&&current.ocrConfidence<75?1:0)};

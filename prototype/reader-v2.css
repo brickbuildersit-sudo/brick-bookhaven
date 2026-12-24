@@ -141,3 +141,6 @@
 /* Reverse uses mirrored physical geometry, never mirrored lettering. */
 .rv2-curl[data-bh-reverse="true"]{transform:scaleX(-1)!important;transform-origin:center}
 .rv2-curl[data-bh-reverse="true"] .rv2-curl-leaf> *{transform:scaleX(-1);transform-origin:center}
+
+/* R45: actionable offline-voice status without intercepting reading gestures. */
+.rv2-status .rv2-icon{pointer-events:auto;display:inline-grid;min-width:42px;min-height:44px;vertical-align:middle;border-color:#ad8751;background:#21160fe8;margin-left:5px}

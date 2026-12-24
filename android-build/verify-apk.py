@@ -7,6 +7,9 @@ with zipfile.ZipFile(apk) as z:
     for f in ['AndroidManifest.xml','classes.dex','resources.arsc','assets/prototype/index.html','assets/prototype/game.mjs','assets/prototype/local-player.mjs','assets/prototype/scene-context.mjs']:
         assert f in members,f
     assert z.read('classes.dex').startswith(b'dex\n')
+    for track in ('herbs.ogg','snow-queen.ogg'):
+        name='assets/assets/music/'+track
+        assert name in members and z.getinfo(name).compress_type==zipfile.ZIP_STORED, name
     files=[f for f in assets.rglob('*') if f.is_file()]
     for f in files:
         name='assets/'+str(f.relative_to(assets))
@@ -72,6 +75,6 @@ badging_text=badging.read_text()
 assert "name='org.brick.bookhaven'" in badging_text
 assert "application-label:'BookHaven'" in badging_text
 assert "launchable-activity: name='org.brick.bookhaven.r13.MainActivity'" in badging_text
-assert "versionName='0.40.0'" in badging_text and "versionCode='4000'" in badging_text
+assert "versionName='0.46.0'" in badging_text and "versionCode='4600'" in badging_text
 assert "minSdkVersion:'26'" in badging_text and "targetSdkVersion:'35'" in badging_text
 print(json.dumps({'status':'PASS_STATIC_SIGNATURE_AND_ASSET_INTEGRITY','apk':apk.name,'sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'bytes':apk.stat().st_size,'bundled_files':len(files),'flow_clips':flow_count,'drink_frames':120,'drink_atlas_sha256':drink_hashes,'verified_vendor_files':vendor_count,'legacy_files':len(legacy_files),'verified_source_files':verified_source_count,'room_layout':layout,'market_thumbnail_sha256':thumbnail_hash,'permissions':permissions,'android_runtime':'NOT_RUN: requires emulator or physical Android'},indent=2))
