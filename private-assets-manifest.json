@@ -2201,6 +2201,111 @@
       "path": "tests/fixtures/utf16.txt",
       "sha256": "e6df0c4346a12044118b52e47c2bdcc02720b91e8bf637bd6f48858356d14683",
       "size": 94
+    },
+    {
+      "path": "motion-assets/flow-casual-drink-00.webp",
+      "sha256": "c899c8e628d04dfbe2af9b95cf0b74035c18c8dd5f7b82343cf0567edc20ae6a",
+      "size": 927248
+    },
+    {
+      "path": "motion-assets/flow-casual-drink-01.webp",
+      "sha256": "3c47dc2fc09aa5d8af10e4f30a1f668c4a60b1e430735b5477d486a75afe571d",
+      "size": 940480
+    },
+    {
+      "path": "motion-assets/flow-casual-drink-02.webp",
+      "sha256": "4d8ab9106af52c8795b647e1a43343b838063e5dddf4583e387ca71d485eb938",
+      "size": 864396
+    },
+    {
+      "path": "motion-assets/flow-casual-drink-03.webp",
+      "sha256": "467f265ba698f0112aa81d50f13988ab067bc28b83f14267cb2afe6093ad2417",
+      "size": 903252
+    },
+    {
+      "path": "motion-assets/flow-casual-drink-04.webp",
+      "sha256": "93d09a22732e09dd9badd9a94c6018329f517c806ff5bf5e9201b4347d579d47",
+      "size": 743974
+    },
+    {
+      "path": "motion-assets/flow-pet47-casual-00.webp",
+      "sha256": "a1065a8fad0f7fe2dd6ee7a5c3cec4deb90e3528ccf83b2d3f1300df208669bf",
+      "size": 562198
+    },
+    {
+      "path": "motion-assets/flow-pet47-casual-01.webp",
+      "sha256": "bbc45fbd72d469a2edec2b92aa07c8aac7ce4234be139caf4b5f83e1782ffe11",
+      "size": 591332
+    },
+    {
+      "path": "motion-assets/flow-pet47-casual-02.webp",
+      "sha256": "86cc4cbda41dc87a414655b786d7044c3775e4e0d506f9e78ee91b550af0496c",
+      "size": 600860
+    },
+    {
+      "path": "motion-assets/flow-pet47-casual-03.webp",
+      "sha256": "0eab273d49724fe75152f5456677b6ebe64f4ef36f8cee3c44612b129ff9b368",
+      "size": 592394
+    },
+    {
+      "path": "motion-assets/flow-pet47-casual-04.webp",
+      "sha256": "c21803e03c06511c5e919d242222138f85286ed459e7570bd8f079a3057f3cfd",
+      "size": 600144
+    },
+    {
+      "path": "motion-assets/flow-pet47-casual-05.webp",
+      "sha256": "1b5e08bbbc4fddcc5caf09e0c54a757bd8f716ccece349cd263a6779ea2412ce",
+      "size": 606318
+    },
+    {
+      "path": "motion-assets/flow-pet47-casual-06.webp",
+      "sha256": "b16567af49ee74d292975231219a7c5b5dbf9ed22dcb7343564706fab0fde98b",
+      "size": 581374
+    },
+    {
+      "path": "motion-assets/flow-pet47-casual-07.webp",
+      "sha256": "c1bb6a33a01323979ba8e9ac5d1dcf9aefaca2c27aa7fe67373bf83ca4471164",
+      "size": 560458
+    },
+    {
+      "path": "motion-assets/flow-pet47-uniform-00.webp",
+      "sha256": "23125e31252116dcc3e174426d36b8e511f0da4d5a47ac9ac4051984cfb6eacc",
+      "size": 574184
+    },
+    {
+      "path": "motion-assets/flow-pet47-uniform-01.webp",
+      "sha256": "64948c3571285399a86ac977aa2e31359a7351ef0cd91edec6db657dc3480efc",
+      "size": 586214
+    },
+    {
+      "path": "motion-assets/flow-pet47-uniform-02.webp",
+      "sha256": "1a67c10c4e8ea5a4a5f459e1d91f38a0ae122b645c516bdbce7009f16734d5f7",
+      "size": 599162
+    },
+    {
+      "path": "motion-assets/flow-pet47-uniform-03.webp",
+      "sha256": "edf419a5d4a83f8e8ff6450ec5e96abd30a032d807f1966e2a6136bdc9748538",
+      "size": 596768
+    },
+    {
+      "path": "motion-assets/flow-pet47-uniform-04.webp",
+      "sha256": "15500bac9f9bc9dfc21030e45d20dab03f770da839560f21faf3303272d83da6",
+      "size": 600084
+    },
+    {
+      "path": "motion-assets/flow-pet47-uniform-05.webp",
+      "sha256": "55dc2841543d8c1246f8087344342a9d75f24f04a8349302e3d59b7161e0b764",
+      "size": 601672
+    },
+    {
+      "path": "motion-assets/flow-pet47-uniform-06.webp",
+      "sha256": "bba599eee9ae66f2a7e21de20d3a542a71663e8579672e33ca5d21f5102145bd",
+      "size": 589162
+    },
+    {
+      "path": "motion-assets/flow-pet47-uniform-07.webp",
+      "sha256": "886ddd72466b0083d32df78272c64881b6b27d7e8e5e9e916df7d5951d79ebf6",
+      "size": 554984
     }
   ]
 }

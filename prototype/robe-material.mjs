@@ -22,14 +22,23 @@ const polygons=[
  [[140,230],[170,227],[177,239],[141,254],[121,273],[109,306],[108,342],[124,378],[88,385],[37,383],[13,374],[81,348],[81,312],[90,276],[114,243]],
  [[327,298],[346,307],[356,340],[376,368],[359,379],[328,373],[308,355]]
 ];
+// R47: dedicated pair mask, reviewed at cels 0/44/72/119. Keep the moving book,
+// skin and cat outside the mask; only stable shoulder/outer garment trim.
+const pairPolygons=[
+ [[104,138],[123,126],[141,128],[154,141],[146,153],[131,150],[111,148]],
+ [[242,108],[257,111],[269,129],[261,148],[240,154],[234,133]],
+ [[204,139],[224,139],[228,154],[211,158]],
+ [[93,268],[107,262],[105,291],[99,321],[114,356],[121,375],[91,381],[35,379],[20,367],[73,347],[78,310]],
+ [[332,321],[350,330],[360,361],[360,376],[340,378],[325,369]]
+];
 function maskFor(key,info){
- const isDrink=key==='massiel/drink';
+ const isDrink=key==='massiel/drink',isPair=key==='pair/pet47';
  const dx=info.anchor[0]-192.37,dy=info.anchor[1]-388.29;
  if(!maskCanvas){maskCanvas=document.createElement('canvas');maskCtx=maskCanvas.getContext('2d',{willReadFrequently:true});}
  maskCanvas.width=info.w;maskCanvas.height=info.h;
  maskCtx.clearRect(0,0,info.w,info.h);maskCtx.fillStyle='#fff';
- maskCtx.save();if(!isDrink)maskCtx.translate(dx,dy);
- for(const [i,points] of (isDrink?drinkPolygons:polygons).entries()){
+ maskCtx.save();if(isPair){maskCtx.beginPath();maskCtx.rect(0,0,360,info.h);maskCtx.clip();maskCtx.translate(info.anchor[0]-196.218181818,info.anchor[1]-391.054545455);}else if(!isDrink)maskCtx.translate(dx,dy);
+ for(const [i,points] of (isPair?pairPolygons:isDrink?drinkPolygons:polygons).entries()){
   // Coffee moves the head, book and hands; only fixed hem and outer shoulder
   // are accepted for that gesture, keeping the moving cup/skin protected.
 
@@ -47,7 +56,7 @@ function rgbHue(h,s,v){
  return [r+m,g+m,b+m];
 }
 export function materialCel(key,info,im,frame,sx,sy,robe=active){
- if(!key.startsWith('massiel/')||!Object.hasOwn(hues,robe))return null;
+ if((!key.startsWith('massiel/')&&key!=='pair/pet47')||!Object.hasOwn(hues,robe))return null;
  const id=robe+':'+key+':'+frame;
  if(cache.has(id)){const data=cache.get(id);cache.delete(id);cache.set(id,data);return data;}
  if(!masks.has(key))masks.set(key,maskFor(key,info));
@@ -59,6 +68,7 @@ export function materialCel(key,info,im,frame,sx,sy,robe=active){
  const target=hues[robe];
  for(let k=0;k<d.length;k+=4){
   if(d[k+3]<12||mask[k+3]<1)continue;
+  if(key==='pair/pet47'){const x=k/4%info.w,y=Math.floor(k/4/info.w);if(x>=360||y<106||(x>=180&&x<235&&y<135)||(x>=348&&y>=200&&y<=285)||(x>=140&&x<=315&&y>=160&&y<=290))continue;}
   const r=d[k],g=d[k+1],b=d[k+2],v=Math.max(r,g,b),min=Math.min(r,g,b),delta=v-min;
   if(v<22||delta<10||r!==v)continue;
   let hue=60*((g-b)/delta);if(hue<0)hue+=360;

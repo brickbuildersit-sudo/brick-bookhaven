@@ -1,10 +1,9 @@
-# BookHaven — v0.46.0 (R46 oficial)
+# BookHaven — v0.47.0 (R47 oficial)
 
 Biblioteca digital interactiva para Android: habitación 2D animada, biblioteca física,
-vestuario, decoraciones, menús contextuales, lectura y audiolibro. R46 consolida el
-corte R40 aprobado y el laboratorio de audio R41–R46.
+vestuario, decoraciones, menús contextuales, lectura y audiolibro. R47 conserva R46 e incorpora las animaciones de café y caricia aprobadas.
 
-## Qué incluye R46
+## Qué incluye R47
 - Importación local y Drive sin duplicados; preparación de audiolibro bajo demanda.
 - Lectura PDF fuente y transcripción 1:1; giro de hoja, zoom, lectura gráfica,
   controles ocultables, temas de lectura y posición persistente.
@@ -16,6 +15,8 @@ corte R40 aprobado y el laboratorio de audio R41–R46.
 - Voz local automática según el idioma de la copia. Español: Chile primero,
   otras voces latinoamericanas después; España solo por elección explícita.
   Ajuste por libro, sin traducción ni uso de voz remota.
+- Massiel toma café en los cinco atuendos; Mushu camina, pide cariño, recibe
+  contacto visible y vuelve a descansar. Las interacciones reservan el entorno.
 - Contador navideño, acceso protegido, carta ilustrada y descarga privada. El envío
   del correo se programa en Gmail; no es un cron del Worker.
 
@@ -41,18 +42,19 @@ sus fuentes y créditos se documentan sin redistribuir los archivos.
 - `tests/`, `docs/`, `skills/`: regresiones, decisiones, licencias y QA.
 
 ## Entrega Android oficial
-Paquete `org.brick.bookhaven`, versión 0.46.0, código 4600, firma Android original;
-actualización desde R40 sin desinstalar. El APK aprobado conserva exactamente 541
-entradas de runtime y la DEX de R46 Preview aprobada por el propietario; SHA-256:
-`ddc171b2fc97938af38a7e86e94762f23a1536ef34fe673c281ec0cc7c099898`.
-112295586 bytes. [Procedimiento de compilación](android-build/README.md).
+Paquete `org.brick.bookhaven`, versión 0.47.0, código 4700, firma Android original;
+actualización desde R46 sin desinstalar. El APK aprobado conserva exactamente 563
+entradas de runtime y la DEX de R47 Preview aprobada por el propietario; SHA-256:
+`517c74a2116f6f8fab387e73766d1f1ff334d3a85ae11e872dcfa07ec2ff5ab7`.
+126002621 bytes. [Procedimiento de compilación](android-build/README.md).
 
-[Auditoría de R46 y pendientes](docs/RELEASE-R46.md). Pruebas automatizadas y
-verificación estática de firma; el propietario verificó y aprobó R46 Preview en
+[Entrega R47 y pendientes](docs/RELEASE-R47.md). Pruebas automatizadas y
+verificación estática de firma; el propietario verificó y aprobó R47 Preview en
 su dispositivo. La instalación física del nuevo APK oficial queda como prueba
 de aceptación. El Worker y el correo tienen gate separado:
 [procedimiento y rollback](christmas/README.md).
 
 ## Próximo corte (congelado para esta entrega)
-Caricia Massiel–Mushu, animación de taza y regreso frontal natural de la mujer
-del cuadro. No se añadirán nuevos efectos sonoros durante este corte.
+Regreso frontal natural de la mujer del cuadro; auditoría de seguridad,
+rendimiento OCR y actualización de APK. No se añaden nuevos efectos de audio.
+La activación navideña es independiente de la promoción de esta rama.

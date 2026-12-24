@@ -1,3 +1,4 @@
+import {CONTACT_CLIP,chooseContactHome,contactApproval} from './contact-r47.mjs';
 import {roomAudio,addSoundSettings} from './sound-runtime.mjs';
 import {ARTIFACTS,DECOR_ASSETS,DECOR_BY_ID,readDecoration,placeDecoration,placementFor} from './decor-catalog.mjs';
 import {createDecorEditor} from './decor-editor.mjs';
@@ -65,19 +66,14 @@ let decorEditor=null,decorRuntime=null;
 let t=0,last=0,mode='read',modeStart=0,action=null,autoAt=12,autoGesture=0,magicStart=-100,catIdle=8,catCycle=0,queuedAction=null,loadingAction=null,petRequested=false,pendingChairRemoval=false,contactAskUntil=null;
 let route=null,routeSerial=0,steamBoostUntil=-1;
 const MASSIEL_ANCHOR={x:183,y:458},MASSIEL_HEIGHT=250;
-const pairInfo=clipInfo('pair/pet');
-// R16: the old combined Flow cel has its cat baked at nearly twice the
-// approved new scale. Keep it for authoring, but do not show it at runtime.
-const pairScaleApproved=false;
-let petPoint={...POINTS.pet},pairAnchorCompatible=true;
-if(pairScaleApproved&&pairInfo&&Array.isArray(pairInfo.secondaryAnchor)&&pairInfo.secondaryAnchor.length===2&&pairInfo.secondaryAnchor.every(Number.isFinite)){
- const scale=pairInfo.displayHeight/pairInfo.contentHeight;
- const target={x:MASSIEL_ANCHOR.x+(pairInfo.secondaryAnchor[0]-pairInfo.anchor[0])*scale,y:MASSIEL_ANCHOR.y+(pairInfo.secondaryAnchor[1]-pairInfo.anchor[1])*scale};
- // An extracted attachment point is authoritative only if outside collision.
- if(!collisionAt(target.x,target.y,config)&&target.y>=431&&target.x>=320&&target.x<=396&&distance(target,POINTS.pet)<32)petPoint=target;
- else pairAnchorCompatible=false;
-}
-const cat={x:petPoint.x,y:petPoint.y,state:'rest',onChair:false,transfer:false,facing:'left',distance:0,visualY:petPoint.y,segmentStart:0,clip:'mushu/idle',phase:0};
+const petPoint={x:338,y:456};
+const pairKey=()=>outfitId==='casual'?CONTACT_CLIP+'_casual':CONTACT_CLIP;
+let contactHome=chooseContactHome(collisionAt,config,petPoint);
+let petHome=null;
+const pairAnchorCompatible=contactApproval(clipInfo(pairKey()),MASSIEL_ANCHOR,petPoint,collisionAt,config);
+const pairScaleApproved=pairAnchorCompatible;
+const pairApproved=()=>['gryffindor-base','ravenclaw','hufflepuff','slytherin','casual'].includes(outfitId)&&hasClip(pairKey())&&contactApproval(clipInfo(pairKey()),MASSIEL_ANCHOR,petPoint,collisionAt,config);
+const cat={x:contactHome.x,y:contactHome.y,state:'rest',onChair:false,transfer:false,facing:'left',distance:0,visualY:contactHome.y,segmentStart:0,clip:'mushu/idle',phase:0};
 const ENV_KEYS=[];
 const DEFAULT_KEYS=['massiel/read','mushu/idle',...ENV_KEYS];
 const blends={massiel:null,mushu:null};const priorActors={massiel:null,mushu:null};
@@ -139,7 +135,7 @@ async function beginRoute(segments,kind,after){
  if(moving&&cat.state==='sleep'&&chooseDirectional('wake',cat.facing))segments=[{kind:'wake',to:{x:cat.x,y:cat.y}},...segments];
  if(moving&&hasClip('mushu/sit'))segments=[...segments,{kind:'sit',to:{...end}}];
  const keys=routePlanKeys(segments);if(!keys){missing(segments.some(s=>s.kind==='jump')?'mushu/jump':'mushu/walk','Locomotion clip unavailable or missing requested direction');return false;}
- if(kind==='sleep'&&!keys.includes('mushu/sleep'))keys.push('mushu/sleep');
+ if(['sleep','pet-sleep'].includes(kind)&&!keys.includes('mushu/sleep'))keys.push('mushu/sleep');
  const candidate={id:++routeSerial,kind,segments,keys,index:0,after,current:null};
  route=candidate;refreshPins(keys);
  // Pin before decode; no visible movement starts until every required atlas is ready.
@@ -150,7 +146,7 @@ async function beginRoute(segments,kind,after){
 }
 function abortRoute(hit){
  const failed=route;route=null;cat.transfer=false;cat.visualY=cat.y;
- if(failed?.kind==='pet'){petRequested=false;contactAskUntil=null;event('contact:aborted');}
+ if(['pet','wake-for-contact','pet-return','pet-sleep'].includes(failed?.kind)){petRequested=false;petHome=null;contactAskUntil=null;event('contact:aborted',{kind:failed.kind});}
  if(failed?.kind==='chair-removal')pendingChairRemoval=false;
  catState(cat.onChair?'chair':'rest');event('route:blocked',{hit});refreshPins();
 }
@@ -161,7 +157,7 @@ function beginSegment(){
   catState(cat.onChair?'chair':'rest','mushu/idle');
   event('route:end',{id:finished.id,kind:finished.kind,onChair:cat.onChair});finished.after?.();if(!petRequested)refreshPins();return;
  }
- route.keys=[...new Set(route.segments.slice(route.index).map(s=>s.clip).filter(hasClip))];if(route.kind==='sleep')route.keys.push('mushu/sleep');refreshPins();
+ route.keys=[...new Set(route.segments.slice(route.index).map(s=>s.clip).filter(hasClip))];if(['sleep','pet-sleep'].includes(route.kind))route.keys.push('mushu/sleep');refreshPins();
  const s=route.segments[route.index],from={x:cat.x,y:cat.y};
  const length=distance(from,s.to);
  if(s.kind==='walk'){
@@ -220,49 +216,65 @@ function requestChairVisibility(visible){
  // Defer rather than moving/teleporting a seated cat along with the decoration.
  return false;
 }
+function petRelease(reason){
+ petRequested=false;petHome=null;contactAskUntil=null;catIdle=t+12;refreshPins();event('contact:flow-end',{reason});
+}
+async function sleepAfterPet(){
+ if(!petRequested)return;
+ if(!hasClip('mushu/rest_to_sleep')||!hasClip('mushu/sleep')){msg('Mushu ha vuelto; su animación de sueño falta.');petRelease('sleep-missing');return;}
+ refreshPins(['mushu/rest_to_sleep','mushu/sleep']);
+ if(!await preloadClips(['mushu/rest_to_sleep','mushu/sleep'])||!petRequested){petRelease('sleep-blocked');return;}
+ const ok=await beginRoute([{kind:'rest_to_sleep',to:{x:cat.x,y:cat.y}}],'pet-sleep',()=>{
+  catState('sleep','mushu/sleep');event('contact:home-rest',{x:cat.x,y:cat.y});msg('Mushu vuelve a dormir.');petRelease('home-rest');
+ });
+ if(!ok)petRelease('sleep-route-blocked');
+}
+async function returnAfterPet(){
+ if(!petRequested)return;
+ const destination=petHome||contactHome;
+ catState('rest');msg('Mushu vuelve a su rincón.');
+ const path=routeTo(destination);
+ if(path&&await beginRoute(path,'pet-return',sleepAfterPet))return;
+ event('contact:return-blocked',{destination});msg('El regreso está bloqueado; Mushu espera aquí.');petRelease('return-blocked');
+}
 async function startPetContact(){
  if(!petRequested)return;
- const pair=hasClip('pair/pet')&&pairAnchorCompatible&&pairScaleApproved?'pair/pet':null;if(hasClip('pair/pet')&&!pairAnchorCompatible)missing('pair/pet','Secondary cat anchor outside safe contact zone');
- const independent=['massiel/pet','mushu/pet'];
- let keys=pair?[pair]:independent.filter(hasClip);
- refreshPins(keys);await preloadClips(keys);if(pair&&!isClipReady(pair)){keys=independent.filter(hasClip);refreshPins(keys);await preloadClips(keys);}
- // Contact is valid only when the route ends at the reserved world point.
- if(distance(cat,petPoint)>1||cat.onChair||cat.transfer||route){petRequested=false;msg('Mushu todavía no llegó junto a Massiel.');event('contact:aborted');refreshPins();return;}
- cat.facing='left';catState('pet',hasClip('mushu/pet')?'mushu/pet':hasClip('mushu/ask')?'mushu/ask':'mushu/idle');
- const paired=pair&&isClipReady(pair);
- if(!paired){for(const k of independent)if(!isClipReady(k))missing(k);if(!pairScaleApproved)missing('pair/pet','La toma conjunta anterior tiene proporciones incompatibles; requiere nueva animación.');}
- const duration=paired?clipDuration(pair,3):Math.max(...keys.map(k=>clipDuration(k,3)),2.5);
- setMode('pet',keys,duration,['cat','hand','book','contact-zone']);action.paired=!!paired;
- event('contact:begin',{cat:{x:cat.x,y:cat.y},massiel:{...MASSIEL_ANCHOR},paired:!!paired,contactReady:!!paired||independent.every(isClipReady)});msg(paired||independent.every(isClipReady)?'Un momento de cariño entre páginas.':'Mushu responde a tu llamada. La caricia conjunta sigue pendiente.');
+ if(distance(cat,petPoint)>1||cat.onChair||cat.transfer||route){event('contact:aborted',{reason:'not-arrived'});petRelease('not-arrived');return;}
+ if(!pairApproved()){missing(pairKey(),'Falta la toma conjunta revisada: mano completa, contacto y retirada a escala.');event('contact:asset-pending',{clip:pairKey()});msg('Mushu te saludó. La caricia auténtica aún está pendiente.');await returnAfterPet();return;}
+ const chosen=pairKey();refreshPins([chosen]);
+ if(!await preloadClip(chosen)||chosen!==pairKey()||!pairApproved()||!petRequested){event('contact:asset-pending',{clip:pairKey()});await returnAfterPet();return;}
+ setMode('pet',[pairKey()],clipDuration(pairKey(),3),['cat','hand','book','contact-zone']);action.paired=true;action.touchAt=t+clipInfo(pairKey()).contactContract.touch/24;action.contactStarted=false;
+ event('contact:reach',{cat:{x:cat.x,y:cat.y},clip:pairKey()});msg('Massiel acerca su mano.');
 }
 async function startPetAsk(){
  if(!petRequested)return;
+ if(distance(cat,petPoint)>1){petRelease('not-arrived');return;}
+ event('contact:settled',{x:cat.x,y:cat.y});
  if(hasClip('mushu/ask')){
   refreshPins(['mushu/ask']);if(await preloadClip('mushu/ask')){
+   if(!petRequested)return;
    catState('ask','mushu/ask');contactAskUntil=t+clipDuration('mushu/ask',1.6);msg('Mushu pide un poco de cariño.');return;
   }
  }
- missing('mushu/ask');event('mushu:call');await startPetContact();
+ missing('mushu/ask');event('mushu:call');contactAskUntil=t+.8;
 }
 async function startPet(){
+ if(!$('sheet').hidden||decorEditor?.active)return false;
  if(!canStart('pet'))return queueAction('pet');
- petRequested=true;loadingAction='pet';event('contact:reserved',{x:petPoint.x,y:petPoint.y});msg('Mushu se acerca a recibir cariño.');
- let keys=hasClip('pair/pet')&&pairAnchorCompatible&&pairScaleApproved?['pair/pet']:['massiel/pet','mushu/pet','mushu/ask'].filter(hasClip);
- // Do not decode contact atlas while cat is crossing the room. Only direct
- // contact prewarms here; startPetContact decodes on arrival in all cases.
- if(distance(cat,petPoint)<=1&&!cat.onChair){refreshPins(keys);await preloadClips(keys);}
+ if(collisionAt(petPoint.x,petPoint.y,config)){msg('El lugar de saludo está ocupado.');event('contact:blocked',{reason:'contact-obstruction'});return false;}
+ contactHome=chooseContactHome(collisionAt,config,petPoint);
+ if(distance(contactHome,petPoint)<1||segmentCollision(contactHome,petPoint,config)){msg('El rincón de regreso está ocupado.');event('contact:blocked',{reason:'home-obstruction'});return false;}
+ petHome={...contactHome};
+ petRequested=true;loadingAction='pet';event('contact:reserved',{x:petPoint.x,y:petPoint.y,home:petHome});msg('Mushu se acerca a recibir cariño.');
  loadingAction=null;
  if(distance(cat,petPoint)<=1&&!cat.onChair){
-  if(cat.state==='sleep'&&chooseDirectional('wake',cat.facing)){const ok=await beginRoute([{kind:'wake',to:{x:cat.x,y:cat.y}}],'wake-for-contact',startPetAsk);if(!ok){petRequested=false;msg('Mushu sigue descansando. Falta su animación de despertar.');}return ok;}
+  if(cat.state==='sleep'){if(!chooseDirectional('wake',cat.facing)||!await beginRoute([{kind:'wake',to:{x:cat.x,y:cat.y}}],'wake-for-contact',startPetAsk)){petRelease('wake-missing');return false;}return true;}
   await startPetAsk();return true;
  }
- // In a proof with no walk clip, allow contact only if the cat ALREADY rests
- // essentially at the contact point. Don't slide a static image or teleport it.
+ if(cat.state==='sleep'&&!chooseDirectional('wake',cat.facing)){petRelease('wake-missing');return false;}
  const path=routeTo(petPoint);
  const ok=path&&await beginRoute(path,'pet',startPetAsk);
- if(!ok){
-  petRequested=false;refreshPins();msg('Mushu espera junto al libro: todavía falta animación de su recorrido.');event('contact:blocked');
- }
+ if(!ok){petRelease('approach-blocked');msg('Mushu espera: falta animación de su recorrido.');event('contact:blocked');}
  return !!ok;
 }
 async function startGesture(name){
@@ -297,23 +309,26 @@ async function idleCat(){
   else missing('mushu/sleep');
   return;
  }
- if(catCycle%4===0&&hasClip('mushu/ask')&&canStart('pet')){await startPet();return;}
+ /* R47 contact is deliberate only. */
  /* R7: no automatic front/back movement using the lateral source. */
 }
 let nextAudioSync=0,lastWingTick=-1,lastWingAt=-Infinity;
 function update(dt){
  t+=dt;windowGame.step(dt,config.window);const ws=windowGame.snapshot();if(t>=nextAudioSync){nextAudioSync=t+.10;roomAudio.setScene({fire:config.fire,window:config.window,windowAmount:Math.round(ws.amount*20)/20,snitchVisible:!!ws.flightPoint,snitchTransit:ws.transit,snitchX:ws.flightPoint?.x||240});}
  // Natural recorded multi-wing flutter, paced by the same visual wing frequency; no repeated individual clicks.
- if(config.window&&ws.flightPoint&&ws.transit>.06&&$('sheet').hidden){const speed=ws.flight==='inside'?4.2:5.5;const tick=Math.floor((ws.clock*speed+.25)/4);if(tick!==lastWingTick&&t-lastWingAt>.69){lastWingTick=tick;lastWingAt=t;roomAudio.cue('snitch:flap',{transit:ws.transit,x:ws.flightPoint.x,y:ws.flightPoint.y,variant:tick%2,durationMs:740});}}else if(lastWingTick!==-1){lastWingTick=-1;lastWingAt=-Infinity;roomAudio.cue('snitch:stop');}advanceRoute(dt);if(contactAskUntil!==null&&t>=contactAskUntil){contactAskUntil=null;startPetContact();}
+ if(config.window&&ws.flightPoint&&ws.transit>.06&&$('sheet').hidden){const speed=ws.flight==='inside'?4.2:5.5;const tick=Math.floor((ws.clock*speed+.25)/4);if(tick!==lastWingTick&&t-lastWingAt>.69){lastWingTick=tick;lastWingAt=t;roomAudio.cue('snitch:flap',{transit:ws.transit,x:ws.flightPoint.x,y:ws.flightPoint.y,variant:tick%2,durationMs:740});}}else if(lastWingTick!==-1){lastWingTick=-1;lastWingAt=-Infinity;roomAudio.cue('snitch:stop');}advanceRoute(dt);if(contactAskUntil!==null&&t>=contactAskUntil&&$('sheet').hidden&&!decorEditor?.active){contactAskUntil=null;startPetContact();}
+ if(mode==='pet'&&action?.paired&&!action.contactStarted&&t>=action.touchAt){action.contactStarted=true;cat.state='pet';msg('Massiel acaricia a Mushu.');event('contact:begin',{paired:true,contactReady:true,cat:{x:cat.x,y:cat.y}});}
  if(action&&t>=action.end){
-  if(mode==='pet'){event('contact:end');petRequested=false;catState('rest');catIdle=t+9;}
-  setMode('read');msg('De vuelta al libro.');autoAt=Math.max(autoAt,t+6);
+  const returning=mode==='pet';
+  if(returning)event('contact:end',{paired:true});
+  setMode('read');autoAt=Math.max(autoAt,t+6);
+  if(returning)returnAfterPet();else msg('De vuelta al libro.');
  }
  if(pendingChairRemoval&&!route&&!cat.transfer&&!petRequested){
   if(cat.onChair){if(!loadingAction){loadingAction='chair-removal';requestExit('catHome','chair-removal',()=>{config.chair=false;pendingChairRemoval=false;save();decorEditor?.refresh();msg('Sillón retirado.');}).then(ok=>{loadingAction=null;if(!ok){pendingChairRemoval=false;msg('No se retiró el sillón: falta el descenso seguro.');}});}}
   else{config.chair=false;pendingChairRemoval=false;save();decorEditor?.refresh();}
  }
- if(queuedAction&&canStart(queuedAction)){const next=queuedAction;queuedAction=null;startGesture(next);}
+ if(queuedAction&&canStart(queuedAction)&&$('sheet').hidden&&!decorEditor?.active){const next=queuedAction;queuedAction=null;startGesture(next);}
  if(config.motion&&!$('sheet').hidden){/* Don't start ambient interactions behind a modal. */}
  else if(config.motion){
   if(t>catIdle&&!route&&!petRequested&&!loadingAction){catIdle=t+12;idleCat();}
@@ -381,7 +396,7 @@ const MUSHU_FALLBACK={rest:'mushu/sit_profile',sleep:'mushu/sleep',chair:'mushu/
 function actorClip(actor,key,x,y,elapsed,options={}){
  const before=priorActors[actor];
  if(before?.clip!==key){
-  if(before?.ready&&before.clip!=='pair/pet'&&key!=='pair/pet'&&isClipReady(before.clip)){
+  if(before?.ready&&!before.clip.startsWith('pair/pet')&&!key.startsWith('pair/pet')&&isClipReady(before.clip)){
    blends[actor]={...before,start:t};refreshPins();
   }else blends[actor]=null;
  }
@@ -398,7 +413,7 @@ function massiel(){
  const key=mode==='pet'&&!action?.paired&&!hasClip('massiel/pet')?'massiel/read':'massiel/'+mode;
  shade(MASSIEL_ANCHOR.x,456,114,14,'#0009');
  if(action?.paired&&mode==='pet'){
-  const pair=drawFlowClip(c,'pair/pet',MASSIEL_ANCHOR.x,MASSIEL_ANCHOR.y,t-modeStart,{motion:true});
+  const pair=drawFlowClip(c,action.keys[0],MASSIEL_ANCHOR.x,MASSIEL_ANCHOR.y,t-modeStart,{motion:true});
   if(pair){priorActors.massiel=priorActors.mushu=pair;stats.massielMotion=stats.mushuMotion=pair;return true;}
  }
  const flow=actorClip('massiel',key,MASSIEL_ANCHOR.x,MASSIEL_ANCHOR.y,key==='massiel/read'?t:t-modeStart,{motion:key!=='massiel/read'||config.motion,displayHeight:MASSIEL_HEIGHT});
@@ -438,7 +453,7 @@ function draw(){
  const ws=windowGame.snapshot();stats.windowInteraction=ws;
  if(config.window&&drawSnitch(c,ws,{ball:art['effects/snitch_body'].im,left:art['effects/snitch_wing_left'].im,right:art['effects/snitch_wing_right'].im}))stats.layers.push('snitch-flight');
  const depth=depthForCat(cat.y,cat.state,cat.onChair,cat.transfer);
- const paired=mode==='pet'&&action?.paired&&isClipReady('pair/pet');
+ const paired=mode==='pet'&&action?.paired&&isClipReady(action.keys[0]);
  if(depth==='behind'&&!paired&&!cat.onChair&&!cat.transfer){mushu();stats.layers.push('mushu-rear');drawChair();stats.layers.push('chair');}
  else{
   drawChair();stats.layers.push('chair-back');
@@ -466,7 +481,7 @@ function catHit(x,y){
  const h=perspectiveForCat(cat.y,cat.onChair),rendered=stats.mushuMotion;
  const occluded=depthForCat(cat.y,cat.state,cat.onChair,cat.transfer)==='behind'&&hitFlowClip(stats.massielMotion,x,y,MASSIEL_ANCHOR.x,MASSIEL_ANCHOR.y,MASSIEL_HEIGHT);
  if(occluded)return false;
- if(rendered?.clip==='pair/pet')return x>cat.x-72&&x<cat.x+102&&y>cat.y-166&&y<cat.y+6;
+ if(rendered?.clip?.startsWith('pair/pet47'))return x>cat.x-72&&x<cat.x+102&&y>cat.y-166&&y<cat.y+6;
  const info=clipInfo(rendered?.clip);
  return hitFlowClip(rendered,x,y,cat.x,cat.visualY,catHeight(rendered?.clip)*h)||
    (!rendered?.ready&&spriteHit(MUSHU_FALLBACK[cat.state]||'mushu/sit_profile',x,y,cat.x,cat.visualY,catHeight(rendered?.clip)*h,cat.facing==='right'));
@@ -491,7 +506,7 @@ function warmCup(){steamBoostUntil=t+2;msg('El café todavía está caliente.');
 function actionsFor(id){
  if(id==='library')return {title:'Librero',actions:[{id:'open-library',icon:'read',label:'Abrir biblioteca',run:()=>$('library').click()}]};
  if(id==='mushu')return {title:'Mushu',actions:[
-  {id:'pet',icon:'pet',label:'Llamar a Mushu',description:'Mushu responde con un maullido; la toma conjunta de la caricia está pendiente.',enabled:!isActorBusy()&&!route&&(hasClip('mushu/ask')||hasClip('mushu/pet')),run:pet},
+  {id:'pet',icon:'pet',label:pairApproved()?'Acariciar a Mushu':'Llamar a Mushu',description:pairApproved()?'Mushu se acerca antes de que Massiel lo acaricie.':'Mushu responde con un maullido; la toma conjunta de la caricia está pendiente.',enabled:!isActorBusy()&&!route&&(hasClip('mushu/ask')||hasClip('mushu/pet')),run:pet},
   {id:'cat-info',icon:'cat',label:'Conocer a Mushu',run:()=>{const b=sheet('Mushu');const i=el('img');i.src='../assets/mushu/sit_front.png';i.alt='Mushu';i.style.cssText='width:100%;max-height:230px;object-fit:contain';b.append(i,el('p','Mushu · '+$('catstatus').textContent));button('Volver a la sala',()=>{$('sheet').hidden=true;},b);}}]};
  if(id==='coffee'&&cupVisible())return {title:'Taza de café',actions:[
   {id:'drink',icon:'drink',label:'Tomar café',enabled:drinkApproved()&&!isActorBusy(),description:drinkApproved()?'':'Animación de Massiel pendiente',run:tea},
@@ -931,7 +946,7 @@ $('settings').onclick=()=>{
     text.append(el('strong',label),el('small',description));row.append(text,toggle);b.append(row);
   }
 };
-window.bookhavenQA={snapshot:()=>({...stats,t,wardrobeId:outfitId,contextTarget,steamBoostActive:t<steamBoostUntil,roomLayout:ROOM_LAYOUT,locomotionPolicy:WALK_POLICY,pendingDirections:PENDING_DIRECTIONS,walkCalibration:walkCalibration(clipInfo('mushu/walk')),cat:{x:cat.x,y:cat.y,visualY:cat.visualY,state:cat.state,distance:cat.distance,onChair:cat.onChair,transfer:cat.transfer,depth:depthForCat(cat.y,cat.state,cat.onChair,cat.transfer),facing:cat.facing,route:route?{id:route.id,kind:route.kind,index:route.index,waypoints:route.segments.map(s=>({...s.to,kind:s.kind}))}:null},mode,action:action?{id:action.id,start:action.start,end:action.end,resources:action.resources,paired:!!action.paired}:null,pendingAction:queuedAction||loadingAction,petRequested,pendingChairRemoval,contactAskUntil,petPoint,pairAnchorCompatible,pairScaleApproved,config:{...config},decoration:decorRuntime?.snapshot(),decorEditorActive:decorEditor?.active,page,motion:motionStatus(),requiredMissing:['massiel/read','massiel/page','massiel/drink','massiel/look','massiel/adjust','mushu/idle','mushu/walk','mushu/jump','mushu/land','mushu/ask','mushu/sleep',...ENV_KEYS,...(hasClip('pair/pet')&&pairAnchorCompatible&&pairScaleApproved?[]:['massiel/pet','mushu/pet'])].filter(k=>!hasClip(k)&&!(k==='mushu/land'&&clipInfo('mushu/jump')?.includesLanding))}),interact:{pet,tea,look,page:turnPage,adjust,chair:requestChair,exitChair:()=>requestExit('catHome'),magic:doMagic,window:toggleWindow,releaseSnitch},ready:true};
+window.bookhavenQA={snapshot:()=>({...stats,t,wardrobeId:outfitId,contextTarget,steamBoostActive:t<steamBoostUntil,roomLayout:ROOM_LAYOUT,locomotionPolicy:WALK_POLICY,pendingDirections:PENDING_DIRECTIONS,walkCalibration:walkCalibration(clipInfo('mushu/walk')),cat:{x:cat.x,y:cat.y,visualY:cat.visualY,state:cat.state,distance:cat.distance,onChair:cat.onChair,transfer:cat.transfer,depth:depthForCat(cat.y,cat.state,cat.onChair,cat.transfer),facing:cat.facing,route:route?{id:route.id,kind:route.kind,index:route.index,waypoints:route.segments.map(s=>({...s.to,kind:s.kind}))}:null},mode,action:action?{id:action.id,start:action.start,end:action.end,resources:action.resources,paired:!!action.paired}:null,pendingAction:queuedAction||loadingAction,petRequested,pendingChairRemoval,contactAskUntil,petPoint,contactHome,petHome,pairAnchorCompatible,pairScaleApproved,contactApproved:pairApproved(),config:{...config},decoration:decorRuntime?.snapshot(),decorEditorActive:decorEditor?.active,page,motion:motionStatus(),requiredMissing:['massiel/read','massiel/page','massiel/drink','massiel/look','massiel/adjust','mushu/idle','mushu/walk','mushu/jump','mushu/land','mushu/ask','mushu/sleep',...ENV_KEYS,...(pairApproved()?[]:[pairKey()])].filter(k=>!hasClip(k)&&!(k==='mushu/land'&&clipInfo('mushu/jump')?.includesLanding))}),interact:{pet,tea,look,page:turnPage,adjust,chair:requestChair,exitChair:()=>requestExit('catHome'),magic:doMagic,window:toggleWindow,releaseSnitch},ready:true};
 
 const routePanel=new URLSearchParams(window.location.search).get('panel');
 if(routePanel==='biblioteca')$('library').click();
