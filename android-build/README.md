@@ -77,3 +77,18 @@ El build general desde recursos autorizados requiere el pack de audio R46,
 y los Ogg de música deben almacenarse sin compresión ZIP adicional para
 que MediaPlayer pueda abrirlos por descriptor. La voz pertenece a Android;
 solo se seleccionan voces locales instaladas.
+
+## R48 oficial
+La promoción usa exclusivamente R47 estable y R48 Preview aprobada,
+con sus hashes exactos fijados por `package-stable-r48.py`. El empaquetado
+conserva los recursos y la identidad estable, copia los 563 archivos del runtime
+y la DEX byte por byte desde la Preview, y eleva solo la versión del manifiesto.
+```sh
+bash android-build/bootstrap-tools.sh
+bash android-build/build-stable-r48.sh /private/R47.apk /private/R48-Preview.apk /private/stable-key.p12 /private/password-file
+```
+Salida: `android-build/dist/BookHaven.apk`, v0.48.0/código 4800,
+SHA256 b88313c64014e5a90d14a2d0aff6336294356855a459a030b6122f9ec559ec95,
+126047876 bytes. No publicar claves, contraseñas, música ni arte privado.
+La compilación general `build.sh` fija 4800/0.48.0 pero no sustituye el
+procedimiento de promoción del artefacto aprobado. No cambia el Worker.

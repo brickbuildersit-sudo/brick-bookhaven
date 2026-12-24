@@ -10,7 +10,11 @@ const request=await fetch(new URL('flow-manifest.json',ROOT));
 if(!request.ok)throw Error('Flow atlas manifest unavailable: '+request.status);
 export const motionManifest=await request.json();
 if(motionManifest.schema!==1||!motionManifest.clips||typeof motionManifest.clips!=='object')throw Error('Invalid Flow manifest schema');
-const records=new Map(),errors={},pins=new Set(),used=new Set();
+const records=new Map(),errors={},loadErrors={},loadFailures=new Map(),pins=new Set(),used=new Set();
+// A transient WebView image decode failure may recover on the next deliberate
+// preload. Retry at most once after consecutive failure; invalid geometry and
+// manifest errors are never retried. No automatic retry loop.
+const MAX_LOAD_FAILURES=2;
 let clock=0;
 const PIXEL_LIMIT=40e6; // normally <= 160 MB decoded atlas RGBA; report any pinned exception
 const POSITIVE=x=>Number.isFinite(x)&&x>0;
@@ -36,7 +40,7 @@ export function outfitClip(key,wardrobe=getRobe()){
  if(key==='pair/pet')return 'casual/pair-pet';
  return key.startsWith('massiel/')?'casual/'+key.slice('massiel/'.length):key;
 }
-const rawHas=key=>manifest.has(key)&&!errors[key];
+const rawHas=key=>manifest.has(key)&&!errors[key]&&(loadFailures.get(key)||0)<MAX_LOAD_FAILURES;
 export const hasClip=key=>rawHas(outfitClip(key));
 export const clipInfo=(key,wardrobe=getRobe())=>manifest.get(outfitClip(key,wardrobe))||null;
 export const clipDuration=(key,fallback=1)=>hasClip(key)?clipInfo(key).duration:fallback;
@@ -52,22 +56,22 @@ export function preloadClip(key,wardrobe=getRobe()){
  key=outfitClip(key,wardrobe);
  if(!rawHas(key))return Promise.resolve(false);
  let rec=records.get(key);if(rec){rec.last=++clock;return rec.promise;}
- const info=manifest.get(key);rec={key,last:++clock,pixels:0,images:null,promise:null};records.set(key,rec);
+ const info=manifest.get(key);rec={key,last:++clock,pixels:0,images:null,promise:null};records.set(key,rec);delete loadErrors[key];
  rec.promise=Promise.all(info.parts.map(p=>new Promise((resolve,reject)=>{
   const img=new Image();img.onload=()=>{
    if(img.naturalWidth!==info.w*p.cols||img.naturalHeight!==info.h*p.rows){
-    reject(new Error(key+' dimensions '+img.naturalWidth+'x'+img.naturalHeight+' != '+(info.w*p.cols)+'x'+(info.h*p.rows)));return;
+    const err=new Error(key+' dimensions '+img.naturalWidth+'x'+img.naturalHeight+' != '+(info.w*p.cols)+'x'+(info.h*p.rows));err.permanent=true;reject(err);return;
    }
    resolve(img);
   };img.onerror=()=>reject(new Error('Could not decode '+p.file));img.src=new URL(p.file,ROOT).href;
  }))).then(images=>{
-  rec.images=images;rec.pixels=images.reduce((s,i)=>s+i.naturalWidth*i.naturalHeight,0);rec.last=++clock;evict();return records.has(key);
- }).catch(err=>{errors[key]=String(err.message||err);records.delete(key);return false;});
+  delete loadErrors[key];loadFailures.delete(key);rec.images=images;rec.pixels=images.reduce((s,i)=>s+i.naturalWidth*i.naturalHeight,0);rec.last=++clock;evict();return records.has(key);
+ }).catch(err=>{const message=String(err.message||err);if(err.permanent)errors[key]=message;else{loadErrors[key]=message;loadFailures.set(key,(loadFailures.get(key)||0)+1);}records.delete(key);return false;});
  return rec.promise;
 }
 export async function preloadClips(keys){return (await Promise.all([...new Set(keys)].map(key=>preloadClip(key)))).every(Boolean);}
 export function isClipReady(key){return !!records.get(outfitClip(key))?.images;}
-export function motionStatus(){return {available:[...manifest.keys()],ready:[...records.values()].filter(x=>x.images).map(x=>x.key),errors:{...errors},used:[...used],decodedPixels:decodedPixels(),budgetPixels:PIXEL_LIMIT,pinned:[...pins]};}
+export function motionStatus(){return {available:[...manifest.keys()],ready:[...records.values()].filter(x=>x.images).map(x=>x.key),errors:{...errors,...loadErrors},loadFailures:Object.fromEntries(loadFailures),used:[...used],decodedPixels:decodedPixels(),budgetPixels:PIXEL_LIMIT,pinned:[...pins]};}
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 export function frameAt(info,elapsed,enabled=true,phase=null){
  let q=info.loop?((Math.max(0,elapsed)%info.duration)/info.duration):clamp(elapsed/info.duration,0,1);
