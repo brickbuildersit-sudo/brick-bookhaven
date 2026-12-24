@@ -85,3 +85,8 @@
 .rv2[data-source-page="true"] .rv2-no-text{font-size:.86em;text-align:center;padding:1em;opacity:.8}
 .rv2[data-source-page="true"] .rv2-text:focus-visible{outline:1px solid #a6804c;outline-offset:2px}
 .rv2[data-source-page="true"] .rv2-block[data-magic]{opacity:1!important;animation:none}
+
+/* R37 source-page curl: the snapshot is clipped to the live reading viewport,
+ * not reflowed or scrolled by PageFlip's temporary DOM copies. */
+.rv2-curl-text{overflow:hidden!important;pointer-events:none}
+.rv2-curl-content{display:flow-root;transform-origin:top left}

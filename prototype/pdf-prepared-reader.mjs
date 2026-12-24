@@ -6,10 +6,16 @@ export function mountPreparedPdfReader(target,book,meta,{page=1,audio=false,onCl
  const wrap=document.createElement('div');wrap.className='pdf-prepared-wrap';target.append(wrap);
  const valid=n=>Math.max(1,Math.min(meta.total,Math.trunc(Number(n))||1));
  let reader=null,dead=false,epoch=0,currentPage=valid(page),pending=null;
- async function show(number,{anchor=null,audio=false,autoplay=false,direction=0}={}){
+ function peek(number){
+  if(number<1||number>meta.total)return Promise.resolve(null);
+  if(pending?.page===number)return pending.promise;
+  const previous=pending?.promise;const promise=previous?previous.catch(()=>{}).then(()=>getPreparedPdfPage(book.pdfKey,number)):getPreparedPdfPage(book.pdfKey,number);
+  promise.catch(()=>{});pending={page:number,promise};return promise;
+ }
+ async function show(number,{anchor=null,audio=false,autoplay=false,direction=0,sourceDoc=null,chrome}={}){
   if(dead||!number)return;const token=++epoch;reader?.destroy();reader=null;
   const load=document.createElement('p');load.className='readerfoot';load.textContent='Abriendo el texto preparado…';wrap.replaceChildren(load);
-  const task=pending?.page===number?pending.promise:getPreparedPdfPage(book.pdfKey,number);pending=null;
+  const task=sourceDoc?Promise.resolve(sourceDoc):peek(number);pending=null;
   try{
    const part=await task;if(dead||token!==epoch)return;
    if(!part)throw Error('Página no disponible.');
@@ -17,13 +23,13 @@ export function mountPreparedPdfReader(target,book,meta,{page=1,audio=false,onCl
    const first=visibleBlocks(part)[0],saved=readAnchor(book),hasText=meta.textPages.includes(number);
    const initial=anchor&&part.blocks.some(b=>b.id===anchor.block)?anchor:!direction&&saved&&part.blocks.some(b=>b.id===saved.block)?saved:first?{block:first.id,offset:0}:null;
    wrap.replaceChildren();onProgress(number,meta.total);
-   reader=mountReaderV2(wrap,book,part,{audio,autoplay,initialAnchor:initial,sourceMeta:{page:number,total:meta.total,emptyPages:meta.emptyPages,language:meta.language,hasText},
+   reader=mountReaderV2(wrap,book,part,{audio,autoplay,initialChrome:chrome,initialAnchor:initial,sourceMeta:{page:number,total:meta.total,emptyPages:meta.emptyPages,language:meta.language,hasText},
      onClose,onPdf:()=>onOriginal(currentPage),onAnchor:()=>onProgress(currentPage,meta.total),
-     onBoundary:(dir,opts)=>{const next=currentPage+dir;if(next>=1&&next<=meta.total){show(next,{...opts,direction:dir});return true;}return false;},
+     getBoundaryPage:dir=>peek(currentPage+dir),onBoundary:(dir,opts)=>{const next=currentPage+dir;if(next>=1&&next<=meta.total){show(next,{...opts,direction:dir});return true;}return false;},
      onJumpSource:(page,opts)=>{show(valid(page),opts);},
      onSearch:(query,opts)=>searchPreparedPdf(book.pdfKey,meta,query,opts)
    });
-   const next=currentPage+1;if(next<=meta.total){const promise=getPreparedPdfPage(book.pdfKey,next);promise.catch(()=>{});pending={page:next,promise};}
+   const next=currentPage+1;if(next<=meta.total)peek(next);
   }catch(error){if(dead||token!==epoch)return;load.textContent=error.message||'No se pudo abrir el texto preparado.';const back=document.createElement('button');back.textContent='Volver al PDF original';back.onclick=()=>onOriginal(number);wrap.append(back);}
  }
  show(currentPage,{audio});
