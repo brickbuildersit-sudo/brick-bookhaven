@@ -25,7 +25,7 @@ export function metadataOnly(books){return books.map(book=>{
  const {content,structure,...record}=book;return record;
 });}
 export async function hydrateBookContents(books){
- const records=books.filter(b=>KEY.test(b.textKey||''));
+ const records=books.filter(b=>!b.pdfKey&&KEY.test(b.textKey||''));
  if(!records.length){for(const b of books)if(typeof b.content!=='string')b.content='';return books;}
  try{
   const requests=await run('readonly',store=>records.map(b=>store.get(b.textKey)));

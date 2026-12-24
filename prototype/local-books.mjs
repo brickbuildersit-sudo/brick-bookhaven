@@ -90,6 +90,58 @@ export async function openLocalPdfDocument(data,{forCover=false,range=null,lengt
   });
   return {pdfjs,task};
 }
+// PDF Blob range transport: reads only requested local ranges. It never sends a URL.
+export async function openPdfBlob(file,{signal}={}){
+  const pdfjs=await pdfModule();let task,stopped=false;
+  const initial=new Uint8Array(await file.slice(0,Math.min(file.size,256*1024)).arrayBuffer());
+  if(!txtDecoder.decode(initial.subarray(0,1024)).includes('%PDF-'))fail('FORMAT','El archivo no tiene un encabezado PDF válido.');
+  class BlobRange extends pdfjs.PDFDataRangeTransport{
+    constructor(){super(file.size,initial,true);}
+    requestDataRange(begin,end){
+      if(stopped)return;
+      file.slice(begin,end).arrayBuffer().then(data=>{if(!stopped)this.onDataRange(begin,new Uint8Array(data))},()=>{stopped=true;task?.destroy().catch(()=>{});});
+    }
+    abort(){stopped=true;}
+  }
+  const range=new BlobRange();
+  const opened=await openLocalPdfDocument(undefined,{range,length:file.size});task=opened.task;
+  const abort=()=>{stopped=true;task.destroy().catch(()=>{});};
+  signal?.addEventListener('abort',abort,{once:true});
+  if(signal?.aborted)abort();
+  return {pdfjs,task,dispose:async()=>{stopped=true;signal?.removeEventListener('abort',abort);try{await task.destroy()}catch{}}};
+}
+export async function checkPdfCopyPermissions(doc,pdfjs){
+  const perms=await doc.getPermissions();
+  const copyAllowed=perms===null||(perms instanceof Set?perms.has(pdfjs.PermissionFlag.COPY):Array.isArray(perms)&&perms.includes(pdfjs.PermissionFlag.COPY));
+  if(!copyAllowed)fail('PROTECTED','El PDF tiene restricciones de copia/extracción; usa una versión autorizada sin restricciones.');
+}
+export async function readPdfMetadata(doc){
+  let metadata={pages:doc.numPages};
+  try{
+    const m=await doc.getMetadata(),get=name=>{try{return m.metadata?.get(name)}catch{return null}};
+    metadata={pages:doc.numPages,title:boundedName(m.info?.Title||get('dc:title')),author:boundedName(m.info?.Author||get('dc:creator')),language:boundedName(get('dc:language')||m.info?.Language,36)};
+  }catch{}
+  if(/^(?:untitled|anonymous|sin título|documento sin título)$/iu.test(metadata.title||''))metadata.title='';
+  return metadata;
+}
+async function pdfMetadataRecord(file,{signal,onProgress}){
+  let opened,timer;
+  try{
+    cancelIfNeeded(signal);opened=await openPdfBlob(file,{signal});
+    timer=setTimeout(()=>opened.task.destroy().catch(()=>{}),limit.pdfTimeoutMs);
+    const doc=await opened.task.promise;cancelIfNeeded(signal);
+    if(doc.numPages<1||doc.numPages>limit.pdfPages)fail('PAGES_LIMIT','El PDF supera '+limit.pdfPages+' páginas; divide el archivo en secciones.');
+    const metadata=await readPdfMetadata(doc);progress(onProgress,1,1);
+    // Import the original even if text is unavailable. Copy permission is
+    // evaluated again before any transcription; no text extraction here.
+    return {title:metadata.title||fallbackTitle(file),content:'',format:'pdf',structure:null,metadata,warnings:[]};
+  }catch(error){
+    if(error instanceof BookImportError)throw error;
+    if(signal?.aborted)fail('CANCELLED','Importación cancelada.',error);
+    if(error?.name==='PasswordException')fail('PROTECTED','El PDF está cifrado o tiene contraseña; esta versión no abre documentos protegidos.',error);
+    fail('PDF_INVALID','No se pudo abrir el PDF original. Comprueba que esté completo.',error);
+  }finally{clearTimeout(timer);await opened?.dispose();}
+}
 async function pdfRecord(data,file,{signal,onProgress,allowVisualOnly=false}){
   // The PDF signature must be present near the beginning; a PDF.js data
   // argument is used instead of a URL, with all supplemental resources pinned.
@@ -375,6 +427,7 @@ export async function readLocalBook(file,options={}){
   const type=detectType(file),max=limit[type+'Bytes'];
   if(!Number.isFinite(file.size)||file.size<1)fail('EMPTY','El archivo está vacío.');
   if(file.size>max)fail('SIZE_LIMIT','El archivo supera '+prettySize(max)+' para '+type.toUpperCase()+'.');
+  if(type==='pdf'&&options.deferPdf)return pdfMetadataRecord(file,options);
   let bytes;
   try{bytes=new Uint8Array(await file.arrayBuffer())}
   catch(error){fail('READ_ERROR','No se pudo leer el archivo local.',error)}

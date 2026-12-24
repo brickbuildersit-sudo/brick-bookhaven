@@ -1,9 +1,9 @@
 // Local speech adapter. No remote voices; no external network. Explicit silence
 // is scheduled as separate work, and cancelled when changing reading position.
-export function createNarrator(host,segments,{onSegment=()=>{},onState=()=>{},onRange=()=>{}}={}){
+export function createNarrator(host,segments,{onSegment=()=>{},onState=()=>{},onRange=()=>{},language='es'}={}){
  let index=0,offset=0,phase='ready',id=null,epoch=0,timer=0,u=null,rate=1,serial=Date.now()%100000000000,destroyed=false,startOffset=0;
- const native=()=>host.BookhavenAndroid;
- const voices=()=>{try{return (native()?JSON.parse(native().availableVoices()):host.speechSynthesis?.getVoices()||[]).filter(v=>v.localService===true&&/^es(?:-|$)/i.test(v.lang||''));}catch{return[];}};
+ const native=()=>host.BookhavenAndroid;const locale=String(language||'').toLowerCase().split(/[-_]/)[0];
+ const voices=()=>{try{return (native()?JSON.parse(native().availableVoices()):host.speechSynthesis?.getVoices()||[]).filter(v=>v.localService===true&&locale&&String(v.lang||'').toLowerCase().split(/[-_]/)[0]===locale);}catch{return[];}};
  const change=(p,message='')=>{phase=p;onState(p,message);};
  function cancel(){epoch++;id=null;u=null;host.clearTimeout(timer);try{native()?native().cancel():host.speechSynthesis?.cancel();}catch{}}
  function fail(){cancel();change('error','No se pudo iniciar la voz local.');}
@@ -18,7 +18,7 @@ export function createNarrator(host,segments,{onSegment=()=>{},onState=()=>{},on
  }
  function run(){
   if(destroyed||!segments.length||index>=segments.length)return change('ended');
-  const voice=voices()[0];if(!voice)return change('unavailable','Instala una voz en español sin conexión.');
+  const voice=voices()[0];if(!voice)return change('unavailable',locale?'Instala una voz local para '+locale+' en Android.':'Idioma no identificado; el texto está disponible, pero no se elegirá una voz incorrecta.');
   const segment=segments[index];const text=segment.text.slice(offset);if(!text.trim())return finished();
   const generation=epoch;startOffset=offset;onSegment(segment,index,offset);change('starting');
   timer=host.setTimeout(()=>{if(generation===epoch&&phase==='starting')fail();},8000);

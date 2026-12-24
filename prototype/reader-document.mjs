@@ -61,7 +61,7 @@ export function sentenceSegments(doc,{notes=false}={}){
  const parts=[];
  for(const b of doc.blocks){
   if(skip.has(b.kind)||(!notes&&b.kind==='note'))continue;
-  const segments=b.kind==='heading'?[{segment:b.text,index:0}]:typeof Intl.Segmenter==='function'?[...new Intl.Segmenter('es',{granularity:'sentence'}).segment(b.text)]:[{segment:b.text,index:0}];
+  const segments=b.kind==='heading'?[{segment:b.text,index:0}]:typeof Intl.Segmenter==='function'?[...new Intl.Segmenter(doc.language||'es',{granularity:'sentence'}).segment(b.text)]:[{segment:b.text,index:0}];
   segments.forEach((s,i)=>{
    const text=s.segment.trim();if(!text)return;
    // Bound native utterance length, without altering the original text.

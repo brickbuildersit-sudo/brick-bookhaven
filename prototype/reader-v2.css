@@ -62,3 +62,14 @@
 .rv2-curl-leaf{background:var(--rv2-paper);overflow:hidden}
 .rv2-curl-leaf>.rv2-page{height:100%;width:100%;box-sizing:border-box;box-shadow:none;border-radius:0;border:0}
 @media(prefers-reduced-motion:reduce){.rv2-top,.rv2-bottom,.rv2-block{transition:none!important;animation:none!important}}
+
+/* R35: the preparation status and audio pane selection are independent. */
+.rv2-icon[data-audio-state="unprepared"],.rv2-icon[data-audio-state="paused"],.rv2-icon[data-audio-state="error"],.rv2-icon[data-audio-state="needs-ocr"]{color:#aaa6a1;border-color:#786e65;background:#39332d;opacity:.92}
+.rv2-icon[data-audio-state="preparing"]{color:#e8c88e;border-color:#9c7845;background:#493316}
+.rv2-icon[data-audio-state="ready"]{color:#a8e5a8;border-color:#628b61;background:#253e26}
+.rv2-icon[data-audio-state="ready"][aria-pressed="true"]{color:#e2ffd3;background:#385b31;border-color:#b3daa0;box-shadow:0 0 8px #91c98266}
+.pdf-preparation{position:absolute;z-index:4;left:14px;right:14px;bottom:115px;border:1px solid #b18c57;background:#21160fee;border-radius:12px;color:#f1d8ae;padding:12px;text-align:center;box-shadow:0 5px 20px #000a}
+.pdf-preparation[hidden]{display:none}.pdf-preparation progress{width:100%;accent-color:#91bd77}.pdf-preparation p{margin:5px 0;font-size:13px;line-height:1.4}.pdf-preparation button{margin:4px}
+.pdf-prepared-wrap{height:100%;position:relative}
+.rv2-icon[hidden]{display:none}
+.cr2-top{flex-wrap:wrap}
