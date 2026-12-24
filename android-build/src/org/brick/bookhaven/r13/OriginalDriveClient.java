@@ -13,6 +13,9 @@ public final class OriginalDriveClient {
     static final String ROOT="/__bookhaven";
     public static final int MAX_CATALOG=512*1024, MAX_PDF=64*1024*1024, MAX_PREVIEW=MAX_PDF, MAX_RANGE=4*1024*1024;
     static final String COOKIE="__Host-bookhaven";
+    interface ConnectionOpener { java.net.URLConnection open(URL url)throws IOException; }
+    private static final ThreadLocal<ConnectionOpener> scopedConnection=new ThreadLocal<>();
+    static void setScopedConnection(ConnectionOpener opener){if(opener==null)scopedConnection.remove();else scopedConnection.set(opener);}
     interface RangeTransport { Response request(String path,String cookie,String range)throws IOException; }
     interface Transport { Response request(String method,String path,String cookie,byte[] body)throws IOException; }
     static final class Response implements Closeable {
@@ -29,9 +32,17 @@ public final class OriginalDriveClient {
     OriginalDriveClient(Transport transport){this(transport,null);}
     OriginalDriveClient(Transport transport,RangeTransport rangeTransport){this.transport=transport;this.rangeTransport=rangeTransport;}
     static boolean validId(String id){return id!=null&&id.matches("[a-z0-9][a-z0-9-]{0,47}");}
+    static boolean v2Id(String s){return s!=null&&s.matches("[A-Za-z0-9_-]{1,512}");}
+    static boolean v2Cursor(String s){return s!=null&&s.matches("[A-Za-z0-9_-]{1,4096}");}
+    static boolean v2Version(String s){return s!=null&&s.matches("[A-Za-z0-9_.:-]{1,80}");}
+    static String mimeFor(String f){switch(f==null?"":f){case "pdf":return "application/pdf";case "epub":return "application/epub+zip";case "cbz":return "application/vnd.comicbook+zip";case "cbr":return "application/vnd.comicbook-rar";case "txt":return "text/plain";default:return null;}}
+    static long capFor(String f){switch(f==null?"":f){case "pdf":return MAX_PDF;case "epub":return 25L*1024*1024;case "cbz":case "cbr":return 120L*1024*1024;case "txt":return 1000000;default:return 0;}}
+    static String encode(String s)throws IOException{return URLEncoder.encode(s,"UTF-8");}
     static boolean allowed(String method,String path){
         return ("POST".equals(method)&&(path.equals(ROOT+"/login")||path.equals(ROOT+"/logout"))) ||
-            ("GET".equals(method)&&path.equals(ROOT+"/catalog")) ||
+            ("GET".equals(method)&&(path.equals(ROOT+"/catalog")||
+                path.matches(ROOT+"/v2/catalog(?:\\?(?:folder=[A-Za-z0-9_-]{1,512}(?:&cursor=[A-Za-z0-9_-]{1,4096})?|cursor=[A-Za-z0-9_-]{1,4096}))?")||
+                path.matches(ROOT+"/v2/file/[A-Za-z0-9_-]{1,512}\\?version=(?:[A-Za-z0-9_.-]|%3A|%2B){1,240}"))) ||
             (("GET".equals(method)||"HEAD".equals(method))&&path.startsWith(ROOT+"/pdf/")&&validId(path.substring((ROOT+"/pdf/").length())));
     }
     private static Response https(String method,String path,String cookie,byte[] body)throws IOException{
@@ -39,13 +50,14 @@ public final class OriginalDriveClient {
     }
     private static Response https(String method,String path,String cookie,byte[] body,String range)throws IOException{
         if(!allowed(method,path))throw new IOException("REQUEST_NOT_ALLOWED");
-        HttpsURLConnection c=(HttpsURLConnection)new URL(ORIGIN+path).openConnection();
+        URL url=new URL(ORIGIN+path);ConnectionOpener opener=scopedConnection.get();
+        HttpsURLConnection c=(HttpsURLConnection)(opener==null?url.openConnection():opener.open(url));
         try{
             c.setInstanceFollowRedirects(false);c.setUseCaches(false);c.setConnectTimeout(12000);c.setReadTimeout(20000);
             c.setRequestMethod(method);c.setRequestProperty("Accept-Encoding","identity");
             c.setRequestProperty("Origin",ORIGIN);
             if(range!=null)c.setRequestProperty("Range",range);
-            c.setRequestProperty("Accept",path.contains("/pdf/")?"application/pdf":path.endsWith("/catalog")?"application/json":"text/html");
+            c.setRequestProperty("Accept",path.contains("/pdf/")?"application/pdf":path.contains("/catalog")?"application/json":path.contains("/v2/file/")?"application/pdf, application/epub+zip, application/vnd.comicbook+zip, application/vnd.comicbook-rar, text/plain":"text/html");
             if(cookie!=null)c.setRequestProperty("Cookie",cookie);
             if("POST".equals(method)){
                 c.setRequestProperty("Content-Type","application/x-www-form-urlencoded");
@@ -104,14 +116,17 @@ public final class OriginalDriveClient {
             ByteArrayOutputStream out=new ByteArrayOutputStream();copyBounded(r.in,out,MAX_CATALOG);return out.toByteArray();
         }
     }
-    public synchronized void pdf(String id,File output)throws IOException{
+    public synchronized void pdf(String id,File output)throws IOException{pdf(id,output,null);}
+    public synchronized void pdf(String id,File output,BooleanSupplier cancelled)throws IOException{
         if(!validId(id))throw new IOException("INVALID_BOOK_ID");
         boolean complete=false;
         try(Response r=transport.request("GET",ROOT+"/pdf/"+id,requireSession(),null)){
             check(r,"application/pdf");
             String len=r.header("Content-Length");if(len!=null)try{if(Long.parseLong(len)>MAX_PDF)throw new IOException("TOO_LARGE");}catch(NumberFormatException e){throw new IOException("INVALID_LENGTH");}
             try(OutputStream out=new FileOutputStream(output)){
-                long written=copyBounded(r.in,out,MAX_PDF);
+                long written=0;byte[] buf=new byte[8192];
+                for(int n;;){checkCancel(cancelled);n=r.in.read(buf);if(n<0)break;if(n==0)continue;if(written+n>MAX_PDF)throw new IOException("TOO_LARGE");out.write(buf,0,n);written+=n;}
+                checkCancel(cancelled);
                 if(len!=null&&written!=Long.parseLong(len))throw new IOException("TRUNCATED_PDF");
             }
             try(InputStream in=new FileInputStream(output)){byte[] prefix=new byte[5];if(in.read(prefix)!=5||!Arrays.equals(prefix,"%PDF-".getBytes(StandardCharsets.US_ASCII)))throw new IOException("INVALID_PDF");}
@@ -206,6 +221,64 @@ public final class OriginalDriveClient {
             if(copyBounded(r.in,out,count)!=count)throw new IOException("TRUNCATED_RANGE");
             return new RangePart(total,out.toByteArray());
         }
+    }
+    public synchronized byte[] catalogV2(String folder,String cursor)throws IOException{
+        if(folder==null||cursor==null||(!folder.isEmpty()&&!v2Id(folder))||(!cursor.isEmpty()&&!v2Cursor(cursor)))throw new IOException("INVALID_CATALOG_CURSOR");
+        String path=ROOT+"/v2/catalog"; if(!folder.isEmpty())path+="?folder="+encode(folder);
+        if(!cursor.isEmpty())path+=(folder.isEmpty()?"?":"&")+"cursor="+encode(cursor);
+        try(Response r=transport.request("GET",path,requireSession(),null)){
+            // Existing v1 Worker may not know this route. Preserve the cookie
+            // only for root first-page 404/405; the caller must verify v1 auth
+            // with a real authenticated catalog before exposing any metadata.
+            if(folder.isEmpty()&&cursor.isEmpty()&&(r.status==404||r.status==405))throw new IOException("V2_UNSUPPORTED");
+            check(r,"application/json");
+            ByteArrayOutputStream out=new ByteArrayOutputStream();copyBounded(r.in,out,MAX_CATALOG);return out.toByteArray();
+        }
+    }
+    private static void validateMagic(File f,String format)throws IOException{
+        try(InputStream in=new FileInputStream(f)){
+            if("txt".equals(format)){byte[] buf=new byte[8192];for(int n;(n=in.read(buf))!=-1;)for(int i=0;i<n;i++)if(buf[i]==0)throw new IOException("INVALID_TEXT");return;}
+            if("cbr".equals(format)){
+                byte[] rar=new byte[7];new DataInputStream(in).readFully(rar);
+                boolean prefix=rar[0]==82&&rar[1]==97&&rar[2]==114&&rar[3]==33&&rar[4]==26&&rar[5]==7;
+                if(!prefix||!(rar[6]==0||rar[6]==1&&in.read()==0))throw new IOException("INVALID_FILE_MAGIC");
+                return;
+            }
+            byte[] p=new byte[5];if(in.read(p)<4)throw new IOException("INVALID_FILE_MAGIC");
+            if("pdf".equals(format)){if(!Arrays.equals(p,"%PDF-".getBytes(StandardCharsets.US_ASCII)))throw new IOException("INVALID_FILE_MAGIC");}
+            else if(p[0]!=80||p[1]!=75||p[2]!=3||p[3]!=4)throw new IOException("INVALID_FILE_MAGIC");
+        }
+    }
+    // Version-pinned ranges, bounded disk; retry same uncommitted range only on
+    // transient IO failure. No persistence across sessions or identity changes.
+    public synchronized void downloadV2(String id,String format,String version,long expected,File target,BooleanSupplier cancelled)throws IOException{
+        String mime=mimeFor(format);long cap=capFor(format);
+        if(!v2Id(id)||!v2Version(version)||mime==null||expected<=0||expected>cap||rangeTransport==null)throw new IOException("INVALID_BOOK_DOWNLOAD");
+        String path=ROOT+"/v2/file/"+id+"?version="+encode(version);
+        boolean complete=false;
+        try(RandomAccessFile output=new RandomAccessFile(target,"rw")){
+            output.setLength(0);
+            for(long start=0;start<expected;){
+                checkCancel(cancelled);long end=Math.min(expected,start+MAX_RANGE);int count=(int)(end-start);
+                IOException failure=null;
+                for(int attempt=0;attempt<2;attempt++){
+                    checkCancel(cancelled);output.setLength(start);output.seek(start);
+                    try(Response r=rangeTransport.request(path,requireSession(),"bytes="+start+"-"+(end-1))){
+                        if(r.status==401||r.status==403||r.status==404){cookie=null;throw new IOException("SESSION_REQUIRED");}
+                        if(r.status!=206||r.in==null)throw new IOException("RANGE_UNAVAILABLE_"+r.status);
+                        String type=r.header("Content-Type"),range=r.header("Content-Range"),len=r.header("Content-Length");
+                        if(type==null||!type.split(";")[0].trim().equalsIgnoreCase(mime)||!String.format(Locale.ROOT,"bytes %d-%d/%d",start,end-1,expected).equals(range)||!Integer.toString(count).equals(len))
+                            throw new IOException("INVALID_RANGE_RESPONSE");
+                        byte[] buf=new byte[8192];int got=0;
+                        while(got<count){checkCancel(cancelled);int n=r.in.read(buf,0,Math.min(buf.length,count-got));if(n<0)throw new IOException("TRUNCATED_RANGE");if(n==0)continue;output.write(buf,0,n);got+=n;}
+                        if(r.in.read()!=-1)throw new IOException("INVALID_RANGE_RESPONSE");
+                        failure=null;break;
+                    }catch(IOException e){failure=e;if("SESSION_REQUIRED".equals(e.getMessage())||"INVALID_RANGE_RESPONSE".equals(e.getMessage())||e.getMessage()!=null&&e.getMessage().startsWith("RANGE_UNAVAILABLE_4"))throw e;}
+                }
+                if(failure!=null)throw failure;start=end;
+            }
+            checkCancel(cancelled);validateMagic(target,format);complete=true;
+        }finally{if(!complete)target.delete();}
     }
     public synchronized void logout(){
         String previous=cookie;cookie=null;

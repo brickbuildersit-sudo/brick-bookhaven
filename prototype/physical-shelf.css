@@ -237,3 +237,31 @@
  .physical-shelf-detail-meta{margin:2px 0;font-size:.7rem}
  .sheet[data-panel="library"]:has(.library-sync-strip:not([hidden])) .physical-shelf-stage{width:min(100%,350px,max(150px,calc((100dvh - 310px - env(safe-area-inset-bottom,0px)) * .61)))}
 }
+
+/* R49 collections are physical rows on the existing cabinet, not extra covers
+   or a replacement background. Metadata-only covers are honestly typographic. */
+.physical-collection-row{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;pointer-events:none;overflow:visible}
+.physical-collection-volumes{height:83%;width:76%;display:flex;align-items:flex-end;justify-content:center;gap:2px;filter:drop-shadow(2px 4px 4px #000b)}
+.physical-collection-spine,.physical-collection-cover{background:linear-gradient(115deg,#41231888,#a2693444,#0a0505b5),url('../assets/r24/assets/book/leather-burgundy.png') center/cover;border:1px solid #84603a;border-radius:2px;box-shadow:inset 2px 0 1px #e8c78b38,inset -2px 0 4px #000a;color:#f2d7a3}
+.physical-collection-spine{height:95%;width:11%;display:grid;place-items:center;padding:3px 1px;font:700 clamp(7px,2vw,12px)/1 Cormorant,Georgia;overflow:hidden}
+.physical-collection-spine:nth-child(2n){background-image:linear-gradient(115deg,#132d3288,#12292a44,#030707b5),url('../assets/r24/assets/book/leather-navy.png')}
+.physical-collection-spine span{writing-mode:vertical-rl;max-height:85%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.physical-collection-cover{position:relative;width:40%;aspect-ratio:2/3;max-height:100%;display:grid;place-items:center;text-align:center;padding:4px;overflow:hidden}
+.physical-collection-cover-name{font:700 clamp(10px,3vw,17px)/1.05 Cormorant,Georgia;overflow-wrap:anywhere;text-shadow:0 1px 2px #000}
+.physical-collection-art{position:absolute;inset:1px;display:grid;place-items:center}
+.physical-collection-art img{width:100%;height:100%;object-fit:contain;display:block}
+.physical-collection-plaque{z-index:2;min-width:46%;max-width:84%;padding:2px 8px;margin-top:-6px;border:1px solid #e2bb6d;border-radius:5px;background:linear-gradient(110deg,#805020,#e1ba6b 40%,#ad7630 90%);color:#2e1808;text-shadow:0 1px #efd4a9;font:700 clamp(11px,3.1vw,17px)/1.12 Cormorant,Georgia;box-shadow:0 2px 3px #000c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
+.physical-issue-badge{position:absolute;display:flex;align-items:center;justify-content:center;gap:3px;color:#ffe4ad;font:700 clamp(7px,2.4vw,12px)/1 Cormorant,Georgia;white-space:nowrap;text-shadow:0 1px 2px #000;pointer-events:none;z-index:6}
+.physical-issue-badge[hidden]{display:none}
+.physical-issue-icon{display:grid;place-items:center;width:1.2em;height:1.2em;color:#f0c46c}
+.physical-issue-icon[data-availability=local]{color:#b9d99c;background:#305922;border-radius:50%}
+.physical-issue-icon svg{width:.94em;height:.94em}
+.physical-issue-jump{display:flex;gap:3px;align-items:center}
+.physical-issue-jump input{min-width:0;width:100px;height:36px;padding:4px;border:1px solid #8e633e;border-radius:6px;color:#f3d3a0;background:#23160e;font:italic 13px Cormorant,Georgia}
+.physical-issue-jump .physical-shelf-button{min-width:34px;font-size:12px}
+.physical-book-object[data-availability=cloud] .physical-book-title{font-size:22px;line-height:1.05;padding:7%;overflow:hidden}
+.physical-book-object[data-availability=cloud] .physical-book-title::after{content:'◇';font-size:.75em;display:block}
+.physical-book-object[data-availability=cloud] .physical-book-title:has(.physical-cloud-cover-number){display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3%}
+.physical-book-object[data-availability=cloud] .physical-book-title:has(.physical-cloud-cover-number)::after{content:none}
+.physical-cloud-cover-number{font:700 27px/1 Cormorant,Georgia;white-space:nowrap}
+.physical-cloud-cover-caption{font:italic 16px/1 Cormorant,Georgia}

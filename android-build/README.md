@@ -90,5 +90,18 @@ bash android-build/build-stable-r48.sh /private/R47.apk /private/R48-Preview.apk
 Salida: `android-build/dist/BookHaven.apk`, v0.48.0/código 4800,
 SHA256 b88313c64014e5a90d14a2d0aff6336294356855a459a030b6122f9ec559ec95,
 126047876 bytes. No publicar claves, contraseñas, música ni arte privado.
-La compilación general `build.sh` fija 4800/0.48.0 pero no sustituye el
-procedimiento de promoción del artefacto aprobado. No cambia el Worker.
+En la revisión R48, la compilación general `build.sh` fijaba 4800/0.48.0;
+no sustituye el procedimiento de promoción del artefacto aprobado. No cambia el Worker.
+
+
+## R49 Preview (no promoción oficial)
+Construcción aislada desde la APK Preview R48 exacta, identidad Preview existente,
+DEX recompilada, manifiesto 0.49.0-preview / 4900, y lista explícita de archivos de
+runtime reemplazados. El único permiso adicional es `ACCESS_NETWORK_STATE`, un
+permiso Android normal, usado para respetar Wi-Fi únicamente. La firma estable
+y el regalo R48 no se modifican. Restaurar el motor CBR local usando
+`sh prototype/vendor/prepare-libarchive-r49.sh`. El empaquetador
+`android-build/build-preview-r49.sh` recibe APK base, p12 de Preview y archivo
+de contraseña, luego `--remove-old-libarchive` y pares
+`assets/prototype/...=/ruta/archivo`; no registrar ni publicar los secretos.
+El contrato v2 no está desplegado y falla a v1 al consultar un servidor anterior.

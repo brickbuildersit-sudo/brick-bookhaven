@@ -80,3 +80,67 @@
 .library-sync-strip[data-complete="true"]{border-color:#759262;background:#24321fcf}
 .library-sync-strip[data-complete="true"] .library-sync-title,.library-sync-strip[data-complete="true"] .library-sync-source{color:#c5e0ab}
 .library-sync-progress[hidden]{display:none}
+
+/* R49 navigation lives above the unchanged physical cabinet. */
+.r49-library-nav{margin:0 2px 4px;display:grid;gap:5px;z-index:9;position:relative}
+.r49-library-crumb{display:flex;align-items:center;gap:5px;min-width:0;color:#dfb981;font:italic 600 16px/1.2 Cormorant,Georgia}
+.r49-library-crumb button{color:#e1b67e;background:transparent;width:32px;height:32px;flex:none}
+.r49-library-crumb svg{width:18px;height:18px}
+.r49-library-crumb span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.r49-library-tabs,.r49-library-sort{display:flex;align-items:center;justify-content:space-evenly;gap:2px;color:#e9c493;border:1px solid #9b6b3c;border-radius:9px;background:linear-gradient(#2b1b12,#1d120d);padding:3px;box-shadow:inset 0 0 0 1px #4b301f}
+.r49-library-tabs button,.r49-library-sort select{min-height:35px;min-width:0;flex:1;background:transparent;color:#e8c18d;font:700 clamp(13px,4vw,18px)/1.05 Cormorant,Georgia;border:1px solid transparent;border-radius:6px;padding:3px}
+.r49-library-tabs button[aria-pressed=true]{border-color:#e2b675;background:linear-gradient(#9c673398,#6a412790);box-shadow:inset 0 0 8px #e8af5a55;color:#ffe7b5}
+.r49-library-sort span{padding:3px;font:700 16px Cormorant,Georgia}
+.r49-library-sort select{flex:0 1 auto;border-left:1px solid #895d37;color:#f1d5a4;font-size:15px}
+.r49-library-sort select option{color:#f1d5a4;background:#25170e}
+.r49-library-search-head{display:flex;gap:9px;align-items:center}
+.sheet[data-panel=library] .r49-library-search-button{width:44px;height:44px;border:1px solid #95663f;border-radius:50%;display:grid;place-items:center;background:#211611;color:#daad71}
+.r49-library-search-button svg{width:22px;height:22px}
+.sheet[data-panel=library]:has(.r49-library-nav) .physical-shelf-stage{width:min(100%,350px,max(145px,calc((100dvh - 310px - env(safe-area-inset-bottom,0px)) * .61)))}
+.sheet[data-panel=library]:has(.r49-library-nav) .physical-shelf{padding-top:45px}
+.sheet[data-panel=library]:has(.r49-library-nav) .physical-shelf .moon-action-arc{top:-45px;height:calc(100% + 45px)}
+/* The import surface is an old leather tome over the actual cabinet. */
+.r49-drive-veil{position:absolute;inset:0;min-height:100%;z-index:25;background:#0c0707a8;backdrop-filter:blur(5px);display:flex;align-items:flex-start;justify-content:center;padding:14px 7px}
+.r49-drive-dialog{position:sticky;top:78px;max-height:calc(100dvh - 96px - var(--dock));width:100%;overflow:auto;overscroll-behavior:contain;border:3px double #b28752;border-radius:14px;padding:10px 9px;color:#e8cc9f;background:linear-gradient(110deg,#20120eea,#2f1b13e8),url('../assets/r24/assets/book/leather-burgundy.png') center/cover;box-shadow:0 10px 28px #000d,inset 0 0 0 3px #644224}
+.r49-drive-head{background:transparent;border:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;height:auto;padding:2px;position:relative}
+.r49-drive-head h3{font:700 26px/1 Cormorant,Georgia;color:#f7dfb3;margin:2px 0 5px}
+.r49-drive-emblem{width:45px;height:45px;border:1px solid #a7773c;border-radius:50%;display:grid;place-items:center;color:#efc478;background:#2b1a0e}
+.r49-drive-emblem svg{width:28px;height:28px}
+.r49-drive-close{position:absolute!important;top:4px;right:2px;width:36px;height:36px;background:#25170e;border:1px solid #947044;border-radius:50%;color:#d5b27d;font:27px Georgia}
+.r49-drive-lead{text-align:center;font:italic 17px Cormorant,Georgia;margin:3px 0;padding-top:7px;border-top:1px solid #8e6638}
+.r49-drive-search{width:100%;min-height:35px;background:#170e0c99;border:1px solid #865c38;border-radius:6px;padding:4px 9px;color:#f1d4a8;font:15px Cormorant,Georgia}
+.r49-drive-status,.r49-drive-note,.r49-drive-total{font:600 12px/1.25 Cormorant,Georgia;text-align:center;color:#d5b584;margin:5px 0}
+.r49-drive-tree{max-height:min(270px,34dvh);overflow:auto;border-block:1px solid #885d374f;scrollbar-width:thin}
+.r49-drive-row{display:flex;align-items:center;gap:4px;min-height:39px;border-bottom:1px solid #b48b5438;padding:3px 2px 3px calc(2px + var(--level,0)*10px);min-width:0}
+.r49-drive-expand,.r49-drive-indent{flex:none;width:20px;height:26px;display:grid;place-items:center;background:none;color:#f1cb84;font:24px Cormorant,Georgia}
+.r49-drive-row input,.r49-drive-check input{width:19px;height:19px;accent-color:#ad7327;flex:none;margin:0}
+.r49-drive-row-icon{width:21px;height:21px;display:grid;place-items:center;color:#e7b766;flex:none}
+.r49-drive-row-icon svg{width:20px;height:20px}
+.r49-drive-name{min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#f1d4a5;background:none;text-align:left;font:700 16px/1.15 Cormorant,Georgia}
+.r49-drive-file .r49-drive-name{font-size:14px}
+.r49-drive-size{flex:none;font:600 12px/1.15 Cormorant,Georgia;color:#dcb780}
+.r49-drive-more,.r49-drive-cancel{border:1px solid #987044;background:#392414;border-radius:6px;min-height:36px;color:#f1d3a3;font:700 13px Cormorant,Georgia;padding:4px 8px;margin:3px}
+.r49-drive-empty{font:italic 15px Cormorant,Georgia;color:#c8a67a;text-align:center}
+.r49-drive-foot{display:grid;gap:3px;border-top:1px solid #8c6437;margin-top:5px;padding-top:4px}
+.r49-drive-check{display:flex;align-items:center;gap:8px;padding:4px;color:#f4d6a4;font:600 15px/1.15 Cormorant,Georgia}
+.r49-drive-total{font-size:14px}
+.r49-drive-confirm{min-height:48px;width:100%;border:1px solid #f2ca72;border-radius:8px;background:linear-gradient(#704824,#4a2d18);color:#f9dfae;font:700 19px/1.12 Cormorant,Georgia;box-shadow:inset 0 0 8px #e8ae5d66}
+@media(max-height:640px){.r49-drive-dialog{padding:6px}.r49-drive-head h3{font-size:22px}.r49-drive-emblem{width:30px;height:30px}.r49-drive-tree{max-height:28dvh}.r49-drive-confirm{min-height:40px;font-size:17px}}
+.r49-library-tabs[hidden],.r49-library-sort[hidden],.r49-drive-dialog [hidden]{display:none!important}
+/* Keep issue controls above the dock, regardless of the metadata-only state. */
+.sheet[data-panel=library]:has(.r49-library-nav) .library-drive-badge{position:absolute;top:85px;right:10px;margin:0}
+.sheet[data-panel=library]:has(.r49-library-nav):has(.library-tools:not([hidden])) .library-drive-badge{display:none}
+.sheet[data-panel=library]:has(.r49-library-nav) .physical-shelf-stage{width:min(100%,350px,max(145px,calc((100dvh - 350px - env(safe-area-inset-bottom,0px)) * .61)))}
+.r49-drive-wifi{justify-content:center;font-size:14px}
+@media(max-height:640px){
+ .sheet[data-panel=library]:has(.r49-library-nav) .physical-shelf{padding-top:31px}
+ .sheet[data-panel=library]:has(.r49-library-nav) .physical-shelf-stage{width:min(100%,350px,max(161px,calc((100dvh - 315px - env(safe-area-inset-bottom,0px)) * .61)))}
+ .sheet[data-panel=library]:has(.r49-library-nav) .physical-shelf .moon-action-arc{top:-31px;height:calc(100% + 31px)}
+}
+/* Short phones retain readable book hit areas; the library scrolls vertically
+   instead of squeezing an entire cabinet into the viewport. */
+@media(max-height:640px){
+ .sheet[data-panel=library]:has(.r49-library-nav) .physical-shelf-stage{width:min(100%,250px)}
+ .sheet[data-panel=library]:has(.r49-library-nav) .physical-shelf-pagination:not(:empty){position:sticky;bottom:0;z-index:14;padding:5px 2px;background:linear-gradient(#20130ded,#17100e);border-top:1px solid #78533299;border-radius:8px 8px 0 0}
+ .sheet[data-panel=library]:has(.r49-library-nav) .physical-shelf{padding-bottom:2px}
+}

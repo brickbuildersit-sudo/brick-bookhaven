@@ -69,13 +69,14 @@ function waitAnimation(el,frames,ms){
 export function mountShelf(host,books,opts={}){
  const {label='Librero',describe=()=>'',actions=()=>[],preview,hasRear,requestPreview,onSelect,initialId,shelfManifest,onAssignCover}=opts;
  const binding=opts.binding??currentBookBinding();
- const capacity=bound(Math.floor(opts.pageSize)||12,1,MAX_BOOKS_PER_PAGE);
+ const groupMode=Boolean(opts.collectionMode),slotYaw=opts.faceForward?0:SHELF_YAW;
+ const capacity=groupMode?3:bound(Math.floor(opts.pageSize)||12,1,MAX_BOOKS_PER_PAGE);
  const columns=Math.ceil(capacity/3);
  const base=new URL(opts.assetBase??baseURL,import.meta.url);
  const id='physical-shelf-'+(++serial);
  const panel=element('section','book-shelving physical-shelf');
  panel.setAttribute('aria-label',label);
- panel.dataset.phase='loading';panel.dataset.doors='closed';
+ panel.dataset.phase='loading';panel.dataset.doors='closed';panel.dataset.collectionMode=String(groupMode);panel.dataset.faceForward=String(Boolean(opts.faceForward));
  const toolbar=element('div','physical-shelf-toolbar');
  const status=element('span','physical-shelf-status');status.setAttribute('role','status');
  status.textContent='Preparando librero…';
@@ -116,7 +117,8 @@ export function mountShelf(host,books,opts={}){
    doorToggle.textContent=doorsOpen?'Cerrar librero':'Abrir librero';
    doorToggle.setAttribute('aria-expanded',String(doorsOpen));
    for(const entry of mounted){
-     entry.hit.disabled=closed||lock();entry.hit.setAttribute('aria-expanded',String(entry===selected));entry.hit.setAttribute('aria-label',doorsOpen?'Abrir ficha de '+entry.book.title:'Abrir librero: '+entry.book.title);
+     entry.hit.disabled=closed||lock();entry.hit.setAttribute('aria-expanded',String(entry===selected));entry.hit.setAttribute('aria-label',doorsOpen?(entry.book.collection?'Abrir colección '+entry.book.title:'Abrir ficha de '+entry.book.title):'Abrir librero: '+entry.book.title);
+     if(entry.badge)entry.badge.hidden=entry===selected;
      entry.hit.dataset.empty=String(entry===selected);
    }
    handles.hidden=doorsOpen;handles.disabled=closed||lock();
@@ -133,12 +135,12 @@ export function mountShelf(host,books,opts={}){
    const row=layout.shelfOpenings[entry.row], shelf=row.rect;
    const localCol=entry.col;
    const px=(shelf[0]+shelf[2]*(localCol+.5)/columns)/layout.width*w;
-   const py=row.baseY/layout.height*h-1;
+   const py=row.baseY/layout.height*h-(opts.faceForward?Math.max(12,h*.021):1);
    const safeHeight=Math.min(...layout.shelfOpenings.map(s=>s.rect[3]));
    // One orthographic cabinet projection, identical orientation and size on all rows.
    const safeSlotWidth=Math.min(...layout.shelfOpenings.map(s=>s.rect[2]))/columns/layout.width*w;
-   const projectedWidth=bookWidth*(Math.cos(SHELF_YAW*Math.PI/180)+binding.thickness*Math.sin(SHELF_YAW*Math.PI/180));
-   const scale=bound(Math.min(safeHeight/layout.height*h*.82/bookHeight,safeSlotWidth*.82/projectedWidth),.12,.72);
+   const projectedWidth=bookWidth*(Math.cos(slotYaw*Math.PI/180)+binding.thickness*Math.sin(slotYaw*Math.PI/180));
+   const scale=bound(Math.min(safeHeight/layout.height*h*(opts.faceForward?.85:.82)/bookHeight,safeSlotWidth*(opts.faceForward?.9:.82)/projectedWidth),.12,.72);
    return {w,h,bookWidth,bookHeight,px,py,scale};
  }
  function position(entry,atSlot=true){
@@ -153,7 +155,7 @@ export function mountShelf(host,books,opts={}){
  }
  function updatePositions(){
    if(closed||!layout||lock())return;
-   for(const entry of mounted)entry.object.style.transform=position(entry,entry!==selected);
+   for(const entry of mounted)if(!entry.book.collection)entry.object.style.transform=position(entry,entry!==selected);
    for(const entry of vacant)entry.object.style.transform=position(entry,true);renderMenu();
  }
  function rotateTo(entry,value){
@@ -173,7 +175,7 @@ export function mountShelf(host,books,opts={}){
    return 'Reverso';
  }
  function mountModel(book){
-   const object=element('div','physical-book-object');object.setAttribute('aria-hidden','true');
+   const object=element('div','physical-book-object');object.setAttribute('aria-hidden','true');object.dataset.availability=book.availability||'local';
    const volume=element('div','physical-book-volume');
    
    const leaf=element('div','physical-book-hinge');
@@ -185,6 +187,10 @@ export function mountShelf(host,books,opts={}){
    const top=element('span','physical-book-face book-face-top');
    const bottom=element('span','physical-book-face book-face-bottom');
    const leafTitle=element('span','physical-book-title',book.title);
+   if(book.availability==='cloud'){
+     const issue=opts.issueNumber?.(book);
+     if(issue!=null){leafTitle.replaceChildren(element('span','physical-cloud-cover-number','#'+String(issue).padStart(3,'0')),element('span','physical-cloud-cover-caption','Sin portada'));}
+   }
    front.append(leafTitle);
    spine.append(element('span','physical-book-spine-title',book.title));
    applyBookBinding(object,binding);
@@ -284,7 +290,7 @@ export function mountShelf(host,books,opts={}){
    if(closed||op!==sequence)return false;
    setPhase('returning');syncControls();
    const end=position(entry,true),start=entry.object.style.transform;
-   const endYaw=nearer(SHELF_YAW),startYaw=yaw;
+   const endYaw=nearer(slotYaw),startYaw=yaw;
    entry.object.style.transform=end;rotateTo(entry,endYaw);
    await Promise.all([waitAnimation(entry.object,[{transform:start},{transform:end}],470),
       waitAnimation(entry.volume,[{transform:'rotateY('+startYaw+'deg)'},{transform:'rotateY('+endYaw+'deg)'}],440)]);
@@ -306,7 +312,7 @@ export function mountShelf(host,books,opts={}){
    frontLayer.append(entry.object);entry.object.dataset.location='inspection';entry.object.style.transform=to;
    yaw=0;rotateTo(entry,0);hingeTo(entry,0);
    await Promise.all([waitAnimation(entry.object,[{transform:from},{transform:to}],530),
-     waitAnimation(entry.volume,[{transform:'rotateY('+SHELF_YAW+'deg)'},{transform:'rotateY(0deg)'}],505)]);
+     waitAnimation(entry.volume,[{transform:'rotateY('+slotYaw+'deg)'},{transform:'rotateY(0deg)'}],505)]);
    if(closed||op!==sequence)return;
    setPhase('inspecting');menu='book';frontLayer.tabIndex=0;frontLayer.setAttribute('aria-label','Girar '+entry.book.title+' con flechas; también puedes deslizar.');
    announce('Fuera del estante: '+entry.book.title);drawDetails(focus);syncControls();updatePositions();
@@ -402,10 +408,28 @@ export function mountShelf(host,books,opts={}){
    details.replaceChildren();details.hidden=!selected;
    if(!selected){renderMenu();return;}
    const entry=selected,book=entry.book;
-   details.append(element('h4','physical-shelf-detail-title',book.title),element('p','physical-shelf-detail-meta','Desliza para girar'));
+   details.append(element('h4','physical-shelf-detail-title',book.title),element('p','physical-shelf-detail-meta',book.availability==='cloud'?'Solo en Drive · descarga explícita para leer':'Desliza para girar'));
    renderMenu();
  }
+ function createCollection(book,idx){
+   const spec=layout.shelfOpenings[idx],object=element('div','physical-collection-row'),shadow=element('span','physical-shelf-slot-foot');
+   place(object,spec.rect,layout);place(shadow,[spec.rect[0]+spec.rect[2]*.2,spec.baseY-10,spec.rect[2]*.65,12],layout);
+   object.setAttribute('aria-hidden','true');
+   const volumes=element('div','physical-collection-volumes'),cover=element('div','physical-collection-cover');
+   const count=Math.min(5,Math.max(0,book.count-1));
+   for(let i=0;i<count;i++){const spine=element('span','physical-collection-spine');spine.append(element('span','',book.title));volumes.append(spine);}
+   cover.append(element('span','physical-collection-cover-name',book.title));let cleanup=()=>{};
+   const sample=book.items?.find(b=>b.availability==='local'&&(b.pdfKey||b.coverFront));
+   if(sample){const art=element('div','physical-collection-art');cover.append(art);cleanup=mountBookCovers(art,sample);}
+   volumes.append(cover);
+   const plaque=element('span','physical-collection-plaque',book.title+' · '+book.count+' ›');
+   object.append(volumes,plaque);const hit=button('',()=>{if(!doorsOpen){void toggleMoon();return;}if(!lock())opts.onCollection?.(book);},'physical-shelf-hit physical-collection-hit');
+   place(hit,spec.rect,layout);hit.title=book.title;hit.setAttribute('aria-label','Abrir colección '+book.title);
+   shadows.append(shadow);slotLayer.append(object);hits.append(hit);
+   return {book,object,shadow,hit,row:idx,col:0,clean:()=>cleanup?.()};
+ }
  function createEntry(book,idx){
+   if(book.collection)return createCollection(book,idx);
    const row=Math.floor(idx/columns),col=idx%columns;
    const spec=layout.shelfOpenings[row],units=spec.rect[2]/columns;
    const hit=button('',()=>{if(!doorsOpen){void toggleMoon();return;}void select(entry);},'physical-shelf-hit');
@@ -416,15 +440,22 @@ export function mountShelf(host,books,opts={}){
    const entry={...mountModel(book),book,row,col,hit,shadow,thick:bound(14+Math.log1p(book.pageCount||book.metadata?.pages||1)*4,17,36)};
    shadows.append(shadow);slotLayer.append(entry.object);hits.append(hit);
    entry.object.dataset.location='slot';
-   entry.object.style.transform=position(entry,true);rotateTo(entry,SHELF_YAW);hingeTo(entry,0);
+   entry.object.style.transform=position(entry,true);rotateTo(entry,slotYaw);hingeTo(entry,0);
+   if(opts.faceForward||book.availability==='cloud'){
+     const badge=element('span','physical-issue-badge');
+     const issue=opts.issueNumber?.(book);const n=element('span','',issue!=null?'#'+String(issue).padStart(3,'0'):(book.format||'libro').toUpperCase());
+     const icon=element('span','physical-issue-icon');icon.dataset.availability=book.availability||'local';icon.append(actionIcon(book.availability==='cloud'?'drive':'confirm'));
+     badge.title=book.availability==='cloud'?'Solo en Drive':'Disponible sin conexión';badge.setAttribute('aria-label',badge.title);badge.append(n,icon);
+     place(badge,[spec.rect[0]+col*units,spec.baseY-44,units,43],layout);slotLayer.append(badge);entry.badge=badge;
+   }
    return entry;
  }
  function disposeEntry(entry){
-   entry.clean();entry.object.remove();entry.hit.remove();entry.shadow.remove();
+   entry.clean();entry.object.remove();entry.hit.remove();entry.shadow.remove();entry.badge?.remove();
  }
  function clearVacant(){for(const entry of vacant){entry.object.remove();entry.hit.remove();}vacant=[];}
  function clearPage(){for(const entry of mounted)disposeEntry(entry);mounted=[];clearVacant();}
- function lastPage(){return Math.max(0,Math.ceil((books.length+(importing?pendingCount:0))/capacity)-1);}
+ function lastPage(){return Math.max(0,Math.ceil((books.length+(!groupMode&&importing?pendingCount:0))/capacity)-1);}
  function createVacant(idx,globalIndex){
    const row=Math.floor(idx/columns),col=idx%columns;
    const object=element('div','physical-book-object physical-empty-slot');
@@ -441,11 +472,12 @@ export function mountShelf(host,books,opts={}){
    hit.title='Añadir un libro';hit.setAttribute('aria-label','Añadir un libro en este espacio');const spec=layout.shelfOpenings[row],units=spec.rect[2]/columns;
    place(hit,[spec.rect[0]+col*units,spec.rect[1],units,spec.rect[3]],layout);
    const entry={object,volume,row,col,hit};hits.append(hit);
-   slotLayer.append(object);object.style.transform=position(entry,true);rotateTo(entry,SHELF_YAW);
+   slotLayer.append(object);object.style.transform=position(entry,true);rotateTo(entry,slotYaw);
    return entry;
  }
  function renderVacant(){
    clearVacant();
+   if(groupMode)return;
    const start=page*capacity,occupied=books.slice(start,start+capacity).length;
    for(let idx=occupied;idx<capacity;idx++)vacant.push(createVacant(idx,start+idx));
  }
@@ -460,7 +492,13 @@ export function mountShelf(host,books,opts={}){
      };
      const prev=button('‹',()=>void move(-1));prev.dataset.bound=page===0?'1':'0';prev.setAttribute('aria-label','Página anterior del librero');
      const next=button('›',()=>void move(1));next.dataset.bound=page===last?'1':'0';next.setAttribute('aria-label','Página siguiente del librero');
-     pager.append(prev,element('span','physical-shelf-page',`${page+1} / ${last+1}`),next);
+     pager.append(prev,element('span','physical-shelf-page',opts.rangePager?`${page*capacity+1}–${Math.min(books.length,(page+1)*capacity)} de ${books.length}`:`${page+1} / ${last+1}`),next);
+     if(opts.rangePager&&!groupMode&&opts.issueNumber){
+      const form=element('form','physical-issue-jump');const input=element('input','physical-issue-input');
+      input.type='number';input.min='0';input.inputMode='numeric';input.placeholder='Ir al número…';input.setAttribute('aria-label','Ir al número de ejemplar');
+      const go=button('Ir',()=>{});go.type='submit';form.append(input,go);form.onsubmit=async e=>{e.preventDefault();if(lock()||!input.value)return;const number=Number(input.value);const idx=books.findIndex(b=>opts.issueNumber(b)===number);
+      if(idx<0){input.setCustomValidity('Número no encontrado');input.reportValidity();return;}if(selected)await returnBook({focus:false});page=Math.floor(idx/capacity);renderPage();announce('Ejemplar '+number);};input.oninput=()=>input.setCustomValidity('');pager.append(form);
+     }
    }
  }
  function renderPage(){
@@ -476,6 +514,7 @@ export function mountShelf(host,books,opts={}){
    if(!pendingUpdate||closed||!layout||lock())return;
    const next=pendingUpdate;pendingUpdate=null;
    books=next.books;importing=next.importing;pendingCount=next.pendingCount;
+   if(groupMode){renderPage();return;}
    const oldPage=page;
    if(selected){
      const i=books.findIndex(book=>book.id===selected.book.id);
@@ -497,12 +536,13 @@ export function mountShelf(host,books,opts={}){
      const backChanged=entry.book.coverBack!==book.coverBack||entry.book.pdfKey!==book.pdfKey;
      Object.assign(entry.book,book);
      entry.hit.title=book.title;entry.hit.setAttribute('aria-label',doorsOpen?'Abrir ficha de '+book.title:'Abrir librero: '+book.title);
+     if(entry.badge){const icon=entry.badge.querySelector('.physical-issue-icon');icon.dataset.availability=book.availability||'local';icon.replaceChildren(actionIcon(book.availability==='cloud'?'drive':'confirm'));entry.badge.title=book.availability==='cloud'?'Solo en Drive':'Disponible sin conexión';entry.badge.setAttribute('aria-label',entry.badge.title);}
      if(frontChanged)entry.repaint();if(backChanged)entry.repaint(true);
      return entry;
    });
    for(const entry of previous)if(!reused.has(entry))disposeEntry(entry);
    if(!selected&&frontLayer.children.length){
-     for(const entry of mounted)if(entry.object.parentNode===frontLayer){slotLayer.append(entry.object);entry.object.dataset.location='slot';entry.shadow.dataset.empty='false';rotateTo(entry,SHELF_YAW);hingeTo(entry,0);}
+     for(const entry of mounted)if(entry.object.parentNode===frontLayer){slotLayer.append(entry.object);entry.object.dataset.location='slot';entry.shadow.dataset.empty='false';rotateTo(entry,slotYaw);hingeTo(entry,0);}
    }
    renderVacant();renderPager();syncControls();updatePositions();
  }
@@ -538,7 +578,10 @@ export function mountShelf(host,books,opts={}){
    }
    setPhase('ready');renderPage();announce('Puertas cerradas.');
    const entry=initial>=0?mounted[initial-page*capacity]:null;
-   if(entry||opts.initialOpen)void setDoors(true).then(()=>{if(entry&&!closed)void select(entry,{focus:false,notify:false});});
+   if(opts.initialOpen&&opts.keepDoorsOpen){
+     doorsOpen=true;panel.dataset.doors='open';for(const {img,swing} of doorEls)img.style.transform='rotateY('+swing+'deg)';shelfHint.dismiss();syncControls();announce(books.length?'Elige un libro.':'Aún no hay libros en este librero.');
+     if(entry)void select(entry,{focus:false,notify:false});
+   }else if(entry||opts.initialOpen)void setDoors(true).then(()=>{if(entry&&!closed)void select(entry,{focus:false,notify:false});});
  }
  void Promise.resolve().then(()=>shelfManifest?validateShelfManifest(shelfManifest):loadManifest(base)).then(install,()=>{
    if(closed)return;setPhase('unavailable');announce('El plano del librero no está disponible.');stage.hidden=true;

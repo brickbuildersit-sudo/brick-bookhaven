@@ -1,10 +1,19 @@
-# BookHaven — v0.48.0 (R48 oficial)
+# BookHaven — v0.49.0-preview (R49, rama de pruebas)
+
+**R48 permanece como versión oficial del regalo.** R49 no modifica el Worker ni el correo de Navidad.
 
 Biblioteca digital interactiva para Android: habitación 2D animada, biblioteca física,
 vestuario, decoraciones, menús contextuales, lectura y audiolibro. R48 conserva las animaciones de café y caricia aprobadas en R47 y corrige
 el escalado del fondo del librero y el fallo transitorio de carga de atlas.
 
-## Qué incluye R48
+## R49 Preview
+- Colecciones y filtros por Libros, Cómics y Manuales; navegación por carpetas, orden natural y salto al número de ejemplar.
+- Importación selectiva: seleccionar archivos, colección o todos los nuevos; añadir metadatos sin descargar contenido por defecto. Descarga offline explícita, Wi-Fi opcional comprobado y espacio disponible, sin duplicar el libro ni su progreso.
+- Cliente v2 paginado para PDF, EPUB, TXT, CBZ y CBR; backend aislado en `backend/drive-v2.mjs`. En la infraestructura R48 vigente se usa el catálogo PDF v1 compatible. Integración real v2 pendiente de decisión y prueba; no se afirma que esté desplegada.
+- Motor CBR reemplazado por libarchive 3.8.12 local (RAR4/5) con límites y pruebas, y preflight del ZIP para CBZ/EPUB. Sin libros incluidos en el APK.
+- Pruebas con datos sintéticos; ver [criterios](docs/R49-ACCEPTANCE.md) y [contrato](docs/R49-DRIVE-V2.md).
+
+## Qué conserva de R48
 - Importación local y Drive sin duplicados; preparación de audiolibro bajo demanda.
 - Lectura PDF fuente y transcripción 1:1; giro de hoja, zoom, lectura gráfica,
   controles ocultables, temas de lectura y posición persistente.

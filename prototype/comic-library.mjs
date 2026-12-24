@@ -1,3 +1,4 @@
+import {inspectZip,verifyZipOutput} from './zip-preflight-r49.mjs';
 const DB='bookhaven-comic-v1',STORE='pages';
 const maximum=120*1024*1024,totalMax=400*1024*1024,entryMax=22*1024*1024;
 const ext=/\.(jpe?g|png|webp)$/i;
@@ -11,26 +12,19 @@ async function io(mode,fn){const d=await db();try{return await new Promise((ok,n
 export function getComic(key){return io('readonly',s=>s.get(key));}
 export function forgetComic(key){return io('readwrite',s=>s.delete(key));}
 async function rar(bytes){
- const {Archive}=await import('./vendor/libarchive/libarchive.js');
- Archive.init({workerUrl:new URL('./vendor/libarchive/worker-bundle.js',import.meta.url).href});
- const archive=await Archive.open(new File([bytes],'comic.cbr',{type:'application/vnd.rar'}));
- try{
-  if(await archive.hasEncryptedData()===true)throw Error('CBR protegido.');
-  const entries=await archive.getFilesArray();if(entries.length>1600)throw Error('Demasiadas entradas de archivo.');
-  let total=0;const candidates=[],seen=new Set();
-  for(const {file,path} of entries){const name=(String(path||'')+file.name).replace(/\\/g,'/');if(!safe(name)||seen.has(name))throw Error('Ruta CBR inválida.');seen.add(name);if(!imageName(name)&&!comicInfo(name))continue;const size=Number(file.size);if(comicInfo(name)&&size>65536)continue;total+=size;if(!Number.isFinite(size)||size<=0||size>entryMax||total>totalMax)throw Error('CBR excede límites.');candidates.push({file,name,size});}
-  const result=new Map();for(const {file,name,size} of candidates){const extracted=await file.extract();if(extracted.size!==size||extracted.size>entryMax)throw Error('Página CBR inválida.');result.set(name,new Uint8Array(await extracted.arrayBuffer()));}
-  return result;
- }finally{await archive.close();}
+ const {readRarEntries}=await import('./rar-reader-r49.mjs');
+ return readRarEntries(bytes);
 }
 async function zip(bytes){
- const {unzipSync}=await import('./vendor/fflate/index.mjs');let count=0,total=0;const seen=new Set();
+ const {unzipSync}=await import('./vendor/fflate/index.mjs');const preflight=inspectZip(bytes),expected=new Map();let count=0,total=0;const seen=new Set();
  const result=unzipSync(bytes,{filter:e=>{
-  if(++count>1600||!safe(e.name)||seen.has(e.name))throw Error('Archivo de cómic inválido.');seen.add(e.name);
+  if(++count>1600||!safe(e.name)||seen.has(e.name))throw Error('Archivo de cómic inválido.');seen.add(e.name);const declared=preflight[count-1];if(!declared||e.originalSize!==declared.expanded||e.size!==declared.compressed)throw Error('Entrada CBZ inconsistente.');
   if(!imageName(e.name)&&!comicInfo(e.name))return false;if(comicInfo(e.name)&&e.originalSize>65536)return false;
   total+=e.originalSize;if(e.originalSize<=0||e.originalSize>entryMax||total>totalMax)throw Error('Cómic demasiado grande al descomprimir.');
-  return true;
+  expected.set(e.name,declared);return true;
  }});
+ if(count!==preflight.length||Object.keys(result).length!==expected.size)throw Error('Archivo CBZ incompleto.');
+ for(const [name,payload] of Object.entries(result))verifyZipOutput(payload,expected.get(name));
  return new Map(Object.entries(result));
 }
 export async function importComic(file){
@@ -39,6 +33,7 @@ export async function importComic(file){
  const isRar=bytes[0]===0x52&&bytes[1]===0x61&&bytes[2]===0x72&&bytes[3]===0x21;
  const isZip=bytes[0]===0x50&&bytes[1]===0x4b;
  if(!isRar&&!isZip)throw Error('CBZ/CBR inválido.');
+ if((/\.cbz$/i.test(file.name)&&!isZip)||(/\.cbr$/i.test(file.name)&&!isRar))throw Error('La extensión no coincide con el formato real.');
  const files=await (isRar?rar(bytes):zip(bytes));let comicMetadata={};for(const [name,payload] of files){if(!comicInfo(name))continue;files.delete(name);try{const text=new TextDecoder().decode(payload);if(/<!ENTITY|<!DOCTYPE/i.test(text))continue;const doc=new DOMParser().parseFromString(text,'application/xml');if(doc.querySelector('parsererror'))continue;for(const label of ['Title','Series','Number','Volume','Writer','Manga']){const value=doc.querySelector(label)?.textContent?.trim().slice(0,140);if(value)comicMetadata[label.toLowerCase()]=value;}}catch{}}const names=orderComicPages(files.keys());if(!names.length||names.length>1000)throw Error('No hay páginas compatibles o hay demasiadas.');
  const pages=[];for(const name of names){const content=files.get(name);if(!content?.length||content.length>entryMax)throw Error('Página de cómic inválida.');
   const blob=new Blob([content],{type:mime(name)}),bitmap=await createImageBitmap(blob);if(bitmap.width*bitmap.height>40_000_000){bitmap.close();throw Error('Imagen de cómic demasiado grande.');}
@@ -51,8 +46,9 @@ export async function importComic(file){
 export async function storeComicPages(pages){const key=crypto.randomUUID();await io('readwrite',s=>s.add(pages,key));return key;}
 export async function importImageEpub(file){
  if(!file.size||file.size>25*1024*1024)return null;
- const {unzipSync}=await import('./vendor/fflate/index.mjs');const bytes=new Uint8Array(await file.arrayBuffer());let total=0,count=0;
- const entries=unzipSync(bytes,{filter:e=>{if(++count>1600||!safe(e.name))throw Error('EPUB inválido.');if(/^META-INF\/(?:rights|encryption)\.xml$/i.test(e.name))throw Error('EPUB protegido.');if(!/\.(?:xml|opf|xhtml|html|jpg|jpeg|png|webp)$/i.test(e.name))return false;total+=e.originalSize;if(e.originalSize>entryMax||total>totalMax)throw Error('EPUB demasiado grande.');return true;}});
+ const {unzipSync}=await import('./vendor/fflate/index.mjs');const bytes=new Uint8Array(await file.arrayBuffer());const preflight=inspectZip(bytes),expected=new Map(),seen=new Set();let total=0,count=0;
+ const entries=unzipSync(bytes,{filter:e=>{if(++count>1600||!safe(e.name)||seen.has(e.name))throw Error('EPUB inválido.');seen.add(e.name);const declared=preflight[count-1];if(!declared||e.originalSize!==declared.expanded||e.size!==declared.compressed)throw Error('Entrada EPUB inconsistente.');if(/^META-INF\/(?:rights|encryption)\.xml$/i.test(e.name))throw Error('EPUB protegido.');if(!/\.(?:xml|opf|xhtml|html|jpg|jpeg|png|webp)$/i.test(e.name))return false;total+=e.originalSize;if(e.originalSize>entryMax||total>totalMax)throw Error('EPUB demasiado grande.');expected.set(e.name,declared);return true;}});
+ if(count!==preflight.length||Object.keys(entries).length!==expected.size)throw Error('EPUB incompleto.');for(const [name,payload] of Object.entries(entries))verifyZipOutput(payload,expected.get(name));
  const parse=b=>{if(!b)throw Error('EPUB inválido.');const s=new TextDecoder().decode(b);if(/<!ENTITY/i.test(s))throw Error('XML no compatible.');const xml=new DOMParser().parseFromString(s,'application/xml');if(xml.querySelector('parsererror'))throw Error('EPUB inválido.');return xml;};
  const nodes=(d,n)=>[...d.getElementsByTagNameNS('*',n)];
  const container=parse(entries['META-INF/container.xml']),root=nodes(container,'rootfile')[0]?.getAttribute('full-path');

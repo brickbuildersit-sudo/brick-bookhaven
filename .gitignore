@@ -45,3 +45,5 @@ prototype/vendor/ocr/
 # Generated Worker asset module, never duplicate binary scene in git.
 christmas/scene.generated.mjs
 christmas/denied.generated.mjs
+
+!prototype/vendor/prepare-libarchive-r49.sh
