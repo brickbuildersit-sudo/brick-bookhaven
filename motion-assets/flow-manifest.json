@@ -658,6 +658,221 @@
       "contentHeight": 379.99999999999994,
       "provenance": "R21 open base held exactly; closed donor aligned -3.45 px, eyelid polygons with bounded feather; 24fps two-frame blink; zero body/face warp",
       "source": "R22 aligned, bounded eyelid cels (no temporal blending)"
+    },
+    "casual/drink": {
+      "file": "flow-casual-drink-00.webp",
+      "sheets": [
+        {
+          "file": "flow-casual-drink-00.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "flow-casual-drink-01.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "flow-casual-drink-02.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "flow-casual-drink-03.webp",
+          "count": 25,
+          "cols": 5
+        },
+        {
+          "file": "flow-casual-drink-04.webp",
+          "count": 20,
+          "cols": 5
+        }
+      ],
+      "count": 120,
+      "cols": 5,
+      "w": 371,
+      "h": 400,
+      "fps": 24,
+      "loop": false,
+      "anchor": [
+        225.82857142857142,
+        390.85714285714283
+      ],
+      "displayHeight": 250,
+      "contentHeight": 380,
+      "source": "Flow R47 dedicated casual pickup/sip/return",
+      "provenance": "Fixed registered first/last reference, whole authored motion; common crop, uniform scale and chroma matte only",
+      "sourceFile": "coffee-casual.mp4",
+      "sourceSha256": "d7fe6933c3ef9bdb55bb983beab73a759ebab8192fab813f11ad65f28d3a27f4",
+      "ownsCup": true,
+      "cupBottomStartEnd": [
+        [
+          63.0,
+          406.5714285714286,
+          41.904761904761905
+        ],
+        [
+          63.0,
+          406.5714285714286,
+          41.904761904761905
+        ]
+      ]
+    },
+    "pair/pet47": {
+      "file": "flow-pet47-uniform-00.webp",
+      "sheets": [
+        {
+          "file": "flow-pet47-uniform-00.webp",
+          "count": 15,
+          "cols": 3
+        },
+        {
+          "file": "flow-pet47-uniform-01.webp",
+          "count": 15,
+          "cols": 3
+        },
+        {
+          "file": "flow-pet47-uniform-02.webp",
+          "count": 15,
+          "cols": 3
+        },
+        {
+          "file": "flow-pet47-uniform-03.webp",
+          "count": 15,
+          "cols": 3
+        },
+        {
+          "file": "flow-pet47-uniform-04.webp",
+          "count": 15,
+          "cols": 3
+        },
+        {
+          "file": "flow-pet47-uniform-05.webp",
+          "count": 15,
+          "cols": 3
+        },
+        {
+          "file": "flow-pet47-uniform-06.webp",
+          "count": 15,
+          "cols": 3
+        },
+        {
+          "file": "flow-pet47-uniform-07.webp",
+          "count": 15,
+          "cols": 3
+        }
+      ],
+      "count": 120,
+      "cols": 3,
+      "w": 555,
+      "h": 401,
+      "fps": 24,
+      "loop": false,
+      "anchor": [
+        196.21818181818182,
+        391.05454545454546
+      ],
+      "secondaryAnchor": [
+        431.8181818181818,
+        388.0145454545455
+      ],
+      "displayHeight": 250,
+      "contentHeight": 380,
+      "sourceFile": "pet-uniform.mp4",
+      "sourceSha256": "c58f64ee301ccc7095c1f2c5824b813677cabe3f2d0df4101dcb9096af642e75",
+      "provenance": "Flow R47 whole paired shot; fixed camera/crop/scale; alpha and despill only",
+      "approvedContact": true,
+      "contactContract": {
+        "schema": "bookhaven-contact-r47",
+        "review": "approved",
+        "catEarToPawScenePx": [
+          87.27272727272727,
+          87.27272727272727
+        ],
+        "reach": 24,
+        "touch": 44,
+        "strokeEnd": 80,
+        "release": 88,
+        "bookReturn": 108
+      }
+    },
+    "pair/pet47_casual": {
+      "file": "flow-pet47-casual-00.webp",
+      "sheets": [
+        {
+          "file": "flow-pet47-casual-00.webp",
+          "count": 15,
+          "cols": 3
+        },
+        {
+          "file": "flow-pet47-casual-01.webp",
+          "count": 15,
+          "cols": 3
+        },
+        {
+          "file": "flow-pet47-casual-02.webp",
+          "count": 15,
+          "cols": 3
+        },
+        {
+          "file": "flow-pet47-casual-03.webp",
+          "count": 15,
+          "cols": 3
+        },
+        {
+          "file": "flow-pet47-casual-04.webp",
+          "count": 15,
+          "cols": 3
+        },
+        {
+          "file": "flow-pet47-casual-05.webp",
+          "count": 15,
+          "cols": 3
+        },
+        {
+          "file": "flow-pet47-casual-06.webp",
+          "count": 15,
+          "cols": 3
+        },
+        {
+          "file": "flow-pet47-casual-07.webp",
+          "count": 15,
+          "cols": 3
+        }
+      ],
+      "count": 120,
+      "cols": 3,
+      "w": 555,
+      "h": 401,
+      "fps": 24,
+      "loop": false,
+      "anchor": [
+        196.21818181818182,
+        391.05454545454546
+      ],
+      "secondaryAnchor": [
+        431.8181818181818,
+        388.0145454545455
+      ],
+      "displayHeight": 250,
+      "contentHeight": 380,
+      "sourceFile": "pet-casual.mp4",
+      "sourceSha256": "0a963877083e46e36deee3bcacba6f596b013af7432ed3ad0e30f5879d1f2334",
+      "provenance": "Flow R47 whole paired shot; fixed camera/crop/scale; alpha and despill only",
+      "approvedContact": true,
+      "contactContract": {
+        "schema": "bookhaven-contact-r47",
+        "review": "approved",
+        "catEarToPawScenePx": [
+          87.27272727272727,
+          87.27272727272727
+        ],
+        "reach": 20,
+        "touch": 40,
+        "strokeEnd": 78,
+        "release": 88,
+        "bookReturn": 108
+      }
     }
   }
 }
