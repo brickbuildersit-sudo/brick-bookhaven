@@ -34,9 +34,12 @@ export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{}}=
   if(panel>=0){const visual=wrap.querySelector('img,canvas');if(visual?.tagName==='IMG')try{await visual.decode();}catch{}
    detected=visual?panelsForImage(visual,p.mode==='rtl'):[];const count=detected.length||4;panel=Math.min(panel,count-1);
    const region=detected[panel]||{x:p.mode==='rtl'?(panel%2===0?.5:0):(panel%2)*.5,y:panel<2?0:.5,w:.5,h:.5};
-   wrap.style.setProperty('--cx',(region.x+region.w/2)*100+'%');wrap.style.setProperty('--cy',(region.y+region.h/2)*100+'%');
-   wrap.style.setProperty('--panel-scale',String(Math.min(3,1/Math.max(region.w,region.h))));
-   wrap.dataset.panel='true';status.textContent='Página '+(p.index+1)+' / '+max()+' · '+(detected.length?'Viñeta ':'Cuadrante ')+(panel+1)+' / '+count;
+   if(visual&&token===generation&&!dead){
+    const width=visual.naturalWidth||visual.width,height=visual.naturalHeight||visual.height;
+    const sx=Math.floor(region.x*width),sy=Math.floor(region.y*height),sw=Math.max(1,Math.floor(region.w*width)),sh=Math.max(1,Math.floor(region.h*height));
+    const crop=el('canvas');crop.width=sw;crop.height=sh;crop.getContext('2d').drawImage(visual,sx,sy,sw,sh,0,0,sw,sh);crop.setAttribute('aria-label','Viñeta ampliada de página '+(i+1));wrap.replaceChildren(crop);
+   }
+   wrap.dataset.panel='crop';status.textContent='Página '+(p.index+1)+' / '+max()+' · '+(detected.length?'Viñeta ':'Cuadrante ')+(panel+1)+' / '+count;
   }
   else if(zoom>1){wrap.style.setProperty('--scale',String(zoom));wrap.dataset.zoom='true';}
  }
