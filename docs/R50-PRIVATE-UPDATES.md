@@ -1,5 +1,5 @@
 # R50 · Actualizaciones privadas dentro de BookHaven
-Estado actual: R50.5 aprobada en teléfono del propietario; canal de desarrollo activo. La publicación de producción del Worker queda pendiente de autorización explícita. El contenido de QA inferior describe las fases históricas anteriores, no el estado vigente.
+Estado actual: R50.5 aprobada en teléfono del propietario, promovida a producción con autorización explícita del 25 dic. 2026. Consultar docs/RELEASE-R50.5.md para verificar alcance y pruebas. El contenido de QA inferior describe las fases históricas anteriores, no el estado vigente.
 Base: R49.6 oficial de95b29cba7fbe3aeb4c3d369780881ae7e8e049.
 ## Flujo
 1. Ajustes → Actualizaciones. Vincular por primera vez con la clave actual de regalo o desarrollo. La contraseña pasa directamente por el diálogo nativo al login existente; no se persiste. El Worker valida su propia sesión y emite un bearer limitado exclusivamente al actualizador; vigencia 90 días, revocable por rotación del secreto dedicado. Los dos roles existentes (gift/preview) pueden consultar la misma APK oficial, jamás los libros de la otra persona.

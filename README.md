@@ -1,6 +1,6 @@
 # BookHaven — v0.50.5 (R50.5)
 
-**R50.5 es la revisión Android aprobada por el propietario en su teléfono.** El canal privado de desarrollo ya entrega R50.5; el regalo continúa en R48 hasta la autorización explícita de despliegue del Worker de producción. No hay nuevos desarrollos funcionales en curso.
+**R50.5 es la revisión Android aprobada por el propietario en su teléfono.** La descarga inicial protegida y el actualizador privado de ambas identidades están fijados a R50.5 en el Worker de producción desde la autorización explícita del 25 dic. 2026. No hay nuevos desarrollos funcionales en curso.
 
 Biblioteca digital interactiva para Android: habitación 2D animada, biblioteca física,
 vestuario, decoraciones, menús contextuales, lectura y audiolibro. R48 conserva las animaciones de café y caricia aprobadas en R47 y corrige
@@ -77,4 +77,4 @@ El Worker y el correo siguen en su circuito independiente.
 ## Próximo corte (congelado para esta entrega)
 Regreso frontal natural de la mujer del cuadro; auditoría de seguridad,
 rendimiento OCR y actualización de APK. No se añaden nuevos efectos de audio.
-Las actualizaciones privadas están implementadas y aprobadas en el canal de desarrollo. Nuevas mejoras se mantienen en pausa.
+Las actualizaciones privadas se probaron en el canal de desarrollo y quedaron habilitadas en producción. Nuevas mejoras se mantienen en pausa.
