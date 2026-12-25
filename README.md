@@ -1,17 +1,17 @@
-# BookHaven — v0.49.0-preview (R49, rama de pruebas)
+# BookHaven — v0.49.5 (R49.5 oficial)
 
-**R48 permanece como versión oficial del regalo.** R49 no modifica el Worker ni el correo de Navidad.
+**R49.5 es la versión estable de la aplicación aprobada por su propietario.** R48 sigue siendo la descarga del regalo hasta una activación explícita posterior.
 
 Biblioteca digital interactiva para Android: habitación 2D animada, biblioteca física,
 vestuario, decoraciones, menús contextuales, lectura y audiolibro. R48 conserva las animaciones de café y caricia aprobadas en R47 y corrige
 el escalado del fondo del librero y el fallo transitorio de carga de atlas.
 
-## R49 Preview
-- Colecciones y filtros por Libros, Cómics y Manuales; navegación por carpetas, orden natural y salto al número de ejemplar.
-- Importación selectiva: seleccionar archivos, colección o todos los nuevos; añadir metadatos sin descargar contenido por defecto. Descarga offline explícita, Wi-Fi opcional comprobado y espacio disponible, sin duplicar el libro ni su progreso.
-- Cliente v2 paginado para PDF, EPUB, TXT, CBZ y CBR; backend aislado en `backend/drive-v2.mjs`. En la infraestructura R48 vigente se usa el catálogo PDF v1 compatible. Integración real v2 pendiente de decisión y prueba; no se afirma que esté desplegada.
-- Motor CBR reemplazado por libarchive 3.8.12 local (RAR4/5) con límites y pruebas, y preflight del ZIP para CBZ/EPUB. Sin libros incluidos en el APK.
-- Pruebas con datos sintéticos; ver [criterios](docs/R49-ACCEPTANCE.md) y [contrato](docs/R49-DRIVE-V2.md).
+## R49.5
+- Librero físico solo con archivos descargados; catálogo Drive separado, búsqueda, selección individual, por carpeta o de todos los nuevos.
+- Consulta con estado de progreso; Wi-Fi automático, opción solo Wi-Fi y consentimiento previo para datos móviles. Sin duplicados.
+- Colecciones locales, mover y retirar copias sin borrar los originales, con conservación de progreso. Controles por iconos y librero fijo al navegar.
+- PDF, EPUB, TXT, CBZ y CBR; libarchive 3.8.12 local para RAR4/5, límites de tamaño y preflight ZIP. No se incluyen libros del usuario.
+- Catálogo v2 comprobado en servidor y descarga Drive R49.4/R49.5 aprobada en teléfono por el propietario. Pruebas táctiles Android y de transporte sintético [R49.5 QA](android-build/tests/R49.5-QA.md).
 
 ## Qué conserva de R48
 - Importación local y Drive sin duplicados; preparación de audiolibro bajo demanda.
@@ -55,19 +55,17 @@ sus fuentes y créditos se documentan sin redistribuir los archivos.
 - `tests/`, `docs/`, `skills/`: regresiones, decisiones, licencias y QA.
 
 ## Entrega Android oficial
-Paquete `org.brick.bookhaven`, versión 0.48.0, código 4800, firma Android original;
-actualización desde R47 sin desinstalar. El APK aprobado conserva exactamente 563
-entradas de runtime y la DEX de R48 Preview aprobada por el propietario; SHA-256:
-`b88313c64014e5a90d14a2d0aff6336294356855a459a030b6122f9ec559ec95`.
-126047876 bytes. [Procedimiento de compilación](android-build/README.md).
-
-[Entrega R48 y pendientes](docs/RELEASE-R48.md). Pruebas automatizadas y
-verificación estática de firma; el propietario verificó y aprobó R48 Preview en
-su dispositivo. La instalación física del nuevo APK oficial queda como prueba
-de aceptación. El Worker y el correo tienen gate separado:
-[procedimiento y rollback](christmas/README.md).
+Paquete `org.brick.bookhaven`, versión 0.49.5, código 4950, firma Android original.
+Promoción de la Preview exacta aprobada, 578 archivos de runtime y DEX idénticos,
+recursos de aplicación estable conservados. Único permiso añadido: ACCESS_NETWORK_STATE
+para controlar descargas con Wi-Fi. SHA-256:
+`12d5334b01a5bb469ad54d5a24ab310d182b60ad5a175b4f78f921a15e5e07a0`
+(125913972 bytes). Firma v2/v3 y zipalign verificados. Instalación Android 15
+R48 → R49.5 sin desinstalar, verificada en emulador.
+[Procedimiento y validaciones](android-build/README.md#r495-oficial).
+El Worker y el correo siguen en su circuito independiente.
 
 ## Próximo corte (congelado para esta entrega)
 Regreso frontal natural de la mujer del cuadro; auditoría de seguridad,
 rendimiento OCR y actualización de APK. No se añaden nuevos efectos de audio.
-La activación navideña es independiente de la promoción de esta rama.
+Corregir la lectura encantada de audiolibros y añadir Acerca de BookHaven en una rama independiente.

@@ -105,3 +105,13 @@ y el regalo R48 no se modifican. Restaurar el motor CBR local usando
 de contraseña, luego `--remove-old-libarchive` y pares
 `assets/prototype/...=/ruta/archivo`; no registrar ni publicar los secretos.
 El contrato v2 no está desplegado y falla a v1 al consultar un servidor anterior.
+
+## R49.5 oficial
+Promoción de la Preview aprobada (SHA-256 0d09e30c8edd946161c1a7b7ae39f313786f969c6a1ff0a8429d608a77d2a67e) usando los recursos e identidad R48 original.
+`package-stable-r495.py` verifica ambos hashes y copia exactamente 578 entradas de runtime y DEX; manifiesto: package estable, versión 0.49.5/code 4950, label BookHaven, permiso ACCESS_NETWORK_STATE ya probado en Preview.
+Firma con la clave original, sin guardar secretos en Git. Se verificó firma v2/v3, zipalign, manifiesto, y actualización instalada R48 → R49.5 en Android 15. APK estable: SHA256 12d5334b01a5bb469ad54d5a24ab310d182b60ad5a175b4f78f921a15e5e07a0; 125913972 bytes.
+```bash
+python3 android-build/package-stable-r495.py R48.apk R495-approved-preview.apk unsigned.apk 
+# Alinear con build-tools 35.0.1, firmar con certificado estable y verificar.
+```
+No activar automáticamente la descarga del regalo ni modificar Cloudflare.
