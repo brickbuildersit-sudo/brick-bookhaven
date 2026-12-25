@@ -27,7 +27,7 @@ await page.screenshot({path:path.join(process.cwd(),'r496-about.png')});
 await page.getByRole('button',{name:'Volver a Ajustes'}).tap();await page.getByRole('button',{name:'Acerca de BookHaven'}).waitFor();await page.locator('#close').tap();
 await page.locator('#listen').tap();await page.getByRole('button',{name:'Reproducir narración'}).tap();
 await page.waitForFunction(()=>document.querySelector('.rv2')?.dataset.audioInk==='true');assert.ok(await page.locator('[data-ink="future"]').count());await page.evaluate(()=>window.qaEnd());await page.waitForTimeout(650);
-assert.ok(await page.locator('[data-ink="past"]').count());await page.getByRole('button',{name:'Cerrar libro'}).tap();
+assert.ok(await page.locator('[data-ink="past"]').count());assert.equal(await page.locator('.rv2').getAttribute('data-chrome'),'false');await page.locator('.rv2-text').tap({position:{x:150,y:150}});await page.getByRole('button',{name:'Cerrar libro'}).tap();
 // The same real reader component receives one original source page for PDF/OCR
 // and text blocks for reflow. Drive auth and TTS use no private material here.
 for(const format of ['pdf','ocr','epub','txt']){
@@ -48,6 +48,7 @@ for(const format of ['pdf','ocr','epub','txt']){
  await page.evaluate(()=>window.qaEnd());await page.waitForTimeout(650);assert.ok(await reader.locator('.rv2-block:nth-child(2) [data-ink="current"]').count());
  if(['pdf','ocr'].includes(format))assert.match(await reader.locator('.rv2-foot').innerText(),/7 \/ 9/);
  await page.screenshot({path:path.join(process.cwd(),'r496-'+format+'.png')});
+ await reader.locator('.rv2-text').tap({position:{x:150,y:150}});await reader.getByRole('button',{name:'Pausar narración'}).tap();assert.equal(await reader.getAttribute('data-audio-ink'),'true');await reader.getByRole('button',{name:'Ajustes de lectura'}).tap();await reader.getByRole('button',{name:'Lectura encantada del audiolibro'}).tap();assert.equal(await reader.getAttribute('data-audio-ink'),'false');assert.equal(await reader.locator('[data-ink]').count(),0);await reader.getByRole('button',{name:'Lectura encantada del audiolibro'}).tap();await reader.getByRole('button',{name:'Oscuro',exact:true}).tap();await reader.getByRole('button',{name:'Ocultar panel'}).tap();await reader.getByRole('button',{name:'Reproducir narración'}).tap();await page.waitForFunction(()=>document.querySelector('#qa-ink .rv2')?.dataset.audioInk==='true');assert.equal(await reader.getAttribute('data-theme'),'dark');
  await page.evaluate(()=>window.current.destroy());
 }
 assert.deepEqual(errors,[]);assert.deepEqual(external,[]);console.log(JSON.stringify({status:'PASS',views:['about','demo','pdf','ocr','epub','txt'],speechEvents:'synthetic native bridge',errors,external}));
