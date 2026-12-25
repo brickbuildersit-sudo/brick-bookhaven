@@ -1,6 +1,6 @@
 import {actionIcon} from './radial-icons.mjs';
 // Validated against the Android manifest in the packaging script.
-export const APP_VERSION='0.49.6-preview';
+export const APP_VERSION='0.49.6';
 export const APP_BUILD=4960;
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
 export function addAboutSettings(target,onOpen){

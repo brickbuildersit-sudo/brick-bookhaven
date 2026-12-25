@@ -1,10 +1,15 @@
-# BookHaven — v0.49.5 (R49.5 oficial)
+# BookHaven — v0.49.6 (R49.6 oficial)
 
-**R49.5 es la versión estable de la aplicación aprobada por su propietario.** R48 sigue siendo la descarga del regalo hasta una activación explícita posterior.
+**R49.6 es la versión estable de la aplicación aprobada por su propietario.** R48 sigue siendo la descarga del regalo hasta una activación explícita posterior.
 
 Biblioteca digital interactiva para Android: habitación 2D animada, biblioteca física,
 vestuario, decoraciones, menús contextuales, lectura y audiolibro. R48 conserva las animaciones de café y caricia aprobadas en R47 y corrige
 el escalado del fondo del librero y el fallo transitorio de carga de atlas.
+
+## R49.6
+- Lectura encantada sincronizada con la narración en PDF, OCR, EPUB y TXT: texto pendiente oculto, actual visible y leído atenuado. Conserva páginas fuente.
+- Ajustes → Acerca de BookHaven: versión, autor, licencias, tecnologías y uso privado no comercial.
+- [QA R49.6](android-build/tests/R496-QA.md): instalación e importación Android, eventos TTS simulados; voz física no probada por falta de TTS en emulador. Aprobación del propietario 25 dic. 2026.
 
 ## R49.5
 - Librero físico solo con archivos descargados; catálogo Drive separado, búsqueda, selección individual, por carpeta o de todos los nuevos.
@@ -55,17 +60,13 @@ sus fuentes y créditos se documentan sin redistribuir los archivos.
 - `tests/`, `docs/`, `skills/`: regresiones, decisiones, licencias y QA.
 
 ## Entrega Android oficial
-Paquete `org.brick.bookhaven`, versión 0.49.5, código 4950, firma Android original.
-Promoción de la Preview exacta aprobada, 578 archivos de runtime y DEX idénticos,
-recursos de aplicación estable conservados. Único permiso añadido: ACCESS_NETWORK_STATE
-para controlar descargas con Wi-Fi. SHA-256:
-`12d5334b01a5bb469ad54d5a24ab310d182b60ad5a175b4f78f921a15e5e07a0`
-(125913972 bytes). Firma v2/v3 y zipalign verificados. Instalación Android 15
-R48 → R49.5 sin desinstalar, verificada en emulador.
-[Procedimiento y validaciones](android-build/README.md#r495-oficial).
+Paquete `org.brick.bookhaven`, versión 0.49.6, código 4960, firma Android original.
+Promoción de la Preview aprobada: 580 entradas de runtime; DEX idéntico y recursos estables conservados, única modificación de runtime: versión en Acerca de. SHA-256:
+`083bce35eee895729bdacd8717f34463a783ec56c61629c48ce7bb6fef4a89e9` (125967572 bytes). Firma v2/v3 y zipalign verificados.
+[Procedimiento y validaciones](android-build/README.md#r496-oficial).
 El Worker y el correo siguen en su circuito independiente.
 
 ## Próximo corte (congelado para esta entrega)
 Regreso frontal natural de la mujer del cuadro; auditoría de seguridad,
 rendimiento OCR y actualización de APK. No se añaden nuevos efectos de audio.
-Corregir la lectura encantada de audiolibros y añadir Acerca de BookHaven en una rama independiente.
+Próximo componente: actualizaciones privadas dentro de la APK, con consentimiento de instalación Android.

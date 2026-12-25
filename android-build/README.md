@@ -115,3 +115,6 @@ python3 android-build/package-stable-r495.py R48.apk R495-approved-preview.apk u
 # Alinear con build-tools 35.0.1, firmar con certificado estable y verificar.
 ```
 No activar automáticamente la descarga del regalo ni modificar Cloudflare.
+
+## R49.6 oficial
+Promoción aprobada el 25 de diciembre de 2026. `package-stable-r496.py` toma R49.5 estable y R49.6 Preview exactas y comprueba sus SHA-256. 580 entradas de runtime y DEX conservados; Acerca de muestra 0.49.6; manifiesto package estable, code 4960. Firma original y zipalign verificados. APK SHA256 083bce35eee895729bdacd8717f34463a783ec56c61629c48ce7bb6fef4a89e9; 125967572 bytes. No incluir credenciales ni APK en Git.
