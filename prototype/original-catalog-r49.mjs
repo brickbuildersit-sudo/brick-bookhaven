@@ -138,7 +138,7 @@ export function createOriginalCatalog({importBook,alreadyImported,onImported,onS
  if(s==='disconnected'){connected=false;if(batch){if(phase==='reading')return;cancelled=true;if(requested){batch.cancelled++;requested=null;}phase='idle';next();}else stopScan(safeText(data.message,220)||'Drive desconectado. Vuelve a conectar.','error');return;}
  if(s==='importReady'&&batch&&requested&&data.id===requested.id&&phase==='importing'){
  const book=requested;phase='reading';activeRead=new AbortController();committing=false;message='Guardando '+book.title+'…';emit();
- try{if(alreadyImported(book.id,book)){batch.duplicates++;}else{const file=await readOnce(data,book,activeRead.signal);if(cancelled)throw Error('Descarga cancelada.');committing=true;const rec=await importBook(file,book);if(!alreadyImported(book.id,book))throw Error('No se confirmó el archivo local.');if(rec?.duplicate)batch.duplicates++;else batch.imported++;onImported?.(rec,book);}batch.done++;}
+ try{if(alreadyImported(book.id,book)){batch.duplicates++;}else{const file=await readOnce(data,book,activeRead.signal);if(cancelled)throw Error('Descarga cancelada.');committing=true;const rec=await importBook(file,book);if(!alreadyImported(book.id,book))throw Error('No se confirmó el archivo local.');if(rec?.duplicate)batch.duplicates++;else batch.imported++;try{await onImported?.(rec,book);}catch{}}batch.done++;}
  catch(error){if(cancelled&&!committing){batch.cancelled++;}else{batch.failed++;batch.done++;batch.lastError=safeText(error.message,220);}}
  finally{activeRead=null;committing=false;requested=null;phase='idle';emit();queueMicrotask(next);}return;
  }

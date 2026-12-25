@@ -18,7 +18,19 @@ export function parseRarListing(lines,{select=wanted}={}){
  }
  return entries;
 }
-function run(bytes,mode,entries=[]){
+let wasmPromise=null;
+function loadWasm(){
+ if(!wasmPromise)wasmPromise=(async()=>{
+   const response=await fetch(new URL('./vendor/libarchive-r49/bsdtar-core.wasm',import.meta.url),{credentials:'same-origin',cache:'force-cache',redirect:'error'});
+   if(!response.ok)throw Error('Motor RAR no disponible.');
+   const bytes=await response.arrayBuffer(),head=new Uint8Array(bytes,0,Math.min(4,bytes.byteLength));
+   if(bytes.byteLength<8||bytes.byteLength>2*MIB||head[0]!==0||head[1]!==97||head[2]!==115||head[3]!==109)throw Error('Motor RAR local inválido.');
+   return bytes;
+ })().catch(error=>{wasmPromise=null;throw error;});
+ return wasmPromise;
+}
+async function run(bytes,mode,entries=[]){
+ const wasm=(await loadWasm()).slice(0);
  return new Promise((resolve,reject)=>{
   let worker,finished=false,timer;
   const done=(err,out)=>{if(finished)return;finished=true;clearTimeout(timer);worker?.terminate();err?reject(err):resolve(out)};
@@ -29,7 +41,7 @@ function run(bytes,mode,entries=[]){
    timer=setTimeout(()=>done(Error('El archivo RAR tardó demasiado; se detuvo para proteger el dispositivo.')),120_000);
    // Transfer a copy because an isolated worker is destroyed after each stage.
    const copy=bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);
-   worker.postMessage({bytes:copy,mode,entries},[copy]);
+   worker.postMessage({bytes:copy,wasm,mode,entries},[copy,wasm]);
   }catch(error){done(error)}
  });
 }

@@ -2,29 +2,30 @@ import {bytesLabel,selectedBytes,titleOrder} from './library-catalog-r49.mjs';
 import {actionIcon} from './radial-icons.mjs';
 const node=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!=null)x.textContent=text;return x;};
 const button=(label,fn,cls)=>{const b=node('button',cls,label);b.type='button';b.onclick=fn;return b;};
-export function mountDriveSelection(host,{getCatalog,getFolders,getState,alreadyCatalogued,alreadyLocal,onConfirm,onClose,onCancel,onRetry,canDownload,getConstraints=()=>({network:'unknown',bytes:null}),getPending=()=>[],initialIds=[]}){
+export function mountDriveSelection(host,{getCatalog,getFolders,getState,alreadyCatalogued,alreadyLocal,onConfirm,onClose,onCancel,onRetry,canDownload,getConstraints=()=>({network:'unknown',bytes:null}),getPending=()=>[],initialIds=[],single=false}){
  const veil=node('div','r49-drive-veil'),panel=node('section','r49-drive-dialog');panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-label','Importar desde Drive');
  const head=node('header','r49-drive-head');const icon=node('span','r49-drive-emblem');icon.append(actionIcon('drive'));
  const close=button('×',()=>done(),'r49-drive-close');close.setAttribute('aria-label','Cerrar catálogo Drive');
- head.append(icon,node('h3','','Importar desde Drive'),close);
+ head.append(icon,node('h3','',single?'Descargar y leer':'Importar desde Drive'),close);
  const content=node('div','r49-drive-scroll');
- const lead=node('p','r49-drive-lead','Elige qué quieres importar');
+ const lead=node('p','r49-drive-lead',single?'Descarga este ejemplar para leerlo.':'Selecciona los ejemplares que quieres incorporar');
  const query=node('input','r49-drive-search');query.type='search';query.placeholder='Buscar archivo o colección';query.setAttribute('aria-label','Buscar en catálogo Drive');
  const status=node('p','r49-drive-status');status.setAttribute('role','status');
  const retry=button('Reintentar catálogo completo',()=>onRetry?.(),'r49-drive-retry');retry.hidden=true;
  const tree=node('div','r49-drive-tree');tree.setAttribute('aria-label','Carpetas de Drive');
  const foot=node('footer','r49-drive-foot');const all=node('input');all.type='checkbox';const allLabel=node('label','r49-drive-check');allLabel.append(all,node('span','','Seleccionar todos los nuevos'));
- const offline=node('input');offline.type='checkbox';offline.checked=initialIds.length>0;const offlineLabel=node('label','r49-drive-check');offlineLabel.append(offline,node('span','','También descargar para leer sin conexión'));
- const wifi=node('input');wifi.type='checkbox';wifi.checked=true;const wifiLabel=node('label','r49-drive-check r49-drive-wifi');wifiLabel.append(wifi,node('span','','Solo Wi-Fi'));wifiLabel.hidden=!offline.checked;
+ const offline=node('input');offline.type='checkbox';offline.checked=true;const offlineLabel=node('label','r49-drive-check');offlineLabel.append(offline,node('span','','Descargar para leer sin conexión'));
+ const wifi=node('input');wifi.type='checkbox';wifi.checked=true;const wifiLabel=node('label','r49-drive-check r49-drive-wifi');wifiLabel.append(wifi,node('span','','Solo Wi-Fi (desmarca para usar datos móviles)'));wifiLabel.hidden=!offline.checked;
  const unknownAck=node('input');unknownAck.type='checkbox';const unknownLabel=node('label','r49-drive-check');unknownLabel.append(unknownAck,node('span','','Acepto descargar aunque el tamaño no esté informado'));unknownLabel.hidden=true;
  const pendingButton=button('Seleccionar descargas pendientes',()=>{offline.checked=true;const pending=new Set(getPending());for(const b of items)if(pending.has(b.id)&&!alreadyLocal(b.id)&&canDownload(b))chosen.add(b.id);render();},'r49-drive-more');
- const total=node('p','r49-drive-total');const confirm=button('Añadir al librero',()=>submit(),'r49-drive-confirm');const note=node('p','r49-drive-note','Por defecto solo guarda metadatos. No descarga libros ni duplica archivos.');
+ const total=node('p','r49-drive-total');const confirm=button('Añadir al librero',()=>submit(),'r49-drive-confirm');const note=node('p','r49-drive-note','Solo se descargan los ejemplares que selecciones.');
  const stop=button('Detener consulta',()=>onCancel?.(),'r49-drive-cancel');
  // One scroll region owns search, selection options and potentially thousands
  // of rows. The total/primary action always remain visible within the sheet.
  const choices=node('div','r49-drive-options');choices.append(allLabel,offlineLabel,wifiLabel,unknownLabel,pendingButton);
  content.append(lead,query,status,retry,choices,tree);
  foot.append(total,confirm,note,stop);panel.append(head,content,foot);veil.append(panel);
+ if(single){query.hidden=true;allLabel.hidden=true;offlineLabel.hidden=true;pendingButton.hidden=true;}
  const originalScroll=host.scrollTop,previousFocus=document.activeElement;
  const underlay=[...host.children].map(el=>[el,el.inert]);
  for(const [el] of underlay)el.inert=true;
@@ -39,7 +40,7 @@ export function mountDriveSelection(host,{getCatalog,getFolders,getState,already
   if(closed||confirm.disabled)return;
   const selected=items.filter(b=>chosen.has(b.id)&&(!alreadyCatalogued(b.id)||offline.checked&&!alreadyLocal(b.id)));
   if(!selected.length)return;
-  try{onConfirm(selected,{offline:offline.checked,wifiOnly:wifi.checked});done();}catch(error){status.textContent=error.message;}
+  try{const accepted=onConfirm(selected,{offline:offline.checked,wifiOnly:wifi.checked,single});if(accepted!==false)done();}catch(error){status.textContent=error.message;}
  }
  function branch(pathMap,path){
  let curr=pathMap;
@@ -80,12 +81,13 @@ export function mountDriveSelection(host,{getCatalog,getFolders,getState,already
  for(const b of list.slice(0,limit))tree.append(rowBook(b,level));
  if(list.length>limit){const more=button('Mostrar '+Math.min(50,list.length-limit)+' más',()=>{visibleCount.set(g.id,limit+50);drawTree();},'r49-drive-more');more.style.setProperty('--level',Math.min(level,8));tree.append(more);}
  }
- function drawTree(){const y=content.scrollTop;tree.replaceChildren();for(const child of [...root.children.values()].sort((a,b)=>titleOrder.compare(a.title,b.title)))drawGroup(child,0);drawBooks(root,0);
+ function drawTree(){const y=content.scrollTop;tree.replaceChildren();if(single){for(const b of items)rowSingle(b);if(!items.length)tree.append(node('p','r49-drive-empty',getState().busy?'Buscando ejemplar…':'No se encontró el ejemplar en el catálogo actual.'));return;}for(const child of [...root.children.values()].sort((a,b)=>titleOrder.compare(a.title,b.title)))drawGroup(child,0);drawBooks(root,0);
  if(!tree.children.length)tree.append(node('p','r49-drive-empty',getState().busy?'Consultando carpetas…':'No hay archivos para mostrar.'));
  content.scrollTop=y;
  }
+ function rowSingle(b){const row=node('div','r49-drive-row r49-drive-file');const ico=node('span','r49-drive-row-icon');ico.append(actionIcon('page'));row.append(ico,node('span','r49-drive-name',b.title),node('span','r49-drive-size',b.modifiedTime==='legacy-v1'?'Tamaño s/i':bytesLabel(b.size)));tree.append(row);}
  function render(){
- if(closed)return;items=getCatalog();build();
+ if(closed)return;items=getCatalog().filter(b=>!single||initialIds.includes(b.id));build();
  const s=getState();
  const legacy=!s.busy&&s.catalogStatus==='legacy';
  const issue=!s.busy&&['partial','error','legacy'].includes(s.catalogStatus);
@@ -97,13 +99,13 @@ export function mountDriveSelection(host,{getCatalog,getFolders,getState,already
  all.disabled=s.busy;offline.disabled=s.busy;wifi.disabled=s.busy;wifiLabel.hidden=!offline.checked;
  const desired=items.filter(b=>eligible(b)&&matched(b)),selected=items.filter(b=>chosen.has(b.id)&&eligible(b));
  const count=desired.filter(b=>chosen.has(b.id)).length;all.checked=desired.length>0&&count===desired.length;all.indeterminate=count>0&&count<desired.length;
- const unknown=selected.some(b=>b.modifiedTime==='legacy-v1');unknownLabel.hidden=!offline.checked||!unknown;unknownAck.disabled=s.busy;const pendingCount=getPending().filter(id=>!alreadyLocal(id)).length;pendingButton.hidden=!pendingCount;pendingButton.disabled=s.busy;pendingButton.textContent='Seleccionar '+pendingCount+' descarga(s) pendiente(s)';
+ const unknown=selected.some(b=>b.modifiedTime==='legacy-v1');unknownLabel.hidden=!offline.checked||!unknown;unknownAck.disabled=s.busy;const pendingCount=getPending().filter(id=>!alreadyLocal(id)).length;pendingButton.hidden=single||!pendingCount;pendingButton.disabled=s.busy;pendingButton.textContent='Seleccionar '+pendingCount+' descarga(s) pendiente(s)';
  const totalBytes=selectedBytes(selected), downloadable=selected.filter(b=>!alreadyLocal(b.id)&&canDownload(b));
  total.textContent=selected.length+' seleccionado(s) · '+(unknown?'tamaño parcial / no informado':bytesLabel(totalBytes));
- confirm.textContent=(offline.checked?'Añadir y descargar ':'Añadir al librero · ')+selected.length+(offline.checked?' · '+bytesLabel(selectedBytes(downloadable)):'');
+ confirm.textContent=single?'Descargar y leer · '+bytesLabel(selectedBytes(downloadable)):(offline.checked?'Añadir y descargar ':'Solo catalogar · ')+selected.length+(offline.checked?' · '+bytesLabel(selectedBytes(downloadable)):'');
  const constraints=getConstraints(),downloadBytes=selectedBytes(downloadable),wifiBlocked=offline.checked&&wifi.checked&&constraints.network!=='wifi',spaceBlocked=offline.checked&&constraints.bytes!=null&&downloadBytes>constraints.bytes,offlineBlocked=offline.checked&&constraints.network==='offline';
- confirm.disabled=s.busy||!selected.length||wifiBlocked||spaceBlocked||offlineBlocked||offline.checked&&unknown&&!unknownAck.checked;
- note.textContent=offline.checked?(wifiBlocked?'Wi-Fi no confirmado. Cambia la conexión o guarda solo metadatos.':spaceBlocked?'Espacio insuficiente. Disponible: '+bytesLabel(constraints.bytes)+'.':offlineBlocked?'Sin conexión. Puedes añadir solo metadatos.':downloadable.length+' descarga(s) admitida(s). Los demás quedan solo como metadatos.'+(constraints.bytes!=null?' Espacio libre: '+bytesLabel(constraints.bytes)+'.':' Espacio libre no informado.')):'Por defecto solo guarda metadatos. No descarga libros ni duplica archivos.';
+ confirm.disabled=s.busy||!selected.length||(single&&!downloadable.length)||wifiBlocked||spaceBlocked||offlineBlocked||offline.checked&&unknown&&!unknownAck.checked;
+ note.textContent=offline.checked?(wifiBlocked?'Wi-Fi no confirmado. Desmarca Solo Wi-Fi para autorizar datos móviles.':spaceBlocked?'Espacio insuficiente. Disponible: '+bytesLabel(constraints.bytes)+'.':offlineBlocked?'Sin conexión. Puedes añadir solo metadatos.':downloadable.length+' descarga(s) seleccionada(s). Los libros aparecerán al guardarse.'+(constraints.bytes!=null?' Espacio libre: '+bytesLabel(constraints.bytes)+'.':' Espacio libre no informado.')):'Solo se guardarán referencias de Drive, no archivos para leer.';
  drawTree();
  }
  all.onchange=()=>toggleMany(items.filter(matched),all.checked);offline.onchange=render;wifi.onchange=render;unknownAck.onchange=render;query.oninput=render;

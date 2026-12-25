@@ -7,6 +7,9 @@ export const opaque=(v,max=512)=>typeof v==='string'&&v.length>0&&v.length<=max&
 const formats=new Set(['pdf','epub','cbz','cbr','txt']);
 export const titleOrder=new Intl.Collator('es',{numeric:true,sensitivity:'base'});
 export function numberOf(b){
+ // Numbered collection filenames carry the reading order before the series issue.
+ const prefixNumber=safeText(b.title).match(/^\s*(\d{1,6})[.)]\s+/);
+ if(prefixNumber)return Number(prefixNumber[1]);
  const explicit=b.metadata?.number??b.metadata?.volume;
  if(explicit!=null&&/^\d+(?:\.\d+)?$/.test(String(explicit)))return Number(explicit);
  const title=safeText(b.title).replace(/\.(pdf|epub|cbz|cbr|txt)$/i,'');

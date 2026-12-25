@@ -111,7 +111,7 @@ export function mountShelf(host,books,opts={}){
  let importing=Boolean(opts.importing),pendingCount=Math.max(0,Math.floor(Number(opts.pendingCount)||0));
  const announce=msg=>status.textContent=msg;
  const setPhase=state=>{phase=state;panel.dataset.phase=state;emitSound('shelf:'+state,{durationMs:state==='door-opening'?560:state==='extracting'?530:state==='returning'?530:0});};
- const lock=()=>['loading','door-opening','door-closing','extracting','return-menu','returning','book-opening','book-closing'].includes(phase)||turning;
+ const lock=()=>['loading','door-opening','door-closing','extracting','return-menu','returning','book-opening','book-closing','arriving'].includes(phase)||turning;
  function syncControls(){
    doorToggle.disabled=closed||phase==='loading'||phase==='unavailable'||lock();
    doorToggle.textContent=doorsOpen?'Cerrar librero':'Abrir librero';
@@ -189,7 +189,7 @@ export function mountShelf(host,books,opts={}){
    const leafTitle=element('span','physical-book-title',book.title);
    if(book.availability==='cloud'){
      const issue=opts.issueNumber?.(book);
-     if(issue!=null){leafTitle.replaceChildren(element('span','physical-cloud-cover-number','#'+String(issue).padStart(3,'0')),element('span','physical-cloud-cover-caption','Sin portada'));}
+     if(issue!=null){leafTitle.replaceChildren(element('span','physical-cloud-cover-number','#'+String(issue).padStart(3,'0')),element('span','physical-cloud-cover-caption','Por descargar'));}
    }
    front.append(leafTitle);
    spine.append(element('span','physical-book-spine-title',book.title));
@@ -546,6 +546,31 @@ export function mountShelf(host,books,opts={}){
    }
    renderVacant();renderPager();syncControls();updatePositions();
  }
+ // A successful media commit is the only trigger for the arrival animation.
+ // No animation on metadata scan, paging or when an existing book is merely listed.
+ async function animateArrival(id){
+   if(closed||groupMode||selected||motion())return false;
+   for(let i=0;i<40&&!closed&&(!layout||phase==='loading'||phase==='door-opening');i++)await new Promise(r=>setTimeout(r,50));
+   if(closed||!layout||lock()||selected)return false;
+   const idx=books.findIndex(b=>b.id===id&&b.availability!=='cloud');
+   if(idx<0)return false;
+   const targetPage=Math.floor(idx/capacity);
+   if(page!==targetPage){page=targetPage;renderPage();}
+   if(!doorsOpen){await setDoors(true);if(closed||!doorsOpen||lock()||selected)return false;}
+   const entry=mounted.find(e=>e.book.id===id);
+   if(!entry)return false;
+   const sequence=++op,end=position(entry,true),start=position(entry,false);
+   setPhase('arriving');entry.shadow.dataset.empty='true';entry.object.dataset.location='arrival';
+   if(entry.badge)entry.badge.hidden=true;
+   frontLayer.append(entry.object);entry.object.style.transform=end;rotateTo(entry,slotYaw);
+   syncControls();if(entry.badge)entry.badge.hidden=true;entry.object.dataset.arriving='true';
+   await Promise.all([waitAnimation(entry.object,[{transform:start,opacity:0},{transform:start,opacity:1,offset:.22},{transform:end,opacity:1}],620),
+      waitAnimation(entry.volume,[{transform:'rotateY(0deg)'},{transform:'rotateY('+slotYaw+'deg)'}],575)]);
+   if(closed||sequence!==op)return false;
+   slotLayer.append(entry.object);entry.object.dataset.location='slot';delete entry.object.dataset.arriving;entry.shadow.dataset.empty='false';
+   setPhase('ready');syncControls();updatePositions();announce('Guardado en el librero: '+entry.book.title);
+   return true;
+ }
  function updateBooks(nextBooks,{importing:active=importing,pendingCount:remaining=pendingCount}={}){
    if(closed||!Array.isArray(nextBooks))return false;
    pendingUpdate={books:nextBooks,importing:Boolean(active),pendingCount:Math.max(0,Math.floor(Number(remaining)||0))};
@@ -598,5 +623,5 @@ export function mountShelf(host,books,opts={}){
    if(closed)return;closed=true;op++;clearTimeout(magicTimer);resize?.disconnect();cancelAnimationFrame(frame);
    for(const work of invalidations)work();clearPage();stage.getAnimations?.({subtree:true})?.forEach(a=>a.cancel());panel.remove();
  }
- return Object.assign(close,{setDoors,returnBook,updateBooks,getState:()=>({phase,doorsOpen,page,selectedId:selected?.book.id??null,yaw,hinge,bookCount:books.length,vacantCount:vacant.length,importing,pendingCount})});
+ return Object.assign(close,{setDoors,returnBook,updateBooks,animateArrival,getState:()=>({phase,doorsOpen,page,selectedId:selected?.book.id??null,yaw,hinge,bookCount:books.length,vacantCount:vacant.length,importing,pendingCount})});
 }
