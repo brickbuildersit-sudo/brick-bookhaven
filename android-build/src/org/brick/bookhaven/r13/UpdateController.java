@@ -90,12 +90,25 @@ final class UpdateController {
         }catch(Exception e){file.delete();if(cancelled||unmeteredOnly&&!wifi())emit("available","Descarga detenida; puedes reintentar.",null);else fail(e);}finally{busy=false;}});
     }
     void cancel(){cancelled=true;}
+    static final int UPDATE_NOTIFICATION_REQUEST=6103;
     void install(){activity.runOnUiThread(()->{
         if(closed||busy||candidate==null||!file.isFile()||!"ready".equals(snapshot.optString("state")))return;
         if(!activity.getPackageManager().canRequestPackageInstalls()){
             new AlertDialog.Builder(activity).setTitle("Permitir instalación").setMessage("Android necesita tu permiso una vez. Activa «Permitir desde esta fuente» para BookHaven, vuelve y pulsa instalar.").setNegativeButton("Cancelar",null).setPositiveButton("Abrir ajustes",(d,w)->{
                 try{activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+activity.getPackageName())));}catch(Exception e){emit("ready","No se pudo abrir el permiso. Revisa los ajustes de Android.",candidate.bytes);}
             }).show();return;
+        }
+        // On modern Android, a self-update can close the app and block its automatic launch.
+        // Give the reader the option of a one-tap completion notification; never require it.
+        if(Build.VERSION.SDK_INT>=33&&activity.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
+            SharedPreferences prefs=activity.getSharedPreferences("bookhaven-update-notification",Context.MODE_PRIVATE);
+            if(!prefs.getBoolean("explained",false)){
+                new AlertDialog.Builder(activity).setTitle("Volver después de actualizar")
+                 .setMessage("Si Android cierra BookHaven al terminar, podemos avisarte para volver con un toque. Este permiso es opcional.")
+                 .setNegativeButton("Ahora no",(d,w)->{prefs.edit().putBoolean("explained",true).apply();install();})
+                 .setPositiveButton("Permitir aviso",(d,w)->{prefs.edit().putBoolean("explained",true).apply();activity.requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},UPDATE_NOTIFICATION_REQUEST);}).show();
+                return;
+            }
         }
         busy=true;emit("installing","Android verificará la instalación…",candidate.bytes);
         PackageInstaller pi=activity.getPackageManager().getPackageInstaller();final PrivateUpdateClient.Release release=candidate;
@@ -126,11 +139,11 @@ final class UpdateController {
                     byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);session.fsync(out);
                 }
                 try(PackageInstaller.Session session=pi.openSession(sessionId)){
-                    Intent callback=new Intent(action).setPackage(activity.getPackageName());
-                    int flags=PendingIntent.FLAG_UPDATE_CURRENT|(Build.VERSION.SDK_INT>=31?PendingIntent.FLAG_MUTABLE:0);
-                    session.commit(PendingIntent.getBroadcast(activity,sessionId,callback,flags).getIntentSender());
+                    // Deliver the installer result to a manifest-declared Activity that survives process replacement.
+                    PendingIntent callback=UpdateReturnActivity.prepare(activity,sessionId,release.code,action);
+                    session.commit(callback.getIntentSender());
                 }
-            }catch(Exception e){if(sessionId>=0)try{pi.abandonSession(sessionId);}catch(Exception ignore){}sessionId=-1;busy=false;activity.runOnUiThread(()->{unregister();emit("ready","No se pudo instalar. Puedes reintentar.",release.bytes);});}
+            }catch(Exception e){UpdateReturnActivity.clear(activity);if(sessionId>=0)try{pi.abandonSession(sessionId);}catch(Exception ignore){}sessionId=-1;busy=false;activity.runOnUiThread(()->{unregister();emit("ready","No se pudo instalar. Puedes reintentar.",release.bytes);});}
         });
     });}
     private void unregister(){if(receiver!=null){try{activity.unregisterReceiver(receiver);}catch(Exception ignored){}receiver=null;}}

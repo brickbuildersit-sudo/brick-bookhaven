@@ -52,7 +52,7 @@ if old.exists():old.unlink()
 PYKEEP
 fi
 "$BT/aapt2" compile --dir "$BUILD/res" -o "$STAGE/res.zip"
-"$BT/aapt2" link --manifest "$BUILD/AndroidManifest.xml" -I "$ANDROID_JAR" --min-sdk-version 26 --target-sdk-version 35 --version-code 5000 --version-name "0.50.0" --no-auto-version -0 ogg -A "$STAGE/assets" -o "$STAGE/unsigned-res.apk" "$STAGE/res.zip"
+"$BT/aapt2" link --manifest "$BUILD/AndroidManifest.xml" -I "$ANDROID_JAR" --min-sdk-version 26 --target-sdk-version 35 --version-code 5040 --version-name "0.50.4" --no-auto-version -0 ogg -A "$STAGE/assets" -o "$STAGE/unsigned-res.apk" "$STAGE/res.zip"
 java -jar "$ECJ" -8 -proc:none -nowarn -classpath "$ANDROID_JAR" -d "$STAGE/classes" $(find "$BUILD/src" -name '*.java' -print)
 (cd "$STAGE/classes"; zip -q -r "$STAGE/classes.jar" .)
 "$BT/d8" --min-api 26 --lib "$ANDROID_JAR" --output "$STAGE/dex" "$STAGE/classes.jar"

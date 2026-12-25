@@ -136,6 +136,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        UpdateFinishedReceiver.homeOpened(this);
         readingDb=new ReadingDb(this);
         roomMusic=new RoomMusicController(new AndroidRoomMusic(this));
         File[] stale=getCacheDir().listFiles();if(stale!=null)for(File f:stale)if(f.getName().startsWith("bookhaven-drive-")||f.getName().startsWith("bookhaven-speech-"))f.delete();
@@ -358,6 +359,10 @@ public final class MainActivity extends Activity {
         return new WebResourceResponse("text/plain","UTF-8",code,reason,new HashMap<>(),new ByteArrayInputStream(reason.getBytes(StandardCharsets.UTF_8)));
     }
 
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] grantResults){
+        super.onRequestPermissionsResult(request,permissions,grantResults);
+        if(request==UpdateController.UPDATE_NOTIFICATION_REQUEST&&updates!=null&&!destroyed)updates.install();
+    }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
         if(request==SAVE_WAV){
