@@ -118,3 +118,7 @@ No activar automáticamente la descarga del regalo ni modificar Cloudflare.
 
 ## R49.6 oficial
 Promoción aprobada el 25 de diciembre de 2026. `package-stable-r496.py` toma R49.5 estable y R49.6 Preview exactas y comprueba sus SHA-256. 580 entradas de runtime y DEX conservados; Acerca de muestra 0.49.6; manifiesto package estable, code 4960. Firma original y zipalign verificados. APK SHA256 083bce35eee895729bdacd8717f34463a783ec56c61629c48ce7bb6fef4a89e9; 125967572 bytes. No incluir credenciales ni APK en Git.
+
+
+## R50.5 aprobada
+APK Android firmada con identidad original, paquete org.brick.bookhaven, 0.50.5 (5050), min SDK 26, target SDK 35; 126000425 bytes, SHA-256 24f78648ad5b54f98d65b1eabe40689d9de9eae457040d53f23701c772a87a6a. No reconstruir ni firmar de nuevo el binario probado para publicar la misma revisión. Recuperación manual 5010→5040 verificada en Android 15 y confirmada por el propietario en su teléfono; actualización interna 5040→5050 confirmada por el propietario el 25 dic. 2026. Véase docs/RELEASE-R50.5.md.

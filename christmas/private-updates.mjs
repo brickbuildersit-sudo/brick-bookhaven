@@ -1,5 +1,5 @@
 // BookHaven private update protocol v1. No credentials or private file IDs in Git.
-import {serveApprovedApk} from './secure-apk.mjs';
+import {serveUpdateApk} from './secure-update-apk.mjs';
 const ROOT='/__bookhaven/updates/v1', APK=ROOT+'/apk/', PACKAGE='org.brick.bookhaven';
 const CERT='40cc0c167ed2cad09fc87b4b1ee5b81edefc0704e2d6950fbf74daf96e84ca39';
 const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex,nofollow,noarchive','Vary':'Authorization, Cookie'};
@@ -30,12 +30,12 @@ export function parseRelease(raw){
  try{
   if(typeof raw!=='string'||raw.length>8192)return null;
   const m=JSON.parse(raw);
-  if(m.packageName!==PACKAGE||m.certificateSha256!==CERT||!Number.isSafeInteger(m.versionCode)||m.versionCode<4960||m.versionCode>2147483647||!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(m.versionName)||!Number.isSafeInteger(m.bytes)||m.bytes<1||m.bytes>256*1024*1024||!/^[a-f0-9]{64}$/.test(m.sha256)||!Array.isArray(m.notes)||m.notes.length<1||m.notes.length>12||m.notes.some(n=>typeof n!=='string'||!n.trim()||n.length>280)||!Number.isSafeInteger(m.minSdk)||m.minSdk<26||m.minSdk>100)return null;
+  if(m.packageName!==PACKAGE||m.certificateSha256!==CERT||!Number.isSafeInteger(m.versionCode)||m.versionCode<4960||m.versionCode>2147483647||!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(m.versionName)||!Number.isSafeInteger(m.bytes)||m.bytes<1||m.bytes>150*1024*1024||!/^[a-f0-9]{64}$/.test(m.sha256)||!Array.isArray(m.notes)||m.notes.length<1||m.notes.length>12||m.notes.some(n=>typeof n!=='string'||!n.trim()||n.length>280)||!Number.isSafeInteger(m.minSdk)||m.minSdk<26||m.minSdk>100)return null;
   return Object.freeze({packageName:PACKAGE,certificateSha256:CERT,versionCode:m.versionCode,versionName:m.versionName,bytes:m.bytes,sha256:m.sha256,notes:m.notes,minSdk:m.minSdk,downloadPath:APK+m.versionCode});
  }catch{return null;}
 }
 // Call before generic routes. Session callback is authoritative; never trust client role or device name.
-export function createPrivateUpdates({available,session,config,authorize,clock=Date.now,release,fetcher=globalThis.fetch,serve=serveApprovedApk}){
+export function createPrivateUpdates({available,session,config,authorize,clock=Date.now,release,fetcher=globalThis.fetch,previewOnly=true,serve=serveUpdateApk}){
  return async (req,env)=>{
   const url=new URL(req.url),p=url.pathname,now=clock();
   if(!p.startsWith(ROOT+'/'))return null;
@@ -43,15 +43,15 @@ export function createPrivateUpdates({available,session,config,authorize,clock=D
   const key=await signingKey(env.BOOKHAVEN_UPDATE_TOKEN_SECRET);if(!key)return reply(null,503);
   if(p===ROOT+'/enroll'){
    if(req.method!=='POST'||req.headers.get('Origin')!==url.origin||req.headers.get('Authorization'))return reply(null,404);
-   let role;try{role=await session(req,env,url.origin,now);}catch{return reply(null,503);}if(!validRole(role))return reply(null,404);
+   let role;try{role=await session(req,env,url.origin,now);}catch{return reply(null,503);}if(!validRole(role)||previewOnly&&role!=='preview')return reply(null,404);
    return reply({token:await mint(key,role,now),expiresAt:now+tokenTTL});
   }
-  const role=await authenticate(key,req,now);if(!role)return reply(null,401);
+  const role=await authenticate(key,req,now);if(!role||previewOnly&&role!=='preview')return reply(null,401);
   const m=parseRelease(env.BOOKHAVEN_UPDATE_RELEASE_JSON);if(!m)return reply(null,503);
   if(p===ROOT+'/latest')return req.method==='GET'?reply(m):reply(null,405);
   if(p!==m.downloadPath)return reply(null,404);
   if(!['GET','HEAD'].includes(req.method))return reply(null,405);
   // Only server-selected, versioned file in the gift root. No arbitrary Drive ID, URL, or path.
-  return serve(req,{role,now,release,env,config,authorize,fetcher},{path:m.downloadPath,name:'BookHaven-'+m.versionCode+'.apk',size:m.bytes,sha256:m.sha256});
+  return serve(req,{role,now,release,env,config,authorize,fetcher,previewOnly},{path:m.downloadPath,name:'BookHaven-'+m.versionCode+'.apk',size:m.bytes,sha256:m.sha256});
  };
 }

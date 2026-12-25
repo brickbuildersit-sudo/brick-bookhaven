@@ -1,7 +1,7 @@
 import {actionIcon} from './radial-icons.mjs';
 // Validated against the Android manifest in the packaging script.
-export const APP_VERSION='0.50.4';
-export const APP_BUILD=5040;
+export const APP_VERSION='0.50.5';
+export const APP_BUILD=5050;
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
 export function addAboutSettings(target,onOpen){
  const b=el('button',null,'bh-about-entry');b.type='button';b.setAttribute('aria-label','Acerca de BookHaven');

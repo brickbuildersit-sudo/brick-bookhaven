@@ -1,3 +1,7 @@
+# Estado de entrega R50.5 — 25 dic. 2026
+
+Código de producción reconciliado con el Worker vigente: composición en `production-entry.mjs`, protocolo en `private-updates.mjs`, entrega de actualizaciones en `secure-update-apk.mjs`, APK inicial fijada en `secure-apk.mjs` y descriptor `official-release.json`. La copia de R50.5 está preparada en Drive privado. **No se ha desplegado este cambio de producción**: el v80 sigue en modo developer preview; R48 permanece en el regalo. El contenido inferior es documentación histórica. El correo original no se reenvía.
+
 # Cuenta regresiva del regalo · Navidad
 Implementación aprobada del contador sin spoilers; rama candidata R40 combina los historiales de lector y Navidad. Imagen base generada a partir del diseño aprobado, con textos, llama, vapor y copos eliminados. Únicamente se publica la escena genérica y código; el nombre de la persona se inyecta en ejecución, no se agrega al repositorio público. Sin credenciales, libros, arte del regalo ni información personal. La versión R32 y main permanecen intactas hasta autorización de promoción.
 

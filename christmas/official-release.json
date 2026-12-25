@@ -1,0 +1,14 @@
+{
+  "packageName": "org.brick.bookhaven",
+  "certificateSha256": "40cc0c167ed2cad09fc87b4b1ee5b81edefc0704e2d6950fbf74daf96e84ca39",
+  "versionCode": 5050,
+  "versionName": "0.50.5",
+  "bytes": 126000425,
+  "sha256": "24f78648ad5b54f98d65b1eabe40689d9de9eae457040d53f23701c772a87a6a",
+  "notes": [
+    "Actualizaciones privadas desde BookHaven: descarga e instalación verificadas.",
+    "Aviso al finalizar la instalación para regresar a la sala de lectura.",
+    "Conserva las colecciones, libros, progreso y ajustes de la versión anterior."
+  ],
+  "minSdk": 26
+}

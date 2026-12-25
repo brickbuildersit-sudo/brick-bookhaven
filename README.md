@@ -1,10 +1,15 @@
-# BookHaven — v0.49.6 (R49.6 oficial)
+# BookHaven — v0.50.5 (R50.5)
 
-**R49.6 es la versión estable de la aplicación aprobada por su propietario.** R48 sigue siendo la descarga del regalo hasta una activación explícita posterior.
+**R50.5 es la revisión Android aprobada por el propietario en su teléfono.** El canal privado de desarrollo ya entrega R50.5; el regalo continúa en R48 hasta la autorización explícita de despliegue del Worker de producción. No hay nuevos desarrollos funcionales en curso.
 
 Biblioteca digital interactiva para Android: habitación 2D animada, biblioteca física,
 vestuario, decoraciones, menús contextuales, lectura y audiolibro. R48 conserva las animaciones de café y caricia aprobadas en R47 y corrige
 el escalado del fondo del librero y el fallo transitorio de carga de atlas.
+
+## R50.5
+- Actualizador privado Android: consulta, campana, changelog, descarga, verificación de firma y confirmación nativa.
+- Retorno tras instalación: aviso opcional de Android para volver a la sala con un toque.
+- Código aprobado en dispositivo físico; instalación 0.50.4 → 0.50.5 confirmada por el propietario. Ver [QA](docs/R50-RETURN-QA.md) y [estado de promoción](docs/RELEASE-R50.5.md).
 
 ## R49.6
 - Lectura encantada sincronizada con la narración en PDF, OCR, EPUB y TXT: texto pendiente oculto, actual visible y leído atenuado. Conserva páginas fuente.
@@ -60,7 +65,10 @@ sus fuentes y créditos se documentan sin redistribuir los archivos.
 - `tests/`, `docs/`, `skills/`: regresiones, decisiones, licencias y QA.
 
 ## Entrega Android oficial
-Paquete `org.brick.bookhaven`, versión 0.49.6, código 4960, firma Android original.
+Paquete `org.brick.bookhaven`, versión 0.50.5, código 5050, firma Android original.
+SHA-256: `24f78648ad5b54f98d65b1eabe40689d9de9eae457040d53f23701c772a87a6a` (126000425 bytes).
+
+### Antecedente R49.6
 Promoción de la Preview aprobada: 580 entradas de runtime; DEX idéntico y recursos estables conservados, única modificación de runtime: versión en Acerca de. SHA-256:
 `083bce35eee895729bdacd8717f34463a783ec56c61629c48ce7bb6fef4a89e9` (125967572 bytes). Firma v2/v3 y zipalign verificados.
 [Procedimiento y validaciones](android-build/README.md#r496-oficial).
@@ -69,4 +77,4 @@ El Worker y el correo siguen en su circuito independiente.
 ## Próximo corte (congelado para esta entrega)
 Regreso frontal natural de la mujer del cuadro; auditoría de seguridad,
 rendimiento OCR y actualización de APK. No se añaden nuevos efectos de audio.
-Próximo componente: actualizaciones privadas dentro de la APK, con consentimiento de instalación Android.
+Las actualizaciones privadas están implementadas y aprobadas en el canal de desarrollo. Nuevas mejoras se mantienen en pausa.
