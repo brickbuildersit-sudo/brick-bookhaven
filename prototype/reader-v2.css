@@ -144,3 +144,13 @@
 
 /* R45: actionable offline-voice status without intercepting reading gestures. */
 .rv2-status .rv2-icon{pointer-events:auto;display:inline-grid;min-width:42px;min-height:44px;vertical-align:middle;border-color:#ad8751;background:#21160fe8;margin-left:5px}
+
+/* R49.6 audio ink: both fixed PDF/OCR and reflowable books retain layout. */
+.rv2[data-audio-ink="true"] .rv2-block span[data-ink]{transition:opacity .55s ease;opacity:1}
+.rv2[data-audio-ink="true"] .rv2-block span[data-ink="past"]{opacity:.38}
+.rv2[data-audio-ink="true"] .rv2-block span[data-ink="future"]{opacity:0;user-select:none}
+.rv2[data-audio-ink="true"] .rv2-block span[data-ink="current"]{opacity:1;animation:bh-audio-ink .48s ease-out}
+.rv2[data-audio-ink="true"] .rv2-speaking{background:transparent;box-shadow:none}
+@keyframes bh-audio-ink{from{opacity:0}to{opacity:1}}
+.rv2[data-audio-ink="true"] .rv2-curl-content span[data-ink]{animation:none;transition:none}
+@media(prefers-reduced-motion:reduce){.rv2[data-audio-ink="true"] .rv2-block span[data-ink]{animation:none!important;transition:none!important}}

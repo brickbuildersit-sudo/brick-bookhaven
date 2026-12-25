@@ -142,3 +142,15 @@
 .sound-settings{margin:0 0 1.4rem}.sound-slider{gap:10px}.sound-control{display:flex;align-items:center;gap:6px;min-width:40%;max-width:52%}.sound-control input[type=range]{width:100%;min-width:45px;accent-color:#d6b167}.sound-control output{min-width:36px;text-align:right;font-size:.75rem;color:#dfc48b}.sound-settings .muted{font-size:.78rem;line-height:1.4}
 
 .music-label{margin-top:1.4rem}.music-track-row{gap:10px}.music-track-row select{max-width:52%;min-width:0;background:#24170f;color:#f5dfb2;border:1px solid #9d7844;border-radius:8px;padding:9px 6px;font-family:inherit;font-size:.78rem}.music-credits{font-size:.77rem;color:#dfc48b;margin-top:10px}.music-credits p{margin:.45rem 0;line-height:1.4}.music-credits a{color:#dfc48b}.music-credits summary{cursor:pointer}
+
+/* R49.6: About reuses the thematic settings sheet. */
+.bh-about-entry{width:100%;display:flex;align-items:center;gap:12px;text-align:left;margin:15px 0;padding:12px;border:1px solid #94703e;border-radius:9px;color:#f4d5a0;background:#322219}
+.bh-about-entry>svg,.bh-about-back svg{width:22px;height:22px;flex-shrink:0}
+.bh-about-entry>span{display:grid;gap:3px;flex:1}.bh-about-entry small{color:#c6a977;font-size:12px}
+.bh-about-card{color:#f1d4a7;background:linear-gradient(160deg,#352317,#1c1511);border:1px solid #997443;border-radius:13px;padding:17px;line-height:1.5}
+.bh-about-heading{display:flex;align-items:center;gap:12px}.bh-about-back{display:grid;place-items:center;min-width:44px;min-height:44px;background:transparent;color:#e8bc78;border:1px solid #866439;border-radius:50%}
+.bh-about-eyebrow{letter-spacing:.24em;font-size:11px}.bh-about-card h2{font:600 29px/1.15 Cormorant,Georgia,serif;margin:12px 0 5px}
+.bh-about-version{color:#d2af73;font-size:13px}.bh-about-intro{font-size:14px}.bh-about-section{border-top:1px solid #95704366;margin:14px 0 0;padding-top:12px}.bh-about-section h3{font-size:16px;margin:0;color:#ffe0a9}.bh-about-section p{font-size:13px;margin:7px 0 0}
+.bh-about-credits{margin-top:16px;border:1px solid #947043;border-radius:8px;padding:10px;font-size:13px}.bh-about-credits summary{cursor:pointer;font-weight:bold}
+.bh-about-license button{color:inherit;background:transparent;text-align:left;width:100%;min-height:44px;padding:7px 0;border-bottom:1px solid #94704344}
+.bh-about-license pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;color:#dcc69c;font-size:11px}.bh-about-footer{text-align:center;letter-spacing:.08em;font-size:11px;color:#af925d;margin:17px 0 0}
