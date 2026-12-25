@@ -1,6 +1,7 @@
 import {CONTACT_CLIP,chooseContactHome,contactApproval} from './contact-r47.mjs';
 import {roomAudio,addSoundSettings} from './sound-runtime.mjs';
 import {addAboutSettings,mountAbout} from './app-about.mjs';
+import {initUpdates,addUpdateSettings,mountUpdatePanel} from './private-updates-ui.mjs';
 import {ARTIFACTS,DECOR_ASSETS,DECOR_BY_ID,readDecoration,placeDecoration,placementFor} from './decor-catalog.mjs';
 import {createDecorEditor} from './decor-editor.mjs';
 import {createDecorRuntime} from './decor-runtime.mjs';
@@ -1051,9 +1052,12 @@ $('character').onclick=()=>{
  }});
 };
 $('shop').onclick=()=>sheet('Mercado de packs').append(buildPackMarket(()=>$('room').click()));
+const openUpdates=()=>mountUpdatePanel(sheet('Actualizaciones'));
+initUpdates(openUpdates);
 $('settings').onclick=()=>{
   const b=sheet('Ajustes');
   addSoundSettings(b);
+  addUpdateSettings(b,openUpdates);
   addAboutSettings(b,()=>mountAbout(sheet('Acerca de BookHaven'),()=> $('settings').click()));
   b.append(el('p','Ambiente de la sala','theme-label'));
   for(const [key,label,description] of [['motion','Movimiento ambiental','Animaciones del entorno'],['fire','Chimenea','Resplandor y llamas'],['window','Paisaje de ventana','Ambiente del exterior']]){

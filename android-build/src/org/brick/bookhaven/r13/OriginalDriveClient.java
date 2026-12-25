@@ -39,7 +39,7 @@ public final class OriginalDriveClient {
     static long capFor(String f){switch(f==null?"":f){case "pdf":return MAX_PDF;case "epub":return 25L*1024*1024;case "cbz":case "cbr":return 120L*1024*1024;case "txt":return 1000000;default:return 0;}}
     static String encode(String s)throws IOException{return URLEncoder.encode(s,"UTF-8");}
     static boolean allowed(String method,String path){
-        return ("POST".equals(method)&&(path.equals(ROOT+"/login")||path.equals(ROOT+"/logout"))) ||
+        return ("POST".equals(method)&&(path.equals(ROOT+"/login")||path.equals(ROOT+"/logout")||path.equals(ROOT+"/updates/v1/enroll"))) ||
             ("GET".equals(method)&&(path.equals(ROOT+"/catalog")||
                 path.matches(ROOT+"/v2/catalog(?:\\?(?:folder=[A-Za-z0-9_-]{1,512}(?:&cursor=[A-Za-z0-9_-]{1,4096})?|cursor=[A-Za-z0-9_-]{1,4096}))?")||
                 path.matches(ROOT+"/v2/file/[A-Za-z0-9_-]{1,512}\\?version=(?:[A-Za-z0-9_.-]|%3A|%2B){1,240}"))) ||
@@ -97,6 +97,14 @@ public final class OriginalDriveClient {
                 cookie=validCookie(r.values("Set-Cookie"));
             }
         }finally{if(password!=null)Arrays.fill(password,'\0');if(body!=null)Arrays.fill(body,(byte)0);}
+    }
+    public synchronized String enrollUpdateToken()throws Exception{
+        try(Response r=transport.request("POST",ROOT+"/updates/v1/enroll",requireSession(),new byte[0])){
+            check(r,"application/json");ByteArrayOutputStream out=new ByteArrayOutputStream();copyBounded(r.in,out,8192);
+            String token=new org.json.JSONObject(out.toString("UTF-8")).getString("token");
+            if(!token.matches("[A-Za-z0-9_-]{1,512}\\.[A-Za-z0-9_-]{43}"))throw new IOException("UPDATE_TOKEN_INVALID");
+            return token;
+        }
     }
     private void check(Response r,String type)throws IOException{
         if(r.status==404||r.status==401||r.status==403){cookie=null;throw new IOException("SESSION_REQUIRED");}

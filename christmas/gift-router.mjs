@@ -2,6 +2,7 @@ import {wrapChristmasGuard} from './worker-adapter.mjs';
 import {renderChristmasDenied,deniedHeaders} from './render-denied.mjs';
 import {renderIllustratedLetter} from './illustrated-letter.mjs';
 import {serveGiftApk,APK_PATH} from './secure-apk.mjs';
+import {createPrivateUpdates} from './private-updates.mjs';
 import {CHRISTMAS_RELEASE} from './clock.mjs';
 export const CARD='/__bookhaven/carta';
 export const VIDEO=CARD+'/owl.mp4';
@@ -12,11 +13,13 @@ const nonce=()=>Array.from(crypto.getRandomValues(new Uint8Array(18)),x=>x.toStr
 const privacy={'Cache-Control':'private, no-store, max-age=0','Pragma':'no-cache','X-Robots-Tag':'noindex,nofollow,noarchive','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Cross-Origin-Resource-Policy':'same-origin','Vary':'Cookie'};
 const hidden=()=>new Response(null,{status:404,headers:privacy});
 export function createGiftRouter({handle,available,session,config,authorize,sceneUrl,deniedArt,cardDetails=()=>({}),media,clock=()=>Date.now(),release=CHRISTMAS_RELEASE,fetcher=globalThis.fetch,requireLimiter=false}){
+ const updates=createPrivateUpdates({available,session,config,authorize,clock,release,fetcher});
  const wrapped=wrapChristmasGuard((req,env)=>handle(req,env,clock(),fetcher),{sceneUrl,deniedArt,clock,release});
  const reject=(status=404)=>{const n=nonce();return new Response(renderChristmasDenied({nonce:n,...deniedArt}),{status,headers:{...deniedHeaders(n),...(status===429?{'Retry-After':'60'}:{})}})};
  return async (req,env,ctx)=>{
   const u=new URL(req.url),now=clock(),p=u.pathname;
   if(u.protocol!=='https:')return wrapped(req,env,ctx);
+  const update=await updates(req,env);if(update)return update;
   if(p==='/__bookhaven/login'&&req.method==='POST'){
    const limiter=env.GIFT_LOGIN_LIMIT;
    if(limiter&&typeof limiter.limit==='function'){

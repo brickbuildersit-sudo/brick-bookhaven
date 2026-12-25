@@ -1,0 +1,39 @@
+import {actionIcon} from './radial-icons.mjs';
+const bridge=window.BookhavenUpdates;
+let state={state:'unlinked'}, target=null, badge=null;
+function node(tag,text,cls){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;}
+const button=(icon,label,fn)=>{const b=node('button',null,'bh-update-button');b.type='button';b.setAttribute('aria-label',label);b.title=label;b.append(actionIcon(icon));b.onclick=fn;return b;};
+function render(){
+ if(badge){const available=!!state.release&&state.release.versionCode>state.installedCode&& !['incompatible','unlinked'].includes(state.state);badge.hidden=!available;badge.setAttribute('aria-label',available?'Actualización disponible':'Notificaciones');}
+ if(!target?.isConnected)return;
+ target.replaceChildren();
+ const h=node('div',null,'bh-update-card'),lead=node('p','Versión instalada: '+(state.installedVersion||'—'),'bh-about-version');h.append(lead);
+ h.append(node('p',state.message||'Busca nuevas versiones privadas de BookHaven.'));
+ if(state.release){
+  const r=state.release;h.append(node('h3','Versión '+r.versionName),node('p',Math.round(r.bytes/1024/1024)+' MB · mejoras incluidas','bh-about-version'));
+  const ul=node('ul');for(const note of r.notes||[])ul.append(node('li',note));h.append(ul);
+ }
+ if(state.state==='downloading'&&state.release){
+  const p=node('progress');p.max=state.release.bytes;p.value=state.downloaded||0;p.setAttribute('aria-label','Descargando actualización');h.append(p,node('small',Math.floor(100*p.value/p.max)+' %'));
+ }
+ const row=node('div',null,'bh-update-actions');
+ const add=(icon,label,fn)=>{const wrap=node('div',null,'bh-update-command');wrap.append(button(icon,label,fn),node('small',label));row.append(wrap);};
+ if(!bridge){h.append(node('small','Disponible en la aplicación Android.'));target.append(h);return;}
+ if(state.state==='unlinked')add('lock','Vincular',()=>bridge.link());
+ else if(state.state==='available')add('download','Descargar',()=>bridge.download());
+ else if(state.state==='ready')add('download','Instalar',()=>bridge.install());
+ else if(state.state==='downloading')add('close','Cancelar',()=>bridge.cancel());
+ if(!['checking','downloading','installing','unlinked','ready'].includes(state.state))add('refresh','Buscar',()=>bridge.check(true));
+ if(state.state==='checking'||state.state==='installing')h.setAttribute('aria-busy','true');
+ h.append(row);target.append(h);
+}
+export function mountUpdatePanel(body){target=body;render();}
+export function addUpdateSettings(target,onOpen){const b=node('button',null,'bh-about-entry');b.type='button';b.setAttribute('aria-label','Actualizaciones');const t=node('span');t.append(node('strong','Actualizaciones'),node('small','Buscar versiones y ver novedades'));b.append(actionIcon('download'),t,actionIcon('right'));b.onclick=onOpen;target.append(b);}
+export function initUpdates(onOpen){
+ if(!bridge)return;
+ const settings=document.getElementById('settings');if(settings){badge=button('bell','Actualización disponible',onOpen);badge.classList.add('bh-update-badge');badge.hidden=true;settings.before(badge);}
+ try{state=JSON.parse(bridge.status());}catch{}
+ window.addEventListener('bh-private-update',e=>{state=e.detail||state;render();});
+ window.addEventListener('bh-native-resume',()=>bridge.check(false));
+ render();bridge.check(false);
+}

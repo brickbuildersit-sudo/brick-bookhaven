@@ -75,6 +75,7 @@ public final class MainActivity extends Activity {
     private final android.os.Handler exportHandler=new android.os.Handler(android.os.Looper.getMainLooper());
     private Runnable exportTimeout;
     private WebView view;
+    private UpdateController updates;
     private ValueCallback<Uri[]> chooser;
     private TextToSpeech tts;
     private volatile boolean ttsReady;
@@ -176,6 +177,8 @@ public final class MainActivity extends Activity {
         WebView.setWebContentsDebuggingEnabled(false);
         view.addJavascriptInterface(new LocalSpeech(), "BookhavenLocalSpeech");
         view.addJavascriptInterface(new LegacySpeech(), "BookhavenAndroid");
+        updates=new UpdateController(this,j->{if(view!=null&&trustedDownloadBridge)view.evaluateJavascript("window.dispatchEvent(new CustomEvent('bh-private-update',{detail:"+j.toString()+"}))",null);});
+        view.addJavascriptInterface(new UpdateBridge(),"BookhavenUpdates");
         view.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView w, WebResourceRequest req) {
                 return assetResponse(req);
@@ -602,6 +605,14 @@ public final class MainActivity extends Activity {
         dialog.setOnDismissListener(d->{field.getText().clear();drivePrompt=false;if(!submitted[0])driveEvent("error","Conexión cancelada; no se envió la clave.",null);});
         dialog.show();if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     }
+    public final class UpdateBridge {
+        @JavascriptInterface public String status(){return trustedDownloadBridge&&!destroyed&&updates!=null?updates.status():"{}";}
+        @JavascriptInterface public void check(boolean manual){if(trustedDownloadBridge&&!destroyed&&updates!=null)updates.check(manual);}
+        @JavascriptInterface public void link(){if(trustedDownloadBridge&&!destroyed&&updates!=null)updates.link();}
+        @JavascriptInterface public void download(){if(trustedDownloadBridge&&!destroyed&&updates!=null)updates.download();}
+        @JavascriptInterface public void cancel(){if(trustedDownloadBridge&&!destroyed&&updates!=null)updates.cancel();}
+        @JavascriptInterface public void install(){if(trustedDownloadBridge&&!destroyed&&updates!=null)updates.install();}
+    }
     public final class LegacySpeech {
         @JavascriptInterface public void connectOriginalLibrary(){runOnUiThread(()->openOriginalPrompt(false));}
         @JavascriptInterface public void connectOriginalLibraryV2(){runOnUiThread(()->openOriginalPrompt(true));}
@@ -931,5 +942,5 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onPause(){if(roomMusic!=null)roomMusic.foreground(false);if(!ReaderService.hasSession()){if(view!=null)view.onPause();if(tts!=null)tts.stop();if(exportFile!=null&&!exportSaving)finishExport("cancelled","Exportación cancelada al salir de la aplicación.");}super.onPause();}
     @Override protected void onResume(){super.onResume();if(view!=null){view.onResume();view.evaluateJavascript("window.dispatchEvent(new CustomEvent('bh-native-tts',{detail:{type:'voices',id:''}}));window.dispatchEvent(new Event('bh-native-resume'));",null);}if(roomMusic!=null)roomMusic.foreground(true);}
-    @Override protected void onDestroy(){destroyed=true;if(roomMusic!=null){roomMusic.close();roomMusic=null;}driveGeneration++;driveTitles=Collections.emptyMap();clearDriveFiles();driveExecutor.execute(originalDrive::clear);driveExecutor.shutdown();if(exportFile!=null)finishExport("cancelled","Exportación cancelada.");ReaderService.clear(this);if(readingDb!=null){readingDb.close();readingDb=null;}if(chooser!=null){chooser.onReceiveValue(null);chooser=null;}if(tts!=null){tts.stop();tts.shutdown();tts=null;}if(view!=null){view.removeJavascriptInterface("BookhavenLocalSpeech");view.removeJavascriptInterface("BookhavenAndroid");view.destroy();view=null;}super.onDestroy();}
+    @Override protected void onDestroy(){destroyed=true;if(updates!=null){updates.close();updates=null;}if(roomMusic!=null){roomMusic.close();roomMusic=null;}driveGeneration++;driveTitles=Collections.emptyMap();clearDriveFiles();driveExecutor.execute(originalDrive::clear);driveExecutor.shutdown();if(exportFile!=null)finishExport("cancelled","Exportación cancelada.");ReaderService.clear(this);if(readingDb!=null){readingDb.close();readingDb=null;}if(chooser!=null){chooser.onReceiveValue(null);chooser=null;}if(tts!=null){tts.stop();tts.shutdown();tts=null;}if(view!=null){view.removeJavascriptInterface("BookhavenUpdates");view.removeJavascriptInterface("BookhavenLocalSpeech");view.removeJavascriptInterface("BookhavenAndroid");view.destroy();view=null;}super.onDestroy();}
 }

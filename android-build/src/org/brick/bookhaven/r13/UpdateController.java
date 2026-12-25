@@ -1,0 +1,138 @@
+package org.brick.bookhaven.r13;
+
+import android.app.*;
+import android.content.*;
+import android.content.pm.*;
+import android.net.*;
+import android.os.*;
+import android.provider.Settings;
+import android.text.InputType;
+import android.widget.EditText;
+import org.json.*;
+import java.io.*;
+import java.util.concurrent.*;
+import java.util.function.Consumer;
+
+/** Native state machine. WebView receives display data, never bearer credentials. */
+final class UpdateController {
+    private final Activity activity;
+    private final Consumer<JSONObject> sink;
+    private final UpdateVault vault;
+    private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private final File file;
+    private final String action;
+    private volatile boolean closed,cancelled,busy;
+    private volatile PrivateUpdateClient.Release candidate;
+    private volatile JSONObject snapshot=new JSONObject();
+    private volatile boolean linked;
+    private long checked;
+    private BroadcastReceiver receiver;
+    private volatile int sessionId=-1;
+    UpdateController(Activity a,Consumer<JSONObject> s){
+        activity=a;sink=s;vault=new UpdateVault(a);file=new File(a.getCacheDir(),"bookhaven-update.apk");
+        file.delete();action=a.getPackageName()+".UPDATE_RESULT."+java.util.UUID.randomUUID();
+        linked=vault.read()!=null;emit(linked?"idle":"unlinked","",null);
+    }
+    private int installed(){try{PackageInfo p=activity.getPackageManager().getPackageInfo(activity.getPackageName(),0);return (int)(Build.VERSION.SDK_INT>=28?p.getLongVersionCode():p.versionCode);}catch(Exception e){return Integer.MAX_VALUE;}}
+    private String installedName(){try{return activity.getPackageManager().getPackageInfo(activity.getPackageName(),0).versionName;}catch(Exception e){return "";}}
+    String status(){return snapshot.toString();}
+    private void emit(String state,String message,Long bytes){
+        if(closed)return;
+        try{
+            JSONObject j=new JSONObject().put("state",state).put("message",message).put("installedVersion",installedName()).put("installedCode",installed()).put("linked",linked);
+            if(candidate!=null)j.put("release",candidate.display());
+            if(bytes!=null)j.put("downloaded",bytes);
+            snapshot=j;activity.runOnUiThread(()->{if(!closed)sink.accept(j);});
+        }catch(Exception ignored){}
+    }
+    private void fail(Exception e){
+        if(e instanceof PrivateUpdateClient.AuthRequired){vault.clear();linked=false;candidate=null;emit("unlinked","Vuelve a vincular tu acceso privado.",null);}
+        else emit("error","No se pudo verificar la actualización. Tu biblioteca permanece intacta. Puedes reintentar.",null);
+    }
+    void link(){activity.runOnUiThread(()->{
+        if(closed||busy)return;
+        EditText field=new EditText(activity);field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);field.setSingleLine(true);
+        new AlertDialog.Builder(activity).setTitle("Vincular actualizaciones").setMessage("Usa tu clave privada de BookHaven una sola vez. No guardaremos la contraseña.").setView(field).setNegativeButton("Cancelar",null).setPositiveButton("Vincular",(d,w)->{
+            char[] pass=field.getText().toString().toCharArray();field.setText("");busy=true;emit("checking","Vinculando acceso…",null);
+            worker.execute(()->{OriginalDriveClient login=new OriginalDriveClient();try{login.login(pass);vault.save(login.enrollUpdateToken());linked=true;}catch(Exception e){emit("unlinked","No se pudo vincular. Verifica tu clave o intenta más tarde.",null);return;}finally{java.util.Arrays.fill(pass,'\0');login.clear();busy=false;}check(true);});
+        }).show();
+    });}
+    void check(boolean manual){activity.runOnUiThread(()->{
+        if(closed||busy||(!manual&&System.currentTimeMillis()-checked<6*3600000L))return;
+        if("ready".equals(snapshot.optString("state"))||"installing".equals(snapshot.optString("state")))return;
+        String token=vault.read();if(token==null){linked=false;emit("unlinked","Vincula tu acceso para recibir nuevas versiones.",null);return;}
+        busy=true;emit("checking","Buscando actualizaciones…",null);
+        worker.execute(()->{try{
+            PrivateUpdateClient.Release r=PrivateUpdateClient.latest(token);checked=System.currentTimeMillis();
+            candidate=r.code>installed()?r:null;
+            if(candidate==null)emit("current","Tienes la última versión.",null);
+            else if(!PrivateUpdateClient.PKG.equals(activity.getPackageName()))emit("incompatible","El canal de prueba no instala versiones oficiales.",null);
+            else if(r.minSdk>Build.VERSION.SDK_INT)emit("incompatible","Esta versión requiere un Android más reciente.",null);
+            else emit("available","Hay una nueva versión de BookHaven.",null);
+        }catch(Exception e){fail(e);}finally{busy=false;}});
+    });}
+    private boolean wifi(){
+        ConnectivityManager cm=(ConnectivityManager)activity.getSystemService(Context.CONNECTIVITY_SERVICE);
+        Network n=cm==null?null:cm.getActiveNetwork();NetworkCapabilities c=n==null?null:cm.getNetworkCapabilities(n);return c!=null&&!cm.isActiveNetworkMetered()&&c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+    }
+    void download(){activity.runOnUiThread(()->{
+        if(closed||busy||candidate==null||candidate.code<=installed()||candidate.minSdk>Build.VERSION.SDK_INT||!PrivateUpdateClient.PKG.equals(activity.getPackageName()))return;
+        if(file.getParentFile().getUsableSpace()<candidate.bytes*2+32*1024*1024L){emit("error","No hay espacio suficiente para actualizar.",null);return;}
+        if(!wifi())new AlertDialog.Builder(activity).setTitle("Descargar actualización").setMessage("Se podrían usar datos móviles. ¿Continuar?").setNegativeButton("Cancelar",null).setPositiveButton("Continuar",(d,w)->beginDownload(false)).show();
+        else beginDownload(true);
+    });}
+    private void beginDownload(boolean unmeteredOnly){
+        final PrivateUpdateClient.Release release=candidate;final String token=vault.read();if(busy||closed||release==null)return;
+        busy=true;cancelled=false;file.delete();emit("downloading","Descargando actualización…",0L);
+        worker.execute(()->{try{
+            PrivateUpdateClient.download(token,release,file,(done,total)->emit("downloading","Descargando actualización…",done),()->closed||cancelled||(unmeteredOnly&&!wifi()));
+            PrivateUpdateClient.verifyArchive(activity.getPackageManager(),file,release,installed());emit("ready","Descarga verificada. Puedes instalarla.",release.bytes);
+        }catch(Exception e){file.delete();if(cancelled||unmeteredOnly&&!wifi())emit("available","Descarga detenida; puedes reintentar.",null);else fail(e);}finally{busy=false;}});
+    }
+    void cancel(){cancelled=true;}
+    void install(){activity.runOnUiThread(()->{
+        if(closed||busy||candidate==null||!file.isFile()||!"ready".equals(snapshot.optString("state")))return;
+        if(!activity.getPackageManager().canRequestPackageInstalls()){
+            new AlertDialog.Builder(activity).setTitle("Permitir instalación").setMessage("Android necesita tu permiso una vez. Activa «Permitir desde esta fuente» para BookHaven, vuelve y pulsa instalar.").setNegativeButton("Cancelar",null).setPositiveButton("Abrir ajustes",(d,w)->{
+                try{activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+activity.getPackageName())));}catch(Exception e){emit("ready","No se pudo abrir el permiso. Revisa los ajustes de Android.",candidate.bytes);}
+            }).show();return;
+        }
+        busy=true;emit("installing","Android verificará la instalación…",candidate.bytes);
+        PackageInstaller pi=activity.getPackageManager().getPackageInstaller();final PrivateUpdateClient.Release release=candidate;
+        receiver=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){
+            if(!action.equals(i.getAction())||i.getIntExtra(PackageInstaller.EXTRA_SESSION_ID,-1)!=sessionId)return;
+            int status=i.getIntExtra(PackageInstaller.EXTRA_STATUS,PackageInstaller.STATUS_FAILURE);
+            if(status==PackageInstaller.STATUS_PENDING_USER_ACTION){
+                Intent confirm=i.getParcelableExtra(Intent.EXTRA_INTENT);
+                if(confirm!=null){try{activity.startActivity(confirm);return;}catch(Exception ignored){}}
+            }
+            busy=false;unregister();sessionId=-1;
+            if(status==PackageInstaller.STATUS_SUCCESS){file.delete();emit("current","Actualización instalada.",null);}
+            else emit("ready","Instalación no completada. Puedes reintentar.",release.bytes);
+        }};
+        if(Build.VERSION.SDK_INT>=33)activity.registerReceiver(receiver,new IntentFilter(action),Context.RECEIVER_NOT_EXPORTED);else activity.registerReceiver(receiver,new IntentFilter(action));
+        worker.execute(()->{
+            try{
+                // Revalidate file hash and signature immediately before staging.
+                java.security.MessageDigest digest=java.security.MessageDigest.getInstance("SHA-256");
+                try(InputStream in=new FileInputStream(file)){byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)digest.update(buf,0,n);}
+                if(file.length()!=release.bytes||!release.hash.equals(PrivateUpdateClient.hex(digest.digest())))throw new IOException("UPDATE_INTEGRITY");
+                PrivateUpdateClient.verifyArchive(activity.getPackageManager(),file,release,installed());
+                PackageInstaller.SessionParams params=new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+                params.setAppPackageName(PrivateUpdateClient.PKG);params.setSize(release.bytes);
+                if(Build.VERSION.SDK_INT>=31)params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED);
+                sessionId=pi.createSession(params);
+                try(PackageInstaller.Session session=pi.openSession(sessionId);InputStream in=new FileInputStream(file);OutputStream out=session.openWrite("base.apk",0,release.bytes)){
+                    byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);session.fsync(out);
+                }
+                try(PackageInstaller.Session session=pi.openSession(sessionId)){
+                    Intent callback=new Intent(action).setPackage(activity.getPackageName());
+                    int flags=PendingIntent.FLAG_UPDATE_CURRENT|(Build.VERSION.SDK_INT>=31?PendingIntent.FLAG_MUTABLE:0);
+                    session.commit(PendingIntent.getBroadcast(activity,sessionId,callback,flags).getIntentSender());
+                }
+            }catch(Exception e){if(sessionId>=0)try{pi.abandonSession(sessionId);}catch(Exception ignore){}sessionId=-1;busy=false;activity.runOnUiThread(()->{unregister();emit("ready","No se pudo instalar. Puedes reintentar.",release.bytes);});}
+        });
+    });}
+    private void unregister(){if(receiver!=null){try{activity.unregisterReceiver(receiver);}catch(Exception ignored){}receiver=null;}}
+    void close(){closed=true;cancelled=true;unregister();worker.shutdown();}
+}

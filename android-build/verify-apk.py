@@ -25,7 +25,7 @@ with zipfile.ZipFile(apk) as z:
     assert not legacy_files,'Old classic room packaged'
     assert not any(n.startswith('assets/prototype/qa/') for n in members),'Inactive remote adapter packaged'
     assert not any(n.endswith(('.pdf','.epub')) for n in members if n.startswith('assets/')),'Bundled books not allowed'
-    for required in ['original-catalog-r49.mjs','library-catalog-r49.mjs','library-drive-dialog-r49.mjs','rar-reader-r49.mjs','rar-worker-r49.js','zip-preflight-r49.mjs','original-library.mjs','pdf-library.mjs','book-covers.mjs','book-shelf.mjs','drive-cover-preview.mjs','panels.css','pack-market.mjs','pack-market.css','pack-catalog.mjs']:
+    for required in ['original-catalog-r49.mjs','library-catalog-r49.mjs','library-drive-dialog-r49.mjs','rar-reader-r49.mjs','rar-worker-r49.js','zip-preflight-r49.mjs','original-library.mjs','pdf-library.mjs','book-covers.mjs','book-shelf.mjs','drive-cover-preview.mjs','panels.css','pack-market.mjs','pack-market.css','pack-catalog.mjs','private-updates-ui.mjs','app-about.mjs']:
         assert 'assets/prototype/'+required in members, required
     for name in ['prototype/book-content.mjs','prototype/cover-processing.mjs','prototype/book-binding.mjs','assets/packs/bookhaven-wizarding-base/binding/cover-frame.png','assets/packs/bookhaven-wizarding-base/binding/spine.png','assets/packs/bookhaven-wizarding-base/binding/paper.png','assets/reader/demo-cover-flat-r25.png']:
         assert 'assets/'+name in members,name
@@ -65,11 +65,11 @@ with zipfile.ZipFile(apk) as z:
 permission_text=perms.read_text()
 import re
 permissions=sorted(re.findall(r"uses-permission(?:-sdk-\d+)?: name='([^']+)'",permission_text))
-assert permissions==['android.permission.ACCESS_NETWORK_STATE','android.permission.FOREGROUND_SERVICE','android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK','android.permission.INTERNET'],permission_text
+assert permissions==['android.permission.ACCESS_NETWORK_STATE','android.permission.FOREGROUND_SERVICE','android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK','android.permission.INTERNET','android.permission.REQUEST_INSTALL_PACKAGES'],permission_text
 badging_text=badging.read_text()
 assert "name='org.brick.bookhaven'" in badging_text
 assert "application-label:'BookHaven'" in badging_text
 assert "launchable-activity: name='org.brick.bookhaven.r13.MainActivity'" in badging_text
-assert "versionName='0.49.0'" in badging_text and "versionCode='4900'" in badging_text
+assert "versionName='0.50.0'" in badging_text and "versionCode='5000'" in badging_text
 assert "minSdkVersion:'26'" in badging_text and "targetSdkVersion:'35'" in badging_text
 print(json.dumps({'status':'PASS_STATIC_SIGNATURE_AND_ASSET_INTEGRITY','apk':apk.name,'sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'bytes':apk.stat().st_size,'bundled_files':len(files),'flow_clips':flow_count,'drink_frames':120,'drink_atlas_sha256':drink_hashes,'verified_vendor_files':vendor_count,'legacy_files':len(legacy_files),'verified_source_files':verified_source_count,'room_layout':layout,'market_thumbnail_sha256':thumbnail_hash,'permissions':permissions,'android_runtime':'NOT_RUN: requires emulator or physical Android'},indent=2))
