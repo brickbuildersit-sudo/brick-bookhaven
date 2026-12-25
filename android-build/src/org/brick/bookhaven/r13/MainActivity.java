@@ -193,24 +193,7 @@ public final class MainActivity extends Activity {
             @Override public boolean onShowFileChooser(WebView w, ValueCallback<Uri[]> cb, FileChooserParams params) {
                 if (chooser != null) chooser.onReceiveValue(null);
                 chooser = cb;
-                Intent open = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                open.addCategory(Intent.CATEGORY_OPENABLE);
-                LinkedHashSet<String> accepted = new LinkedHashSet<>();
-                String[] acceptedTypes=params.getAcceptTypes();
-                for (String raw : acceptedTypes==null?new String[0]:acceptedTypes) {
-                    if (raw == null) continue;
-                    for (String item : raw.split(",")) {
-                        String candidate=item.trim();
-                        if(candidate.startsWith("."))candidate=mime("file"+candidate);
-                        if(candidate.contains("/"))accepted.add(candidate);
-                        if("application/vnd.comicbook+zip".equals(candidate)){accepted.add("application/zip");}
-                        if("application/vnd.comicbook-rar".equals(candidate)){accepted.add("application/vnd.rar");accepted.add("application/x-rar-compressed");}
-                    }
-                }
-                if(accepted.size()==1)open.setType(accepted.iterator().next());
-                else{open.setType("*/*");if(!accepted.isEmpty())open.putExtra(Intent.EXTRA_MIME_TYPES,accepted.toArray(new String[0]));}
-                open.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                if (params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) open.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                Intent open = BookDocumentPicker.create(params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
                 try { startActivityForResult(open, PICK_FILE); }
                 catch (ActivityNotFoundException unavailable) {
                     chooser = null; cb.onReceiveValue(null);

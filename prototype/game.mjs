@@ -10,7 +10,7 @@ import {createSceneContextMenu} from './scene-context.mjs';
 import {actionIcon} from './radial-icons.mjs';
 import {storeBookText,forgetBookText,metadataOnly,hydrateBookContents,updateBookStructure,loadBookStructure} from './book-content.mjs';
 import {WALK_POLICY,PENDING_DIRECTIONS,walkCalibration,walkKinematics,walkFrame,unsupportedRoute} from './locomotion.mjs';
-import {readLocalBook,BOOK_INPUT_ACCEPT} from './local-books.mjs';
+import {readLocalBook} from './local-books.mjs';
 import {createLocalPlayer} from './local-player.mjs';
 import {mountReaderV2,readAnchor} from './reader-v2.mjs';
 import {importComic,importImageEpub,forgetComic} from './comic-library.mjs';
@@ -835,7 +835,7 @@ function showLibrary(){
   const search=el('input',null,'library-search');search.type='search';search.placeholder='Buscar en mis libros';search.setAttribute('aria-label','Buscar un libro');search.value=libraryQuery;
   const clearSearch=el('button',null,'library-search-clear');clearSearch.type='button';clearSearch.setAttribute('aria-label','Cerrar búsqueda');clearSearch.append(actionIcon('close'));
   tools.append(search,clearSearch);b.append(tools);
-  const input=el('input',null,'file-control r26-file-input');input.id='local-book-input';input.type='file';input.accept=BOOK_INPUT_ACCEPT+',.cbz,.cbr,application/vnd.comicbook+zip,application/vnd.comicbook-rar';input.multiple=true;input.setAttribute('aria-label','Seleccionar archivo de libro');b.append(input);
+  const input=el('input',null,'file-control r26-file-input');input.id='local-book-input';input.type='file';/* The local provider may label CBZ/CBR as opaque binary. Show all files; import validates format and contents. */input.multiple=true;input.setAttribute('aria-label','Seleccionar archivo de libro');b.append(input);
   const badge=el('span',null,'library-drive-badge');badge.setAttribute('role','status');b.append(badge);
   const strip=el('section',null,'library-sync-strip');strip.hidden=true;strip.setAttribute('aria-label','Progreso de importación');
   const sourceIcon=el('span',null,'library-sync-source'),track=el('div',null,'library-sync-track'),line=el('div',null,'library-sync-line'),status=el('p',null,'library-sync-title'),sub=el('p',null,'library-sync-detail'),bar=el('progress',null,'library-sync-progress'),percent=el('span',null,'library-sync-percent'),controls=el('div',null,'library-sync-controls');
