@@ -1,6 +1,7 @@
 // Hand-authored small line glyphs matching Bookhaven's brass fantasy UI.
 // Icons convey action, never rely on color alone; SVG uses currentColor.
 const glyphs={
+ move:['M2 6h7l2 2h10v11H2zM11 13h12m-4-4 4 4-4 4'], wifi:['M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0M8 16a6 6 0 0 1 8 0M12 20h.01'], mobile:['M3 20v-4m6 4v-8m6 8V8m6 12V4'], selectall:['M3 3h18v18H3zM7 12l3 3 7-7'], sortnumber:['M3 5h5L3 19m10-12h8m-8 5h6m-6 5h4'], sorttitle:['M2 19l5-14 5 14M4 13h6m5-6h7m-7 5h5m-5 5h3'], folder:['M2 6h7l2 2h11v13H2z'], folderplus:['M2 6h7l2 2h11v13H2zM12 11v7m-3-3h6'],
  bookmark:['M6 3h12v18l-6-4-6 4z'],
  catalog:['M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z'],confirm:['M4 12l6 6L20 6'],remove:['M5 7h14l-1 14H6L5 7M3 7h18M9 7V3h6v4M10 10v8M14 10v8'],
  left:['M15 5l-7 7 7 7'],right:['M9 5l7 7-7 7'],anchor:['M12 2v20M2 12h20M12 6l6 6-6 6-6-6z'],

@@ -12,7 +12,7 @@ const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!=null)x.textContent=text;return x;};
 function ico(icon,label,fn){const b=el('button','rv2-icon');b.type='button';b.setAttribute('aria-label',label);b.title=label;b.append(actionIcon(icon));b.onclick=e=>{e.stopPropagation();fn(e);};return b;}
 function txtIcon(text,label,fn){const b=ico('info',label,fn);b.replaceChildren(el('span',null,text));return b;}
-export function bookIdentity(book){return book.contentHash||book.textKey||book.pdfKey||book.driveId||'demo:'+book.title;}
+export function bookIdentity(book){return book.progressIdentity||book.contentHash||book.textKey||book.pdfKey||book.driveId||'demo:'+book.title;}
 export function readAnchor(book){return read(KEY,{})[bookIdentity(book)]?.anchor||null;}
 export function mountReaderV2(target,book,doc,{audio=false,onAnchor=()=>{},onClose=()=>{},onPdf=null,sourceMeta=null,initialAnchor=null,onBoundary=null,getBoundaryPage=null,onJumpSource=null,onSearch=null,autoplay=false,initialChrome}={}){
  const id=bookIdentity(book),all=read(KEY,{}),record=all[id]||{marks:[],notes:[],anchor:null},prefs={theme:'sepia',size:19,spacing:1.56,margin:20,brightness:1,motion:true,rate:1,notes:false,follow:true,enchanted:false,...read(OPT,{})};

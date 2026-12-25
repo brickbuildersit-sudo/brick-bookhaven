@@ -176,3 +176,104 @@
  .r49-drive-lead{font-size:15px}
  .r49-drive-confirm{min-height:44px;font-size:17px}
 }
+
+/* R49.5: invariant geometry. Header and controls reserve the same space in
+   every collection. Neither a scan nor a selected book resizes the scene. */
+.sheet[data-panel=library] #sheetBody{position:relative}
+.sheet[data-panel=library] .r49-library-nav{height:82px;grid-template-rows:36px 42px;gap:4px;margin:0 2px;box-sizing:border-box}
+.sheet[data-panel=library] .r49-library-crumb{height:36px}
+.sheet[data-panel=library] .r49-library-tabs,.sheet[data-panel=library] .r49-library-sort{height:42px;box-sizing:border-box;padding:0 6px}
+.sheet[data-panel=library] .r49-library-tabs button{height:36px;display:grid;place-items:center}
+.sheet[data-panel=library] .r49-library-tabs svg{width:22px;height:22px}
+.sheet[data-panel=library] .r49-library-sort{justify-content:space-between}
+.sheet[data-panel=library] .r49-library-sort .r495-circle{width:36px;height:36px;min-width:36px}
+.sheet[data-panel=library] .r49-library-crumb .library-drive-badge{position:static;display:grid;place-items:center;flex:none;width:29px;height:29px;margin:0;padding:4px;border-radius:50%;pointer-events:none}
+.sheet[data-panel=library] .r49-library-crumb .library-drive-badge svg{width:19px;height:19px}
+.sheet[data-panel=library] .library-tools-r26{position:absolute;left:8px;right:8px;top:84px;z-index:15;margin:0}
+.sheet[data-panel=library] .library-sync-strip{position:absolute;left:8px;right:8px;top:84px;height:49px;box-sizing:border-box;margin:0;z-index:10}
+.sheet[data-panel=library] .library-cabinet-host{margin-top:52px}
+.sheet[data-panel=library]:has(.r49-library-nav) .physical-shelf{padding-top:32px;margin-top:0}
+.sheet[data-panel=library]:has(.r49-library-nav) .physical-shelf-stage{width:min(100%,350px,max(165px,calc((100dvh - 357px) * .61)))}
+.sheet[data-panel=library]:has(.r49-library-nav) .physical-shelf .moon-action-arc{top:-32px;height:calc(100% + 32px)}
+.sheet[data-panel=library] .physical-shelf-pagination{min-height:44px;position:relative;box-sizing:border-box;background:transparent;border:0;padding:0}
+.sheet[data-panel=library] .physical-shelf-pagination button{display:grid;place-items:center;border:1px solid #b08450;border-radius:50%;width:38px;height:38px;min-width:38px;min-height:38px;padding:0;background:#23170e}
+.sheet[data-panel=library] .physical-shelf-pagination button svg{width:22px;height:22px}
+.sheet[data-panel=library] .physical-shelf-pagination .physical-shelf-page{font:700 15px Cormorant,Georgia;color:#e2bf91}
+@media(max-height:640px){.sheet[data-panel=library]:has(.r49-library-nav) .physical-shelf-stage{width:min(100%,250px)}}
+/* Catalog: one list, one action, real count and a discrete network policy. */
+.r495-circle{flex:none;display:grid;place-items:center;min-width:44px;width:44px;height:44px;border:1px solid #ba8750;border-radius:50%;background:#26170fe8;color:#f1cca1;padding:0;touch-action:manipulation}
+.r495-circle svg{width:23px;height:23px}
+.r495-circle.primary{background:radial-gradient(circle,#69411b,#28180e 80%);box-shadow:0 0 9px #efb65c66,inset 0 0 5px #e2ad57;color:#ffe7a9;border:1.5px solid #efc478}
+.r495-circle:disabled{opacity:.35;box-shadow:none}
+.r495-circle:focus-visible,.r495-choice:focus-visible,.r495-switch:focus-visible,.r495-catalog-choice:focus-visible{outline:2px solid #f5cf82;outline-offset:2px}
+.r49-drive-dialog.r495-catalog{border:1px solid #8e633b;border-radius:9px;background:linear-gradient(#1c110fe8,#21140eea),url('../assets/r24/assets/book/leather-burgundy.png') center/cover;position:relative}
+.r495-catalog .r49-drive-head{flex-direction:row;justify-content:flex-start;padding:3px 0 8px;gap:6px}
+.r495-catalog .r49-drive-head h3{flex:1;min-width:0;text-align:left;font-size:24px;line-height:1.05;margin:0}
+.r495-catalog .r49-drive-head .r495-circle{width:37px;min-width:37px;height:37px}
+.r495-catalog .r49-drive-head svg{width:19px;height:19px}
+.r495-catalog .r49-drive-status{font-size:15px;text-align:left;min-height:20px;margin:3px 0 2px}
+.r495-catalog-progress{appearance:none;width:100%;height:5px;flex:none;border:1px solid #977043;border-radius:4px;overflow:hidden;margin:2px 0}
+.r495-catalog-progress::-webkit-progress-bar{background:linear-gradient(90deg,#33271a 0,#f4c97a 48%,#33271a 100%);background-size:200% 100%;animation:library-sync-indeterminate 1.8s linear infinite}
+.r495-spinning svg{animation:r495-spin 2s linear infinite}@keyframes r495-spin{to{transform:rotate(360deg)}}
+.r495-catalog-crumb{display:flex;align-items:center;gap:8px;min-width:0;color:#e8c99b;font:600 16px Cormorant,Georgia;border-block:1px solid #8e633b;padding:4px 0;margin-top:5px}
+.r495-catalog-crumb .r495-circle{width:32px;min-width:32px;height:32px}.r495-catalog-crumb svg{width:18px;height:18px}
+.r495-catalog-crumb span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.r495-catalog-summary{font:italic 600 15px Cormorant,Georgia;color:#dfbb82;margin:6px 3px}
+.r495-catalog .r49-drive-tree{border:0}
+.r495-catalog .r49-drive-row{min-height:50px;padding:5px 2px;gap:7px;align-items:center}
+.r495-folder-open,.r495-file-desc{flex:1;min-width:0;display:flex;align-items:center;gap:6px;color:#f0d1a1;text-align:left}
+.r495-folder-open{background:none;border:0;padding:7px 1px;font:700 16px Cormorant,Georgia}
+.r495-folder-open svg{width:20px;height:20px;flex:none}.r495-folder-open span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.r495-folder-open small,.r495-file-desc small{font:600 13px Cormorant,Georgia;color:#c9a679}
+.r495-file-desc{display:grid;gap:1px}
+.r495-catalog .r49-drive-file .r49-drive-name,.r495-file-desc .r49-drive-name{font-size:16px;display:block}
+.r495-catalog-choice{width:34px;height:34px;min-width:34px;border:1px solid #a67d47;border-radius:50%;background:#1a110c;color:#dbb77a;display:grid;place-items:center;padding:0}
+.r495-catalog-choice svg{width:17px;height:17px}
+.r495-catalog-choice[aria-pressed=true]{background:#dbb675;color:#20130a;border-color:#ebc984}
+.r495-catalog-choice:disabled{opacity:.65}
+.r495-foot{background:none!important;padding-top:8px;margin-top:8px}
+.r495-footer-row{display:flex;align-items:center;gap:7px}
+.r495-footer-left{flex:1;min-width:0;display:grid;gap:6px}
+.r495-footer-left .r49-drive-total{text-align:left;margin:0;font-size:16px;white-space:normal}
+.r495-wifi-label{display:flex;align-items:center;gap:5px;color:#e7c79b;font:600 15px Cormorant,Georgia;white-space:nowrap}
+.r495-wifi-label svg{width:18px;height:18px;flex:none}
+.r495-switch{position:relative;width:42px;height:24px;border:1px solid #a88a63;border-radius:20px;background:#231b15;padding:2px;flex:none;transition:background .18s}
+.r495-switch-knob{display:block;width:18px;height:18px;border-radius:50%;background:#e6d9c5;transform:translateX(0);transition:transform .18s}
+.r495-switch[aria-checked=true]{background:#a87531}.r495-switch[aria-checked=true] .r495-switch-knob{transform:translateX(18px);background:#f5d89a}
+.r495-foot .r49-drive-note{font-size:13px}
+.r495-prompt-veil{position:absolute;inset:0;z-index:45;display:flex;justify-content:center;align-items:center;padding:12px;background:#10090699;backdrop-filter:blur(4px);overflow:auto;overscroll-behavior:contain}
+.r495-prompt{width:min(100%,340px);max-height:95%;overflow:auto;border:1.5px solid #d9ad69;border-radius:16px;background:linear-gradient(#2b1a10f5,#1b120ff7),url('../assets/r24/assets/book/leather-burgundy.png') center/cover;box-shadow:inset 0 0 0 3px #5a3a25,0 8px 30px #000a;color:#f3d7a9;text-align:center;padding:15px}
+.r495-prompt h3{font:700 25px/1.05 Cormorant,Georgia;margin:8px 0;color:#f4d5a0}
+.r495-prompt-emblem{margin:auto;display:grid;place-items:center;width:50px;height:50px;border-radius:50%;border:1px solid #c19757;color:#f5cf7a}
+.r495-prompt-emblem svg{width:29px;height:29px}
+.r495-prompt p{font:600 17px/1.2 Cormorant,Georgia;margin:7px 0;overflow-wrap:anywhere}
+.r495-prompt-error{color:#f8b77c}.r495-prompt-error:empty{display:none}
+.r495-prompt-controls{display:flex;justify-content:center;gap:35px;margin-top:12px}
+.r495-prompt-controls .r495-circle{width:51px;height:51px;min-width:51px}
+.r495-prompt-controls .r495-circle svg{width:26px;height:26px}
+.r495-collection-rows{display:grid;gap:3px;max-height:38dvh;overflow:auto}
+.r495-choice{display:flex;align-items:center;gap:8px;text-align:left;min-height:44px;width:100%;padding:6px 5px;border:0;border-bottom:1px solid #91663880;border-radius:5px;background:none;color:#f0d19c;font:600 16px Cormorant,Georgia}
+.r495-choice svg{width:20px;height:20px;flex:none}.r495-choice span{flex:1;min-width:0;overflow-wrap:anywhere}
+.r495-choice[aria-checked=true],.r495-choice[aria-pressed=true]{background:#7f562b70;color:#ffe09b}
+.r495-choice:disabled{opacity:.6}
+.r495-new-collection{color:#f3d7a9;background:#1d120d;border:1px solid #a67946;border-radius:8px;min-height:42px;width:100%;padding:7px;font:600 16px Cormorant,Georgia}
+.r495-new-collection[hidden],.r495-catalog [hidden],.r495-prompt [hidden]{display:none!important}
+@media(max-width:345px){.r495-catalog .r49-drive-head h3{font-size:20px}.r495-circle{width:39px;min-width:39px;height:39px}.r495-footer-row{gap:4px}.r495-footer-left .r49-drive-total{font-size:14px}.r495-wifi-label{font-size:13px}}
+@media(prefers-reduced-motion:reduce){.r495-catalog-progress::-webkit-progress-bar,.r495-spinning svg{animation:none}.r495-switch-knob{transition:none}}
+.sheet[data-panel=library] .r49-library-crumb .library-drive-badge{margin-left:auto}
+.sheet[data-panel=library].r49-drive-open>.r49-drive-veil{inset:0}
+.r495-catalog .r49-drive-head{padding-top:9px}
+.r495-prompt-veil[data-kind=move]{align-items:flex-end;padding-bottom:12px;background:#10090660;backdrop-filter:blur(1.5px)}
+.r495-prompt-veil[data-kind=move] .r495-prompt{padding:10px 12px;max-height:48%;margin:0 auto}
+.r495-prompt-veil[data-kind=move] .r495-prompt-emblem{display:none}
+.r495-prompt-veil[data-kind=move] .r495-prompt h3{font-size:23px;margin:3px 0 5px}
+.r495-prompt-veil[data-kind=move] .r495-collection-rows{max-height:28dvh}
+.r495-prompt-veil[data-kind=move] .r495-prompt-controls{margin-top:6px}
+.r495-prompt-veil[data-kind=move] .r495-prompt-controls .r495-circle{width:44px;height:44px;min-width:44px}
+.r495-choice .r495-choice-radio{width:16px;height:16px;border:1px solid #b48650;border-radius:50%;flex:none}
+.r495-choice[aria-checked=true] .r495-choice-radio{box-shadow:inset 0 0 0 3px #24170e;background:#efc97b}
+/* Keep radial buttons in their own planar layer: no perspective hit-testing
+   over the cabinet's transformed book faces on older Android WebViews. */
+.physical-shelf>.shelf-radial{position:absolute;z-index:19;pointer-events:none;isolation:isolate;transform:none}
+.app .physical-shelf>.shelf-radial button{pointer-events:auto;touch-action:manipulation}
+.sheet[data-panel=library] .physical-shelf>.shelf-radial .moon-action-arc{top:-58px;height:calc(100% + 58px)}

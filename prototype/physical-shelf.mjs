@@ -99,11 +99,11 @@ export function mountShelf(host,books,opts={}){
  handles.setAttribute('aria-label','Abrir librero por los tiradores');handles.title='Abrir librero';
  const shelfHint=makeHint('shelf-open','Toca la luna o los tiradores para abrir tu librero.');
  shelfHint.node.classList.add('shelf-onboarding');
- stage.append(body,shadows,slotLayer,lips,hinged,frontLayer,hits,handles,crest,radial);
+ stage.append(body,shadows,slotLayer,lips,hinged,frontLayer,hits,handles,crest);
 
  const pager=element('div','physical-shelf-pagination');
  const details=element('section','physical-shelf-details');details.hidden=true;details.id=id+'-detail';
- panel.append(toolbar,shelfHint.node,stage,details,pager);host.append(panel);
+ panel.append(toolbar,shelfHint.node,stage,radial,details,pager);host.append(panel);
  const initial=initialId==null?-1:books.findIndex(book=>book.id===initialId);
  let layout,doorsOpen=false,page=Math.floor(Math.max(0,initial)/capacity),phase='loading',closed=false;
  let selected=null, turning=false, yaw=0, hinge=0,pointer=null,invalidations=[];
@@ -375,7 +375,7 @@ export function mountShelf(host,books,opts={}){
    if(!radial||closed||phase==='return-menu')return;
    radial.replaceChildren();radial.hidden=!menu;radial.dataset.kind=menu??'';
    if(!menu)return;
-   const {w,h}=stageSize();let centerX=w/2,centerY=h*(99/1482);
+   const {w,h}=stageSize();Object.assign(radial.style,{left:stage.offsetLeft+'px',top:stage.offsetTop+'px',right:'auto',bottom:'auto',width:w+'px',height:h+'px'});let centerX=w/2,centerY=h*(99/1482);
    const stageRect=stage.getBoundingClientRect();
    if(menu!=='cabinet'&&selected){
      const r=selected.object.getBoundingClientRect();centerX=r.left+r.width/2-stageRect.left;
@@ -490,16 +490,16 @@ export function mountShelf(host,books,opts={}){
        if(closed)return;page=bound(page+dir,0,lastPage());renderPage();
        announce('Página '+(page+1)+' del librero.');
      };
-     const prev=button('‹',()=>void move(-1));prev.dataset.bound=page===0?'1':'0';prev.setAttribute('aria-label','Página anterior del librero');
-     const next=button('›',()=>void move(1));next.dataset.bound=page===last?'1':'0';next.setAttribute('aria-label','Página siguiente del librero');
+     const prev=button('',()=>void move(-1));prev.append(actionIcon('left'));prev.dataset.bound=page===0?'1':'0';prev.setAttribute('aria-label','Página anterior del librero');
+     const next=button('',()=>void move(1));next.append(actionIcon('right'));next.dataset.bound=page===last?'1':'0';next.setAttribute('aria-label','Página siguiente del librero');
      pager.append(prev,element('span','physical-shelf-page',opts.rangePager?`${page*capacity+1}–${Math.min(books.length,(page+1)*capacity)} de ${books.length}`:`${page+1} / ${last+1}`),next);
-     if(opts.rangePager&&!groupMode&&opts.issueNumber){
+     if(opts.rangePager&&!opts.localOnlyPager&&!groupMode&&opts.issueNumber){
       const form=element('form','physical-issue-jump');const input=element('input','physical-issue-input');
       input.type='number';input.min='0';input.inputMode='numeric';input.placeholder='Ir al número…';input.setAttribute('aria-label','Ir al número de ejemplar');
       const go=button('Ir',()=>{});go.type='submit';form.append(input,go);form.onsubmit=async e=>{e.preventDefault();if(lock()||!input.value)return;const number=Number(input.value);const idx=books.findIndex(b=>opts.issueNumber(b)===number);
       if(idx<0){input.setCustomValidity('Número no encontrado');input.reportValidity();return;}if(selected)await returnBook({focus:false});page=Math.floor(idx/capacity);renderPage();announce('Ejemplar '+number);};input.oninput=()=>input.setCustomValidity('');pager.append(form);
      }
-   }
+   }else if(opts.localOnlyPager&&!groupMode){pager.append(element('span','physical-shelf-page',books.length+' libros descargados'));}
  }
  function renderPage(){
    clearPage();

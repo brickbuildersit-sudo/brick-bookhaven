@@ -139,3 +139,5 @@ export async function searchPreparedPdf(key,meta,query,{signal}={}){
  const db=await dbOpen(),result=[];
  try{for(const page of meta.textPages){cancelled(signal);const doc=await get(db,PAGES,pageKey(key,page));if(!doc)continue;for(const x of searchDocument(doc,query)){result.push(x);if(result.length>=100)return result;}if(page%8===0)await new Promise(r=>setTimeout(r,0));}return result;}finally{db.close();}
 }
+
+export async function forgetPdfPreparation(key){validate(key);if(jobs.has(key))await jobs.get(key).catch(()=>{});const db=await dbOpen();try{await transaction(db,[PAGES,META],'readwrite',tx=>{tx.objectStore(META).delete(key);tx.objectStore(PAGES).delete(IDBKeyRange.bound([key,0],[key,Number.MAX_SAFE_INTEGER]));});}finally{db.close();}}

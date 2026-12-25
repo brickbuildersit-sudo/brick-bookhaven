@@ -47,7 +47,7 @@ export function uniteBooks(local,remote){
  const ids=[book.driveId,...(book.driveIds||[])].filter(Boolean);
  for(const id of ids){claimed.add(id);const match=byId.get(id);if(match)claimed.add(match.id);}
  const cloud=ids.map(id=>byId.get(id)).find(Boolean);
- const path=cloud?.path??book.collectionPath??(book.metadata?.series?[{id:'series:'+String(book.metadata.series),title:String(book.metadata.series)}]:[]);
+ const path=book.collectionPathOverride??cloud?.path??book.collectionPath??(book.metadata?.series?[{id:'series:'+String(book.metadata.series),title:String(book.metadata.series)}]:[]);
  return {...book,index,id:book.pdfKey||book.comicKey||book.driveId||'local:'+index,demo:!book.format,path,remoteId:cloud?.id??book.driveId,availability:'local',type:typeOf({...book,path,theme:cloud?.theme})};
  });
  for(const b of remote){if(claimed.has(b.id)||b.modifiedTime==='legacy-v1'&&byId.get(b.id)?.id!==b.id)continue;union.push({...b,remoteId:b.id,id:'cloud:'+b.id,availability:'cloud',type:typeOf(b)});}
@@ -95,3 +95,8 @@ export function knownCatalogUpdates(local,stored,scanned){
  for(const b of local){if(b.driveId)known.add(b.driveId);if(Array.isArray(b.driveIds))for(const id of b.driveIds)known.add(id);}
  return scanned.filter(b=>known.has(b.id)||b.legacyId&&known.has(b.legacyId));
 }
+
+// Physical cabinet is a projection of committed media, never cached Drive metadata.
+export function localShelfBooks(local,remote){return uniteBooks(local,remote).filter(b=>b.availability==='local');}
+export function collectionPaths(items){const map=new Map();for(const b of items){const path=b.path||[];for(let i=1;i<=path.length;i++){const p=path.slice(0,i);if(p.every(v=>v.id&&v.title)&&!p.some(v=>v.id.startsWith('@')))map.set(JSON.stringify(p.map(v=>v.id)),p);}}return [...map.values()].sort((a,b)=>titleOrder.compare(a.map(v=>v.title).join(' / '),b.map(v=>v.title).join(' / ')));}
+export function catalogSnapshot(storage,entries){const next=entries.map(b=>normalizeRemote(b,b.path||[])).filter(Boolean).slice(0,MAX_ENTRIES);storage.setItem(CATALOG_KEY,JSON.stringify(next));return next;}
