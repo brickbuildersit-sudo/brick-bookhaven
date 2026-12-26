@@ -4,6 +4,7 @@
 /**
  * @typedef {{
  * persist:(state:Shelf)=>void,
+ * blockWrites?:(reason:Error)=>void,
  * stageImport:(state:Shelf,record:Book,source?:any)=>Partial<Shelf>,
  * stageRemoval:(state:Shelf,book:Book,identity:string,demo:Book)=>Partial<Shelf>,
  * collectRemoved:(book:Book,remaining:Book[])=>Promise<boolean>
@@ -24,12 +25,21 @@ export function createLibraryUseCases({repository,getState,applyState,identity,d
     try{repository.persist(state);}
     catch{throw Error(message);}
   }
+  /** @param {()=>void} publish */
+  function presentCommitted(publish){
+    try{publish();return {committed:true};}
+    catch(error){
+      const failure=new Error('Los cambios se guardaron. Vuelve a abrir BookHaven para recargar la biblioteca.',{cause:error});
+      repository.blockWrites?.(failure);
+      return {committed:true,presentationError:failure};
+    }
+  }
   /** @param {Book} record @param {any} [source] */
   function commitImport(record,source) {
     const state=snapshot();
     const next={...state,...repository.stageImport(state,record,source)};
     persist(next,'No hay espacio local suficiente para guardar este libro.');
-    applyState(next);
+    return presentCommitted(()=>applyState(next));
   }
   /** @param {Book} book */
   async function remove(book) {
@@ -49,8 +59,8 @@ export function createLibraryUseCases({repository,getState,applyState,identity,d
     if(!state.books.includes(book))throw Error('Libro no disponible.');
     const next={...state,books:state.books.map(candidate=>candidate===book?{...book,...patch}:candidate)};
     persist(next,message);
-    Object.assign(book,patch);
-    applyState({...next,books:state.books});
+    const receipt=presentCommitted(()=>{Object.assign(book,patch);applyState({...next,books:state.books});});
+    if(receipt.presentationError)throw receipt.presentationError;
   }
   /** @param {Book} book @param {Array<{id:string,title:string}>} path */
   function move(book,path) {
@@ -62,13 +72,11 @@ export function createLibraryUseCases({repository,getState,applyState,identity,d
     if(!getState().books.includes(book))throw Error('Libro no disponible.');
     const {key,color}=await media.storeCover(file);
     const field=side==='front'?'coverFront':'coverBack';
-    const previous=book[field];
     const patch={[field]:key,[field+'Kind']:'assigned',[field+'Color']:color};
-    try{updateBook(book,patch,'No hay espacio local para guardar la cubierta.');}
-    catch(error){await media.forgetCover(key).catch(()=>{});throw error;}
-    if(previous&&previous!==key&&!getState().books.some(candidate=>candidate.coverFront===previous||candidate.coverBack===previous)){
-      await media.forgetCover(previous).catch(()=>{});
-    }
+    // Do not delete a new cover on an uncertain commit or presentation error.
+    updateBook(book,patch,'No hay espacio local para guardar la cubierta.');
+    // Superseded covers remain until reference collection is coordinated
+    // across renderers; a stale projection cannot authorize deletion.
     return patch;
   }
   return {commitImport,remove,move,assignCover};

@@ -23,9 +23,9 @@ test('move preserves live object identity, updates only after persistence',()=>{
  const f=fixture();const path=[{id:'a',title:'Collection'}];f.api.move(f.a,path);assert.equal(f.state().books[0],f.a);assert.deepEqual(f.a.collectionPathOverride,path);
  const g=fixture();g.fail();assert.throws(()=>g.api.move(g.a,path),/colección/);assert.equal(g.a.collectionPathOverride,undefined);
 });
-test('assigned cover cannot delete a shared prior cover; quota rolls back staged media only',async()=>{
+test('assigned cover cannot delete a shared prior cover; quota retains uncertain staged media',async()=>{
  const f=fixture();await f.api.assignCover(f.a,'front',new Blob());assert.equal(f.a.coverFront,'new-cover');assert.equal(f.b.coverBack,'shared');assert.ok(!f.events.some(e=>e[0]==='forget'));
- const g=fixture();g.fail();await assert.rejects(g.api.assignCover(g.a,'front',new Blob()),/espacio/);assert.equal(g.a.coverFront,'shared');assert.deepEqual(g.events,[['store cover'],['forget','new-cover']]);
+ const g=fixture();g.fail();await assert.rejects(g.api.assignCover(g.a,'front',new Blob()),/espacio/);assert.equal(g.a.coverFront,'shared');assert.deepEqual(g.events,[['store cover']]);
 });
 test('unchanged collection snapshot maps do not self-clear on apply',async()=>{
  const {replaceIndexMap}=await import('../../prototype/shelf-organization.mjs');

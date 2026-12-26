@@ -18,20 +18,11 @@ async function prepareCovers(record,file,s,keys){
   delete record.embeddedCover;
  }
 }
-async function rollback(record,s){
- const jobs=[['pdfKey',s.forgetPdf],['comicKey',s.forgetComic],['coverFront',s.forgetAssignedCover],['coverBack',s.forgetAssignedCover],['textKey',s.forgetBookText]];
- // Each job is isolated so one failed cleanup cannot prevent the rest.
- return Promise.allSettled(jobs.filter(([field])=>record[field]).map(([field,remove])=>Promise.resolve().then(()=>remove(record[field]))));
-}
 function applySource(record,source){
  if(!source)return;
  record.driveId=source.id;
  if(Array.isArray(source.path))record.collectionPath=source.path;
  if(source.title)record.title=source.title;
-}
-async function recoverFailedImport(ticket,keys,record,services,journal){
- const cleanup=await rollback(ticket?keys:record||{},services);
- if(cleanup.every(result=>result.status==='fulfilled'))journal?.finish(ticket);
 }
 function findSourceBook(source,driveIndex,getBooks){
  const index=source?driveIndex(source.id,source.legacyId):-1;
@@ -43,10 +34,25 @@ function linkDuplicateSource(existing,source,driveIndex,save){
  existing.driveIds=[...new Set([...(Array.isArray(previous)?previous:[]),source.id])];
  try{save();}catch(error){existing.driveIds=previous;throw error;}
 }
+async function stageMedia(file,source,progress,keys,contentHash,s){
+ const record=await parse(file,s,progress,keys);
+ if(contentHash)record.contentHash=contentHash;
+ await prepareCovers(record,file,s,keys);
+ applySource(record,source);
+ if(record.content)record.textKey=await s.storeBookText(record.content,record.structure,keys.textKey);
+ return record;
+}
+function quarantineFailure(error,ticket,journal,onUncertainCommit,commitAttempted){
+ const outcome=journal?.inspect(ticket)??'unknown';
+ journal?.retain(ticket);
+ if(commitAttempted&&outcome!=='unreferenced')onUncertainCommit(error);
+ if(outcome==='referenced')return new Error('El libro quedó guardado. Vuelve a abrir BookHaven para recargar la biblioteca.',{cause:error});
+ return error;
+}
 /** Stage media then commit metadata. Synchronous commit callback must either
- * persist one metadata record or throw before committing. No DOM dependencies.
- * Cleanup is compensating, not a cross-IndexedDB atomic transaction. */
-export function createBookImporter({getBooks,driveIndex,save,commit,services:s,journal=null}){
+ * return a durable receipt before presentation. No DOM dependencies.
+ * Without a shared mutation lock, failed media is quarantined rather than deleted. */
+export function createBookImporter({getBooks,driveIndex,save,commit,services:s,journal=null,onUncertainCommit=()=>{}}){
  return async function importBook(file,{source,progress}={}){
   const imported=findSourceBook(source,driveIndex,getBooks);
   if(imported)return {...imported,duplicate:true};
@@ -57,17 +63,15 @@ export function createBookImporter({getBooks,driveIndex,save,commit,services:s,j
    return {...existing,duplicate:true};
   }
   const ticket=journal?.begin(),keys=ticket?.keys||{};
-  let record;
+  let record,commitAttempted=false;
   try{
-   record=await parse(file,s,progress,keys);
-   if(contentHash)record.contentHash=contentHash;
-   await prepareCovers(record,file,s,keys);
-   applySource(record,source);
-   if(record.content)record.textKey=await s.storeBookText(record.content,record.structure,keys.textKey);
-   commit(record,source);
+   record=await stageMedia(file,source,progress,keys,contentHash,s);
+   commitAttempted=true;
+   const receipt=commit(record,source);
+   if(receipt?.presentationError)throw receipt.presentationError;
   }catch(error){
-   await recoverFailedImport(ticket,keys,record,s,journal);
-   throw error;
+   // A callback can fail after commit. Unknown outcomes must retain media.
+   throw quarantineFailure(error,ticket,journal,onUncertainCommit,commitAttempted);
   }
   // Committed media is retained even if removal of the journal fails.
   journal?.finish(ticket);

@@ -13,7 +13,10 @@ export function createLibraryRepository(storage, {media=bookImportServices,
   const shelf = createShelfStorage(storage);
   const hydrator=createBookHydrator(hydrateBookContents);
   shelf.migrateIdentities();
+  let blockedWrite;
+  const blockWrites=reason=>{blockedWrite=reason;};
   function persist(state) {
+    if(blockedWrite)throw blockedWrite;
     shelf.save({...state, identityVersion:IDENTITY_VERSION, books: metadataOnly(state.books)});
   }
   async function collectRemoved(book, remaining) {
@@ -33,9 +36,10 @@ export function createLibraryRepository(storage, {media=bookImportServices,
     get damaged() { return shelf.damaged; },
     hydrateBook: hydrator.hydrate,
     persist,
+    blockWrites,
     stageImport: planImportCommit,
     stageRemoval: planRemoval,
     collectRemoved,
-    createImporter: options => createLibraryImporter(storage, options)
+    createImporter: options => createLibraryImporter(storage, {...options,onUncertainCommit:blockWrites})
   };
 }

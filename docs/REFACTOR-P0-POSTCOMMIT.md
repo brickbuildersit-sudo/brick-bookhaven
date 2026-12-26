@@ -1,0 +1,10 @@
+# P0 — post-commit integrity regression
+Source: bd3072b23a62a52ced86fb3516c1178221b0f708; official baseline 4d84849711d51963e719a6e50d749e483e4dec2f unchanged.
+
+A synthetic failpoint reproduced the candidate deleting all four referenced media records (PDF, text, front/back) after a successful shelf save followed by a presentation callback failure. The baseline's exact import function with equivalent injected fault retained all four. This is a regression, not a claim about real user data.
+
+The revised use case emits a committed receipt separately from presentation. Errors after commit are not permission to delete media. The importer checks persisted references, retains the ticket on any exception (including corrupt/unavailable shelf), and blocks further writes on uncertain/referenced outcomes after a commit attempt. Normal successful import/duplicate behavior is retained. Cover replacement likewise must not compensate by deleting on an uncertain error; superseded covers are retained until safe shared-reference collection.
+
+This is an intentional fail-closed quarantine, not a transactional storage engine. No age-based startup GC is permitted: a 30-minute inactivity timer cannot prove cross-renderer ownership. A failed preparation may temporarily retain storage and tickets (bounded 100); future shared-lock, latest-revision compare, durable media ownership and cleanup are required before production consideration. Explicit removal GC and all other writers still require coordination. 04/05 remain PARTIAL; no migration or data deletion is implied by this patch.
+
+Evidence: new six failpoint tests, including committed callback, write-then-throw, metadata quota, successful durable duplicate, cover postcommit, damaged/aged journal. 282/282 Node tests pass; 0 ESLint errors (126 existing warnings); complexity 89 JS unchanged; strict library-use-case JSDoc PASS. Chromium actual catalog dialog → select only new → failure stays open → retry → pending only on successful start → close PASS. Android lab runtime evidence recorded separately when executed. No production Worker, official APK, keys, real documents, private media or main changes.

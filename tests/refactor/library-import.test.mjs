@@ -15,6 +15,6 @@ test('commit then duplicate source does not store media again',async()=>{
  assert.equal(first.title,'Title');assert.equal(first.coverFront,'front');assert.equal(first.textKey,'text');
  assert.equal((await f.run(f.file,{source:{id:'source'}})).duplicate,true);assert.equal(f.books.length,1);assert.deepEqual(f.removed,[]);
 });
-test('failed commit compensates all staged media and leaves shelf unchanged',async()=>{
- const f=fixture({fail:true});await assert.rejects(f.run(f.file),/quota/);assert.deepEqual(f.books,[]);assert.deepEqual(f.removed.sort(),['front','pdf','text']);
+test('failed commit with no authoritative journal never deletes staged media',async()=>{
+ const f=fixture({fail:true});await assert.rejects(f.run(f.file),/quota/);assert.deepEqual(f.books,[]);assert.deepEqual(f.removed,[]);
 });
