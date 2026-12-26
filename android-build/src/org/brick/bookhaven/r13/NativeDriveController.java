@@ -1,0 +1,354 @@
+package org.brick.bookhaven.r13;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.widget.EditText;
+import android.text.InputType;
+import android.text.InputFilter;
+import android.view.WindowManager;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.Collections;
+import java.util.Arrays;
+import android.content.Context;
+import android.os.Build;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.IOException;
+import java.io.File;
+import java.util.UUID;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+/** Confidential Drive session, catalog and short-lived download capabilities. UI host supplies authorization and dispatch. */
+final class NativeDriveController {
+    private final Activity activity;
+    private final java.util.function.BooleanSupplier trusted;
+    private final java.util.function.BooleanSupplier bridgeTrusted;
+    private final java.util.function.Consumer<String> emit;
+    private final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
+    private volatile boolean destroyed;
+    NativeDriveController(Activity activity,java.util.function.BooleanSupplier trusted,java.util.function.BooleanSupplier bridgeTrusted,java.util.function.Consumer<String> emit){
+        this.activity=activity;this.trusted=trusted;this.bridgeTrusted=bridgeTrusted;this.emit=emit;
+    }
+    OfflineRequestRouter router(String origin){return new OfflineRequestRouter(activity.getAssets(),origin,driveFiles,driveRanges,originalDrive,()->driveGeneration,()->destroyed);}
+    void close(){destroyed=true;driveGeneration++;driveTitles=Collections.emptyMap();clearDriveV2();clearDriveFiles();driveExecutor.execute(originalDrive::clear);driveExecutor.shutdown();}
+    private final OriginalDriveClient originalDrive=new OriginalDriveClient();
+    private final ExecutorService driveExecutor=Executors.newSingleThreadExecutor();
+    private final Map<String,File> driveFiles=new ConcurrentHashMap<>();
+    private volatile Map<String,String> driveTitles=Collections.emptyMap();
+    private volatile int driveGeneration;
+    private static final class DriveV2Book {
+        final String id,title,format,version; final long size; final boolean importable;
+        DriveV2Book(String id,String title,String format,String version,long size,boolean importable){this.id=id;this.title=title;this.format=format;this.version=version;this.size=size;this.importable=importable;}
+    }
+    private final Map<String,DriveV2Book> driveV2Books=new ConcurrentHashMap<>();
+    private final Set<String> driveV2Folders=ConcurrentHashMap.newKeySet();
+    private final Map<String,String> driveV2Cursors=new ConcurrentHashMap<>();
+    private void clearDriveV2(){driveV2Books.clear();driveV2Folders.clear();driveV2Cursors.clear();}
+    private boolean driveV2Operation;
+    private volatile boolean driveWifiOnly;
+    private android.net.ConnectivityManager downloadManager(){return (android.net.ConnectivityManager)activity.getSystemService(Context.CONNECTIVITY_SERVICE);}
+    private String networkState(){
+        try{android.net.ConnectivityManager cm=downloadManager();if(cm==null)return "unknown";android.net.Network network=cm.getActiveNetwork();if(network==null)return "offline";
+            android.net.NetworkCapabilities caps=cm.getNetworkCapabilities(network);if(caps==null)return "unknown";
+            return caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)?"wifi":"other";
+        }catch(RuntimeException e){return "unknown";}
+    }
+    private android.net.Network wifiDownloadNetwork(boolean enabled)throws IOException{
+        if(!enabled)return null;
+        try{android.net.ConnectivityManager cm=downloadManager();android.net.Network network=cm==null?null:cm.getActiveNetwork();
+            android.net.NetworkCapabilities caps=network==null?null:cm.getNetworkCapabilities(network);
+            if(caps!=null&&caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI))return network;
+        }catch(RuntimeException ignored){}
+        throw new IOException("WIFI_REQUIRED");
+    }
+    private boolean wifiStillAvailable(android.net.Network network){
+        if(network==null)return true;
+        try{android.net.ConnectivityManager cm=downloadManager();android.net.NetworkCapabilities caps=cm.getNetworkCapabilities(network);
+            return network.equals(cm.getActiveNetwork())&&caps!=null&&caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI);
+        }catch(RuntimeException e){return false;}
+    }
+    private void bindDownloadNetwork(android.net.Network network){
+        if(network==null)return;
+        OriginalDriveClient.setScopedConnection(url->{if(!wifiStillAvailable(network))throw new IOException("WIFI_REQUIRED");return network.openConnection(url);});
+    }
+    private final Map<String,PreviewRange> driveRanges=new ConcurrentHashMap<>();
+    private boolean driveBusy,drivePrompt,drivePreview;
+    private void clearDriveFiles(){
+        for(File f:driveFiles.values())f.delete();driveFiles.clear();driveRanges.clear();
+    }
+    private void driveEvent(String state,String message,JSONObject fields){
+        if(!trusted.getAsBoolean())return;
+        try{
+            JSONObject data=fields==null?new JSONObject():fields;
+            data.put("state",state);data.put("message",message);
+            emit.accept("window.dispatchEvent(new CustomEvent('bh-original-library',{detail:"+data.toString()+"}))");
+        }catch(Exception ignored){}
+    }
+    private void driveError(int generation,Exception error){
+        String code=error.getMessage()==null?"":error.getMessage();
+        String message="No se pudo acceder a la biblioteca original. Comprueba la conexión e inténtalo de nuevo.";
+        if(code.equals("AUTH_NOT_RELEASED_OR_DENIED")||code.startsWith("AUTH_"))message="La clave no fue aceptada o la biblioteca aún no está habilitada. No se abrió una sesión.";
+        else if(code.equals("INVALID_PASSWORD_LENGTH"))message="Introduce una clave de entre 12 y 256 caracteres.";
+        else if(code.equals("SESSION_REQUIRED"))message="La sesión de la biblioteca venció o no está autorizada. Vuelve a conectar.";
+        else if(code.equals("TOO_LARGE"))message="El archivo supera el límite de importación admitido para su formato.";
+        else if(code.equals("INVALID_PDF")||code.equals("UNEXPECTED_CONTENT"))message="La biblioteca no devolvió un archivo válido para el formato solicitado.";
+        final String result=message;
+        activity.runOnUiThread(()->{if(generation!=driveGeneration||destroyed)return;driveBusy=false;driveV2Operation=false;
+            if(code.equals("SESSION_REQUIRED")||code.startsWith("AUTH_")){driveTitles=Collections.emptyMap();clearDriveV2();}
+            driveEvent(code.equals("SESSION_REQUIRED")?"disconnected":"error",result,null);
+        });
+    }
+    private static String safeCatalogText(String value,int cap){
+        if(value==null)return "";
+        return value.replaceAll("[\\p{Cc}\\p{Cf}]","").trim().substring(0,Math.min(cap,value.replaceAll("[\\p{Cc}\\p{Cf}]","").trim().length()));
+    }
+    private JSONArray parseOriginalCatalog(byte[] bytes,int generation)throws Exception{
+        JSONArray incoming=new JSONObject(new String(bytes,StandardCharsets.UTF_8)).getJSONArray("books");
+        if(incoming.length()>200)throw new IOException("CATALOG_TOO_LARGE");
+        JSONArray sanitized=new JSONArray();Map<String,String> accepted=new HashMap<>();
+        for(int i=0;i<incoming.length();i++){
+            JSONObject b=incoming.getJSONObject(i);
+            String id=b.getString("id"),title=safeCatalogText(b.getString("title"),160),theme=safeCatalogText(b.getString("theme"),80);
+            if(!OriginalDriveClient.validId(id)||title.isEmpty()||accepted.containsKey(id))throw new IOException("INVALID_CATALOG");
+            accepted.put(id,title);
+            JSONObject item=new JSONObject();item.put("id",id);item.put("title",title);item.put("theme",theme);sanitized.put(item);
+        }
+        if(generation==driveGeneration&&!destroyed)driveTitles=Collections.unmodifiableMap(accepted);
+        return sanitized;
+    }
+    private void queryCatalog(int generation,boolean login){
+        try{
+            JSONArray books=parseOriginalCatalog(originalDrive.catalog(),generation);
+            activity.runOnUiThread(()->{if(generation!=driveGeneration||destroyed)return;driveBusy=false;
+                try{JSONObject fields=new JSONObject();fields.put("books",books);
+                    if(login)driveEvent("connected","Sesión de biblioteca original verificada.",null);
+                    driveEvent("catalog","Biblioteca original conectada.",fields);
+                }catch(Exception ignored){}
+            });
+        }catch(Exception e){if(login)originalDrive.clear();driveError(generation,e);}
+    }
+    private void openOriginalPrompt(boolean v2){
+        if(!trusted.getAsBoolean()||driveBusy||drivePrompt)return;
+        EditText field=new EditText(activity);
+        field.setSingleLine(true);
+        field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(256)});
+        if(Build.VERSION.SDK_INT>=26)field.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        field.setHint("Clave original de Bookhaven");
+        drivePrompt=true;
+        final boolean[] submitted={false};
+        AlertDialog dialog=new AlertDialog.Builder(activity)
+            .setTitle("Conectar biblioteca original")
+            .setMessage("Introduce tu clave existente. Se envía únicamente al servidor original de Bookhaven mediante HTTPS. No se guarda ni se comparte con la interfaz.")
+            .setView(field).setNegativeButton("Cancelar",(d,w)->field.getText().clear())
+            .setPositiveButton("Conectar",(d,w)->{
+                submitted[0]=true;
+                android.text.Editable value=field.getText();
+                char[] password=new char[value.length()];value.getChars(0,value.length(),password,0);value.clear();
+                 if(destroyed||!trusted.getAsBoolean()){Arrays.fill(password,'\0');return;}
+                if(password.length<12||password.length>256){Arrays.fill(password,'\0');driveEvent("error","Introduce una clave de entre 12 y 256 caracteres.",null);return;}
+                int generation=++driveGeneration;driveBusy=true;drivePreview=false;driveV2Operation=false;driveTitles=Collections.emptyMap();clearDriveV2();clearDriveFiles();driveEvent("connecting","Conectando con la biblioteca original…",null);
+                driveExecutor.execute(()->{
+                    try{
+                        originalDrive.login(password);
+                        if(v2)activity.runOnUiThread(()->{
+                            if(generation!=driveGeneration||destroyed)return;
+                            driveBusy=false;driveV2Operation=false;
+                            driveEvent("connected","Sesión original autenticada; solicitando catálogo.",null);
+                        });
+                        else queryCatalog(generation,true);
+                    }
+                    catch(Exception e){originalDrive.clear();driveError(generation,e);}
+                    finally{Arrays.fill(password,'\0');}
+                });
+            }).create();
+        dialog.setOnDismissListener(d->{field.getText().clear();drivePrompt=false;if(!submitted[0])driveEvent("error","Conexión cancelada; no se envió la clave.",null);});
+        dialog.show();if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    }
+        public void connectOriginalLibrary(){activity.runOnUiThread(()->openOriginalPrompt(false));}
+        public void connectOriginalLibraryV2(){activity.runOnUiThread(()->openOriginalPrompt(true));}
+        public void refreshOriginalLibrary(){
+            activity.runOnUiThread(()->{
+                if(!trusted.getAsBoolean()||driveBusy)return;int generation=++driveGeneration;driveBusy=true;drivePreview=false;clearDriveFiles();
+                driveEvent("connecting","Actualizando catálogo…",null);
+                driveExecutor.execute(()->queryCatalog(generation,false));
+            });
+        }
+        public void disconnectOriginalLibrary(){
+            activity.runOnUiThread(()->{
+                if(!trusted.getAsBoolean())return;int generation=++driveGeneration;driveBusy=true;drivePreview=false;driveV2Operation=false;driveTitles=Collections.emptyMap();clearDriveV2();clearDriveFiles();
+                driveExecutor.execute(()->{originalDrive.logout();activity.runOnUiThread(()->{if(generation!=driveGeneration||destroyed)return;driveBusy=false;driveTitles=Collections.emptyMap();driveEvent("disconnected","Sesión original cerrada; los libros importados permanecen locales.",null);});});
+            });
+        }
+        public String downloadNetworkState(){return bridgeTrusted.getAsBoolean()&&!destroyed?networkState():"unknown";}
+        public long availableDownloadBytes(){return bridgeTrusted.getAsBoolean()&&!destroyed?activity.getCacheDir().getUsableSpace():0L;}
+        public void setOriginalWifiOnly(boolean enabled){activity.runOnUiThread(()->{if(trusted.getAsBoolean())driveWifiOnly=enabled;});}
+        public void refreshOriginalLibraryV2(String folder,String cursor){
+            activity.runOnUiThread(()->{
+                if(!trusted.getAsBoolean())return;
+                if(folder==null||cursor==null||(!folder.isEmpty()&&!driveV2Folders.contains(folder))||
+                    (!cursor.isEmpty()&&!folder.equals(driveV2Cursors.get(cursor)))){driveEvent("error","Carpeta o página no autorizada.",null);return;}
+                if(driveBusy&&!drivePreview){driveEvent("error","Otra operación en curso.",null);return;}
+                int generation=++driveGeneration;driveBusy=true;drivePreview=false;driveV2Operation=true;clearDriveFiles();
+                if(folder.isEmpty()&&cursor.isEmpty())clearDriveV2();
+                driveExecutor.execute(()->{
+                    try{
+                        JSONObject data=new JSONObject(new String(originalDrive.catalogV2(folder,cursor),StandardCharsets.UTF_8));
+                        JSONArray fs=data.getJSONArray("folders"),bs=data.getJSONArray("books");
+                        if(fs.length()+bs.length()>50)throw new IOException("INVALID_CATALOG");
+                        JSONArray folders=new JSONArray(),books=new JSONArray();
+                        Map<String,DriveV2Book> nextBooks=new HashMap<>();Set<String> nextFolders=new HashSet<>();
+                        for(int n=0;n<fs.length();n++){JSONObject b=fs.getJSONObject(n);String id=b.getString("id"),title=safeCatalogText(b.getString("title"),160);
+                            if(!OriginalDriveClient.v2Id(id)||title.isEmpty()||!nextFolders.add(id))throw new IOException("INVALID_CATALOG");
+                            folders.put(new JSONObject().put("id",id).put("title",title));}
+                        for(int n=0;n<bs.length();n++){JSONObject b=bs.getJSONObject(n);String id=b.getString("id"),title=safeCatalogText(b.getString("title"),160),format=b.getString("format"),version=b.getString("modifiedTime"),theme=safeCatalogText(b.optString("theme",""),80);long bytes=b.getLong("size");
+                            if(!OriginalDriveClient.v2Id(id)||title.isEmpty()||!OriginalDriveClient.v2Version(version)||bytes<=0||bytes>9007199254740991L||(!"cbr".equals(format)&&OriginalDriveClient.mimeFor(format)==null)||nextBooks.containsKey(id))throw new IOException("INVALID_CATALOG");
+                            boolean importable=b.optBoolean("importable",true)&&OriginalDriveClient.capFor(format)>=bytes;
+                            nextBooks.put(id,new DriveV2Book(id,title,format,version,bytes,importable));
+                            JSONObject item=new JSONObject().put("id",id).put("title",title).put("format",format).put("modifiedTime",version).put("size",bytes).put("theme",theme).put("importable",importable);
+                            String legacyId=b.optString("legacyId","");
+                            if("pdf".equals(format)&&legacyId.matches("[a-f0-9]{40}"))item.put("legacyId",legacyId);
+                            books.put(item);}
+                        String next=data.isNull("nextCursor")?"":data.getString("nextCursor");
+                        if(!next.isEmpty()&&!OriginalDriveClient.v2Cursor(next))throw new IOException("INVALID_CATALOG");
+                        activity.runOnUiThread(()->{if(generation!=driveGeneration||destroyed)return;driveBusy=false;driveV2Operation=false;
+                            if(driveV2Books.size()+nextBooks.size()>20000||driveV2Folders.size()+nextFolders.size()>20000||driveV2Cursors.size()>20000){driveEvent("error","Catálogo supera el límite local.",null);return;}
+                            driveV2Books.putAll(nextBooks);driveV2Folders.addAll(nextFolders);if(!next.isEmpty())driveV2Cursors.put(next,folder);
+                            try{driveEvent("catalogV2","Página del catálogo recibida.",new JSONObject().put("folder",folder).put("folders",folders).put("books",books).put("nextCursor",next.isEmpty()?JSONObject.NULL:next));}catch(Exception ignored){}
+                        });
+                    }catch(Exception e){
+                        if(folder.isEmpty()&&cursor.isEmpty()&&"V2_UNSUPPORTED".equals(e.getMessage())){
+                            try{
+                                JSONArray legacy=parseOriginalCatalog(originalDrive.catalog(),generation);
+                                activity.runOnUiThread(()->{
+                                    if(generation!=driveGeneration||destroyed)return;
+                                    driveBusy=false;driveV2Operation=false;clearDriveV2();
+                                    try{driveEvent("catalogLegacy","El servidor actual solo admite el catálogo PDF anterior.",
+                                        new JSONObject().put("books",legacy).put("legacyFallback",true));}catch(Exception ignored){}
+                                });
+                            }catch(Exception auth){originalDrive.clear();driveError(generation,new IOException("SESSION_REQUIRED"));}
+                        }else driveError(generation,e);
+                    }
+                });
+            });
+        }
+        public void cancelOriginalLibraryV2(){activity.runOnUiThread(()->{
+            if(!trusted.getAsBoolean()||!driveV2Operation)return;driveGeneration++;driveBusy=false;drivePreview=false;driveV2Operation=false;clearDriveFiles();
+        });}
+        public void importOriginalBook(String id,String format,String modifiedTime,long size){
+            activity.runOnUiThread(()->{
+                if(!trusted.getAsBoolean())return;DriveV2Book book=id==null?null:driveV2Books.get(id);
+                if(book==null||!book.importable||!book.format.equals(format)||!book.version.equals(modifiedTime)||book.size!=size||OriginalDriveClient.capFor(format)<size){
+                    driveEvent("error","Archivo no autorizado, formato no habilitado o tamaño superior al límite local.",null);return;
+                }
+                if(driveBusy&&!drivePreview){driveEvent("error","Otra operación en curso.",null);return;}
+                if(size>activity.getCacheDir().getUsableSpace()){driveEvent("error","No hay espacio suficiente.",null);return;}
+                final android.net.Network wifi;try{wifi=wifiDownloadNetwork(driveWifiOnly);}catch(IOException e){driveEvent("error","La descarga requiere Wi-Fi.",null);return;}
+                int generation=++driveGeneration;driveBusy=true;drivePreview=false;driveV2Operation=true;clearDriveFiles();driveEvent("importing","Descargando archivo seleccionado por rangos…",null);
+                driveExecutor.execute(()->{File file=null;
+                    try{bindDownloadNetwork(wifi);file=File.createTempFile("bookhaven-drive-","."+format,activity.getCacheDir());originalDrive.downloadV2(id,format,modifiedTime,size,file,()->generation!=driveGeneration||destroyed||!wifiStillAvailable(wifi));File ready=file;
+                        activity.runOnUiThread(()->{if(generation!=driveGeneration||destroyed){ready.delete();return;}driveBusy=false;driveV2Operation=false;
+                            String token=UUID.randomUUID().toString().replace("-","");driveFiles.put(token,ready);
+                            handler.postDelayed(()->{File expired=driveFiles.remove(token);if(expired!=null)expired.delete();else ready.delete();},120000);
+                            try{driveEvent("importReady","Archivo recibido. Importando copia local…",new JSONObject().put("id",id).put("title",book.title).put("format",format).put("size",size).put("url","/__native_drive/"+token));}
+                            catch(Exception e){driveFiles.remove(token);ready.delete();}
+                        });
+                    }catch(Exception e){if(file!=null)file.delete();driveError(generation,e);}finally{OriginalDriveClient.setScopedConnection(null);}
+                });
+            });
+        }
+        public void previewOriginalPdf(String id){previewOriginal(id,false);}
+        public void previewOriginalPdfExplicit(String id){previewOriginal(id,true);}
+        private void previewOriginal(String id,boolean explicit){
+            activity.runOnUiThread(()->{
+                if(!trusted.getAsBoolean())return;
+                if(driveBusy||!OriginalDriveClient.validId(id)||!driveTitles.containsKey(id)){
+                    try{JSONObject fields=new JSONObject();fields.put("id",id);driveEvent("previewError","Vista previa no disponible en esta sesión.",fields);}catch(Exception ignored){}
+                    return;
+                }
+                int generation=++driveGeneration;driveBusy=true;drivePreview=true;clearDriveFiles();
+                String title=driveTitles.get(id);
+                driveExecutor.execute(()->{
+                    File file=null;
+                    try{
+                        // A range probe returns metadata without downloading the whole book.
+                        try{
+                            OriginalDriveClient.RangePart probe=originalDrive.pdfRange(id,0,16,0);
+                            if(probe.bytes.length<5||!new String(probe.bytes,StandardCharsets.US_ASCII).startsWith("%PDF-"))throw new IOException("INVALID_PDF");
+                            activity.runOnUiThread(()->{
+                                if(generation!=driveGeneration||destroyed)return;
+                                driveBusy=false;String token=UUID.randomUUID().toString().replace("-","");
+                                PreviewRange entry=new PreviewRange(id,probe.total,generation);
+                                driveRanges.put(token,entry);
+                                handler.postDelayed(()->driveRanges.remove(token,entry),120000);
+                                try{JSONObject fields=new JSONObject();fields.put("id",id);fields.put("url","/__native_drive_range/"+token);
+                                    fields.put("size",probe.total);driveEvent("rangeReady","Cargando cubiertas por segmentos.",fields);}
+                                catch(Exception e){driveRanges.remove(token);}
+                            });
+                            return;
+                        }catch(IOException rangeError){
+                            if("SESSION_REQUIRED".equals(rangeError.getMessage()))throw rangeError;
+                            // For servers that ignore ranges, retain a bounded full preview.
+                            if(generation!=driveGeneration||destroyed)return;
+                        }
+                        file=File.createTempFile("bookhaven-drive-preview-", ".pdf",activity.getCacheDir());
+                        originalDrive.previewPdf(id,file,()->generation!=driveGeneration||destroyed,explicit);File ready=file;
+                        activity.runOnUiThread(()->{
+                            if(generation!=driveGeneration||destroyed){ready.delete();return;}
+                            driveBusy=false;String token=UUID.randomUUID().toString().replace("-","");
+                            driveFiles.put(token,ready);
+                            handler.postDelayed(()->{File expired=driveFiles.remove(token);if(expired!=null)expired.delete();else ready.delete();},30000);
+                            try{JSONObject fields=new JSONObject();fields.put("id",id);fields.put("title",title);fields.put("url","/__native_drive/"+token);driveEvent("previewReady","Vista previa temporal.",fields);}
+                            catch(Exception e){driveFiles.remove(token);ready.delete();}
+                        });
+                    }catch(Exception e){
+                        if(file!=null)file.delete();
+                        String code=e.getMessage()==null?"":e.getMessage();
+                        activity.runOnUiThread(()->{
+                            if(generation!=driveGeneration||destroyed)return;driveBusy=false;drivePreview=false;
+                            try{JSONObject fields=new JSONObject();fields.put("id",id);
+                                driveEvent("previewError",code.equals("PREVIEW_TOO_LARGE")?"El PDF supera 64 MiB y el servidor no admitió segmentos.":"Vista previa temporal no disponible.",fields);
+                            }catch(Exception ignored){}
+                            if(code.equals("SESSION_REQUIRED")){driveTitles=Collections.emptyMap();driveEvent("disconnected","La sesión de biblioteca venció. Vuelve a conectar.",null);}
+                        });
+                    }
+                });
+            });
+        }
+        public void cancelOriginalPreview(){
+            activity.runOnUiThread(()->{
+                if(!trusted.getAsBoolean()||!drivePreview)return;
+                driveGeneration++;driveBusy=false;drivePreview=false;clearDriveFiles();
+            });
+        }
+        public void importOriginalPdf(String id){
+            activity.runOnUiThread(()->{
+                if(!trusted.getAsBoolean()||!OriginalDriveClient.validId(id))return;
+                if(driveBusy&&!drivePreview){driveEvent("error","Hay otra operación de biblioteca en curso. Reintenta al finalizar.",null);return;}
+                String title=driveTitles.get(id);
+                if(title==null){driveEvent("error","El libro no pertenece al catálogo autorizado de esta sesión.",null);return;}
+                final android.net.Network wifi;try{wifi=wifiDownloadNetwork(driveWifiOnly);}catch(IOException e){driveEvent("error","La descarga requiere Wi-Fi.",null);return;}
+                int generation=++driveGeneration;driveBusy=true;drivePreview=false;driveV2Operation=true;clearDriveFiles();driveEvent("importing","Descargando el PDF seleccionado…",null);
+                driveExecutor.execute(()->{
+                    File file=null;
+                    try{
+                        file=File.createTempFile("bookhaven-drive-", ".pdf",activity.getCacheDir());
+                        bindDownloadNetwork(wifi);originalDrive.pdf(id,file,()->generation!=driveGeneration||destroyed||!wifiStillAvailable(wifi));File ready=file;
+                        activity.runOnUiThread(()->{
+                            if(generation!=driveGeneration||destroyed){ready.delete();return;}
+                            driveBusy=false;driveV2Operation=false;String token=UUID.randomUUID().toString().replace("-","");
+                            driveFiles.put(token,ready);
+                            handler.postDelayed(()->{File expired=driveFiles.remove(token);if(expired!=null)expired.delete();else ready.delete();},120000);
+                            try{JSONObject fields=new JSONObject();fields.put("id",id);fields.put("title",title);fields.put("url","/__native_drive/"+token);driveEvent("importReady","PDF recibido. Importando la copia local…",fields);}
+                            catch(Exception e){driveFiles.remove(token);ready.delete();}
+                        });
+                    }catch(Exception e){if(file!=null)file.delete();driveError(generation,e);}finally{OriginalDriveClient.setScopedConnection(null);}
+                });
+            });
+        }
+}
