@@ -102,7 +102,8 @@
       "evidence": [
         "docs/REFACTOR-P1-CONTRACTS.md",
         "docs/REFACTOR-P1C-READER.md",
-        "docs/REFACTOR-P1L-COMPLEXITY.md"
+        "docs/REFACTOR-P1L-COMPLEXITY.md",
+        "docs/REFACTOR-P1M-COMPLEXITY.md"
       ]
     },
     {
