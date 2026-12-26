@@ -1,0 +1,161 @@
+package org.brick.bookhaven.r13;
+
+import android.content.res.AssetFileDescriptor;
+import android.content.res.AssetManager;
+import android.net.Uri;
+import android.webkit.MimeTypeMap;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.function.IntSupplier;
+import java.util.function.BooleanSupplier;
+
+/** Owns offline asset responses and constrained Drive capabilities.
+ * No Activity or WebView lifecycle; token maps remain owned by download bridge. */
+final class OfflineRequestRouter {
+    private final AssetManager assets;
+    private final String ORIGIN;
+    private final Map<String,File> driveFiles;
+    private final Map<String,PreviewRange> driveRanges;
+    private final OriginalDriveClient originalDrive;
+    private final IntSupplier generation;
+    private final BooleanSupplier isDestroyed;
+
+    OfflineRequestRouter(AssetManager assets, String origin, Map<String,File> driveFiles,
+        Map<String,PreviewRange> driveRanges, OriginalDriveClient originalDrive,
+        IntSupplier generation, BooleanSupplier isDestroyed) {
+        this.assets=assets;this.ORIGIN=origin;this.driveFiles=driveFiles;this.driveRanges=driveRanges;
+        this.originalDrive=originalDrive;this.generation=generation;this.isDestroyed=isDestroyed;
+    }
+
+    private WebResourceResponse driveFileResponse(WebResourceRequest req,String path){
+        if(req.isForMainFrame()||!path.matches("/__native_drive/[a-f0-9]{32}")||req.getUrl().getQuery()!=null)return error(404,"Not Found");
+        if(req.getRequestHeaders().keySet().stream().anyMatch(k->"range".equalsIgnoreCase(k)))return error(416,"Range Not Satisfiable");
+        File file=driveFiles.remove(path.substring("/__native_drive/".length()));
+        if(file==null)return error(404,"Not Found");
+        try{
+            Map<String,String> headers=new HashMap<>();
+            headers.put("Cache-Control","no-store");headers.put("X-Content-Type-Options","nosniff");
+            headers.put("Content-Length",Long.toString(file.length()));
+            InputStream stream=new FilterInputStream(new FileInputStream(file)){
+                @Override public void close()throws IOException{try{super.close();}finally{file.delete();}}
+            };
+            String fileName=file.getName();int dot=fileName.lastIndexOf('.');
+            String mime=OriginalDriveClient.mimeFor(dot<0?"":fileName.substring(dot+1));
+            if(mime==null){stream.close();return error(404,"Not Found");}
+            return new WebResourceResponse(mime,null,200,"OK",headers,stream);
+        }catch(IOException e){file.delete();return error(404,"Not Found");}
+    }
+    private WebResourceResponse driveRangeResponse(WebResourceRequest req,String path){
+        if(req.isForMainFrame()||req.getUrl().getQuery()!=null||
+            !path.matches("/__native_drive_range/[a-f0-9]{32}/[0-9]{1,10}/[0-9]{1,10}"))return error(404,"Not Found");
+        String[] parts=path.split("/");
+        PreviewRange entry=driveRanges.get(parts[2]);
+        if(entry==null||entry.generation!=generation.getAsInt()||isDestroyed.getAsBoolean())return error(404,"Not Found");
+        try{
+            long start=Long.parseLong(parts[3]),end=Long.parseLong(parts[4]);
+            if(start<0||end>entry.total||!entry.reserve(end-start))return error(416,"Range Not Satisfiable");
+            OriginalDriveClient.RangePart range=originalDrive.pdfRange(entry.id,start,end,entry.total);
+            if(entry.generation!=generation.getAsInt()||isDestroyed.getAsBoolean())return error(404,"Cancelled");
+            Map<String,String> headers=new HashMap<>();
+            headers.put("Cache-Control","no-store");headers.put("X-Content-Type-Options","nosniff");
+            headers.put("Content-Length",Integer.toString(range.bytes.length));
+            return new WebResourceResponse("application/octet-stream",null,200,"OK",headers,new ByteArrayInputStream(range.bytes));
+        }catch(Exception ex){return error(502,"Range unavailable");}
+    }
+    WebResourceResponse respond(WebResourceRequest req) {
+        Uri uri=req.getUrl();
+        if (uri==null || !WebAssetPolicy.isLocal(uri.getScheme(),uri.getHost(),uri.getUserInfo(),uri.getPort())) return error(403,"Forbidden");
+        if (!"GET".equalsIgnoreCase(req.getMethod())) return error(405,"Method Not Allowed");
+        String path = uri.getPath();
+        if (path == null || path.equals("/") || path.equals("/prototype/")) path = "/prototype/index.html";
+        // The native bridge is available only to bundled WebView navigation. Reject traversal.
+        if (!WebAssetPolicy.isSafePath(path)) return error(403,"Forbidden");
+        if(path.startsWith("/__native_drive_range/"))return driveRangeResponse(req,path);
+        if(path.startsWith("/__native_drive/"))return driveFileResponse(req,path);
+        String rel = path.substring(1);
+        if (!WebAssetPolicy.isBundledAsset(rel)) return error(404,"Not Found");
+        String mime=mime(rel);
+        Map<String,String> headers=new HashMap<>();
+        headers.put("X-Content-Type-Options","nosniff");
+        headers.put("Cache-Control","no-store");
+        headers.put("Access-Control-Allow-Origin",ORIGIN);
+        headers.put("Content-Security-Policy","default-src 'self' data: blob:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; frame-src 'none'; base-uri 'none'");
+        try {
+            String range = null;
+            for(Map.Entry<String,String> e:req.getRequestHeaders().entrySet()) if ("range".equalsIgnoreCase(e.getKey())) range=e.getValue();
+            if(range!=null && range.matches("bytes=[0-9]*-[0-9]*")) {
+                long size; InputStream in;
+                try(AssetFileDescriptor afd=assets.openFd(rel)) {
+                    size=afd.getLength();
+                } catch(IOException compressed) {
+                    try (InputStream all=assets.open(rel)) {
+                        byte[] data=readAll(all,64*1024*1024);
+                        size=data.length;
+                        return rangeResponse(new ByteArrayInputStream(data),range,size,mime,headers);
+                    }
+                }
+                in=assets.open(rel);
+                return rangeResponse(in,range,size,mime,headers);
+            }
+            return new WebResourceResponse(mime,text(mime)?"UTF-8":null,200,"OK",headers,assets.open(rel));
+        } catch(Exception miss) {
+            return error(404,"Not Found");
+        }
+    }
+
+    private WebResourceResponse rangeResponse(InputStream in,String range,long size,String mime,Map<String,String> headers) throws IOException {
+        long[] bounds=WebAssetPolicy.range(range,size);
+        if(bounds==null){in.close();return error(416,"Range Not Satisfiable");}
+        long start=bounds[0],end=bounds[1];
+        long left=start; while(left>0) {long n=in.skip(left);if(n<=0){if(in.read()<0)break;n=1;}left-=n;}
+        final long bytes=end-start+1;
+        InputStream bounded=new FilterInputStream(in) {
+            long remaining=bytes;
+            @Override public int read() throws IOException {if(remaining<=0)return -1;int n=super.read();if(n>=0)remaining--;return n;}
+            @Override public int read(byte[] b,int off,int len)throws IOException {if(remaining<=0)return -1;int n=super.read(b,off,(int)Math.min(remaining,len));if(n>0)remaining-=n;return n;}
+        };
+        headers.put("Content-Range","bytes "+start+"-"+end+"/"+size);headers.put("Content-Length",Long.toString(bytes));headers.put("Accept-Ranges","bytes");
+        return new WebResourceResponse(mime,null,206,"Partial Content",headers,bounded);
+    }
+
+    private static byte[] readAll(InputStream stream,int max)throws IOException {
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        byte[] b=new byte[8192];
+        for(int n;(n=stream.read(b))!=-1;) {if(out.size()+n>max)throw new IOException("asset too large");out.write(b,0,n);}
+        return out.toByteArray();
+    }
+
+    private static boolean text(String mime){return mime.startsWith("text/")||mime.equals("application/javascript")||mime.equals("application/json")||mime.equals("image/svg+xml");}
+    private static String mime(String file) {
+        String ext=MimeTypeMap.getFileExtensionFromUrl(file).toLowerCase(Locale.ROOT);
+        switch(ext) {
+            case "mjs": case "js": return "application/javascript";
+            case "json": return "application/json";
+            case "wasm": return "application/wasm";
+            case "bcmap": case "pfb": case "icc": return "application/octet-stream";
+            case "ttf": return "font/ttf";
+            case "woff": return "font/woff";
+            case "woff2": return "font/woff2";
+            case "webp": return "image/webp";
+            case "svg": return "image/svg+xml";
+            case "epub": return "application/epub+zip";
+            case "cbz": return "application/vnd.comicbook+zip";
+            case "cbr": return "application/vnd.comicbook-rar";
+            case "mp4": return "video/mp4";
+            case "webm": return "video/webm";
+            case "ogg": return "audio/ogg";
+            default:
+                String mime=MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
+                return mime==null?"application/octet-stream":mime;
+        }
+    }
+    private static WebResourceResponse error(int code,String reason){
+        return new WebResourceResponse("text/plain","UTF-8",code,reason,new HashMap<>(),new ByteArrayInputStream(reason.getBytes(StandardCharsets.UTF_8)));
+    }
+
+}

@@ -52,8 +52,9 @@ try{
  const sdk='android-build/toolchain/android-35/android.jar';
  if(existsSync(ecj)&&existsSync(sdk)){
   const sources=walk('android-build/src').filter(file=>file.endsWith('.java'));
-  run('Compile Android bridge contracts (ECJ SDK35)', 'java',['-jar',ecj,'-8','-proc:none','-nowarn','-classpath',sdk,'-d',nativeDir,...sources,'android-build/tests/UpdateBridgeTest.java','android-build/tests/NativeReadingBridgeTest.java']);
+  run('Compile Android bridge contracts (ECJ SDK35)', 'java',['-jar',ecj,'-8','-proc:none','-nowarn','-classpath',sdk,'-d',nativeDir,...sources,'android-build/tests/UpdateBridgeTest.java','android-build/tests/NativeReadingBridgeTest.java','android-build/tests/PreviewRangeTest.java']);
   run('Native update bridge denied-page API', 'java',['-ea','-cp',nativeDir+':'+sdk,'org.brick.bookhaven.r13.UpdateBridgeTest']);
+  run('Native preview range budget', 'java',['-ea','-cp',nativeDir+':'+sdk,'org.brick.bookhaven.r13.PreviewRangeTest']);
   run('Native reading bridge denied-page API', 'java',['-ea','-cp',nativeDir+':'+sdk,'org.brick.bookhaven.r13.NativeReadingBridgeTest']);
  }else console.log('NOT_RUN: update bridge native compilation, Android SDK35/ECJ not available');
 }finally{rmSync(nativeDir,{recursive:true,force:true});}

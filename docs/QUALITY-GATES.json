@@ -80,7 +80,8 @@
       "required": "Bridges pequeños/host cohesivo; permisos y rutas revisadas",
       "status": "PARTIAL",
       "evidence": [
-        "docs/REFACTOR-P1-CONTRACTS.md"
+        "docs/REFACTOR-P1-CONTRACTS.md",
+        "docs/REFACTOR-P1C-ANDROID-LAB.md"
       ]
     },
     {
@@ -99,7 +100,8 @@
       "required": "checkout y CI verificable, toolchain fijado, artefactos privados no incluidos",
       "status": "PARTIAL",
       "evidence": [
-        "docs/REFACTOR-P1-CONTRACTS.md"
+        "docs/REFACTOR-P1-CONTRACTS.md",
+        "docs/REFACTOR-P1C-ANDROID-LAB.md"
       ]
     },
     {
@@ -108,7 +110,8 @@
       "required": "Mismos casos local/Drive/lectura/configuración/updates y negativos, Android real",
       "status": "PARTIAL",
       "evidence": [
-        "docs/REFACTOR-P1-CONTRACTS.md"
+        "docs/REFACTOR-P1-CONTRACTS.md",
+        "docs/REFACTOR-P1C-ANDROID-LAB.md"
       ]
     },
     {
@@ -117,7 +120,8 @@
       "required": "Capturas, geometría, transiciones, teclado/labels y dispositivo",
       "status": "PARTIAL",
       "evidence": [
-        "docs/REFACTOR-P1-CONTRACTS.md"
+        "docs/REFACTOR-P1-CONTRACTS.md",
+        "docs/REFACTOR-P1C-ANDROID-LAB.md"
       ]
     },
     {
@@ -125,7 +129,9 @@
       "name": "Rendimiento lector",
       "required": "p95 apertura/transición, PSS, batería/ANR en dispositivo acordado",
       "status": "NOT_RUN",
-      "evidence": []
+      "evidence": [
+        "docs/REFACTOR-P1C-ANDROID-LAB.md"
+      ]
     },
     {
       "id": "15",
@@ -170,7 +176,9 @@
       "name": "Actualización Android",
       "required": "Construcción, instalación/actualización de laboratorio firmada, rollback con datos sintéticos",
       "status": "NOT_RUN",
-      "evidence": []
+      "evidence": [
+        "docs/REFACTOR-P1C-ANDROID-LAB.md"
+      ]
     },
     {
       "id": "20",
