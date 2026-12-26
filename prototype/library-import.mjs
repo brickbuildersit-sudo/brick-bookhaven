@@ -1,9 +1,5 @@
 import {namedFormat} from './book-formats.mjs';
-async function hash(file){
- if(file.size>64*1024*1024||!globalThis.crypto?.subtle)return null;
- const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
- return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
-}
+import {contentFingerprint} from './content-fingerprint.mjs';
 async function parse(file,services,progress,keys){
  const adapter=namedFormat(file)?.adapter;
  if(adapter==='comic')return services.importComic(file,keys.comicKey);
@@ -40,7 +36,7 @@ export function createBookImporter({getBooks,driveIndex,save,commit,services:s,j
  return async function importBook(file,{source,progress}={}){
   const index=source?driveIndex(source.id,source.legacyId):-1;
   if(index>=0)return {...getBooks()[index],duplicate:true};
-  const contentHash=await hash(file);
+  const contentHash=await contentFingerprint(file);
   const existing=contentHash?getBooks().find(b=>b.contentHash===contentHash):null;
   if(existing){
    if(source&&driveIndex(source.id)<0){

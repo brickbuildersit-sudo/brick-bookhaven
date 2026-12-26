@@ -48,7 +48,7 @@ export function uniteBooks(local,remote){
  for(const id of ids){claimed.add(id);const match=byId.get(id);if(match)claimed.add(match.id);}
  const cloud=ids.map(id=>byId.get(id)).find(Boolean);
  const path=book.collectionPathOverride??cloud?.path??book.collectionPath??(book.metadata?.series?[{id:'series:'+String(book.metadata.series),title:String(book.metadata.series)}]:[]);
- return {...book,index,id:book.pdfKey||book.comicKey||book.driveId||'local:'+index,demo:!book.format,path,remoteId:cloud?.id??book.driveId,availability:'local',type:typeOf({...book,path,theme:cloud?.theme})};
+ return {...book,index,id:book.entryId?'entry:'+book.entryId:book.pdfKey||book.comicKey||book.driveId||'local:'+index,demo:!book.format,path,remoteId:cloud?.id??book.driveId,availability:'local',type:typeOf({...book,path,theme:cloud?.theme})};
  });
  for(const b of remote){if(claimed.has(b.id)||b.modifiedTime==='legacy-v1'&&byId.get(b.id)?.id!==b.id)continue;union.push({...b,remoteId:b.id,id:'cloud:'+b.id,availability:'cloud',type:typeOf(b)});}
  return union;

@@ -2,6 +2,7 @@ import {createShelfStorage,planImportCommit} from './shelf-storage.mjs';
 import {createLibraryImporter,bookImportServices} from './library-import-services.mjs';
 import {metadataOnly,hydrateBookContents} from './book-content.mjs';
 import {planRemoval,unreferencedMedia} from './shelf-organization.mjs';
+import {IDENTITY_VERSION} from './book-identity.mjs';
 import {forgetPdfPreparation} from './pdf-audio.mjs';
 
 // Logical repository boundary; the R50.5 storage keys, IndexedDB databases and
@@ -9,8 +10,9 @@ import {forgetPdfPreparation} from './pdf-audio.mjs';
 export function createLibraryRepository(storage, {media=bookImportServices,
   forgetPreparation=forgetPdfPreparation}={}) {
   const shelf = createShelfStorage(storage);
+  shelf.migrateIdentities();
   function persist(state) {
-    shelf.save({...state, books: metadataOnly(state.books)});
+    shelf.save({...state, identityVersion:IDENTITY_VERSION, books: metadataOnly(state.books)});
   }
   async function collectRemoved(book, remaining) {
     const tasks = {

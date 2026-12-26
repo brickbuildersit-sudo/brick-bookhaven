@@ -4,21 +4,19 @@ import {getComic} from './comic-library.mjs';
 import {getStoredPdf} from './pdf-library.mjs';
 import {openPdfBlob} from './local-books.mjs';
 import {getPdfPreparation,preparePdfAudio,needsLocalOcrUpgrade} from './pdf-audio.mjs';
-import {bookIdentity} from './reader-v2.mjs';
+import {readReaderRecord,storeReaderRecord,GRAPHIC_READER_KEY} from './reader-records.mjs';
 import {makePageTurn} from './reader-page-turn.mjs';
 import {panelsForImage} from './comic-panels.mjs';
 import {hintSeen,markHintSeen} from './context-hints.mjs';
-const key='bookhaven.comic.reader.v1';
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
-function read(){try{return JSON.parse(localStorage.getItem(key)||'{}')}catch{return{}}}
 export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},initialPage=null,onPrepared=null,showAudioHint=false}={}){
- const pdfMode=!!book.pdfKey&&!book.comicKey;const state=read(),id=bookIdentity(book),p={index:0,mode:book.metadata?.direction==='rtl'?'rtl':'ltr',double:false,brightness:1,margin:false,...state[id]};if(pdfMode){p.graphic=p.graphic===true;if(!p.graphic){p.mode='ltr';p.double=false;}if(Number.isFinite(initialPage))p.index=Math.max(0,initialPage-1);}
+ const pdfMode=!!book.pdfKey&&!book.comicKey;const p={index:0,mode:book.metadata?.direction==='rtl'?'rtl':'ltr',double:false,brightness:1,margin:false,...readReaderRecord(localStorage,GRAPHIC_READER_KEY,book)};if(pdfMode){p.graphic=p.graphic===true;if(!p.graphic){p.mode='ltr';p.double=false;}if(Number.isFinite(initialPage))p.index=Math.max(0,initialPage-1);}
  const stage=el('section','cr2'),top=el('div','cr2-top'),stageBody=el('div','cr2-body'),bar=el('div','cr2-bar'),status=el('div','cr2-status','Abriendo…');
  stage.dataset.pdf=String(pdfMode);stage.append(top,stageBody,status,bar);target.append(stage);let pages=[],doc=null,task=null,pdfOpened=null,pdfFile=null,pdfTotal=0,preparation=null,preparing=false,reopening=false,prepareController=null,dead=false,urls=new Set(),generation=0,zoom=1,panel=-1,chrome=true,detected=[],pinch=null,turning=null,rendering=false,foldLoading=false;
  const max=()=>doc?.numPages||pdfTotal||pages.length;
  const panoramic=i=>pages[i]&&pages[i].width>pages[i].height*1.18;
  const pairing=i=>p.double&&p.mode!=='vertical'&&panel<0&&i+1<max()&&!panoramic(i)&&!panoramic(i+1);
- const save=()=>{state[id]={...p};try{localStorage.setItem(key,JSON.stringify(state));}catch{}onProgress(p.index,max());};
+ const save=()=>{storeReaderRecord(localStorage,GRAPHIC_READER_KEY,book,{...p});onProgress(p.index,max());};
  const btn=(name,label,fn)=>{const b=el('button','rv2-icon');b.type='button';b.title=label;b.setAttribute('aria-label',label);b.append(actionIcon(name));b.onclick=e=>{e.stopPropagation();if((turning||foldLoading)&&!label.startsWith('Cerrar'))return;fn();};return b;};
  const textBtn=(text,label,fn)=>{const b=btn('info',label,fn);b.textContent=text;return b;};
  const prev=btn('left','Página anterior',()=>step(-1)),next=btn('right','Página siguiente',()=>step(1));

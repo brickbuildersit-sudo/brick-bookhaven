@@ -17,10 +17,15 @@ export function planRemoval(state, book, identity, demo) {
     identity, page: currentPositions[index] || 0, bookmark: state.bookmarks[index],
     pdfPage: state.pdfPositions[book.pdfKey], collectionPathOverride: book.collectionPathOverride
   };
+  if(book.legacyReaderIdentity)progress.legacyReaderIdentity=book.legacyReaderIdentity;
   const removedProgress = {...state.removedProgress};
   for (const key of [book.contentHash, book.driveId, ...(book.driveIds || [])].filter(Boolean)) {
     // Prevent prototype keys from changing the dictionary itself.
-    Object.defineProperty(removedProgress, key, {value: progress, enumerable: true, writable: true, configurable: true});
+    const previous=Object.hasOwn(removedProgress,key)?removedProgress[key]:null;
+    const oldIdentities=previous?.ambiguous?previous.identities:previous?[previous.identity]:[];
+    const identities=[...new Set([...oldIdentities,identity])];
+    const value=identities.length===1?progress:{ambiguous:true,identities};
+    Object.defineProperty(removedProgress, key, {value, enumerable: true, writable: true, configurable: true});
   }
   const keys = Object.keys(removedProgress);
   for (const key of keys.slice(0, Math.max(0, keys.length - 5000))) delete removedProgress[key];
@@ -30,7 +35,7 @@ export function planRemoval(state, book, identity, demo) {
     : state.bookIndex > index ? state.bookIndex - 1 : state.bookIndex;
   const positions = withoutIndex(currentPositions, index);
   const pdfPositions = {...state.pdfPositions};
-  if (book.pdfKey) delete pdfPositions[book.pdfKey];
+  if (book.pdfKey && !remaining.some(candidate=>candidate.pdfKey===book.pdfKey)) delete pdfPositions[book.pdfKey];
   const page = positions[bookIndex] ?? 0;
   positions[bookIndex] = page;
   return {books, bookIndex, page, positions, pdfPositions,

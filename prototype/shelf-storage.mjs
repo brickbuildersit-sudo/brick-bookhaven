@@ -1,3 +1,4 @@
+import {planIdentityMigration,newBookIdentity} from './book-identity.mjs';
 // Stable on-disk key and schema. Do not overwrite damaged data until backed up.
 export const SHELF_KEY='bookhaven-lab-state';
 export const RECOVERY_KEY='bookhaven-lab-state-recovery-v1';
@@ -12,7 +13,7 @@ export function createShelfStorage(storage){
    initial=candidate;
   }catch{damaged=true;}
  }
- return {initial,damaged,save(state){
+ const repository={initial,damaged,save(state){
   if(damaged){
    // A single known recovery key will never silently replace a different backup.
    const previous=storage.getItem(RECOVERY_KEY);
@@ -21,6 +22,15 @@ export function createShelfStorage(storage){
   }
   storage.setItem(SHELF_KEY,JSON.stringify(state));damaged=false;
  }};
+ // Commit the complete versioned shelf before exposing new identities. On quota
+ // failure old metadata and reader stores remain untouched, retry is safe.
+ repository.migrateIdentities=()=>{
+  if(damaged)return initial;
+  const next=planIdentityMigration(initial);
+  if(next!==initial){repository.save(next);repository.initial=next;initial=next;}
+  return initial;
+ };
+ return repository;
 }
 /** Stage metadata/progress by cloning maps. Existing state remains unchanged
  * on a failed commit (including restored progress for removed books). */
@@ -28,7 +38,12 @@ export function planImportCommit(state,record,source){
  const {books,bookIndex,page,removedProgress}=state;
  const positions={...state.positions,[bookIndex]:page},pdfPositions={...state.pdfPositions},bookmarks={...state.bookmarks};
  const keys=[record.contentHash,source?.id,source?.legacyId].filter(Boolean);
- const previous=keys.map(k=>removedProgress[k]).find(Boolean);
+ const matches=keys.filter(k=>Object.hasOwn(removedProgress,k)).map(k=>removedProgress[k]).filter(Boolean);
+ const identities=new Set(matches.flatMap(value=>value.ambiguous?value.identities:[value.identity]));
+ const previous=identities.size===1&&!matches.some(value=>value.ambiguous)?matches[0]:null;
+ const restored=newBookIdentity(record,previous);
+ Object.assign(record,restored);
+ if(books.some(b=>b.entryId===record.entryId)){throw Error('Identidad de ejemplar duplicada.');}
  if(previous){
   record.progressIdentity=previous.identity;
   if(record.pdfKey&&previous.pdfPage!=null)pdfPositions[record.pdfKey]=previous.pdfPage;

@@ -1,0 +1,31 @@
+# Puerta de calidad previa a multiusuario
+
+R50.5 permanece operativo en main; la rama experimental no es release.
+La puntuación de ingeniería previa (main reevaluado 65,3 / corte 1 70,5 / corte 2 72,1) se mantiene como serie histórica interna. La nueva puerta es binaria por evidencia: veinte criterios de cinco puntos, verificables y no intercambiables. Solo un PASS completo obtiene cinco; PARTIAL/NOT_RUN/BLOCKED obtienen cero. El objetivo 100/100 exige cumplirlos todos, no compensar riesgos con estética ni cantidad de tests.
+
+| Criterio | Prueba necesaria | P0 evidencia actual |
+|---|---|---|
+| 01 Identidad por ejemplar | Dos CBR >64 MiB mismo nombre, páginas distintas tras reinicio | PASS, fixture real en navegador |
+| 02 Migración sin asignar ambiguos | Fixtures legado, repetición, interrupción por cuota, claves existentes conservadas | PASS unidad |
+| 03 Reimportación reconocida | Hash/Drive unívoco, colección, marca, nota y página; conflicto rechazado | PASS unidad y reimportación CBR grande en navegador |
+| 04 Integridad de medios | Archivo compartido, limpieza posterior al commit, fault injection para todas las variantes | PARTIAL |
+| 05 Concurrencia y proceso kill | Recuperación multiinstancia, SQLite/IDB/archivos reales sin pérdida bajo cuota/kill | NOT_RUN |
+| 06 Arquitectura bibliotecas | UI depende de casos de uso; contratos y reglas de dependencias verifican | PARTIAL |
+| 07 Arquitectura lectores | Render/estado/narración/control UI separados, tests de comportamiento | PARTIAL |
+| 08 Arquitectura sala | ActorDirector y render/acciones independientes, paridad recorridos | PARTIAL |
+| 09 Arquitectura nativa | Bridges pequeños/host cohesivo; permisos y rutas revisadas | PARTIAL |
+| 10 Legibilidad | ESLint sin errores, no funciones >15 CCN sin excepción documentada; checkJS contratos | PARTIAL |
+| 11 Reproducibilidad | checkout y CI verificable, toolchain fijado, artefactos privados no incluidos | PARTIAL |
+| 12 Paridad funcional de usuario | Mismos casos local/Drive/lectura/configuración/updates y negativos, Android real | PARTIAL |
+| 13 Paridad visual y accesibilidad | Capturas, geometría, transiciones, teclado/labels y dispositivo | PARTIAL |
+| 14 Rendimiento lector | p95 apertura/transición, PSS, batería/ANR en dispositivo acordado | NOT_RUN |
+| 15 Rendimiento formatos grandes | Streaming/páginas acotadas, carga/reinicio/memoria y OCR medido | PARTIAL |
+| 16 Skin escalable | Pack por manifiesto probado con segundo pack original y fallback | PARTIAL |
+| 17 Seguridad aplicación | MASVS/DAST y puentes no autorizados, formatos hostiles, sesión aislada | PARTIAL |
+| 18 Supply chain | SBOM, dependencias runtime/vendorizadas, CVE/licencias y reproducibilidad | PARTIAL |
+| 19 Actualización Android | Construcción, instalación/actualización de laboratorio firmada, rollback con datos sintéticos | NOT_RUN |
+| 20 Independencia de producción | main, worker, usuario, credenciales y APK oficial intactos; alcance verificado | PASS |
+
+No hay certificación automática por 0 hallazgos. Para evolucionar un criterio deberá actualizarse la evidencia y registrar commit/fixture/resultado. Los criterios 02 y 03 necesitan además pruebas físicas para la puerta de promoción final (criterios 05/19). Los roles de ingeniería, QA, seguridad y UX se ejercen con skills de proyecto y evidencias reproducibles, sin aprobar su propio trabajo. No trabajar multiusuario antes de cumplir la puerta y contar con aprobación expresa.
+
+**Corte P0 identidad: 20/100** según la regla binaria (01,02,03,20), no equivale a la puntuación histórica de arquitectura. Sin autorización para multiusuario.

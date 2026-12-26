@@ -901,10 +901,12 @@ function showLibrary(){
       onAssignCover:async(book,side,file)=>{
         if(!['front','back'].includes(side))throw Error('Lado de cubierta inválido.');
         const actual=books[book.index];if(!actual)throw Error('Libro no disponible.');
-        const {key,color}=await storeCoverWithColor(file),field=side==='front'?'coverFront':'coverBack',kind=field+'Kind',colorField=field+'Color',old=actual[field],oldKind=actual[kind],oldColor=actual[colorField];
+        const {key,color}=await storeCoverWithColor(file);
+        if(!books.includes(actual)){await forgetAssignedCover(key).catch(()=>{});throw Error('El ejemplar ya no está disponible.');}
+        const field=side==='front'?'coverFront':'coverBack',kind=field+'Kind',colorField=field+'Color',old=actual[field],oldKind=actual[kind],oldColor=actual[colorField];
         actual[field]=key;actual[kind]='assigned';actual[colorField]=color;try{save();}catch(err){actual[field]=old;actual[kind]=oldKind;actual[colorField]=oldColor;await forgetAssignedCover(key).catch(()=>{});throw Error('No hay espacio local para guardar la cubierta.');}
         book[field]=key;book[kind]='assigned';book[colorField]=color;activeCoverBook=null;meta();
-        if(old&&old!==key)await forgetAssignedCover(old).catch(()=>{});
+        if(old&&old!==key&&!books.some(candidate=>candidate.coverFront===old||candidate.coverBack===old))await forgetAssignedCover(old).catch(()=>{});
       },
       actions:book=>[
        {id:'read',icon:'read',label:'Leer',run:()=>useBook(book.index),primary:true},

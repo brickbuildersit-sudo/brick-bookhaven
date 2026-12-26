@@ -1,0 +1,97 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createShelfStorage,SHELF_KEY,planImportCommit} from '../../prototype/shelf-storage.mjs';
+import {bookIdentity,readerRecord,planIdentityMigration} from '../../prototype/book-identity.mjs';
+import {contentFingerprint} from '../../prototype/content-fingerprint.mjs';
+import {planRemoval} from '../../prototype/shelf-organization.mjs';
+const title='Mismo título', bookA={format:'cbr',title,comicKey:crypto.randomUUID()},bookB={...bookA,comicKey:crypto.randomUUID()};
+const base={books:[bookA,bookB],bookIndex:0,page:2,positions:{0:2,1:4},bookmarks:{0:3},pdfPositions:{},removedProgress:{}};
+const demo={title:'Demo'};
+test('legacy two same-title CBRs without hash get distinct stable IDs, shared reader record remains unassigned',()=>{
+ const old={['demo:'+title]:{index:6,notes:[{text:'ambiguous'}]}};
+ const original=structuredClone(base);
+ const next=planIdentityMigration(base);
+ const [a,b]=next.books;
+ assert.notEqual(bookIdentity(a),bookIdentity(b));
+ assert.equal(a.ambiguousLegacyIdentity,'demo:'+title);
+ assert.equal(b.ambiguousLegacyIdentity,'demo:'+title);
+ assert.equal(readerRecord(old,a),null);
+ assert.equal(readerRecord(old,b),null);
+ assert.deepEqual(base,original);
+ assert.equal(planIdentityMigration(next),next);
+ assert.equal(old['demo:'+title].index,6);
+ const records={...old,[bookIdentity(a)]:{index:2},[bookIdentity(b)]:{index:5}};
+ const restarted=JSON.parse(JSON.stringify(next));
+ assert.equal(readerRecord(records,restarted.books[0]).index,2);
+ assert.equal(readerRecord(records,restarted.books[1]).index,5);
+});
+test('legacy stable key is readable through unique alias, preserves notes, and copies on read',()=>{
+ const a={...bookA,contentHash:'a'.repeat(64)};
+ const next=planIdentityMigration({...base,books:[a]});
+ const old={[a.contentHash]:{anchor:{block:'x',offset:9},notes:[{text:'retained'}],marks:[{page:1}]}};
+ const saved=readerRecord(old,next.books[0]);saved.notes.push({text:'new'});
+ assert.equal(old[a.contentHash].notes.length,1);
+ assert.equal(saved.anchor.offset,9);
+ assert.equal(saved.marks.length,1);
+});
+test('migration commits once, quota interruption leaves exact bytes unchanged, repeated reload stable',()=>{
+ let value=JSON.stringify(base),writes=0,fail=true;
+ const store={getItem:k=>k===SHELF_KEY?value:null,setItem(k,v){if(fail)throw Error('quota');value=v;writes++;}};
+ const before=value;
+ assert.throws(()=>createShelfStorage(store).migrateIdentities(),/quota/);
+ assert.equal(value,before);
+ fail=false;
+ const first=createShelfStorage(store).migrateIdentities();
+ assert.equal(writes,1);
+ const second=createShelfStorage(store).migrateIdentities();
+ assert.deepEqual(second,JSON.parse(JSON.stringify(first)));
+ assert.equal(writes,1);
+});
+test('duplicate versioned ID is quarantined for both rather than assigning arbitrary existing record',()=>{
+ const a={...bookA,entryId:crypto.randomUUID(),identityVersion:1};
+ const b={...bookB,entryId:a.entryId,identityVersion:1};
+ const old={['entry:'+a.entryId]:{index:7}};
+ const next=planIdentityMigration({...base,books:[a,b],identityVersion:1});
+ assert.notEqual(bookIdentity(next.books[0]),bookIdentity(next.books[1]));
+ assert.equal(readerRecord(old,next.books[0]),null);
+ assert.equal(readerRecord(old,next.books[1]),null);
+ assert.equal(next.books[0].ambiguousLegacyIdentity,'entry:'+a.entryId);
+});
+test('recognized reimport retains entry ID, page, marker, notes and custom collection',()=>{
+ const first={...bookA,contentHash:'b'.repeat(64),collectionPathOverride:[{id:'c',title:'Private'}]};
+ const current=planIdentityMigration({...base,books:[first,bookB]});
+ const book=current.books[0],id=bookIdentity(book);
+ const records={[id]:{notes:[{text:'x'}],marks:[{page:2}],index:4}};
+ const removed=planRemoval(current,book,id,demo);
+ const record={...first,comicKey:crypto.randomUUID()};
+ const next=planImportCommit(removed,record);
+ assert.equal(bookIdentity(record),id);assert.equal(next.positions[1],2);
+ assert.equal(next.bookmarks[1],3);assert.deepEqual(record.collectionPathOverride,first.collectionPathOverride);
+ assert.deepEqual(readerRecord(records,record),records[id]);
+});
+test('conflicting aliases are not arbitrarily restored',()=>{
+ const record={...bookA,contentHash:'c'.repeat(64)};
+ const next=planImportCommit({...base,removedProgress:{[record.contentHash]:{identity:'entry:'+crypto.randomUUID(),page:8},source:{identity:'entry:'+crypto.randomUUID(),page:9}}},record,{id:'source'});
+ assert.equal(next.positions[2],undefined);
+ assert.equal(record.legacyReaderIdentity,undefined);
+});
+test('large fingerprints bind ordered bytes without allocating a full large ArrayBuffer',async()=>{
+ const size=65*1024*1024+13;
+ const create=byte=>({size,arrayBuffer(){throw Error('large full allocation');},slice(start,end){return {arrayBuffer:async()=>{const bytes=new Uint8Array(end-start);if(start===64*1024*1024)bytes[0]=byte;return bytes.buffer;}};}});
+ const a=await contentFingerprint(create(1)),b=await contentFingerprint(create(2));
+ assert.match(a,/^sha256-chunks-v1:68157453:[a-f0-9]{64}$/);
+ assert.notEqual(a,b);assert.equal(await contentFingerprint(create(1)),a);
+});
+test('reader writes preserve other entries, untouched old records and corrupted bytes',async()=>{
+ const {readReaderRecord,storeReaderRecord,GRAPHIC_READER_KEY}=await import('../../prototype/reader-records.mjs');
+ const migrated=planIdentityMigration(base),[a,b]=migrated.books;
+ let value=JSON.stringify({['demo:'+title]:{index:6}}),quota=false;
+ const storage={getItem:()=>value,setItem:(k,v)=>{if(quota)throw Error('quota');value=v;}};
+ assert.equal(storeReaderRecord(storage,GRAPHIC_READER_KEY,a,{index:2}),true);
+ assert.equal(storeReaderRecord(storage,GRAPHIC_READER_KEY,b,{index:3}),true);
+ assert.equal(readReaderRecord(storage,GRAPHIC_READER_KEY,a).index,2);
+ assert.equal(readReaderRecord(storage,GRAPHIC_READER_KEY,b).index,3);
+ assert.equal(JSON.parse(value)['demo:'+title].index,6);
+ const prev=value;quota=true;assert.equal(storeReaderRecord(storage,GRAPHIC_READER_KEY,a,{index:5}),false);assert.equal(value,prev);
+ quota=false;value='{damaged';assert.equal(storeReaderRecord(storage,GRAPHIC_READER_KEY,a,{index:5}),false);assert.equal(value,'{damaged');
+});

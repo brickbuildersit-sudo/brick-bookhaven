@@ -1,3 +1,6 @@
+import {bookIdentity} from './book-identity.mjs';
+import {readReaderRecord,storeReaderRecord,TEXT_READER_KEY} from './reader-records.mjs';
+export {bookIdentity} from './book-identity.mjs';
 import {emitSound} from './sound-mixer.mjs';
 import {actionIcon} from './radial-icons.mjs';
 import {visibleBlocks,searchDocument,sentenceSegments,locate} from './reader-document.mjs';
@@ -6,17 +9,16 @@ import {autoBookLanguage,pickLocalVoices,localVoiceInventory,languageLabel,norma
 import {makePageTurn} from './reader-page-turn.mjs';
 import {makeHint} from './context-hints.mjs';
 import {applyAudioInk} from './reader-ink.mjs';
-const KEY='bookhaven.reader.v2',OPT='bookhaven.reader.options.v2';
+const OPT='bookhaven.reader.options.v2';
 function read(key,fallback){try{return JSON.parse(localStorage.getItem(key)||'null')??fallback;}catch{return fallback;}}
 function write(key,value){try{localStorage.setItem(key,JSON.stringify(value));return true;}catch{return false;}}
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!=null)x.textContent=text;return x;};
 function ico(icon,label,fn){const b=el('button','rv2-icon');b.type='button';b.setAttribute('aria-label',label);b.title=label;b.append(actionIcon(icon));b.onclick=e=>{e.stopPropagation();fn(e);};return b;}
 function txtIcon(text,label,fn){const b=ico('info',label,fn);b.replaceChildren(el('span',null,text));return b;}
-export function bookIdentity(book){return book.progressIdentity||book.contentHash||book.textKey||book.pdfKey||book.driveId||'demo:'+book.title;}
-export function readAnchor(book){return read(KEY,{})[bookIdentity(book)]?.anchor||null;}
+export function readAnchor(book){return readReaderRecord(localStorage,TEXT_READER_KEY,book)?.anchor||null;}
 export function mountReaderV2(target,book,doc,{audio=false,onAnchor=()=>{},onClose=()=>{},onPdf=null,sourceMeta=null,initialAnchor=null,onBoundary=null,getBoundaryPage=null,onJumpSource=null,onSearch=null,autoplay=false,initialChrome}={}){
- const id=bookIdentity(book),all=read(KEY,{}),record=all[id]||{marks:[],notes:[],anchor:null},prefs={theme:'sepia',size:19,spacing:1.56,margin:20,brightness:1,motion:true,rate:1,notes:false,follow:true,enchanted:false,audioEnchanted:true,...read(OPT,{})};
+ const id=bookIdentity(book),record=readReaderRecord(localStorage,TEXT_READER_KEY,book)||{marks:[],notes:[],anchor:null},prefs={theme:'sepia',size:19,spacing:1.56,margin:20,brightness:1,motion:true,rate:1,notes:false,follow:true,enchanted:false,audioEnchanted:true,...read(OPT,{})};
  const voiceLanguage=()=>autoBookLanguage({doc,book,sourceMeta,override:record.languageOverride});
  const fixedSource=!!sourceMeta;if(fixedSource&&!sourceMeta.hasText)audio=false;const blocks=visibleBlocks(doc),segments=sentenceSegments(doc,{notes:true}),byBlock=new Map();const inkOrder=new Map(doc.blocks.map((b,i)=>[b.id,i]));for(const segment of segments){if(!byBlock.has(segment.block))byBlock.set(segment.block,[]);byBlock.get(segment.block).push(segment);}
  let pos=initialAnchor&&blocks.some(b=>b.id===initialAnchor.block)?{...initialAnchor}:record.anchor&&blocks.some(b=>b.id===record.anchor.block)?{...record.anchor}:{block:blocks[0]?.id,offset:0},next=null,history=[],dead=false,chrome=initialChrome??audio,pane='',selected=null,spoken=null,narrator=null,drawEpoch=0,sleepTimer=0,curl=null,magicIndex=record.magic?.page?.block===pos.block&&record.magic?.page?.offset===pos.offset?Math.max(0,Number(record.magic.index)||0):0;
@@ -32,7 +34,7 @@ export function mountReaderV2(target,book,doc,{audio=false,onAnchor=()=>{},onClo
 
  let searchAbort=null;const paneButtons=new Map();
  const setPane=value=>{searchAbort?.abort();pane=pane===value?'':value;overlay.hidden=!pane;for(const [name,b] of paneButtons)b.setAttribute('aria-pressed',String(name===pane));if(pane){narrator?.pause();setChrome(true);buildPane();}};
- const store=()=>{all[id]=record;write(KEY,all);};
+ const store=()=>storeReaderRecord(localStorage,TEXT_READER_KEY,book,record);
  function save(anchor){record.anchor={...anchor};store();onAnchor(anchor);}
  function savePrefs(){write(OPT,prefs);apply();render();}
  const apply=()=>{host.dataset.enchanted=String(prefs.enchanted);host.dataset.theme=prefs.theme;host.style.setProperty('--rv2-size',prefs.size+'px');host.style.setProperty('--rv2-space',String(prefs.spacing));host.style.setProperty('--rv2-margin',prefs.margin+'px');host.style.setProperty('--rv2-brightness',String(prefs.brightness));};
