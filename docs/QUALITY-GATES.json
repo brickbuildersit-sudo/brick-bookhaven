@@ -63,13 +63,14 @@
       "id": "07",
       "name": "Arquitectura lectores",
       "required": "Render/estado/narración/control UI separados, tests de comportamiento",
-      "status": "PARTIAL",
+      "status": "PASS",
       "evidence": [
         "docs/REFACTOR-P1-CONTRACTS.md",
         "docs/REFACTOR-P1C-READER.md",
         "docs/REFACTOR-P1F-TEXT-SESSION.md",
         "docs/REFACTOR-P1F-GRAPHIC-SESSION.md",
-        "docs/REFACTOR-P1G-READER-LAYERS.md"
+        "docs/REFACTOR-P1G-READER-LAYERS.md",
+        "docs/REFACTOR-P1H-READER-CONTRACTS.md"
       ]
     },
     {
