@@ -68,7 +68,7 @@ export function createBookImporter({getBooks,driveIndex,save,commit,services:s,j
    record=await stageMedia(file,source,progress,keys,contentHash,s);
    await journal?.noteWritten?.(ticket,record,token);
    commitAttempted=true;
-   receipt=await commit(record,source,token,()=>journal?.markCommitted?.(ticket,token,record));
+   receipt=await commit(record,source,token,()=>journal?.markCommitted?.(ticket,token,record),ticket);
    if(receipt?.presentationError)throw receipt.presentationError;
   }catch(error){
    // A callback can fail after commit. Unknown outcomes must retain media.

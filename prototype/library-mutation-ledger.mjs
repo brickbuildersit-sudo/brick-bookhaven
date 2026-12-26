@@ -15,10 +15,15 @@ function validCleanupState(row){
  if(!row.cleanupState||typeof row.cleanupState!=='object'||Array.isArray(row.cleanupState))return false;
  return Object.entries(row.cleanupState).every(([field,proof])=>validCleanupRecord(proof,row.cleanup[field]));
 }
+function validReceipt(row){
+ const r=row.receipt;
+ if(r===undefined)return true;
+ return r?.mutationId===row.id&&r.kind===row.kind&&r.entryId===row.entryId&&r.incarnation===row.incarnation&&mutationUuid(r.entryId)&&mutationUuid(r.incarnation)&&['done','cleanupPending'].includes(row.phase)&&/^[a-f0-9]{64}$/.test(r.beforeHash)&&/^[a-f0-9]{64}$/.test(r.afterHash)&&r.beforeHash!==r.afterHash;
+}
 export function validMutationRow(row){
  return row&&mutationUuid(row.id)&&mutationUuid(row.owner)&&KINDS.includes(row.kind)&&PHASES.includes(row.phase)&&
   Number.isFinite(row.createdAt)&&validFieldMap(row.keys)&&validFieldMap(row.written)&&
-  validFieldMap(row.cleanup)&&validCleanupState(row)&&(!row.entryId||mutationUuid(row.entryId))&&(!row.incarnation||mutationUuid(row.incarnation));
+  validFieldMap(row.cleanup)&&validCleanupState(row)&&validReceipt(row)&&(!row.entryId||mutationUuid(row.entryId))&&(!row.incarnation||mutationUuid(row.incarnation));
 }
 export function readDurableShelf(storage){
  const raw=storage.getItem(SHELF_KEY);

@@ -17,10 +17,10 @@ export async function createLibraryRepository(storage, {locks=globalThis.navigat
   const coordinator=createMutationCoordinator(locks);
   const ledger=ledgerFactory(storage,coordinator),authority=authorityFactory?.(storage,coordinator);
   let blockedWrite;
-  async function commitShelf(shelf,state,token){
+  async function commitShelf(shelf,state,token,mutation){
     if(!authority)return shelf.save(state);
     const plan=shelf.prepare(state);
-    try{await authority.prepare(plan,token);shelf.commit(plan);await authority.finalize(plan,token);}
+    try{await authority.prepare(plan,token,mutation);shelf.commit(plan);await authority.finalize(plan,token);}
     catch(error){blockedWrite=error;throw error;}
     return plan.state;
   }
@@ -49,11 +49,11 @@ export async function createLibraryRepository(storage, {locks=globalThis.navigat
     shelf.assertCurrent();
   }
   const runMutation=action=>coordinator.run(token=>{assertWritable(token);return action(token);});
-  async function persist(state,token) {
+  async function persist(state,token,mutation) {
     assertWritable(token);
     const next=JSON.parse(JSON.stringify({...state,identityVersion:IDENTITY_VERSION,books:metadataOnly(state.books)}));
     await ledger.assertReferenceable?.(next.books,token);
-    return commitShelf(shelf,next,token);
+    return commitShelf(shelf,next,token,mutation);
   }
   function prepareRemoval(book,token){
     assertWritable(token);

@@ -58,11 +58,15 @@ export function createDurableMutationLedger(storage,coordinator,{store=createStr
    return hasMediaReference(books,ticket.keys)?'unknown':'unreferenced';
   }catch{return 'unknown';}
  }
- function markCommitted(ticket,token,book){
+ async function markCommitted(ticket,token,book){
+  coordinator.assertHeld(token);
+  const current=await store.get(OPS,ticket.id);
+  if(current?.owner===owner&&validMutationRow(current)&&current.receipt&&['done','cleanupPending'].includes(current.phase))return current;
   return patch(ticket,{phase:'metadataCommitted',...(book?{entryId:book.entryId,incarnation:book.incarnation}:{})},token);
  }
  async function committed(ticket,token,{retain=false,book}={}){
   const row=await markCommitted(ticket,token,book);
+  if(row.receipt)return row.phase==='done';
   const pending=retain||Object.keys(row.cleanup).length>0;
   await patch(row,{phase:pending?'cleanupPending':'done'},token);
   // Completed rows retain ownership evidence; no v2 records become owners.

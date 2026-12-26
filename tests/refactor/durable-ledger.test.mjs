@@ -15,6 +15,7 @@ function mockStrictStore(){
  const stores=new Map(['operations','legacy','authority','tombstones'].map(name=>[name,new Map()]));
  let fail=false;
  return {fail:()=>{fail=true;},restore:()=>{fail=false;},
+  finalizeOperation:async(key,authority,operation)=>{if(fail)throw Error('quota');assert.deepEqual(stores.get('operations').get(operation.expected.id),operation.expected);stores.get('authority').set(key,structuredClone(authority));stores.get('operations').set(operation.expected.id,structuredClone(operation.next));},
   verify:async()=>{if(fail)throw Error('strict unavailable');},
   get:async(name,key)=>structuredClone(stores.get(name).get(key)),
   all:async name=>[...stores.get(name).values()].map(value=>structuredClone(value)),
@@ -237,4 +238,54 @@ test('reserve keys against dangling live references and tombstones before any wr
  storage.setItem(SHELF_KEY,JSON.stringify(shelfState([])));await store.add('tombstones','cover:'+key,{key});
  await assert.rejects(c.run(token=>ledger.prepare('cover',{keys:{coverFront:key}},token)),/ya referenciada/);
  assert.deepEqual(await ledger.read(),[]);
+});
+
+test('atomic authority receipt recovers each committed import/remove/cover at finalization failure',async()=>{
+ for(const kind of ['import','remove','cover']){
+  const storage=kv(),store=mockStrictStore(),c=createMutationCoordinator(navigator.locks),a=createShelfAuthority(storage,c,{store}),l=createDurableMutationLedger(storage,c,{store});
+  let book,ticket,before,after;
+  await c.run(async token=>{
+   await a.recover(token);
+   const identity={entryId:crypto.randomUUID(),incarnation:crypto.randomUUID()};
+   const initial={title:'Synthetic',format:'txt',...identity,textKey:crypto.randomUUID(),coverFront:crypto.randomUUID()};
+   if(kind!=='import')await commitProjection(storage,a,[initial],token);
+   if(kind==='import'){ticket=await l.beginImport(token);book={title:'Synthetic',format:'txt',...identity,textKey:ticket.keys.textKey};await l.markWritten(ticket,book,token);}
+   if(kind==='remove'){book=initial;ticket=await l.prepare(kind,{book,cleanup:mediaReferencesForTest(book)},token);}
+   if(kind==='cover'){ticket=await l.prepare(kind,{book:initial,keys:{coverFront:crypto.randomUUID()},cleanup:{coverFront:initial.coverFront}},token);book={...initial,coverFront:ticket.keys.coverFront};await l.markWritten(ticket,book,token);}
+   const shelf=createShelfStorage(storage),plan=shelf.prepare(shelfState(kind==='remove'?[]:[book]));before=(await a.confirmed(token)).hash;
+   await a.prepare(plan,token,{ticket,target:identity});shelf.commit(plan);
+   after=(await store.get('authority','shelf')).pending.hash;
+   store.fail();await assert.rejects(a.finalize(plan,token),/quota/);store.restore();
+   assert.equal((await l.read())[0].phase,'prepared');
+   await assert.rejects(a.confirmed(token),/sin confirmación/);
+  });
+  const c2=createMutationCoordinator(navigator.locks),a2=createShelfAuthority(storage,c2,{store}),l2=createDurableMutationLedger(storage,c2,{store});
+  await c2.run(async token=>{await a2.recover(token);await a2.recover(token);assert.equal((await a2.confirmed(token)).hash,after);});
+  const row=(await l2.read())[0];assert.equal(row.phase,kind==='import'?'done':'cleanupPending');
+  assert.deepEqual(row.receipt,{mutationId:ticket.id,kind,entryId:book.entryId,incarnation:book.incarnation,beforeHash:before,afterHash:after});
+ }
+});
+function mediaReferencesForTest(book){return Object.fromEntries(['coverFront','textKey'].filter(k=>book[k]).map(k=>[k,book[k]]));}
+
+test('receipt binding rejects mismatched entry, media, collateral change and tampered proof',async()=>{
+ const storage=kv(),store=mockStrictStore(),c=createMutationCoordinator(navigator.locks),a=createShelfAuthority(storage,c,{store}),l=createDurableMutationLedger(storage,c,{store});
+ await c.run(async token=>{
+  await a.recover(token);
+  const original={title:'Other',format:'txt',entryId:crypto.randomUUID(),incarnation:crypto.randomUUID(),textKey:crypto.randomUUID()};
+  await commitProjection(storage,a,[original],token);
+  const ticket=await l.beginImport(token),book={title:'New',format:'txt',entryId:crypto.randomUUID(),incarnation:crypto.randomUUID(),textKey:ticket.keys.textKey};
+  await l.markWritten(ticket,book,token);
+  const shelf=createShelfStorage(storage);
+  for(const candidate of [[book],[original,{...book,textKey:crypto.randomUUID()}],[original,{...book,entryId:crypto.randomUUID()}]]){
+   await assert.rejects(a.prepare(shelf.prepare(shelfState(candidate)),token,{ticket,target:{entryId:book.entryId,incarnation:book.incarnation}}),/no coincide/);
+  }
+  const plan=shelf.prepare(shelfState([original,book]));
+  await assert.rejects(a.prepare(plan,token,{ticket:{...ticket,owner:crypto.randomUUID()},target:book}),/no autorizada/);
+  await a.prepare(plan,token,{ticket,target:{entryId:book.entryId,incarnation:book.incarnation}});shelf.commit(plan);
+  const record=await store.get('authority','shelf');record.pending.operation.next.receipt.beforeHash='f'.repeat(64);
+  await store.put('authority','shelf',record);
+  await assert.rejects(a.recover(token),/contradictorio/);
+  assert.equal((await l.read()).find(row=>row.id===ticket.id).phase,'prepared');
+  assert.equal(JSON.parse(storage.getItem(SHELF_KEY)).books.length,2);
+ });
 });

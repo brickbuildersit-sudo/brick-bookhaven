@@ -184,6 +184,73 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
    return {first,pending,second,done,missing:(await loadBookStructure(book.textKey))===null};
   });
   assert.deepEqual(retry,{first:false,pending:'pending',second:true,done:'done',missing:true});
+  // Actual use cases and media stores: import, duplicate-link, shared/replaced cover.
+  const lifecycle=await b.evaluate(async()=>{
+   const {createLibraryRepository}=await import('/prototype/library-repository.mjs');
+   const {createLibraryUseCases}=await import('/prototype/library-use-cases.mjs');
+   const {createStrictLedgerStore}=await import('/prototype/strict-ledger-store.mjs');
+   const {storeCoverWithColor,getAssignedCover,forgetAssignedCover}=await import('/prototype/assigned-covers.mjs');
+   const repo=await createLibraryRepository(localStorage);let state={books:[],bookIndex:0,page:0,positions:{},pdfPositions:{},bookmarks:{},removedProgress:{},...repo.initial};
+   const demo={title:'Demo',content:'demo'};
+   const cases=createLibraryUseCases({repository:repo,getState:()=>state,applyState:next=>state=next,identity:book=>'entry:'+book.entryId,demo,media:{storeCover:storeCoverWithColor,forgetCover:forgetAssignedCover}});
+   const importer=repo.createImporter({getBooks:()=>state.books,driveIndex:id=>state.books.findIndex(book=>book.driveId===id||book.driveIds?.includes(id)),save:token=>repo.persist(state,token),commit:cases.commitImport});
+   const file=new File(['A narrative from a synthetic fixture.'],'same.txt',{type:'text/plain'});
+   const book=await importer.importBook(file,{source:{id:'synthetic-first'}});
+   const duplicate=await importer.importBook(file,{source:{id:'synthetic-alias'}});
+   const canvas=document.createElement('canvas');canvas.width=32;canvas.height=48;const ctx=canvas.getContext('2d');ctx.fillStyle='#204080';ctx.fillRect(0,0,32,48);
+   const cover=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+   await cases.assignCover(book,'front',cover);const first=book.coverFront;
+   const shared={...book,title:'Shared cover manually linked',entryId:crypto.randomUUID(),incarnation:crypto.randomUUID()};
+   state={...state,books:[book,shared]};await repo.persistProjection(()=>state);
+   await cases.assignCover(book,'front',cover);const second=book.coverFront,firstStill=!!await getAssignedCover(first);
+   await cases.remove(shared);const firstGone=!await getAssignedCover(first),secondStill=!!await getAssignedCover(second);
+   await cases.assignCover(book,'front',cover);const third=book.coverFront;
+   const secondGone=!await getAssignedCover(second),thirdStill=!!await getAssignedCover(third);
+   const rows=await createStrictLedgerStore().all('operations');
+   const receiptRows=rows.filter(row=>row.receipt);
+   const duplicateCount=state.books.filter(row=>row.format).length;
+   const own=receiptRows.filter(row=>row.entryId===book.entryId);
+   const distinct=new Set([first,second,third]).size;
+   await cases.remove(book);
+   // Remove the local synthetic demo projection before independent recovery fixtures.
+   await repo.persistProjection(()=>({...state,books:[]}));
+   return {duplicate:duplicate.duplicate,alias:book.driveIds.includes('synthetic-alias'),duplicateCount,firstStill,firstGone,secondStill,secondGone,thirdStill,distinct,receipts:own.map(row=>row.kind).sort(),removalReceipt:receiptRows.some(row=>row.kind==='remove'&&row.entryId===shared.entryId)};
+  });
+  assert.deepEqual(lifecycle,{duplicate:true,alias:true,duplicateCount:1,firstStill:true,firstGone:true,secondStill:true,secondGone:true,thirdStill:true,distinct:3,receipts:['cover','cover','cover','import'],removalReceipt:true});
+  // Browser process interruption with a staged operation, not just a shelf snapshot.
+  for(const phase of ['prepared','projected','finalized']){
+   const ownerPage=await page();
+   await ownerPage.evaluate(phase=>{
+    window.operationPending=coordinator.run(async token=>{
+     const {createShelfAuthority}=await import('/prototype/shelf-authority.mjs');
+     const {createShelfStorage}=await import('/prototype/shelf-storage.mjs');
+     const {storeBookText}=await import('/prototype/book-content.mjs');
+     const authority=createShelfAuthority(localStorage,coordinator),ticket=await ledger.beginImport(token);
+     const book={title:'Receipt '+phase,format:'txt',entryId:crypto.randomUUID(),incarnation:crypto.randomUUID(),textKey:await storeBookText('Synthetic receipt text',null,ticket.keys.textKey)};
+     await ledger.markWritten(ticket,book,token);
+     const shelf=createShelfStorage(localStorage),plan=shelf.prepare(snapshot([book]));
+     await authority.prepare(plan,token,{ticket,target:{entryId:book.entryId,incarnation:book.incarnation}});
+     if(phase!=='prepared')shelf.commit(plan);
+     if(phase==='finalized')await authority.finalize(plan,token);
+     window.operationInfo={id:ticket.id,key:book.textKey,entryId:book.entryId};
+     await new Promise(()=>{});
+    });
+   },phase);
+   await ownerPage.waitForFunction(()=>!!window.operationInfo);
+   const operation=await ownerPage.evaluate(()=>operationInfo);
+   await ownerPage.close();
+   const verified=await b.evaluate(async operation=>{
+    const {createLibraryRepository}=await import('/prototype/library-repository.mjs');
+    const {createStrictLedgerStore}=await import('/prototype/strict-ledger-store.mjs');
+    const {hydrateBookContents}=await import('/prototype/book-content.mjs');
+    const repo=await createLibraryRepository(localStorage),row=await createStrictLedgerStore().get('operations',operation.id);
+    const [text]=await hydrateBookContents([{title:'synthetic',textKey:operation.key}]);
+    const present=repo.initial.books?.some(book=>book.entryId===operation.entryId)||false;
+    if(present)await repo.persistProjection(()=>({...repo.initial,books:[]}));
+    return {phase:row.phase,present,receipt:!!row.receipt,content:text.content};
+   },operation);
+   assert.deepEqual(verified,{phase:phase==='prepared'?'prepared':'done',present:phase!=='prepared',receipt:phase!=='prepared',content:'Synthetic receipt text'});
+  }
   // Terminate actual Chromium owners at both authority phases. No forced
   // localStorage writeback or in-memory fake mutex is used.
   async function interrupt(project){
