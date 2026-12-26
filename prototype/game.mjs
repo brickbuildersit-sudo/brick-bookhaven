@@ -1,3 +1,4 @@
+import {createDownloadSelection} from './library-download-use-case.mjs';
 import {createRoomBootstrap} from './room-bootstrap.mjs';
 import {mountImportProgress} from './library-progress-view.mjs';
 import {createRoomAudioDirector} from './room-audio-director.mjs';
@@ -759,17 +760,13 @@ function showLibrary(){
     const cached=driveState().connected&&['complete','legacy'].includes(driveState().catalogStatus);
     const liveCatalog=()=>driveLibrary.getCatalog();
     dialog=mountDriveSelection($('sheet'),{getCatalog:()=>{const d=driveState();if(d.connected&&!d.busy&&['complete','legacy'].includes(d.catalogStatus))return liveCatalog();const map=new Map(remoteCatalog.map(b=>[b.id,b]));for(const b of liveCatalog())map.set(b.id,b);return [...map.values()];},getFolders:()=>driveLibrary.getFolders(),getState:()=>driveState(),alreadyLocal:hasLocal,canDownload:driveLibrary.canDownload,getLiveIds:()=>new Set(liveCatalog().map(b=>b.id)),getConstraints:driveLibrary.constraints,getPending:()=>[...pendingDownloads],
-      onConfirm:(selected,{wifiOnly,allowMobile})=>{
-        if(!selected.length)return false;
-        const eligible=selected.filter(b=>driveLibrary.canDownload(b)&&driveIndex(b.id,b.legacyId)<0);
-        if(!eligible.length)throw Error('No hay libros nuevos seleccionados.');
-        remoteCatalog=mergeCatalog(localStorage,remoteCatalog,selected);
-        // Navigate to the first target so the physical arrival is visible.
-        const path=selected[0].path||[],same=path.length>0&&selected.every(b=>JSON.stringify((b.path||[]).map(p=>p.id))===JSON.stringify(path.map(p=>p.id)));
-        if(same){const type=typeOf(selected[0]);libraryType=selected.every(b=>typeOf(b)===type)?type:'Todos';libraryPath=path.map(p=>p.id);libraryCrumbs=path.map(p=>p.title);clearFilter();}
-        if(!driveLibrary.download(eligible,{wifiOnly,allowMobile}))throw Error(driveState().message||'No se inició la descarga. Revisa conexión y espacio.');
-        for(const book of eligible)pendingDownloads.add(book.id);persistPending();return true;
-      },
+      onConfirm:createDownloadSelection({
+        canDownload:b=>driveLibrary.canDownload(b),isLocal:b=>driveIndex(b.id,b.legacyId)>=0,typeOf,
+        mergeSelection:selected=>{remoteCatalog=mergeCatalog(localStorage,remoteCatalog,selected);},
+        navigate:target=>{libraryType=target.type;libraryPath=target.path;libraryCrumbs=target.crumbs;clearFilter();},
+        startDownload:(eligible,options)=>driveLibrary.download(eligible,options),errorMessage:()=>driveState().message,
+        recordPending:ids=>{for(const id of ids)pendingDownloads.add(id);persistPending();}
+      }).confirm,
       onClose:()=>{dialog=null;if(['connecting','refreshing'].includes(driveState().phase))driveLibrary.cancel();nav.inert=false;shelfHost.inert=false;tools.inert=false;drawShelf();},
       onCancel:()=>driveLibrary.cancel(),onRetry:()=>{if(!busy())driveLibrary.startSync();}});
     nav.inert=true;shelfHost.inert=true;tools.inert=true;if(forceRefresh||!cached)driveLibrary.startSync();dialog?.render();

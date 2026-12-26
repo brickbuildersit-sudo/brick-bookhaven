@@ -51,7 +51,8 @@
       "required": "UI depende de casos de uso; contratos y reglas de dependencias verifican",
       "status": "PARTIAL",
       "evidence": [
-        "docs/REFACTOR-P1-CONTRACTS.md"
+        "docs/REFACTOR-P1-CONTRACTS.md",
+        "docs/REFACTOR-P1C-DOWNLOAD.md"
       ]
     },
     {
