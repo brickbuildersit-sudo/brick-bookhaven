@@ -36,7 +36,8 @@
       "status": "PARTIAL",
       "evidence": [
         "docs/REFACTOR-P1-CONTRACTS.md",
-        "docs/REFACTOR-P0-POSTCOMMIT.md"
+        "docs/REFACTOR-P0-POSTCOMMIT.md",
+        "docs/REFACTOR-P0D-MUTATION-COORDINATOR.md"
       ]
     },
     {
@@ -46,7 +47,8 @@
       "status": "PARTIAL",
       "evidence": [
         "docs/REFACTOR-ANDROID-LAB-FOLLOWUP.md",
-        "docs/REFACTOR-P0-POSTCOMMIT.md"
+        "docs/REFACTOR-P0-POSTCOMMIT.md",
+        "docs/REFACTOR-P0D-MUTATION-COORDINATOR.md"
       ]
     },
     {

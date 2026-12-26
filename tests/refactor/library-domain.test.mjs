@@ -41,13 +41,16 @@ test('remove final book returns demo, keeps a valid zero page and disallows demo
   assert.deepEqual(next.books,[demo]);assert.equal(next.page,0);
   assert.throws(()=>planRemoval({...state,books:[demo]},demo,'demo',demo),/no se puede quitar/);
 });
-test('repository writes existing key and separates media; failed cleanup does not lose committed metadata',async()=>{
+test('repository writes existing key and durably defers cleanup instead of unsafe deletion',async()=>{
   const data={};const storage={getItem:key=>data[key]??null,setItem:(key,value)=>{data[key]=value;}};
-  const calls=[];
-  const repo=createLibraryRepository(storage,{media:{forgetPdf:key=>{calls.push(key);throw Error('disk');},forgetComic:()=>{},forgetBookText:()=>{},forgetAssignedCover:()=>{}},forgetPreparation:key=>calls.push('prep:'+key)});
-  const next=repo.stageRemoval(state,first,'stable',demo);repo.persist(next);
-  assert.equal(await repo.collectRemoved(first,next.books),false);
-  assert.deepEqual(calls,['pdf','prep:pdf']);
+  const repo=await createLibraryRepository(storage);
+  await repo.runMutation(async token=>{
+    const ticket=repo.prepareRemoval(first,token);
+    const next=repo.stageRemoval(state,first,'stable',demo);repo.persist(next,token);
+    assert.equal(await repo.collectRemoved(first,next.books,token,ticket),false);
+  });
+  const [pending]=JSON.parse(data['bookhaven-mutation-ledger-v2']);
+  assert.equal(pending.phase,'cleanupPending');assert.equal(pending.cleanup.pdfKey,'pdf');
   assert.equal(JSON.parse(data[SHELF_KEY]).books[0].textKey,'text');
   assert.equal(state.books.length,2);
 });

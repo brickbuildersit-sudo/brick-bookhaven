@@ -1,6 +1,6 @@
 // @ts-check
 /** @typedef {Record<string,any>} Projection */
-/** @param {{resolve:(book:Projection)=>Projection|null,useCases:{move:(book:any,path:any)=>void,remove:(book:any)=>Promise<boolean>,assignCover:(book:any,side:'front'|'back',file:Blob)=>Promise<Record<string,any>>},busy:()=>boolean,read:(book:Projection)=>unknown,onCoverChanged:()=>void}} ports */
+/** @param {{resolve:(book:Projection)=>Projection|null,useCases:{move:(book:any,path:any)=>void|Promise<void>,remove:(book:any)=>Promise<boolean>,assignCover:(book:any,side:'front'|'back',file:Blob)=>Promise<Record<string,any>>},busy:()=>boolean,read:(book:Projection)=>unknown,onCoverChanged:()=>void}} ports */
 export function createLibraryManagement({resolve,useCases,busy,read,onCoverChanged}){
  /** @param {Projection} book */
  function target(book){
@@ -17,9 +17,9 @@ export function createLibraryManagement({resolve,useCases,busy,read,onCoverChang
   return actual.title+'. '+(fromDrive?'Se eliminará la copia descargada; el archivo en Drive queda intacto.':'Se eliminará la copia de BookHaven. El archivo original no se modifica.')+' Se conserva el progreso cuando se reconoce el libro al reimportarlo.';
  }
  /** @param {Projection} book @param {Array<{title:string,id:string}>} path */
- function move(book,path){
+ async function move(book,path){
   if(busy())throw Error('Hay una importación en curso.');
-  useCases.move(target(book),path);
+  await useCases.move(target(book),path);
   return 'Libro movido a '+(path.map(p=>p.title).join(' / ')||'Sin colección')+'.';
  }
  /** @param {Projection} book */

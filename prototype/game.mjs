@@ -48,7 +48,7 @@ const $=id=>document.getElementById(id);
 let outfitId=readOutfit(localStorage);setRobe(outfitId);
 const cv=$('scene'), c=cv.getContext('2d'), W=480,H=570;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-const libraryRepository=createLibraryRepository(localStorage);
+const libraryRepository=await createLibraryRepository(localStorage);
 const seed=libraryRepository.initial;
 const config={motion:seed.motion??true,fire:seed.fire??true,window:seed.window??true,windowOpen:seed.windowOpen===true&&(seed.window??true),chair:seed.chair??true,telescope:seed.telescope??true,decorItems:readDecoration(seed.decorItems)};
 const demo={title:'El búho de la luna',content:'Una luz parpadeaba en lo alto de la torre. Massiel cerró los ojos un instante y oyó el viento acariciar los vitrales. Mushu se acomodó a su lado, tan tranquilo como si el tiempo hubiese decidido quedarse allí.\n\nUn búho cruzó el cielo y dejó caer una pluma dorada. Ella sonrió: quizá una nueva historia comenzaba esa noche.\n\nLa pluma dibujó un camino de luz hasta la biblioteca. Tras el cristal, el castillo descansaba. Mushu levantó la cabeza y siguió la luz con los ojos. Massiel volvió a abrir el libro; algunas aventuras empiezan sin salir de casa.'};
@@ -58,7 +58,14 @@ const positions=seed.positions||{}, pdfPositions=seed.pdfPositions||{};
 let removedProgress=seed.removedProgress||{};
 let localPlayer=null, closePdf=null, closeShelf=null, activeCoverBook=null, closeActiveCover=null;
 let readerReturnLibrary=false,libraryNavEpoch=0,libraryCamera=null;
-function save(){positions[bookIndex]=page;libraryRepository.persist({...config,books,bookIndex,page,positions,pdfPositions,bookmarks,chispas,removedProgress});}
+let persistenceWarning=false;
+function save(){
+ positions[bookIndex]=page;
+ return libraryRepository.persistProjection(()=>({...config,books,bookIndex,page,positions,pdfPositions,bookmarks,chispas,removedProgress})).then(()=>true).catch(error=>{
+  if(!persistenceWarning){persistenceWarning=true;msg(error.message||'No se pudieron guardar los cambios.');}
+  return false;
+ });
+}
 const {art,sprite,shade,spriteHit,casementRenderer,roomLibrary,houseWallRenderer,loaded}=await createRoomBootstrap(c);
 let decorEditor=null,decorRuntime=null;
 let t=0,last=0,magicStart=-100,steamBoostUntil=-1;
@@ -211,7 +218,7 @@ function openReaderLegacy(audio=false){
   if(current.pdfKey)button('Ver PDF original',openPdf,tools);
   if(audio)button('Leer sin audiolibro',()=>openReader(false),tools);
   else button('Abrir audiolibro',()=>openReader(true),tools);
-  button('Marcar página',()=>{bookmarks[bookIndex]=page;save();msg('Marcador guardado.');openReader(audio);},tools);
+  button('Marcar página',async()=>{bookmarks[bookIndex]=page;if(await save())msg('Marcador guardado.');openReader(audio);},tools);
   if(bookmarks[bookIndex]!=null)button('Ir al marcador',()=>move(bookmarks[bookIndex]),tools);
   if(audio)b.append(el('p','Narración continua desde esta página. La exportación WAV en Android se limita a la página actual.','muted'));
   let exportButton,exportStatus;
@@ -237,6 +244,7 @@ function legacyPdfAnchor(current){
  catch{return null;}
 }
 function applyLegacyPdfAnchor(current,structure,anchor){
+ if(!books.includes(current))return;
  const source=structure?.blocks?.find(b=>b.id===anchor.block)?.sourcePage;
  if(source)pdfPositions[current.pdfKey]=source;
 }
@@ -260,6 +268,7 @@ async function openReader(audio=false){
  current.structure ||= documentFromText(current.content,current.format);
  target.replaceChildren();
  localPlayer=mountReaderV2(target,current,current.structure,{audio,onClose:()=>$('close').click(),onPdf:current.pdfKey?()=>openGraphic(current):null,onAnchor:a=>{
+  if(!activeReaderTarget(target,current))return;
   const b=current.structure.blocks.find(x=>x.id===a.block);
   if(!b)return;
   page=clamp(Math.floor((b.offset+(a.offset||0))/Math.max(1,current.structure.length)*pages().length),0,pages().length-1);
@@ -267,13 +276,14 @@ async function openReader(audio=false){
  }});
 }
 function openGraphic(current,{audio=false,pageAt=null}={}){
+ if(!books.includes(current))return;
  const target=sheet('PDF original');$('sheet').dataset.panel='reader-v2';
- localPlayer=mountComicReader(target,current,{initialPage:pageAt??pdfPositions[current.pdfKey]??null,showAudioHint:audio,onClose:()=>$('close').click(),onPrepared:(meta,page)=>openPreparedPdf(current,meta,page),onProgress:(i,total)=>{if(current.pdfKey)pdfPositions[current.pdfKey]=i+1;try{save();}catch{}}});
+ localPlayer=mountComicReader(target,current,{initialPage:pageAt??pdfPositions[current.pdfKey]??null,showAudioHint:audio,onClose:()=>$('close').click(),onPrepared:(meta,page)=>openPreparedPdf(current,meta,page),onProgress:(i,total)=>{if(!books.includes(current))return;if(current.pdfKey)pdfPositions[current.pdfKey]=i+1;try{save();}catch{}}});
 }
 function openPreparedPdf(current,meta,sourcePage){
  if(books[bookIndex]!==current)return;
  const target=sheet('Audiolibro');$('sheet').dataset.panel='reader-v2';
- localPlayer=mountPreparedPdfReader(target,current,meta,{page:sourcePage,audio:true,onClose:()=>$('close').click(),onOriginal:pageAt=>openGraphic(current,{pageAt}),onProgress:pageAt=>{pdfPositions[current.pdfKey]=pageAt;try{save();}catch{}}});
+ localPlayer=mountPreparedPdfReader(target,current,meta,{page:sourcePage,audio:true,onClose:()=>$('close').click(),onOriginal:pageAt=>openGraphic(current,{pageAt}),onProgress:pageAt=>{if(!books.includes(current))return;pdfPositions[current.pdfKey]=pageAt;try{save();}catch{}}});
 }
 function openPdf(){
   const current=books[bookIndex];
@@ -283,6 +293,7 @@ function openPdf(){
   if(current.content.trim())button('Volver al texto',()=>openReader(false),b);
   else b.append(el('p','Este PDF no contiene texto narrable. Puedes leer las páginas originales.','muted'));
   closePdf=mountPdfReader(b,current.pdfKey,{page:pdfPositions[current.pdfKey]??1,savePage:n=>{
+    if(!books.includes(current))return;
     pdfPositions[current.pdfKey]=n;
     try{save();}catch{}
   }});
@@ -320,7 +331,7 @@ function applyLibraryState(next){
 const libraryUseCases=createLibraryUseCases({repository:libraryRepository,getState:getLibraryState,applyState:applyLibraryState,
  identity:bookIdentity,demo,media:{storeCover:storeCoverWithColor,forgetCover:forgetAssignedCover},onChanged:async()=>{await libraryRepository.hydrateBook(books[bookIndex]);meta();}});
 const libraryImporter=libraryRepository.createImporter({
- getBooks:()=>books,driveIndex:(...args)=>driveIndex(...args),save,commit:libraryUseCases.commitImport
+ getBooks:()=>books,driveIndex:(...args)=>driveIndex(...args),save:token=>libraryRepository.persist(getLibraryState(),token),commit:libraryUseCases.commitImport
 });
 if(!libraryRepository.damaged)void libraryImporter.recover(books);
 async function importBook(file,options){

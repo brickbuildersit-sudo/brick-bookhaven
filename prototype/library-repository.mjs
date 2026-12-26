@@ -1,45 +1,72 @@
 import {createBookHydrator} from './book-hydrator.mjs';
 import {createShelfStorage,planImportCommit} from './shelf-storage.mjs';
-import {createLibraryImporter,bookImportServices} from './library-import-services.mjs';
+import {createLibraryImporter} from './library-import-services.mjs';
 import {metadataOnly,hydrateBookContents} from './book-content.mjs';
-import {planRemoval,unreferencedMedia} from './shelf-organization.mjs';
-import {IDENTITY_VERSION} from './book-identity.mjs';
-import {forgetPdfPreparation} from './pdf-audio.mjs';
+import {planRemoval} from './shelf-organization.mjs';
+import {IDENTITY_VERSION,isEntryId} from './book-identity.mjs';
+import {createMutationCoordinator} from './library-mutation.mjs';
+import {createMutationLedger,mediaReferences} from './library-mutation-ledger.mjs';
 
 // Logical repository boundary; the R50.5 storage keys, IndexedDB databases and
 // native position store are unchanged. No schema migration is performed here.
-export function createLibraryRepository(storage, {media=bookImportServices,
-  forgetPreparation=forgetPdfPreparation}={}) {
-  const shelf = createShelfStorage(storage);
+export async function createLibraryRepository(storage, {locks=globalThis.navigator?.locks}={}) {
+  const coordinator=createMutationCoordinator(locks);
+  const initialize=()=>{
+    const shelf=createShelfStorage(storage);
+    if(coordinator.supported&&!shelf.damaged){
+      const state=shelf.migrateIdentities();
+      const books=(state.books||[]).map(book=>book.format&&!isEntryId(book.incarnation)?{...book,incarnation:crypto.randomUUID()}:book);
+      if(books.some((book,index)=>book!==state.books[index]))shelf.initial=shelf.save({...state,books});
+    }
+    return shelf;
+  };
+  const shelf=coordinator.supported?await coordinator.run(initialize):initialize();
   const hydrator=createBookHydrator(hydrateBookContents);
-  shelf.migrateIdentities();
+  const ledger=createMutationLedger(storage,coordinator);
   let blockedWrite;
   const blockWrites=reason=>{blockedWrite=reason;};
-  function persist(state) {
+  function assertWritable(token){
+    coordinator.assertHeld(token);
     if(blockedWrite)throw blockedWrite;
+    if(shelf.damaged)throw Error('Biblioteca dañada; se necesita recuperación.');
+    shelf.assertCurrent();
+  }
+  const runMutation=action=>coordinator.run(token=>{assertWritable(token);return action(token);});
+  function persist(state,token) {
+    assertWritable(token);
     shelf.save({...state, identityVersion:IDENTITY_VERSION, books: metadataOnly(state.books)});
   }
-  async function collectRemoved(book, remaining) {
-    const tasks = {
-      pdf: [media.forgetPdf, forgetPreparation],
-      comic: [media.forgetComic],
-      text: [media.forgetBookText],
-      cover: [media.forgetAssignedCover]
-    };
-    const cleanup = unreferencedMedia(book, remaining).flatMap(({kind,key}) =>
-      tasks[kind].map(remove => Promise.resolve().then(() => remove(key))));
-    const results = await Promise.allSettled(cleanup);
-    return results.every(result => result.status === 'fulfilled');
+  function prepareRemoval(book,token){
+    assertWritable(token);
+    return ledger.prepare('remove',{book,cleanup:mediaReferences(book)},token);
+  }
+  function prepareCover(book,field,token){
+    assertWritable(token);
+    const key=crypto.randomUUID();
+    const cleanup=book[field]?{[field]:book[field]}:{};
+    return ledger.prepare('cover',{book,keys:{[field]:key},cleanup},token);
+  }
+  function collectRemoved(book,remaining,token,ticket){
+    assertWritable(token);
+    // No physical GC until PDF preparation and other late writers participate.
+    return ledger.committed(ticket,token,{retain:true});
+  }
+  function recordCover(ticket,book,token){assertWritable(token);return ledger.markWritten(ticket,book,token);}
+  function commitCover(ticket,token){
+    assertWritable(token);
+    return ledger.committed(ticket,token,{retain:!!Object.keys(ticket.cleanup).length});
   }
   return {
     initial: shelf.initial,
     get damaged() { return shelf.damaged; },
     hydrateBook: hydrator.hydrate,
     persist,
+    runMutation,
+    persistProjection:getState=>runMutation(token=>persist(getState(),token)),
     blockWrites,
     stageImport: planImportCommit,
     stageRemoval: planRemoval,
-    collectRemoved,
-    createImporter: options => createLibraryImporter(storage, {...options,onUncertainCommit:blockWrites})
+    prepareRemoval,prepareCover,recordCover,commitCover,collectRemoved,
+    createImporter: options => createLibraryImporter(storage, {...options,mutate:runMutation,ledger,onUncertainCommit:blockWrites})
   };
 }

@@ -3,26 +3,33 @@
 /** @typedef {Record<string, any> & {books:Book[],bookIndex:number,page:number,positions:Record<string,number>,pdfPositions:Record<string,number>,bookmarks:Record<string,number>,removedProgress:Record<string,any>}} Shelf */
 /**
  * @typedef {{
- * persist:(state:Shelf)=>void,
+ * persist:(state:Shelf,token?:any)=>void,
+ * runMutation?:(action:(token:any)=>any)=>Promise<any>,
+ * prepareRemoval?:(book:Book,token:any)=>any,
+ * prepareCover?:(book:Book,field:string,token:any)=>any,
+ * recordCover?:(ticket:any,book:Book,token:any)=>any,
+ * commitCover?:(ticket:any,token:any)=>boolean,
  * blockWrites?:(reason:Error)=>void,
  * stageImport:(state:Shelf,record:Book,source?:any)=>Partial<Shelf>,
  * stageRemoval:(state:Shelf,book:Book,identity:string,demo:Book)=>Partial<Shelf>,
- * collectRemoved:(book:Book,remaining:Book[])=>Promise<boolean>
+ * collectRemoved:(book:Book,remaining:Book[],token?:any,ticket?:any)=>boolean|Promise<boolean>
  * }} Repository
  */
-/** @typedef {{storeCover:(file:Blob)=>Promise<{key:string,color:string}>,forgetCover:(key:string)=>Promise<unknown>}} Media */
+/** @typedef {{storeCover:(file:Blob,key?:string)=>Promise<{key:string,color:string}>,forgetCover:(key:string)=>Promise<unknown>}} Media */
 /** Domain orchestration independent of elements, alerts and rendering.
  * @param {{repository:Repository,getState:()=>Shelf,applyState:(next:Shelf)=>void,identity:(book:Book)=>string,demo:Book,media:Media,onChanged?:()=>void|Promise<void>}} dependencies
  */
 export function createLibraryUseCases({repository,getState,applyState,identity,demo,media,onChanged=()=>{}}) {
+  /** @param {(token:any)=>any} action */
+  const mutate=action=>repository.runMutation?repository.runMutation(action):action(undefined);
   /** @returns {Shelf} */
   function snapshot() {
     const state=getState();
     return {...state,positions:{...state.positions,[state.bookIndex]:state.page}};
   }
-  /** @param {Shelf} state @param {string} message */
-  function persist(state,message) {
-    try{repository.persist(state);}
+  /** @param {Shelf} state @param {string} message @param {any} [token] */
+  function persist(state,message,token) {
+    try{repository.persist(state,token);}
     catch{throw Error(message);}
   }
   /** @param {()=>void} publish */
@@ -34,50 +41,55 @@ export function createLibraryUseCases({repository,getState,applyState,identity,d
       return {committed:true,presentationError:failure};
     }
   }
-  /** @param {Book} record @param {any} [source] */
-  function commitImport(record,source) {
+  /** @param {Book} record @param {any} [source] @param {any} [token] @param {()=>void} [afterCommit] */
+  function commitImport(record,source,token,afterCommit=()=>{}) {
     const state=snapshot();
     const next={...state,...repository.stageImport(state,record,source)};
-    persist(next,'No hay espacio local suficiente para guardar este libro.');
-    return presentCommitted(()=>applyState(next));
+    persist(next,'No hay espacio local suficiente para guardar este libro.',token);
+    return presentCommitted(()=>{afterCommit();applyState(next);});
   }
   /** @param {Book} book */
   async function remove(book) {
-    const state=snapshot();
-    const next={...state,...repository.stageRemoval(state,book,identity(book),demo)};
-    persist(next,'No se pudo actualizar el librero. No se borró el libro.');
-    applyState(next);
-    await onChanged();
-    return repository.collectRemoved(book,next.books);
+    return mutate(async token=>{
+      const state=snapshot();
+      const next={...state,...repository.stageRemoval(state,book,identity(book),demo)};
+      const ticket=repository.prepareRemoval?.(book,token);
+      persist(next,'No se pudo actualizar el librero. No se borró el libro.',token);
+      const receipt=presentCommitted(()=>{if(ticket)repository.collectRemoved(book,next.books,token,ticket);applyState(next);});
+      if(receipt.presentationError)throw receipt.presentationError;
+      await onChanged();
+      return ticket?false:repository.collectRemoved(book,next.books,token,ticket);
+    });
   }
   /** Persist a replacement record, then update the same live object only after
    * successful storage, preserving the renderer's object identity.
-   * @param {Book} book @param {Partial<Book>} patch @param {string} message
+   * @param {Book} book @param {Partial<Book>} patch @param {string} message @param {any} [token] @param {()=>void} [afterCommit]
    */
-  function updateBook(book,patch,message) {
+  function updateBook(book,patch,message,token,afterCommit=()=>{}) {
     const state=snapshot();
     if(!state.books.includes(book))throw Error('Libro no disponible.');
     const next={...state,books:state.books.map(candidate=>candidate===book?{...book,...patch}:candidate)};
-    persist(next,message);
-    const receipt=presentCommitted(()=>{Object.assign(book,patch);applyState({...next,books:state.books});});
+    persist(next,message,token);
+    const receipt=presentCommitted(()=>{afterCommit();Object.assign(book,patch);applyState({...next,books:state.books});});
     if(receipt.presentationError)throw receipt.presentationError;
   }
   /** @param {Book} book @param {Array<{id:string,title:string}>} path */
   function move(book,path) {
-    updateBook(book,{collectionPathOverride:path},'No se pudo guardar la colección.');
+    return mutate(token=>updateBook(book,{collectionPathOverride:path},'No se pudo guardar la colección.',token));
   }
   /** @param {Book} book @param {'front'|'back'} side @param {Blob} file */
   async function assignCover(book,side,file) {
-    if(!['front','back'].includes(side))throw Error('Lado de cubierta inválido.');
-    if(!getState().books.includes(book))throw Error('Libro no disponible.');
-    const {key,color}=await media.storeCover(file);
-    const field=side==='front'?'coverFront':'coverBack';
-    const patch={[field]:key,[field+'Kind']:'assigned',[field+'Color']:color};
-    // Do not delete a new cover on an uncertain commit or presentation error.
-    updateBook(book,patch,'No hay espacio local para guardar la cubierta.');
-    // Superseded covers remain until reference collection is coordinated
-    // across renderers; a stale projection cannot authorize deletion.
-    return patch;
+    return mutate(async token=>{
+      if(!['front','back'].includes(side))throw Error('Lado de cubierta inválido.');
+      if(!getState().books.includes(book))throw Error('Libro no disponible.');
+      const field=side==='front'?'coverFront':'coverBack';
+      const ticket=repository.prepareCover?.(book,field,token);
+      const {key,color}=await media.storeCover(file,ticket?.keys[field]);
+      const patch={[field]:key,[field+'Kind']:'assigned',[field+'Color']:color};
+      if(ticket)repository.recordCover?.(ticket,{...book,...patch},token);
+      updateBook(book,patch,'No hay espacio local para guardar la cubierta.',token,()=>{if(ticket)repository.commitCover?.(ticket,token);});
+      return patch;
+    });
   }
   return {commitImport,remove,move,assignCover};
 }

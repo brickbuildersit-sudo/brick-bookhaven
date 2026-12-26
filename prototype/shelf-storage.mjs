@@ -5,6 +5,7 @@ export const RECOVERY_KEY='bookhaven-lab-state-recovery-v1';
 const isObject=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 export function createShelfStorage(storage){
  const raw=storage.getItem(SHELF_KEY);
+ let expectedRaw=raw;
  let initial={},damaged=false;
  if(raw!==null){
   try{
@@ -13,21 +14,31 @@ export function createShelfStorage(storage){
    initial=candidate;
   }catch{damaged=true;}
  }
- const repository={initial,damaged,save(state){
+ let revision=Number.isSafeInteger(initial.mutationRevision)&&initial.mutationRevision>=0?initial.mutationRevision:0;
+ function assertCurrent(){
+  if(storage.getItem(SHELF_KEY)!==expectedRaw)throw Error('La biblioteca cambió en otra instancia. Vuelve a abrir BookHaven.');
+ }
+ const repository={initial,damaged,assertCurrent,save(state){
+  assertCurrent();
   if(damaged){
    // A single known recovery key will never silently replace a different backup.
    const previous=storage.getItem(RECOVERY_KEY);
    if(previous!==null&&previous!==raw)throw Error('Existe una biblioteca dañada pendiente de recuperación.');
    if(previous===null)storage.setItem(RECOVERY_KEY,raw);
   }
-  storage.setItem(SHELF_KEY,JSON.stringify(state));damaged=false;
+  if(revision>=Number.MAX_SAFE_INTEGER)throw Error('Revisión de biblioteca agotada.');
+  const next={...state,mutationRevision:revision+1};
+  const serialized=JSON.stringify(next);
+  storage.setItem(SHELF_KEY,serialized);
+  expectedRaw=serialized;revision=next.mutationRevision;damaged=false;
+  return next;
  }};
  // Commit the complete versioned shelf before exposing new identities. On quota
  // failure old metadata and reader stores remain untouched, retry is safe.
  repository.migrateIdentities=()=>{
   if(damaged)return initial;
   const next=planIdentityMigration(initial);
-  if(next!==initial){repository.save(next);repository.initial=next;initial=next;}
+  if(next!==initial){initial=repository.save(next);repository.initial=initial;}
   return initial;
  };
  return repository;
@@ -42,7 +53,7 @@ export function planImportCommit(state,record,source){
  const identities=new Set(matches.flatMap(value=>value.ambiguous?value.identities:[value.identity]));
  const previous=identities.size===1&&!matches.some(value=>value.ambiguous)?matches[0]:null;
  const restored=newBookIdentity(record,previous);
- Object.assign(record,restored);
+ Object.assign(record,restored,{incarnation:crypto.randomUUID()});
  if(books.some(b=>b.entryId===record.entryId)){throw Error('Identidad de ejemplar duplicada.');}
  if(previous){
   record.progressIdentity=previous.identity;

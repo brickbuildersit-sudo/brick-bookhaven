@@ -44,7 +44,7 @@ export function mountLibraryScreen({body:b,panel,close,navigation,workflow,manag
   function moveLocal(book){
     if(!management.canOrganize(book))return;
     chooseCollection(panel,book,navigation.localBooks(),async path=>{
-      const message=management.move(book,path);
+      const message=await management.move(book,path);
       await unmountLocal?.returnBook({focus:false});navigation.select(null);drawShelf();notify(message);
     });
   }

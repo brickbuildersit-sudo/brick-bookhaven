@@ -87,6 +87,7 @@ run('Quality matrix evidence (not promotion approval)',process.execPath,['tools/
 run('Selected vendor integrity (optional private runtime input)',process.execPath,['tools/verify-vendor-runtime.mjs']);
 run('Browser update UI (synthetic bridge; not Android installation)',process.execPath,['android-build/tests/r50-update-browser.cjs']);
 run('Catalog selection UI and download command',process.execPath,['android-build/tests/library-download-dialog-browser.cjs']);
+run('Library cross-context mutation and owner close',process.execPath,['android-build/tests/library-mutation-browser.cjs']);
 run('Reader pane lifecycle (real reader, synthetic document)',process.execPath,['android-build/tests/reader-panes-browser.cjs']);
 run('Text reader session: fixed source and speech events',process.execPath,['android-build/tests/reader-session-browser.cjs']);
 run('Graphical reader session: actual local image pages',process.execPath,['android-build/tests/graphic-reader-session-browser.cjs']);

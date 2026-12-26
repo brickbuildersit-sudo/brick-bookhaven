@@ -53,9 +53,9 @@ test('management resolves current identity, rejects stale and busy, exposes only
  useCases:{move:(b,path)=>events.push(['move',b,path]),remove:async b=>{events.push(['remove',b]);return false;},assignCover:async b=>{events.push(['cover',b]);return {coverFront:'qa'};}},read:()=>{},onCoverChanged:()=>events.push(['changed'])});
  const book={entryId:'id'},path=[{id:'col',title:'QA'}];
  assert.match(management.removalDescription(book),/Drive queda intacto/);
- assert.match(management.move(book,path),/QA/);assert.equal(events.at(-1)[1],actual);
+ assert.match(await management.move(book,path),/QA/);assert.equal(events.at(-1)[1],actual);
  assert.deepEqual(await management.assignCover(book,'front',new Blob()),{coverFront:'qa'});
  assert.match(await management.remove(book),/limpieza/);
- busy=true;assert.throws(()=>management.move(book,path),/importación/);await assert.rejects(()=>management.remove(book),/importación/);
+ busy=true;await assert.rejects(()=>management.move(book,path),/importación/);await assert.rejects(()=>management.remove(book),/importación/);
  busy=false;actual=null;assert.equal(management.canOrganize(book),false);assert.equal(management.removalDescription(book),null);await assert.rejects(()=>management.assignCover(book,'front',new Blob()),/no disponible/);
 });
