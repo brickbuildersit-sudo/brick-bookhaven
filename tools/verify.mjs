@@ -48,6 +48,9 @@ for(const m of modules){for(const d of m.dependencies||[]){
   'prototype/source-page-turn.mjs':[],
   'prototype/text-reader-surface.mjs':['prototype/reader-pagination.mjs','prototype/reader-document.mjs','prototype/reader-ink.mjs'],
   'prototype/text-reader-gestures.mjs':[],
+   'prototype/graphic-reader-surface.mjs':['prototype/comic-panels.mjs'],
+   'prototype/graphic-reader-gestures.mjs':[],
+   'prototype/graphic-page-turn.mjs':[],
  };
  if(Object.hasOwn(boundaries,m.source)&&d.resolved?.startsWith('prototype/'))assert.ok(boundaries[m.source].includes(d.resolved),'Undeclared boundary dependency: '+m.source+' -> '+d.resolved);
  if(m.source.startsWith('backend/')||m.source.startsWith('christmas/'))assert.ok(!d.resolved?.startsWith('prototype/'),'Worker must not depend on mobile UI');
