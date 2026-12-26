@@ -1,3 +1,4 @@
+import {createBookImporter} from '../../prototype/library-import.mjs';
 import {createLibraryRepository} from '../../prototype/library-repository.mjs';
 import {storageTransaction} from '../../prototype/storage-transaction.mjs';
 import test from 'node:test';
@@ -166,4 +167,55 @@ test('repository acknowledges only strict authority finalize; interruption retai
  fail=null;
  const recovered=await createLibraryRepository(storage,options);
  assert.equal(recovered.initial.books[0].entryId,book.entryId);
+});
+
+test('each media staging boundary failure retains intents and any already written bytes; never deletes on uncertainty',async()=>{
+ for(const failure of ['pdf','front','back','text','comic','fixedEpub','embedded']){
+  const storage=kv(),store=mockStrictStore(),c=createMutationCoordinator(navigator.locks),ledger=createDurableMutationLedger(storage,c,{store});
+  const authority=createShelfAuthority(storage,c,{store}),books=[],bytes=new Set(),deleted=[];
+  await c.run(token=>authority.recover(token));
+  async function put(field,key){bytes.add(key);if(failure===field)throw Error('synthetic failure '+field);return key;}
+  const services={
+   readLocalBook:async()=>({title:'Synthetic source',format:failure==='text'?'txt':'pdf',content:'original',warnings:[]}),
+   storePdf:(_file,key)=>put('pdf',key),
+   persistPdfCoverPair:async(_file,keys)=>({coverFront:await put('front',keys.coverFront),coverBack:await put('back',keys.coverBack)}),
+   storeBookText:(_text,_structure,key)=>put('text',key),
+   importComic:async(_file,key)=>({title:'Synthetic comic',format:'cbz',comicKey:await put('comic',key),warnings:[],embeddedCover:new Blob()}),
+   importImageEpub:async(_file,key)=>({title:'Synthetic fixed EPUB',format:'epub',comicKey:await put('fixedEpub',key),warnings:[]}),
+   storeCoverWithColor:async(_blob,key)=>({key:await put('embedded',key),color:'#fff'}),
+   forgetPdf:key=>deleted.push(key),forgetComic:key=>deleted.push(key),forgetAssignedCover:key=>deleted.push(key),forgetBookText:key=>deleted.push(key)
+  };
+  const journal={begin:token=>ledger.beginImport(token),noteWritten:(t,b,k)=>ledger.markWritten(t,b,k),inspect:(t,b)=>ledger.inspect(t,b),
+   markCommitted:(t,k,b)=>ledger.markCommitted(t,k,b),finish:(t,k,b)=>ledger.committed(t,k,{book:b,retain:!!b.warnings.length}),retain:()=>{}};
+  const run=createBookImporter({getBooks:()=>books,driveIndex:()=>-1,save:()=>{},services,journal,mutate:action=>c.run(action),
+   commit:async(record,_source,token,afterCommit)=>{Object.assign(record,{entryId:crypto.randomUUID(),incarnation:crypto.randomUUID()});await commitProjection(storage,authority,[record],token);await afterCommit();books.push(record);return {committed:true};}});
+  const ext=failure==='text'?'txt':failure==='fixedEpub'?'epub':['comic','embedded'].includes(failure)?'cbz':'pdf';
+  const file=new File(['original '+failure],'fixture.'+ext);
+  if(['front','back','embedded'].includes(failure)){
+   const book=await run(file);assert.equal(books.length,1);assert.ok(book.warnings.length, failure);
+   assert.equal((await ledger.read())[0].phase,'cleanupPending',failure);
+  }else{
+   await assert.rejects(run(file),/synthetic failure/,failure);assert.equal(books.length,0);
+   assert.equal((await ledger.read())[0].phase,'prepared',failure);
+  }
+  assert.equal(deleted.length,0,failure);assert.ok(bytes.size>0,failure);
+ }
+});
+test('each owned media namespace retries independently after a failed first cleanup while other keys continue',async()=>{
+ for(const field of ['pdfKey','comicKey','textKey','coverFront','coverBack']){
+  const storage=kv(),store=mockStrictStore(),c=createMutationCoordinator(navigator.locks),authority=createShelfAuthority(storage,c,{store}),ledger=createDurableMutationLedger(storage,c,{store});
+  const media=new Set();let failedKey,once=true,ticket;
+  const remove=async key=>{if(key===failedKey&&once){once=false;throw Error('disk busy');}media.delete(key);};
+  const collector=createOwnedMediaCollector({ledger,authority,remove:{pdf:remove,comic:remove,text:remove,cover:remove}});
+  await c.run(async token=>{
+   await authority.recover(token);const owner=await ledger.beginImport(token);
+   const book={title:'Owned fault fixture',entryId:crypto.randomUUID(),incarnation:crypto.randomUUID(),...owner.keys};
+   Object.values(owner.keys).forEach(key=>media.add(key));failedKey=owner.keys[field];
+   await ledger.markWritten(owner,book,token);await commitProjection(storage,authority,[book],token);await ledger.committed(owner,token,{book});
+   ticket=await ledger.prepare('remove',{book,cleanup:owner.keys},token);await commitProjection(storage,authority,[],token);await ledger.committed(ticket,token,{retain:true});
+   assert.equal(await collector.collect(ticket,token),false,field);assert.deepEqual([...media],[failedKey],field);
+   assert.equal((await ledger.read()).find(row=>row.id===ticket.id).cleanupState[field].status,'pending');
+   assert.equal(await collector.collect(ticket,token),true,field);assert.equal(media.size,0,field);
+  });
+ }
 });
