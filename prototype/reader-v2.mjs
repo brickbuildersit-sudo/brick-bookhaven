@@ -5,27 +5,24 @@ import {createReaderPanes} from './reader-panes.mjs';
 import {createTextReaderSurface} from './text-reader-surface.mjs';
 import {createTextReaderSession} from './reader-session.mjs';
 import {bookIdentity} from './book-identity.mjs';
-import {readReaderRecord,storeReaderRecord,TEXT_READER_KEY} from './reader-records.mjs';
+import {browserReaderStorage} from './reader-storage-port.mjs';
 export {bookIdentity} from './book-identity.mjs';
 import {emitSound} from './sound-mixer.mjs';
 import {actionIcon} from './radial-icons.mjs';
 import {visibleBlocks} from './reader-document.mjs';
 import {readerNarrationPolicy} from './reader-narration-policy.mjs';
-import {createNarrator} from './reader-narrator.mjs';
-import {localVoiceInventory,languageLabel,voiceLocale} from './voice-policy.mjs';
+import {browserReaderMedia} from './reader-media-platform.mjs';
+import {languageLabel,voiceLocale} from './voice-policy.mjs';
 import {makePageTurn} from './reader-page-turn.mjs';
 import {makeHint} from './context-hints.mjs';
-const OPT='bookhaven.reader.options.v2';
-function read(key,fallback){try{return JSON.parse(localStorage.getItem(key)||'null')??fallback;}catch{return fallback;}}
-function write(key,value){try{localStorage.setItem(key,JSON.stringify(value));return true;}catch{return false;}}
 const el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!=null)x.textContent=text;return x;};
 function ico(icon,label,fn){const b=el('button','rv2-icon');b.type='button';b.setAttribute('aria-label',label);b.title=label;b.append(actionIcon(icon));b.onclick=e=>{e.stopPropagation();fn(e);};return b;}
 function txtIcon(text,label,fn){const b=ico('info',label,fn);b.replaceChildren(el('span',null,text));return b;}
-export function readAnchor(book){return readReaderRecord(localStorage,TEXT_READER_KEY,book)?.anchor||null;}
+export function readAnchor(book){return browserReaderStorage().text(book)?.anchor||null;}
 export function mountReaderV2(target,book,doc,{audio=false,onAnchor=()=>{},onClose=()=>{},onPdf=null,sourceMeta=null,initialAnchor=null,onBoundary=null,getBoundaryPage=null,onJumpSource=null,onSearch=null,autoplay=false,initialChrome}={}){
- const id=bookIdentity(book),record=readReaderRecord(localStorage,TEXT_READER_KEY,book)||{marks:[],notes:[],anchor:null},prefs={theme:'sepia',size:19,spacing:1.56,margin:20,brightness:1,motion:true,rate:1,notes:false,follow:true,enchanted:false,audioEnchanted:true,...read(OPT,{})};
+ const storage=browserReaderStorage(),media=browserReaderMedia(),id=bookIdentity(book),record=storage.text(book)||{marks:[],notes:[],anchor:null},prefs=storage.preferences();
  const fixedSource=!!sourceMeta;if(fixedSource&&!sourceMeta.hasText)audio=false;const blocks=visibleBlocks(doc);
- const session=createTextReaderSession({blocks,record,initialAnchor,persist:value=>storeReaderRecord(localStorage,TEXT_READER_KEY,book,value),onAnchor});
+ const session=createTextReaderSession({blocks,record,initialAnchor,persist:value=>storage.saveText(book,value),onAnchor});
  const reading=session.readModel;
  let dead=false,chrome=initialChrome??audio,pane='',selected=null,spoken=null,narrator=null,curl=null;
  const host=el('section','rv2');host.setAttribute('aria-label','Lector de '+book.title);
@@ -39,7 +36,7 @@ export function mountReaderV2(target,book,doc,{audio=false,onAnchor=()=>{},onClo
  const {fit,updateMagic,sourceSnapshot,followSpoken,scrollAnchor,apply}=textSurface;
  const paneButtons=new Map();
  const setPane=value=>{paneController.cancelSearch();pane=pane===value?'':value;overlay.hidden=!pane;for(const [name,b] of paneButtons)b.setAttribute('aria-pressed',String(name===pane));if(pane){narrator?.pause();setChrome(true);buildPane();}};
- function savePrefs(){write(OPT,prefs);apply();render();}
+ function savePrefs(){storage.saveOptions(prefs);apply();render();}
 
  const paneButton=(key,b)=>{paneButtons.set(key,b);b.setAttribute('aria-pressed','false');return b;};
  const audioButton=ico('audio','Audiolibro',()=>setAudio(!audio));audioButton.dataset.audioState='ready';
@@ -86,20 +83,20 @@ export function mountReaderV2(target,book,doc,{audio=false,onAnchor=()=>{},onClo
  function renderSettings(){
    const themes=el('div','rv2-pref-icons');for(const [theme,icon,label] of [['light','☀','Claro'],['sepia','◉','Sepia'],['dark','☾','Oscuro']]){const b=txtIcon(icon,label,()=>{prefs.theme=theme;savePrefs();buildPane();});b.setAttribute('aria-pressed',String(prefs.theme===theme));themes.append(b);}overlay.append(themes);
    overlay.append(range('Tamaño de letra',14,30,1,prefs.size,v=>{prefs.size=v;savePrefs();}),range('Interlineado',1.2,2,.1,prefs.spacing,v=>{prefs.spacing=v;savePrefs();}),range('Márgenes',12,32,2,prefs.margin,v=>{prefs.margin=v;savePrefs();}),range('Luminosidad',.48,1,.04,prefs.brightness,v=>{prefs.brightness=v;savePrefs();}));
-   if(typeof window.BookhavenAndroid?.exportPassageWav==='function'){overlay.append(ico('local','Exportar fragmento WAV',()=>{narrator?.pause();try{window.BookhavenAndroid?.endMedia?.();const snippet=textSurface.text().slice(0,3000);if(!snippet.trim())throw Error();const voice=narrator.voiceOptions().preferred;if(!voice)throw Error('No hay voz local de este idioma.');window.BookhavenAndroid.exportPassageWav(snippet,voice.voiceURI,book.title);setStatus('Preparando fragmento WAV…');}catch{setStatus('No se pudo exportar el fragmento.');}}));}
+   if(media.canExport){overlay.append(ico('local','Exportar fragmento WAV',()=>{narrator?.pause();try{media.endMedia();const snippet=textSurface.text().slice(0,3000);if(!snippet.trim())throw Error();const voice=narrator.voiceOptions().preferred;if(!voice)throw Error('No hay voz local de este idioma.');media.exportWav(snippet,voice.voiceURI,book.title);setStatus('Preparando fragmento WAV…');}catch{setStatus('No se pudo exportar el fragmento.');}}));}
    renderVoicePreferences();
 
-   const magic=txtIcon(prefs.enchanted?'✦✓':'✦','Lectura encantada: revelar párrafos',()=>{prefs.enchanted=!prefs.enchanted;session.clearMagic();savePrefs();buildPane();if(prefs.enchanted)setStatus('Toque en el margen derecho: revelar párrafo.');else setStatus('');});magic.setAttribute('aria-pressed',String(prefs.enchanted));if(!fixedSource)overlay.append(magic);const ink=txtIcon('✦','Lectura encantada del audiolibro',()=>{prefs.audioEnchanted=!prefs.audioEnchanted;savePrefs();buildPane();});ink.setAttribute('aria-pressed',String(prefs.audioEnchanted));overlay.append(ink);overlay.append(txtIcon(prefs.motion?'↔':'–','Animar páginas',()=>{prefs.motion=!prefs.motion;savePrefs();buildPane();}),txtIcon(prefs.notes?'¹✓':'¹','Narrar notas al pie',()=>{prefs.notes=!prefs.notes;write(OPT,prefs);rebuildNarrator();buildPane();}));
+   const magic=txtIcon(prefs.enchanted?'✦✓':'✦','Lectura encantada: revelar párrafos',()=>{prefs.enchanted=!prefs.enchanted;session.clearMagic();savePrefs();buildPane();if(prefs.enchanted)setStatus('Toque en el margen derecho: revelar párrafo.');else setStatus('');});magic.setAttribute('aria-pressed',String(prefs.enchanted));if(!fixedSource)overlay.append(magic);const ink=txtIcon('✦','Lectura encantada del audiolibro',()=>{prefs.audioEnchanted=!prefs.audioEnchanted;savePrefs();buildPane();});ink.setAttribute('aria-pressed',String(prefs.audioEnchanted));overlay.append(ink);overlay.append(txtIcon(prefs.motion?'↔':'–','Animar páginas',()=>{prefs.motion=!prefs.motion;savePrefs();buildPane();}),txtIcon(prefs.notes?'¹✓':'¹','Narrar notas al pie',()=>{prefs.notes=!prefs.notes;storage.saveOptions(prefs);rebuildNarrator();buildPane();}));
 
  }
- function renderVoicePreferences(){const group=el('label','rv2-range');group.append(el('span',null,'Voz del audiolibro'));const select=el('select','rv2-query');select.setAttribute('aria-label','Idioma de voz local');const {current,languages,preferred:selectedVoice}=narrator.voiceOptions();for(const [tag,label] of languages){const option=el('option',null,label);option.value=tag;select.append(option);}select.value=current;select.onchange=()=>{session.setLanguage(select.value||null);rebuildNarrator();buildPane();};group.append(select);group.append(el('small',null,selectedVoice?'Voz local elegida: '+languageLabel(voiceLocale(selectedVoice)):'No hay una voz local de esta variante disponible.'));overlay.append(group);if(typeof window.BookhavenAndroid?.installLocalVoices==='function')overlay.append(item('Instalar voces sin conexión',()=>window.BookhavenAndroid.installLocalVoices(),'Abre las voces del sistema Android; vuelve a BookHaven para reproducir.'));}
+ function renderVoicePreferences(){const group=el('label','rv2-range');group.append(el('span',null,'Voz del audiolibro'));const select=el('select','rv2-query');select.setAttribute('aria-label','Idioma de voz local');const {current,languages,preferred:selectedVoice}=narrator.voiceOptions();for(const [tag,label] of languages){const option=el('option',null,label);option.value=tag;select.append(option);}select.value=current;select.onchange=()=>{session.setLanguage(select.value||null);rebuildNarrator();buildPane();};group.append(select);group.append(el('small',null,selectedVoice?'Voz local elegida: '+languageLabel(voiceLocale(selectedVoice)):'No hay una voz local de esta variante disponible.'));overlay.append(group);if(media.canInstallVoice)overlay.append(item('Instalar voces sin conexión',()=>media.installVoice(),'Abre las voces del sistema Android; vuelve a BookHaven para reproducir.'));}
  function startPlayback(index){readingHint.dismiss();if(fixedSource&&!sourceMeta.hasText){setStatus('Esta página no tiene texto narrable.');return;}setChrome(false);narrator?.play(index);}
  const play=ico('play','Reproducir narración',()=>{if(['playing','waiting','starting'].includes(narrator?.phase))narrator.pause();else startPlayback();});
  function audioStep(direction){narrator?.step(direction);}
  const prev=ico('left','Frase anterior',()=>audioStep(-1)),advance=ico('right','Frase siguiente',()=>audioStep(1));
- const speed=txtIcon(prefs.rate+'×','Velocidad de narración',()=>{prefs.rate=prefs.rate>=2?.75:Math.round((prefs.rate+.25)*100)/100;speed.textContent=prefs.rate+'×';narrator?.setRate(prefs.rate);write(OPT,prefs);});
+ const speed=txtIcon(prefs.rate+'×','Velocidad de narración',()=>{prefs.rate=prefs.rate>=2?.75:Math.round((prefs.rate+.25)*100)/100;speed.textContent=prefs.rate+'×';narrator?.setRate(prefs.rate);storage.saveOptions(prefs);});
  const sleep=txtIcon('☾','Temporizador de sueño de 15 minutos',()=>{const enabled=narrator.toggleSleep();sleep.setAttribute('aria-pressed',String(enabled));setStatus(enabled?'Narración se detendrá en 15 minutos.':'Temporizador cancelado.');});
- const follow=txtIcon('◉','Seguir el texto narrado',()=>{prefs.follow=!prefs.follow;follow.setAttribute('aria-pressed',String(prefs.follow));write(OPT,prefs);});follow.setAttribute('aria-pressed',String(prefs.follow));bottom.append(prev,play,advance,speed,sleep,follow);bottom.hidden=!audio;if(fixedSource&&!sourceMeta.hasText)bottom.hidden=true;
+ const follow=txtIcon('◉','Seguir el texto narrado',()=>{prefs.follow=!prefs.follow;follow.setAttribute('aria-pressed',String(prefs.follow));storage.saveOptions(prefs);});follow.setAttribute('aria-pressed',String(prefs.follow));bottom.append(prev,play,advance,speed,sleep,follow);bottom.hidden=!audio;if(fixedSource&&!sourceMeta.hasText)bottom.hidden=true;
  function updateNarrationSegment(s){spoken=s;
     if(prefs.follow&&!textSurface.hasSegment(s)){session.resetMagic();jump({block:s.block,offset:s.start},{remember:false});}
     else textSurface.paintSegment(s);
@@ -110,7 +107,7 @@ export function mountReaderV2(target,book,doc,{audio=false,onAnchor=()=>{},onClo
   play.replaceChildren(actionIcon(playing?'pause':'play'));
   play.setAttribute('aria-label',playing?'Pausar narración':'Reproducir narración');
   if(message)setStatus(message);
-  if(phase==='unavailable'&&typeof window.BookhavenAndroid?.installLocalVoices==='function'&&!status.querySelector('button'))status.append(ico('local','Instalar voz sin conexión',()=>window.BookhavenAndroid.installLocalVoices()));
+  if(phase==='unavailable'&&media.canInstallVoice&&!status.querySelector('button'))status.append(ico('local','Instalar voz sin conexión',()=>media.installVoice()));
   else if(phase==='ended')setStatus(onBoundary?'Fin de la página.':'Fin del libro.');
  }
  function continueNarration(){
@@ -122,17 +119,17 @@ export function mountReaderV2(target,book,doc,{audio=false,onAnchor=()=>{},onClo
   if(!onBoundary(1,{audio:true,autoplay:true,chrome:false}))setStatus('Fin del libro.');
  }
  narrator=createReaderNarration({id,book,doc,sourceMeta,session,policy:readerNarrationPolicy,getPreferences:()=>prefs,
-  createSpeech:(queue,hooks)=>createNarrator(window,queue,hooks),getVoices:()=>localVoiceInventory(window),
+  createSpeech:media.createSpeech,getVoices:media.getVoices,
   onReset:()=>{spoken=null;updateMagic();},onSegment:updateNarrationSegment,onState:updateNarrationState,onEnded:continueNarration,shouldContinue:()=>!!audio&&!!onBoundary,
   onStepBoundary:onBoundary?direction=>onBoundary(direction,{audio:true,autoplay:true}):undefined,
-  onMedia:args=>window.BookhavenAndroid?.mediaState?.(...args),
+  onMedia:media.mediaState,
   schedule:(fn,ms)=>setTimeout(fn,ms),cancelTimer:id=>clearTimeout(id),defer:queueMicrotask});
  const rebuildNarrator=narrator.rebuild;
  rebuildNarrator();if(initialAnchor)session.save();if(autoplay&&audio&&(!fixedSource||sourceMeta.hasText))queueMicrotask(()=>{if(!dead)startPlayback();});if(fixedSource&&!sourceMeta.hasText)setChrome(true);
  const releaseGestures=mountTextReaderGestures({body,host,page,fixedSource,getCurl:()=>curl,startCurl,turn,magicAdvance,toggleChrome:()=>setChrome(!chrome),
   onSelection:value=>{selected=value;setPane('note');},dismissHint:readingHint.dismiss,getSelection:()=>window.getSelection(),createRange:()=>document.createRange()});
- const transport=e=>{switch(e.detail){case 'pause':case 'stop':narrator?.pause();break;case 'play':startPlayback();break;case 'previous':audioStep(-1);break;case 'next':audioStep(1);break;}};window.addEventListener('bh-media-control',transport);
- const wav=e=>setStatus(e.detail?.message||'');window.addEventListener('bh-wav-export',wav);
+ const transport=e=>{switch(e.detail){case 'pause':case 'stop':narrator?.pause();break;case 'play':startPlayback();break;case 'previous':audioStep(-1);break;case 'next':audioStep(1);break;}};
+ const wav=e=>setStatus(e.detail?.message||'');const unsubscribeMedia=media.subscribe(transport,wav);
  const resize=new ResizeObserver(()=>{if(!dead)render();});resize.observe(body);apply();requestAnimationFrame(()=>{render();if(fixedSource&&initialAnchor&&(initialAnchor.block!==blocks[0]?.id||initialAnchor.offset>0))scrollAnchor(initialAnchor);});
- return {destroy(){dead=true;paneController.cancelSearch();releaseGestures();curl?.cancel();resize.disconnect();narrator?.destroy();try{window.BookhavenAndroid?.endMedia?.();}catch{}window.removeEventListener('bh-media-control',transport);window.removeEventListener('bh-wav-export',wav);host.remove();},snapshot(){return {pos:session.position(),next:session.next(),theme:prefs.theme,chrome,pane,audio};}};
+ return {destroy(){dead=true;paneController.cancelSearch();releaseGestures();curl?.cancel();resize.disconnect();narrator?.destroy();try{media.endMedia();}catch{}unsubscribeMedia();host.remove();},snapshot(){return {pos:session.position(),next:session.next(),theme:prefs.theme,chrome,pane,audio};}};
 }
