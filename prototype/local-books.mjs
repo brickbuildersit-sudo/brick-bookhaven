@@ -1,3 +1,4 @@
+import {pdfTextSpans} from './pdf-text-spans.mjs';
 import {documentFromText,documentFromBlocks,pdfBlocks} from './reader-document.mjs';
 /**
  * Read user-selected local books as safe plain text. No HTML insertion, network
@@ -161,10 +162,7 @@ async function pdfRecord(data,file,{signal,onProgress,allowVisualOnly=false}){
     if(doc.numPages>limit.pdfPages)fail('PAGES_LIMIT','El PDF supera '+limit.pdfPages+' páginas; divide el archivo en secciones.');
     // Respect PDF copy restrictions. No password attempts and no permission
     // bypass even on documents with an empty user password.
-    const perms=await doc.getPermissions();
-    const copyAllowed=perms===null || (perms instanceof Set ? perms.has(pdfjs.PermissionFlag.COPY) : Array.isArray(perms) && perms.includes(pdfjs.PermissionFlag.COPY));
-    if(!copyAllowed)
-      fail('PROTECTED','El PDF tiene restricciones de copia/extracción; usa una versión autorizada sin restricciones.');
+    await checkPdfCopyPermissions(doc,pdfjs);
     let metadata={};
     try{
       const m=await doc.getMetadata();
@@ -184,22 +182,7 @@ async function pdfRecord(data,file,{signal,onProgress,allowVisualOnly=false}){
       if(timedout)fail('TIMEOUT','El PDF tardó demasiado en procesarse. Prueba un archivo más pequeño.');
       const page=await doc.getPage(i);
       const tc=await page.getTextContent({disableNormalization:false});
-      let prevY=null;const row=[],lines=[];let line=null;
-      for(const word of tc.items){
-        if(typeof word.str!=='string')continue;
-        const y=word.transform?.[5];
-        if(word.str&&Number.isFinite(y)){if(!line||Math.abs(line.y-y)>Math.max(3,(word.height||8)*.55)){line={text:'',y,size:word.height||Math.abs(word.transform?.[3])||12};lines.push(line);}line.text+=(line.text&&!/\s$/.test(line.text)&&!/^\s/.test(word.str)?' ':'')+word.str;line.size=Math.max(line.size,word.height||0);}
-        // PDF stores positioned spans: break lines for actual EOL or sizable
-        // baseline changes. Plain extraction is best effort for multi-column
-        // and complex layouts, not visual page reproduction.
-        if(prevY!==null&&Number.isFinite(y)&&Math.abs(y-prevY)>Math.max(3,(word.height||8)*.55)&&row.at(-1)!=='\n')row.push('\n');
-        if(word.str){
-          if(row.length && row.at(-1)!=='\n' && !/\s$/.test(row.at(-1)) && !/^\s/.test(word.str))row.push(' ');
-          row.push(word.str);
-        }
-        if(word.hasEOL&&row.at(-1)!=='\n')row.push('\n');
-        if(Number.isFinite(y))prevY=y;
-      }
+      const {row,lines}=pdfTextSpans(tc.items);
       const part=normalized(row.join(''));
       let annotations=[];try{annotations=(await page.getAnnotations()).filter(a=>a.subtype!=='Popup'&&(a.contentsObj?.str||a.contents)).map(a=>({id:a.id,text:a.contentsObj?.str||a.contents}));}catch{}
       structuredPages.push({number:i,height:page.getViewport({scale:1}).height,lines,annotations});

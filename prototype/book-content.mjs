@@ -15,9 +15,9 @@ async function run(mode,fn){
   tx.oncomplete=()=>ok(result);tx.onerror=tx.onabort=()=>fail(Error('No se pudo guardar o leer el texto del libro.'));
  });}finally{db.close();}
 }
-export async function storeBookText(content,structure=null){
+export async function storeBookText(content,structure=null,key=crypto.randomUUID()){
  if(typeof content!=='string'||content.length>900000)throw Error('Texto demasiado grande.');
- const key=crypto.randomUUID();await run('readwrite',s=>s.add(structure?{content,structure}:content,key));return key;
+ if(!KEY.test(key))throw Error('Identificador inválido.');await run('readwrite',s=>s.add(structure?{content,structure}:content,key));return key;
 }
 export async function forgetBookText(key){if(KEY.test(key||''))await run('readwrite',s=>s.delete(key));}
 export function metadataOnly(books){return books.map(book=>{

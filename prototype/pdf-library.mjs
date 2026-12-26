@@ -1,5 +1,5 @@
 import {emitSound} from './sound-mixer.mjs';
-import {BOOK_IMPORT_LIMITS,openLocalPdfDocument} from './local-books.mjs';
+import {BOOK_IMPORT_LIMITS,openPdfBlob} from './local-books.mjs';
 const DB='bookhaven-library-r12', STORE='pdf-sources';
 async function database(){
   return new Promise((resolve,reject)=>{
@@ -20,9 +20,9 @@ async function request(mode,run){
     });
   } finally {db.close();}
 }
-export async function storePdf(file){
+export async function storePdf(file,key=crypto.randomUUID()){
   if(!file.size||file.size>BOOK_IMPORT_LIMITS.pdfBytes)throw Error('Tamaño de PDF inválido.');
-  const key=crypto.randomUUID();
+  if(!/^[a-f0-9-]{36}$/i.test(key))throw Error('Identificador inválido.');
   await request('readwrite',store=>store.add(file.slice(0,file.size,'application/pdf'),key));
   return key;
 }
@@ -38,11 +38,11 @@ export function mountPdfReader(target,key,{page=1,savePage=()=>{}}={}){
   previous.type=next.type='button';previous.disabled=next.disabled=true;
   const controls=element('div',null,'pagecontrols');controls.append(previous,next);
   frame.append(label,controls,canvas);target.append(frame);
-  let task,documentHandle,renderHandle,active=true,deadline,painting=false;
+  let task,opened,documentHandle,renderHandle,active=true,deadline,painting=false;
   const cleanup=()=>{
     active=false;clearTimeout(deadline);
     try{renderHandle?.cancel();}catch{}
-    task?.destroy().catch(()=>{});
+    opened?.dispose().catch(()=>{});
   };
   async function draw(at){
     if(!active||painting||!documentHandle)return;
@@ -79,10 +79,9 @@ export function mountPdfReader(target,key,{page=1,savePage=()=>{}}={}){
       const file=await request('readonly',store=>store.get(key));
       if(!active)return;
       if(!(file instanceof Blob)||!file.size||file.size>BOOK_IMPORT_LIMITS.pdfBytes)throw Error();
-      const raw=new Uint8Array(await file.arrayBuffer());
       if(!active)return;
-      const opened=await openLocalPdfDocument(raw);task=opened.task;
-      if(!active){await task.destroy();return;}
+      opened=await openPdfBlob(file);task=opened.task;
+      if(!active){await opened.dispose();return;}
       deadline=setTimeout(()=>{if(active){label.textContent='El PDF tardó demasiado en abrir.';cleanup();}},BOOK_IMPORT_LIMITS.pdfTimeoutMs);
       documentHandle=await task.promise;clearTimeout(deadline);
       if(documentHandle.numPages<1||documentHandle.numPages>BOOK_IMPORT_LIMITS.pdfPages)throw Error();

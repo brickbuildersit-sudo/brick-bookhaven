@@ -1,3 +1,4 @@
+import {nextPreparationPage} from './pdf-preparation-state.mjs';
 // R35: request-based, resumable PDF transcription. Store each source page
 // atomically with the checkpoint; keep only a five-page geometry window.
 import {BOOK_IMPORT_LIMITS,openPdfBlob,checkPdfCopyPermissions,readPdfMetadata} from './local-books.mjs';
@@ -110,8 +111,7 @@ async function runPreparation(key,file,{signal,onProgress=()=>{}}){
     }
     const parsed=classifySourcePage(neighbors,i,meta.language);
     const narrable=visibleBlocks(parsed).some(b=>['heading','paragraph','note'].includes(b.kind)&&b.text.trim());
-    const next={...meta,done:i,textPages:narrable?[...meta.textPages,i]:meta.textPages,emptyPages:meta.emptyPages+(narrable?0:1),charCount:meta.charCount+parsed.length,ocrPages:current.extraction==='ocr'?[...(meta.ocrPages||[]),i]:(meta.ocrPages||[]),ocrAttemptedPages:(meta.ocrAttemptedPages||0)+(current.ocrAttempted?1:0),ocrLowConfidencePages:(meta.ocrLowConfidencePages||0)+(current.extraction==='ocr'&&Number.isFinite(current.ocrConfidence)&&current.ocrConfidence<75?1:0)};
-    if(i===meta.total)next.status=next.textPages.length?'ready':'no-text';
+    const next=nextPreparationPage(meta,i,parsed,current,narrable);
     cancelled(signal);await commitPage(db,key,i,parsed,next);meta=next;
     for(const n of cache.keys())if(n<=i-2)cache.delete(n);
     onProgress(meta);if(i%4===0)await new Promise(r=>setTimeout(r,0));

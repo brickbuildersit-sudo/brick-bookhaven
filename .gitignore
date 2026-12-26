@@ -47,3 +47,7 @@ christmas/scene.generated.mjs
 christmas/denied.generated.mjs
 
 !prototype/vendor/prepare-libarchive-r49.sh
+
+# Generated local QA fixtures and evidence (never publish private captures).
+android-build/tests/fixtures/
+android-build/tests/r495-*.png

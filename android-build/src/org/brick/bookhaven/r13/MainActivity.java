@@ -11,11 +11,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.Collections;
 import java.util.Arrays;
-import android.content.ContentValues;
 import android.content.Context;
-import android.database.Cursor;
-import android.database.sqlite.SQLiteDatabase;
-import android.database.sqlite.SQLiteOpenHelper;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.util.Base64;
@@ -79,7 +75,7 @@ public final class MainActivity extends Activity {
     private ValueCallback<Uri[]> chooser;
     private TextToSpeech tts;
     private volatile boolean ttsReady;
-    private ReadingDb readingDb;
+    private ReadingPositionStore readingDb;
     private String coverRef="";
     private Bitmap mediaCover;
     private final OriginalDriveClient originalDrive=new OriginalDriveClient();
@@ -137,7 +133,7 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         UpdateFinishedReceiver.homeOpened(this);
-        readingDb=new ReadingDb(this);
+        readingDb=new ReadingPositionStore(this);
         roomMusic=new RoomMusicController(new AndroidRoomMusic(this));
         File[] stale=getCacheDir().listFiles();if(stale!=null)for(File f:stale)if(f.getName().startsWith("bookhaven-drive-")||f.getName().startsWith("bookhaven-speech-"))f.delete();
         Window window = getWindow();
@@ -223,11 +219,11 @@ public final class MainActivity extends Activity {
     }
 
     private static boolean isLocal(Uri uri) {
-        return uri != null && "https".equals(uri.getScheme()) && "appassets.androidplatform.net".equals(uri.getHost()) && uri.getUserInfo()==null && (uri.getPort() == -1 || uri.getPort() == 443);
+        return uri != null && WebAssetPolicy.isLocal(uri.getScheme(),uri.getHost(),uri.getUserInfo(),uri.getPort());
     }
 
     private static boolean isPageRoute(String path) {
-        return path==null || path.equals("/") || path.equals("/prototype/") || path.equals("/prototype/index.html");
+        return WebAssetPolicy.isPageRoute(path);
     }
     private void clearDriveFiles(){
         for(File f:driveFiles.values())f.delete();driveFiles.clear();driveRanges.clear();
@@ -274,11 +270,11 @@ public final class MainActivity extends Activity {
         String path = uri.getPath();
         if (path == null || path.equals("/") || path.equals("/prototype/")) path = "/prototype/index.html";
         // The native bridge is available only to bundled WebView navigation. Reject traversal.
-        if (!path.startsWith("/") || path.contains("\\") || path.contains("..") || path.indexOf(0)>=0) return error(403,"Forbidden");
+        if (!WebAssetPolicy.isSafePath(path)) return error(403,"Forbidden");
         if(path.startsWith("/__native_drive_range/"))return driveRangeResponse(req,path);
         if(path.startsWith("/__native_drive/"))return driveFileResponse(req,path);
         String rel = path.substring(1);
-        if (!rel.startsWith("prototype/") && !rel.startsWith("assets/") && !rel.startsWith("motion-assets/") && !rel.startsWith("flow-assets/") && !rel.startsWith("flow-animations/")) return error(404,"Not Found");
+        if (!WebAssetPolicy.isBundledAsset(rel)) return error(404,"Not Found");
         String mime=mime(rel);
         Map<String,String> headers=new HashMap<>();
         headers.put("X-Content-Type-Options","nosniff");
@@ -309,10 +305,9 @@ public final class MainActivity extends Activity {
     }
 
     private WebResourceResponse rangeResponse(InputStream in,String range,long size,String mime,Map<String,String> headers) throws IOException {
-        String[] r=range.substring(6).split("-",-1);
-        long start=r[0].isEmpty()?Math.max(0,size-Long.parseLong(r[1])):Long.parseLong(r[0]);
-        long end=r[1].isEmpty()||r[0].isEmpty()?size-1:Math.min(size-1,Long.parseLong(r[1]));
-        if(start<0||end<start||start>=size) { in.close(); return error(416,"Range Not Satisfiable"); }
+        long[] bounds=WebAssetPolicy.range(range,size);
+        if(bounds==null){in.close();return error(416,"Range Not Satisfiable");}
+        long start=bounds[0],end=bounds[1];
         long left=start; while(left>0) {long n=in.skip(left);if(n<=0){if(in.read()<0)break;n=1;}left-=n;}
         final long bytes=end-start+1;
         InputStream bounded=new FilterInputStream(in) {
@@ -453,16 +448,6 @@ public final class MainActivity extends Activity {
             }
         } catch (Exception ignored) { /* neutral cover supplied by system */ }
         return mediaCover;
-    }
-
-    private static final class ReadingDb extends SQLiteOpenHelper {
-        ReadingDb(Context context) { super(context, "bookhaven-reading.db", null, 2); }
-        @Override public void onCreate(SQLiteDatabase db) {
-            db.execSQL("CREATE TABLE position (book TEXT PRIMARY KEY, page INTEGER NOT NULL, block INTEGER NOT NULL, narrating INTEGER NOT NULL, updatedAt INTEGER NOT NULL, structureVersion INTEGER NOT NULL DEFAULT 0)");
-        }
-        @Override public void onUpgrade(SQLiteDatabase db, int previous, int next) {
-            if (previous < 2) db.execSQL("ALTER TABLE position ADD COLUMN structureVersion INTEGER NOT NULL DEFAULT 0");
-        }
     }
 
     void handleTransport(String command) {
@@ -828,46 +813,11 @@ public final class MainActivity extends Activity {
             });
         }
 
-        @JavascriptInterface public boolean saveReadingPosition(String id, int page, int block, boolean narrating, long time, int structureVersion) {
-            if (isFinishing() || id == null || id.isEmpty() || id.length() > 160 || page < 0 || block < 0 || time<0 || time>System.currentTimeMillis()+60000L) return false;
-            try {
-                ContentValues row = new ContentValues();
-                row.put("book", id);
-                row.put("page", page);
-                row.put("block", block);
-                row.put("narrating", narrating ? 1 : 0);
-                row.put("updatedAt", time);
-                row.put("structureVersion", Math.max(0, structureVersion));
-                SQLiteDatabase db=readingDb.getWritableDatabase();
-                db.beginTransaction();
-                try {
-                    try(Cursor existing=db.query("position",new String[]{"updatedAt"},"book=?",new String[]{id},null,null,null)){
-                        if(existing.moveToFirst() && existing.getLong(0)>time){db.setTransactionSuccessful();return true;}
-                    }
-                    boolean saved=db.insertWithOnConflict("position",null,row,SQLiteDatabase.CONFLICT_REPLACE)!=-1;
-                    if(saved)db.setTransactionSuccessful();
-                    return saved;
-                }finally{db.endTransaction();}
-            } catch (Exception e) { return false; }
+        @JavascriptInterface public boolean saveReadingPosition(String id,int page,int block,boolean narrating,long time,int structureVersion){
+            return !isFinishing()&&readingDb.save(id,page,block,narrating,time,structureVersion);
         }
-        @JavascriptInterface public String readingPositions() {
-            JSONObject result = new JSONObject();
-            if (isFinishing()) return "{}";
-            try (Cursor rows = readingDb.getReadableDatabase().query("position",
-                    new String[]{"book", "page", "block", "narrating", "updatedAt", "structureVersion"}, null, null, null, null, null)) {
-                while (rows.moveToNext()) {
-                    JSONObject row = new JSONObject();
-                    row.put("page", rows.getInt(1)); row.put("block", rows.getInt(2));
-                    row.put("narrating", rows.getInt(3) != 0); row.put("updatedAt", rows.getLong(4));
-                    row.put("structureVersion", rows.getInt(5));
-                    result.put(rows.getString(0), row);
-                }
-            } catch (Exception ignored) { }
-            return result.toString();
-        }
-        @JavascriptInterface public void forgetReadingPosition(String id) {
-            if (!isFinishing() && id != null) try { readingDb.getWritableDatabase().delete("position", "book = ?", new String[]{id}); } catch (Exception ignored) { }
-        }
+        @JavascriptInterface public String readingPositions(){return isFinishing()?"{}":readingDb.read();}
+        @JavascriptInterface public void forgetReadingPosition(String id){if(!isFinishing())readingDb.forget(id);}
         @JavascriptInterface public void mediaState(String id, String title, int page, int total, String chapter,
                 String art, boolean playing, boolean previous, boolean next) {
             if (title == null) return;

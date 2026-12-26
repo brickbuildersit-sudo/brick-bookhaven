@@ -1,6 +1,6 @@
 import {getAssignedCover,storeValidatedCover,forgetAssignedCover} from './assigned-covers.mjs';
 import { getStoredPdf } from './pdf-library.mjs';
-import { BOOK_IMPORT_LIMITS, openLocalPdfDocument, pdfModule } from './local-books.mjs';
+import { BOOK_IMPORT_LIMITS, openLocalPdfDocument, openPdfBlob, pdfModule } from './local-books.mjs';
 import {normalizeCoverCanvas,normalizeCoverBlob,inspectCoverBlob,qualifiesAsBack,qualifiesAsFront} from './cover-processing.mjs';
 
 export const COVER_LIMITS=Object.freeze({width:264,height:360,entryBytes:140*1024,bytes:3*1024*1024,entries:32,concurrency:1,queued:32,timeoutMs:10000});
@@ -73,7 +73,8 @@ export async function renderPdfCovers(file,sides=[false,true],{signal,rangeSourc
     range=new NativeRange(length,new Uint8Array(0),true);
   }
   if(signal?.aborted)return [];
-  const {task}=await openLocalPdfDocument(range?undefined:new Uint8Array(await file.arrayBuffer()),{forCover:true,range,length});
+  const opened=range?await openLocalPdfDocument(undefined,{forCover:true,range,length}):await openPdfBlob(file,{signal});
+  const {task}=opened;
   let deadline,page,job,canvas,abort;
   const images=[];
   try{
@@ -115,12 +116,12 @@ export async function renderPdfCovers(file,sides=[false,true],{signal,rangeSourc
     })]);
   }finally{
     clearTimeout(deadline);signal?.removeEventListener('abort',abort);if(rangeAbort){signal?.removeEventListener('abort',rangeAbort);rangeAbort();}try{job?.cancel();}catch{}try{page?.cleanup();}catch{}
-    await task.destroy().catch(()=>{});if(canvas)canvas.width=canvas.height=0;
+    if(opened.dispose)await opened.dispose();else await task.destroy().catch(()=>{});if(canvas)canvas.width=canvas.height=0;
   }
 }
 /** Save PDF first/last images from the actual imported file, independent of the
  * transient native preview. Do not fabricate missing cover art. */
-export async function persistPdfCoverPair(file){
+export async function persistPdfCoverPair(file,keys={}){
   const result={warnings:[]};
   let images=[];
   try {images=await renderPdfCovers(file,[false,true],{timeoutMs:45000,withMetadata:true});}catch{}
@@ -128,7 +129,7 @@ export async function persistPdfCoverPair(file){
     try{
       if(!images?.[index])continue;
       const {blob,color}=images[index];
-      result[field]=await storeValidatedCover(blob);
+      result[field]=await storeValidatedCover(blob,keys[field]);
       result[field+'Kind']=index?'pdf-back-cover':'pdf-page';
       result[field+'Color']=color;
     }catch{result.warnings.push(index?'No se pudo guardar la contraportada identificada.':'No se pudo guardar la primera página del PDF como portada.');}

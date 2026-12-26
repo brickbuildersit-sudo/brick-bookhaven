@@ -5,11 +5,15 @@
     "dev": "node server.cjs",
     "start": "node server.cjs",
     "test": "node --test $(find tests -name \"*.test.mjs\" -type f | sort)",
-    "test:browser": "mkdir -p captures/r32-final && node tests/r32/final-physical.cjs ."
+    "test:browser": "mkdir -p captures/r32-final && node tests/r32/final-physical.cjs .",
+    "verify": "node tools/verify.mjs"
   },
   "devDependencies": {
-    "playwright": "1.62.1",
-    "@sparticuz/chromium": "158.0.1"
+    "@sparticuz/chromium": "158.0.1",
+    "dependency-cruiser": "18.9.1",
+    "eslint": "10.17.0",
+    "jscpd": "5.4.4",
+    "playwright": "1.62.1"
   },
   "version": "0.50.5"
 }

@@ -8,11 +8,11 @@ async function normalize(file){
  if(!(file instanceof Blob)||file.size===0||file.size>MAX||!['image/png','image/jpeg','image/webp'].includes(file.type))throw Error('Elige PNG, JPG o WebP de hasta 5 MB.');
  return normalizeCoverBlob(file).catch(()=>{throw Error('No se pudo leer o normalizar la cubierta.');});
 }
-export async function storeValidatedCover(blob){
+export async function storeValidatedCover(blob,key=crypto.randomUUID()){
  if(!(blob instanceof Blob)||blob.type!=='image/jpeg'||blob.size<=0||blob.size>350*1024)throw Error('Cubierta normalizada inválida.');
- const key=crypto.randomUUID();await tx('readwrite',s=>s.add(blob,key));return key;
+ if(!KEY.test(key))throw Error('Identificador inválido.');await tx('readwrite',s=>s.add(blob,key));return key;
 }
-export async function storeCoverWithColor(file){const {blob,color}=await normalize(file);return {key:await storeValidatedCover(blob),color};}
+export async function storeCoverWithColor(file,key){const {blob,color}=await normalize(file);return {key:await storeValidatedCover(blob,key),color};}
 export async function storeAssignedCover(file){return (await storeCoverWithColor(file)).key;}
 export async function getAssignedCover(key){if(typeof key!=='string'||!KEY.test(key))return null;const b=await tx('readonly',s=>s.get(key));return b instanceof Blob&&b.size>0&&b.size<=350*1024&&b.type==='image/jpeg'?b:null;}
 export async function forgetAssignedCover(key){if(typeof key==='string'&&KEY.test(key))await tx('readwrite',s=>s.delete(key));}

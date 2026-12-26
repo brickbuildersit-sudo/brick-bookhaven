@@ -27,7 +27,7 @@ async function zip(bytes){
  for(const [name,payload] of Object.entries(result))verifyZipOutput(payload,expected.get(name));
  return new Map(Object.entries(result));
 }
-export async function importComic(file){
+export async function importComic(file,reservedKey){
  if(!file.size||file.size>maximum)throw Error('Cómic vacío o mayor a 120 MiB.');
  const bytes=new Uint8Array(await file.arrayBuffer());
  const isRar=bytes[0]===0x52&&bytes[1]===0x61&&bytes[2]===0x72&&bytes[3]===0x21;
@@ -39,12 +39,12 @@ export async function importComic(file){
   const blob=new Blob([content],{type:mime(name)}),bitmap=await createImageBitmap(blob);if(bitmap.width*bitmap.height>40_000_000){bitmap.close();throw Error('Imagen de cómic demasiado grande.');}
   pages.push({name,blob,width:bitmap.width,height:bitmap.height});bitmap.close();files.delete(name);
  }
- const key=await storeComicPages(pages);
+ const key=await storeComicPages(pages,reservedKey);
  return {title:comicMetadata.title||file.name.replace(/\.[^.]+$/,''),format:isRar?'cbr':'cbz',content:'',comicKey:key,metadata:{...comicMetadata,pages:pages.length,author:comicMetadata.writer||'',direction:/yesandrighttoleft/i.test(comicMetadata.manga||'')?'rtl':'ltr'},embeddedCover:pages[0].blob,warnings:[]};
 }
 
-export async function storeComicPages(pages){const key=crypto.randomUUID();await io('readwrite',s=>s.add(pages,key));return key;}
-export async function importImageEpub(file){
+export async function storeComicPages(pages,key=crypto.randomUUID()){if(!/^[a-f0-9-]{36}$/i.test(key))throw Error('Identificador inválido.');await io('readwrite',s=>s.add(pages,key));return key;}
+export async function importImageEpub(file,reservedKey){
  if(!file.size||file.size>25*1024*1024)return null;
  const {unzipSync}=await import('./vendor/fflate/index.mjs');const bytes=new Uint8Array(await file.arrayBuffer());const preflight=inspectZip(bytes),expected=new Map(),seen=new Set();let total=0,count=0;
  const entries=unzipSync(bytes,{filter:e=>{if(++count>1600||!safe(e.name)||seen.has(e.name))throw Error('EPUB inválido.');seen.add(e.name);const declared=preflight[count-1];if(!declared||e.originalSize!==declared.expanded||e.size!==declared.compressed)throw Error('Entrada EPUB inconsistente.');if(/^META-INF\/(?:rights|encryption)\.xml$/i.test(e.name))throw Error('EPUB protegido.');if(!/\.(?:xml|opf|xhtml|html|jpg|jpeg|png|webp)$/i.test(e.name))return false;total+=e.originalSize;if(e.originalSize>entryMax||total>totalMax)throw Error('EPUB demasiado grande.');expected.set(e.name,declared);return true;}});
@@ -65,5 +65,5 @@ export async function importImageEpub(file){
  }
  if(!pages.length)throw Error('EPUB fijo sin páginas.');
  const title=nodes(opf,'title')[0]?.textContent?.trim()||file.name.replace(/\.epub$/i,'');
- return {title,content:'',format:'epub',comicKey:await storeComicPages(pages),metadata:{pages:pages.length,direction:nodes(opf,'spine')[0]?.getAttribute('page-progression-direction')||'ltr'},embeddedCover:pages[0].blob,warnings:[]};
+ return {title,content:'',format:'epub',comicKey:await storeComicPages(pages,reservedKey),metadata:{pages:pages.length,direction:nodes(opf,'spine')[0]?.getAttribute('page-progression-direction')||'ltr'},embeddedCover:pages[0].blob,warnings:[]};
 }

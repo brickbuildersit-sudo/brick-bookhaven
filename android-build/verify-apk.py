@@ -67,9 +67,10 @@ import re
 permissions=sorted(re.findall(r"uses-permission(?:-sdk-\d+)?: name='([^']+)'",permission_text))
 assert permissions==['android.permission.ACCESS_NETWORK_STATE','android.permission.FOREGROUND_SERVICE','android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK','android.permission.INTERNET','android.permission.POST_NOTIFICATIONS','android.permission.REQUEST_INSTALL_PACKAGES'],permission_text
 badging_text=badging.read_text()
-assert "name='org.brick.bookhaven'" in badging_text
+release=json.loads((pathlib.Path(__file__).resolve().parent.parent/'christmas/official-release.json').read_text())
+assert f"name='{release['packageName']}'" in badging_text
 assert "application-label:'BookHaven'" in badging_text
 assert "launchable-activity: name='org.brick.bookhaven.r13.MainActivity'" in badging_text
-assert "versionName='0.50.5'" in badging_text and "versionCode='5050'" in badging_text
-assert "minSdkVersion:'26'" in badging_text and "targetSdkVersion:'35'" in badging_text
+assert f"versionName='{release['versionName']}'" in badging_text and f"versionCode='{release['versionCode']}'" in badging_text
+assert f"minSdkVersion:'{release['minSdk']}'" in badging_text and "targetSdkVersion:'35'" in badging_text
 print(json.dumps({'status':'PASS_STATIC_SIGNATURE_AND_ASSET_INTEGRITY','apk':apk.name,'sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'bytes':apk.stat().st_size,'bundled_files':len(files),'flow_clips':flow_count,'drink_frames':120,'drink_atlas_sha256':drink_hashes,'verified_vendor_files':vendor_count,'legacy_files':len(legacy_files),'verified_source_files':verified_source_count,'room_layout':layout,'market_thumbnail_sha256':thumbnail_hash,'permissions':permissions,'android_runtime':'NOT_RUN: requires emulator or physical Android'},indent=2))

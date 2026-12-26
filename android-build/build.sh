@@ -7,6 +7,17 @@ BUILD="$PWD"
 SRCROOT="$(realpath "${1:-..}")"
 OUTFILE="${2:-BookHaven.apk}"
 case "$OUTFILE" in */*|*.apk.apk) echo "Output must be a simple filename under dist/"; exit 2;; esac
+# Immutable release metadata. The lab must not alter any of these values.
+RELEASE="$BUILD/../christmas/official-release.json"
+release_field(){ python - "$RELEASE" "$1" <<'PYRELEASE'
+import json,sys
+print(json.load(open(sys.argv[1]))[sys.argv[2]])
+PYRELEASE
+}
+VERSION_CODE="$(release_field versionCode)"
+VERSION_NAME="$(release_field versionName)"
+MIN_SDK="$(release_field minSdk)"
+EXPECTED_CERT_SHA256="$(release_field certificateSha256)"
 BT="$BUILD/toolchain/android-15"
 ANDROID_JAR="$BUILD/toolchain/android-35/android.jar"
 ECJ="$BUILD/toolchain/ecj-3.40.0.jar"
@@ -52,10 +63,10 @@ if old.exists():old.unlink()
 PYKEEP
 fi
 "$BT/aapt2" compile --dir "$BUILD/res" -o "$STAGE/res.zip"
-"$BT/aapt2" link --manifest "$BUILD/AndroidManifest.xml" -I "$ANDROID_JAR" --min-sdk-version 26 --target-sdk-version 35 --version-code 5050 --version-name "0.50.5" --no-auto-version -0 ogg -A "$STAGE/assets" -o "$STAGE/unsigned-res.apk" "$STAGE/res.zip"
+"$BT/aapt2" link --manifest "$BUILD/AndroidManifest.xml" -I "$ANDROID_JAR" --min-sdk-version "$MIN_SDK" --target-sdk-version 35 --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" --no-auto-version -0 ogg -A "$STAGE/assets" -o "$STAGE/unsigned-res.apk" "$STAGE/res.zip"
 java -jar "$ECJ" -8 -proc:none -nowarn -classpath "$ANDROID_JAR" -d "$STAGE/classes" $(find "$BUILD/src" -name '*.java' -print)
 (cd "$STAGE/classes"; zip -q -r "$STAGE/classes.jar" .)
-"$BT/d8" --min-api 26 --lib "$ANDROID_JAR" --output "$STAGE/dex" "$STAGE/classes.jar"
+"$BT/d8" --min-api "$MIN_SDK" --lib "$ANDROID_JAR" --output "$STAGE/dex" "$STAGE/classes.jar"
 cp "$STAGE/unsigned-res.apk" "$STAGE/unsigned.apk"
 (cd "$STAGE/dex"; zip -q -X -0 "$STAGE/unsigned.apk" classes.dex)
 "$BT/zipalign" -f -p 4 "$STAGE/unsigned.apk" "$STAGE/aligned.apk"
@@ -63,7 +74,6 @@ cp "$STAGE/unsigned-res.apk" "$STAGE/unsigned.apk"
 # The private release key is restored separately from the source checkout.
 test -s "$BUILD/signing/bookhaven-release.p12" || { echo "Missing stable release signing key"; exit 4; }
 test -s "$BUILD/signing/pass.txt" || { echo "Missing stable release signing credentials"; exit 4; }
-EXPECTED_CERT_SHA256="40cc0c167ed2cad09fc87b4b1ee5b81edefc0704e2d6950fbf74daf96e84ca39"
 ACTUAL_CERT_SHA256="$(keytool -exportcert -storetype PKCS12 -keystore "$BUILD/signing/bookhaven-release.p12" -alias bookhaven -storepass:file "$BUILD/signing/pass.txt" | sha256sum | cut -d' ' -f1)"
 test "$ACTUAL_CERT_SHA256" = "$EXPECTED_CERT_SHA256" || { echo "Signing certificate mismatch. Restore stable release key, never create a replacement."; exit 4; }
 
