@@ -52,6 +52,34 @@ const {readFileSync}=require('node:fs'),{resolve}=require('node:path'),assert=re
   assert.equal((await page.evaluate(()=>record().marks)).length,1);
   await page.evaluate(()=>reader.destroy());
   assert.equal(await reader.count(),0);assert.deepEqual(errors,[]);
+  // Actual prepared reader composition, real IDB source pages; no native voice.
+  await page.evaluate(async()=>{
+   const key='a07d4fa7-0f9f-4fea-9236-b64178e1cabc';
+   const {getPdfPreparation}=await import('/prototype/pdf-audio.mjs');
+   const {mountPreparedPdfReader}=await import('/prototype/pdf-prepared-reader.mjs');
+   const {documentFromBlocks}=await import('/prototype/reader-document.mjs');
+   await getPdfPreparation(key);
+   const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('bookhaven-pdf-audio-v1',1);r.onsuccess=()=>resolve(r.result);r.onerror=reject;});
+   const meta={status:'ready',total:2,textPages:[1,2],emptyPages:0,language:'es'};
+   await new Promise((resolve,reject)=>{
+    const tx=db.transaction(['pages','preparations'],'readwrite');
+    for(let i=1;i<=2;i++){
+     const doc=documentFromBlocks([{kind:'paragraph',text:'Independent original QA page '+i,sourcePage:i}],'pdf');
+     tx.objectStore('pages').put(doc,[key,i]);
+    }
+    tx.objectStore('preparations').put(meta,key);tx.oncomplete=resolve;tx.onerror=reject;
+   });db.close();
+   window.prepared=mountPreparedPdfReader(document.getElementById('root'),{title:'Synthetic prepared',format:'pdf',pdfKey:key,entryId:'fe8d3823-99cc-4a20-a74b-868eb1e50c5f'},meta,{page:1,audio:true,onOriginal:p=>window.original=p});
+  });
+  await reader.locator('.rv2-block').first().waitFor();
+  assert.match(await reader.locator('.rv2-foot').innerText(),/1 \/ 2/);
+  assert.match(await reader.locator('.rv2-text').innerText(),/Independent original QA page 1/);
+  const area=await reader.locator('.rv2-text').boundingBox();
+  await page.mouse.move(area.x+area.width*.85,area.y+100);await page.mouse.down();await page.mouse.move(area.x+area.width*.12,area.y+100,{steps:10});await page.mouse.up();
+  await page.waitForFunction(()=>document.querySelector('.rv2-foot')?.textContent.includes('2 / 2'));
+  assert.match(await reader.locator('.rv2-text').innerText(),/Independent original QA page 2/);
+  await reader.getByRole('button',{name:'Ver página original del PDF'}).click();assert.equal(await page.evaluate(()=>original),2);
+  await page.evaluate(()=>prepared.destroy());assert.equal(await reader.count(),0);assert.deepEqual(errors,[]);
   console.log('PASS fixed source exact page, speech range/resume, stale events ignored, marker persistence and teardown (synthetic speech only).');
  }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
