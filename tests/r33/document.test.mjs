@@ -12,3 +12,20 @@ test('conservative panel detector detects two rows with white gutter',()=>{
  for(let y=10;y<150;y++)for(let x=8;x<112;x++)if(y<76||y>83){const i=(y*w+x)*4;rgba[i]=(x+y)%120+45;rgba[i+1]=105;rgba[i+2]=100;}
  const p=detectGutterPanels(rgba,w,h);assert.equal(p.length,2);assert.ok(p[0].y<p[1].y);
 });
+test('PDF semantic boundaries preserve source pages, reading order and repeated body text',()=>{
+ const make=(number)=>({number,height:800,lines:[
+  {text:'Running header',y:770,size:10},
+  {text:'Common body',y:620,size:12,region:'left',paragraphGroup:1},
+  {text:'Same paragraph',y:610,size:12,region:'left',paragraphGroup:1},
+  {text:'Next paragraph',y:600,size:12,region:'left',paragraphGroup:2},
+  {text:'Right column',y:600,size:12,region:'right',paragraphGroup:2},
+  {text:'1. Note',y:120,size:8},
+  {text:String(number),y:40,size:10}],annotations:[{text:'annotation',id:'a'+number}]});
+ const doc=pdfBlocks([make(1),make(2)]);
+ assert.equal(doc.blocks.filter(b=>b.kind==='running-header').length,2);
+ assert.equal(doc.blocks.filter(b=>b.text==='Common body Same paragraph').length,2);
+ assert.equal(doc.blocks.filter(b=>b.text==='Right column').length,2);
+ assert.deepEqual(doc.blocks.filter(b=>b.kind==='annotation').map(b=>[b.sourcePage,b.sourceRef]),[[1,'a1'],[2,'a2']]);
+ assert.equal(doc.blocks.filter(b=>b.kind==='note').length,2);
+ assert.ok(doc.blocks.every(b=>b.sourcePage===1||b.sourcePage===2));
+});

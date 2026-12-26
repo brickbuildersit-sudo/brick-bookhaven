@@ -63,48 +63,6 @@
     "ccn": 24
   },
   {
-    "file": "prototype/actor-director.mjs",
-    "function": "createActorDirector > beginRoute #1",
-    "line": 34,
-    "loc": 21,
-    "ccn": 24
-  },
-  {
-    "file": "prototype/actor-director.mjs",
-    "function": "createActorDirector > beginSegment #1",
-    "line": 61,
-    "loc": 23,
-    "ccn": 23
-  },
-  {
-    "file": "prototype/actor-director.mjs",
-    "function": "createActorDirector > advanceRoute #1",
-    "line": 84,
-    "loc": 23,
-    "ccn": 21
-  },
-  {
-    "file": "prototype/actor-director.mjs",
-    "function": "createActorDirector > startPet #1",
-    "line": 169,
-    "loc": 19,
-    "ccn": 16
-  },
-  {
-    "file": "prototype/actor-director.mjs",
-    "function": "createActorDirector > startGesture #1",
-    "line": 188,
-    "loc": 16,
-    "ccn": 18
-  },
-  {
-    "file": "prototype/actor-director.mjs",
-    "function": "createActorDirector > idleCat #1",
-    "line": 204,
-    "loc": 15,
-    "ccn": 16
-  },
-  {
     "file": "prototype/actor-route-plan.mjs",
     "function": "routeClipKeys #1",
     "line": 11,
@@ -159,20 +117,6 @@
     "line": 47,
     "loc": 23,
     "ccn": 23
-  },
-  {
-    "file": "prototype/comic-reader.mjs",
-    "function": "mountComicReader > updateAudio #1",
-    "line": 36,
-    "loc": 3,
-    "ccn": 31
-  },
-  {
-    "file": "prototype/comic-reader.mjs",
-    "function": "mountComicReader > call callback #1",
-    "line": 77,
-    "loc": 1,
-    "ccn": 19
   },
   {
     "file": "prototype/contact-r47.mjs",
@@ -287,13 +231,6 @@
     "ccn": 19
   },
   {
-    "file": "prototype/graphic-reader-surface.mjs",
-    "function": "createGraphicReaderSurface > draw #1",
-    "line": 11,
-    "loc": 19,
-    "ccn": 29
-  },
-  {
     "file": "prototype/library-drive-dialog-r49.mjs",
     "function": "mountDriveSelection > draw #1",
     "line": 43,
@@ -362,55 +299,6 @@
     "line": 28,
     "loc": 16,
     "ccn": 21
-  },
-  {
-    "file": "prototype/original-catalog-r49.mjs",
-    "function": "createOriginalCatalog > state #1",
-    "line": 14,
-    "loc": 1,
-    "ccn": 25
-  },
-  {
-    "file": "prototype/original-catalog-r49.mjs",
-    "function": "createOriginalCatalog > handlePage #1",
-    "line": 45,
-    "loc": 20,
-    "ccn": 26
-  },
-  {
-    "file": "prototype/original-catalog-r49.mjs",
-    "function": "createOriginalCatalog > next #1",
-    "line": 70,
-    "loc": 14,
-    "ccn": 28
-  },
-  {
-    "file": "prototype/original-catalog-r49.mjs",
-    "function": "createOriginalCatalog > download #1",
-    "line": 91,
-    "loc": 15,
-    "ccn": 17
-  },
-  {
-    "file": "prototype/original-catalog-r49.mjs",
-    "function": "createOriginalCatalog > readOnce #1",
-    "line": 106,
-    "loc": 26,
-    "ccn": 41
-  },
-  {
-    "file": "prototype/original-catalog-r49.mjs",
-    "function": "createOriginalCatalog > addEventListener callback #1",
-    "line": 132,
-    "loc": 20,
-    "ccn": 49
-  },
-  {
-    "file": "prototype/original-catalog-r49.mjs",
-    "function": "createOriginalCatalog > cancel #1",
-    "line": 154,
-    "loc": 8,
-    "ccn": 18
   },
   {
     "file": "prototype/original-library.mjs",
@@ -595,13 +483,6 @@
     "ccn": 17
   },
   {
-    "file": "prototype/reader-document.mjs",
-    "function": "pdfBlocks #1",
-    "line": 30,
-    "loc": 28,
-    "ccn": 31
-  },
-  {
     "file": "prototype/reader-narrator.mjs",
     "function": "createNarrator > event #1",
     "line": 35,
@@ -616,13 +497,6 @@
     "ccn": 16
   },
   {
-    "file": "prototype/reader-v2.mjs",
-    "function": "mountReaderV2 #1",
-    "line": 22,
-    "loc": 114,
-    "ccn": 31
-  },
-  {
     "file": "prototype/robe-material.mjs",
     "function": "materialCel #1",
     "line": 58,
@@ -635,27 +509,6 @@
     "line": 6,
     "loc": 23,
     "ccn": 20
-  },
-  {
-    "file": "prototype/room-renderer.mjs",
-    "function": "createRoomRenderer > massiel #1",
-    "line": 70,
-    "loc": 15,
-    "ccn": 16
-  },
-  {
-    "file": "prototype/room-renderer.mjs",
-    "function": "createRoomRenderer > mushu #1",
-    "line": 85,
-    "loc": 13,
-    "ccn": 25
-  },
-  {
-    "file": "prototype/room-renderer.mjs",
-    "function": "createRoomRenderer > draw #1",
-    "line": 104,
-    "loc": 15,
-    "ccn": 17
   },
   {
     "file": "prototype/scene-context.mjs",

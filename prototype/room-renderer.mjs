@@ -67,13 +67,17 @@ function roomProps(){
 }
 const actorClip=createActorBlendDirector({blends,priorActors,clock:()=>t,ready:isClipReady,
  renderClip:(key,x,y,elapsed,options)=>drawFlowClip(c,key,x,y,elapsed,options),ease:eased,refreshPins});
-function massiel(){const {mode,modeStart,action}=actors;
- const key=mode==='pet'&&!action?.paired&&!hasClip('massiel/pet')?'massiel/read':'massiel/'+mode;
- shade(MASSIEL_ANCHOR.x,456,114,14,'#0009');
+function drawPairedMassiel(action,mode,modeStart){
  if(action?.paired&&mode==='pet'){
   const pair=drawFlowClip(c,action.keys[0],MASSIEL_ANCHOR.x,MASSIEL_ANCHOR.y,t-modeStart,{motion:true});
   if(pair){priorActors.massiel=priorActors.mushu=pair;stats.massielMotion=stats.mushuMotion=pair;return true;}
  }
+ return false;
+}
+function massiel(){const {mode,modeStart,action}=actors;
+ const key=mode==='pet'&&!action?.paired&&!hasClip('massiel/pet')?'massiel/read':'massiel/'+mode;
+ shade(MASSIEL_ANCHOR.x,456,114,14,'#0009');
+ if(drawPairedMassiel(action,mode,modeStart))return true;
  const flow=actorClip('massiel',key,MASSIEL_ANCHOR.x,MASSIEL_ANCHOR.y,key==='massiel/read'?t:t-modeStart,{motion:key!=='massiel/read'||config.motion,displayHeight:MASSIEL_HEIGHT});
  if(!flow){
   const idle=mode!=='read'&&drawFlowClip(c,'massiel/read',MASSIEL_ANCHOR.x,MASSIEL_ANCHOR.y,t,{motion:config.motion,displayHeight:MASSIEL_HEIGHT});
@@ -82,16 +86,27 @@ function massiel(){const {mode,modeStart,action}=actors;
  }
  stats.massielMotion=flow;return false;
 }
+function mushuClipKey(cat){
+ let key=cat.clip||'mushu/idle';
+ if(cat.state==='chair')key='mushu/idle';
+ if(cat.state==='pet'&&!hasClip(key))key=hasClip('mushu/ask')?'mushu/ask':'mushu/idle';
+ return key;
+}
+function mushuClipOptions(cat,route,defaultHeight,heightScale){
+ const transition=['rise','sit','wake','rest_to_sleep'].includes(cat.state);
+ const moving=['walk','jump'].includes(cat.state);
+ const alwaysAnimate=moving||transition||cat.state==='land'||cat.state==='pet';
+ const controlled=moving||transition||(cat.state==='land'&&route?.current?.holdTerminal);
+ return {motion:config.motion||alwaysAnimate,phase:controlled?cat.phase:null,facing:cat.facing,displayHeight:defaultHeight*heightScale};
+}
 function mushu(){const {cat,route}=actors;
  const behind=depthForCat(cat.y,cat.state,cat.onChair,cat.transfer)==='behind';
  const heightScale=perspectiveForCat(cat.y,cat.onChair);
  // Ground shadow is never above the seat or following vertical flying motion.
  if(!cat.transfer)shade(cat.x,cat.y+1,(cat.onChair?18:24)*heightScale,4*heightScale,cat.onChair?'#0006':'#0009');
- let key=cat.clip||'mushu/idle';
- if(cat.state==='chair')key='mushu/idle';
- if(cat.state==='pet'&&!hasClip(key))key=hasClip('mushu/ask')?'mushu/ask':'mushu/idle';
+ const key=mushuClipKey(cat);
  const duration=t-cat.segmentStart,defaultHeight=catHeight(key);
- const flow=actorClip('mushu',key,cat.x,cat.visualY,duration,{motion:config.motion||cat.state==='walk'||cat.state==='jump'||cat.state==='land'||cat.state==='pet'||['rise','sit','wake','rest_to_sleep'].includes(cat.state),phase:cat.state==='walk'||cat.state==='jump'||['rise','sit','wake','rest_to_sleep'].includes(cat.state)||(cat.state==='land'&&route?.current?.holdTerminal)?cat.phase:null,facing:cat.facing,displayHeight:defaultHeight*heightScale});
+ const flow=actorClip('mushu',key,cat.x,cat.visualY,duration,mushuClipOptions(cat,route,defaultHeight,heightScale));
  if(!flow){sprite(MUSHU_FALLBACK[cat.state]||'mushu/sit_profile',cat.x,cat.visualY,defaultHeight*heightScale,{flip:cat.facing==='right'});missing(key);}
  stats.mushuMotion=flow||{clip:key,source:'static-fallback',ready:false,mesh:false};stats.catDepth=behind?'behind':'front';
 }
@@ -101,12 +116,15 @@ function magical(){
  if(!flow){/* No animated effect is fabricated from static art. */return;}
  stats.magicMotion=flow;
 }
-function draw(){const {cat,mode,action}=actors;
- stats.layers=['background'];background();decorRuntime?.backdrop(c,W,H,t);roomLibrary.draw(c);stats.layers.push('library-cabinet');roomBack();stats.layers.push('room-back');
- decorRuntime?.draw(c,t,preview);stats.layers.push('decor-artifacts');
+function drawDecorPreview(){
  if(config.telescope){const {asset,x,y,height,flip}=layout.telescope;shade(x,y-1,height*.34,height*.075,'#0006');sprite(asset,x,y,height,{flip});}
   if(preview&&!preview.installed&&preview.id==='chair')sprite('props/chair_front',layout.chair.x,layout.chair.y,layout.chair.height,{alpha:.8});
  if(preview&&!preview.installed&&preview.id==='telescope'){const a=layout.telescope;sprite(a.asset,a.x,a.y,a.height,{flip:a.flip,alpha:.8});}
+}
+function draw(){const {cat,mode,action}=actors;
+ stats.layers=['background'];background();decorRuntime?.backdrop(c,W,H,t);roomLibrary.draw(c);stats.layers.push('library-cabinet');roomBack();stats.layers.push('room-back');
+ decorRuntime?.draw(c,t,preview);stats.layers.push('decor-artifacts');
+ drawDecorPreview();
  const ws=windowState;stats.windowInteraction=ws;
  if(config.window&&drawSnitch(c,ws,{ball:art['effects/snitch_body'].im,left:art['effects/snitch_wing_left'].im,right:art['effects/snitch_wing_right'].im}))stats.layers.push('snitch-flight');
  const depth=depthForCat(cat.y,cat.state,cat.onChair,cat.transfer);

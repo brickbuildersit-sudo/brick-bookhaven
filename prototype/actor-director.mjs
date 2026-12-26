@@ -31,17 +31,21 @@ function queueAction(name){
 }
 const chooseDirectional=(kind,facing)=>directionalClip(kind,facing,hasClip,clipInfo);
 const routePlanKeys=(segments,start=cat)=>routeClipKeys(segments,start,{hasClip,clipInfo,missing});
-async function beginRoute(segments,kind,after){
- if(route||!segments)return false;
- if(!segments.length){after?.();return true;}
- const rejected=unsupportedRoute(segments,cat,clipInfo('mushu/walk'));
- if(rejected){report('locomotionBlocked',rejected);event('route:blocked',{kind,...rejected});msg('Mushu se queda aquí. '+rejected.why);return false;}
+function addStationaryTransitions(segments){
  // Optional authored stationary transitions, no route translation until stand finishes.
  const first=segments[0],end=segments.at(-1).to;const moving=segments.some(q=>q.kind==='walk'||q.kind==='jump');
  const startsLeft=first.to.x<cat.x-1?'left':first.to.x>cat.x+1?'right':cat.facing;
  if(moving&&(cat.state==='rest'||cat.state==='chair'||cat.state==='sleep')&&chooseDirectional('rise',startsLeft))segments=[{kind:'rise',to:{x:cat.x,y:cat.y},nextFacing:startsLeft},...segments];
  if(moving&&cat.state==='sleep'&&chooseDirectional('wake',cat.facing))segments=[{kind:'wake',to:{x:cat.x,y:cat.y}},...segments];
  if(moving&&hasClip('mushu/sit'))segments=[...segments,{kind:'sit',to:{...end}}];
+ return segments;
+}
+async function beginRoute(segments,kind,after){
+ if(route||!segments)return false;
+ if(!segments.length){after?.();return true;}
+ const rejected=unsupportedRoute(segments,cat,clipInfo('mushu/walk'));
+ if(rejected){report('locomotionBlocked',rejected);event('route:blocked',{kind,...rejected});msg('Mushu se queda aquí. '+rejected.why);return false;}
+ segments=addStationaryTransitions(segments);
  const keys=routePlanKeys(segments);if(!keys){missing(segments.some(s=>s.kind==='jump')?'mushu/jump':'mushu/walk','Locomotion clip unavailable or missing requested direction');return false;}
  if(['sleep','pet-sleep'].includes(kind)&&!keys.includes('mushu/sleep'))keys.push('mushu/sleep');
  const candidate={id:++routeSerial,kind,segments,keys,index:0,after,current:null};
@@ -58,45 +62,65 @@ function abortRoute(hit){
  if(failed?.kind==='chair-removal')pendingChairRemoval=false;
  catState(cat.onChair?'chair':'rest');event('route:blocked',{hit});refreshPins();
 }
+function finishRoute(){
+  const finished=route;route=null;cat.transfer=false;cat.visualY=cat.y;catIdle=t+9;
+  catState(cat.onChair?'chair':'rest','mushu/idle');
+  event('route:end',{id:finished.id,kind:finished.kind,onChair:cat.onChair});finished.after?.();if(!petRequested)refreshPins();
+}
+function segmentDuration(s,length,walkPhysics){
+ let duration=s.kind==='walk'?length/walkPhysics.speed:s.kind==='jump'?clipDuration(s.clip,1.05):['rise','sit','wake','rest_to_sleep'].includes(s.kind)?clipDuration(s.clip,1):s.holdTerminal?.16:s.clip==='mushu/land'?clipDuration(s.clip,.35):.16;
+ if(s.kind==='jump')duration=Math.max(.65,duration);
+ return duration;
+}
+function validateWalkSegment(s,from){
+ if(s.kind!=='walk')return {ok:true,physics:null};
+ const hit=segmentCollision(from,s.to,getConfig());
+ if(hit){onCollision({kind:'blocked-segment',hit,from,to:s.to});abortRoute(hit);return {ok:false};}
+ const physics=walkKinematics(clipInfo(s.clip),perspectiveForCat(cat.y,cat.onChair)*CAT_WALK_SCALE);
+ if(!physics){abortRoute('unverified-walk-calibration');return {ok:false};}
+ return {ok:true,physics};
+}
 function beginSegment(){
  if(!route)return;
  if(route.index>=route.segments.length){
-  const finished=route;route=null;cat.transfer=false;cat.visualY=cat.y;catIdle=t+9;
-  catState(cat.onChair?'chair':'rest','mushu/idle');
-  event('route:end',{id:finished.id,kind:finished.kind,onChair:cat.onChair});finished.after?.();if(!petRequested)refreshPins();return;
+  finishRoute();return;
  }
  route.keys=[...new Set(route.segments.slice(route.index).map(s=>s.clip).filter(hasClip))];if(['sleep','pet-sleep'].includes(route.kind))route.keys.push('mushu/sleep');refreshPins();
  const s=route.segments[route.index],from={x:cat.x,y:cat.y};
  const length=distance(from,s.to);
- if(s.kind==='walk'){
-  const hit=segmentCollision(from,s.to,getConfig());if(hit){onCollision({kind:'blocked-segment',hit,from,to:s.to});abortRoute(hit);return;}
- }
- const walkPhysics=s.kind==='walk'?walkKinematics(clipInfo(s.clip),perspectiveForCat(cat.y,cat.onChair)*CAT_WALK_SCALE):null;
- if(s.kind==='walk'&&!walkPhysics){abortRoute('unverified-walk-calibration');return;}
- let duration=s.kind==='walk'?length/walkPhysics.speed:s.kind==='jump'?clipDuration(s.clip,1.05):['rise','sit','wake','rest_to_sleep'].includes(s.kind)?clipDuration(s.clip,1):s.holdTerminal?.16:s.clip==='mushu/land'?clipDuration(s.clip,.35):.16;
- if(s.kind==='jump')duration=Math.max(.65,duration);
+ const walk=validateWalkSegment(s,from);if(!walk.ok)return;
+ const duration=segmentDuration(s,length,walk.physics);
  cat.transfer=s.kind==='jump'||(s.kind==='land'&&s.chair);
  if(s.kind==='land'){cat.onChair=!!s.chair;cat.transfer=!!s.chair;}
  cat.facing=s.facing||cat.facing;cat.distance=0;cat.phase=0;
  route.current={...s,from,start:t,duration,length};
  catState(s.kind,s.clip);if(s.holdTerminal)cat.phase=1;event('route:segment',{id:route.id,index:route.index,kind:s.kind,from,to:s.to,depth:depthForCat(cat.y,s.kind,cat.onChair,cat.transfer)});
 }
-function advanceRoute(dt){
+function travelPhase(s,q){
+ let phase=q;if(s.kind==='jump'&&Array.isArray(clipInfo(s.clip)?.travel)){const [a,b]=clipInfo(s.clip).travel;if(Number.isFinite(a)&&Number.isFinite(b)&&a>=0&&b<=1&&b>a)phase=clamp((q-a)/(b-a),0,1);}
+ return phase;
+}
+function sampleWalking(s,previous,distanceBefore){
+ const sample=walkFrame(clipInfo(s.clip),cat.distance,perspectiveForCat(cat.y,cat.onChair)*CAT_WALK_SCALE);
+ if(!sample){restoreWalkPosition(previous);abortRoute('unverified-walk-calibration');return false;}
+ cat.phase=sample.phase;cat.visualY=cat.y;
+ const hit=collisionAt(cat.x,cat.y,getConfig());
+ if(hit){onCollision({kind:'runtime',hit,x:cat.x,y:cat.y});restoreWalkPosition(previous);abortRoute(hit);return false;}
+ const cadence=walkKinematics(clipInfo(s.clip),perspectiveForCat(cat.y,cat.onChair)*CAT_WALK_SCALE);
+ if(cadence){const quarter=cadence.stride/4,step=Math.floor(cat.distance/quarter);if(step>Math.floor(distanceBefore/quarter))cue('mushu:step',{x:cat.x,variant:step%2});}
+ return true;
+}
+function restoreWalkPosition(previous){cat.x=previous.x;cat.y=previous.y;cat.visualY=previous.y;}
+function advanceRoute(){
  if(!route?.current)return;
  const s=route.current,q=clamp((t-s.start)/s.duration,0,1),previous={x:cat.x,y:cat.y};
  // Short acceleration/deceleration, walk cadence is distance-locked.
- let phase=q;if(s.kind==='jump'&&Array.isArray(clipInfo(s.clip)?.travel)){const [a,b]=clipInfo(s.clip).travel;if(Number.isFinite(a)&&Number.isFinite(b)&&a>=0&&b<=1&&b>a)phase=clamp((q-a)/(b-a),0,1);}
+ const phase=travelPhase(s,q);
  const k=s.kind==='walk'?q:smooth(phase);
  cat.x=lerp(s.from.x,s.to.x,k);cat.y=lerp(s.from.y,s.to.y,k);
  const distanceBefore=cat.distance;cat.distance+=distance(previous,cat);
  cat.visualY=cat.y-(s.kind==='jump'?Math.sin(phase*Math.PI)*55:0);
- if(s.kind==='walk'){
-  const sample=walkFrame(clipInfo(s.clip),cat.distance,perspectiveForCat(cat.y,cat.onChair)*CAT_WALK_SCALE);
-  if(!sample){cat.x=previous.x;cat.y=previous.y;cat.visualY=previous.y;abortRoute('unverified-walk-calibration');return;}
-  cat.phase=sample.phase;cat.visualY=cat.y; // contact row is resolved by sampleCel
-  const hit=collisionAt(cat.x,cat.y,getConfig());
-  if(hit){onCollision({kind:'runtime',hit,x:cat.x,y:cat.y});cat.x=previous.x;cat.y=previous.y;cat.visualY=previous.y;abortRoute(hit);return;}
-  const cadence=walkKinematics(clipInfo(s.clip),perspectiveForCat(cat.y,cat.onChair)*CAT_WALK_SCALE);if(cadence){const quarter=cadence.stride/4,step=Math.floor(cat.distance/quarter);if(step>Math.floor(distanceBefore/quarter))cue('mushu:step',{x:cat.x,variant:step%2});}
+ if(s.kind==='walk'){if(!sampleWalking(s,previous,distanceBefore))return;
  }else cat.phase=s.holdTerminal?1:q;
  if(q>=1){
   cat.x=s.to.x;cat.y=s.to.y;cat.visualY=cat.y;
@@ -166,15 +190,19 @@ async function startPetAsk(){
  }
  missing('mushu/ask');event('mushu:call');contactAskUntil=t+.8;
 }
-async function startPet(){
- if(!isRoomVisible()||isDecorActive())return false;
- if(!canStart('pet'))return queueAction('pet');
+function reservePetContact(){
  if(collisionAt(petPoint.x,petPoint.y,getConfig())){msg('El lugar de saludo está ocupado.');event('contact:blocked',{reason:'contact-obstruction'});return false;}
  contactHome=chooseContactHome(collisionAt,getConfig(),petPoint);
  if(distance(contactHome,petPoint)<1||segmentCollision(contactHome,petPoint,getConfig())){msg('El rincón de regreso está ocupado.');event('contact:blocked',{reason:'home-obstruction'});return false;}
  petHome={...contactHome};
  petRequested=true;loadingAction='pet';event('contact:reserved',{x:petPoint.x,y:petPoint.y,home:petHome});msg('Mushu se acerca a recibir cariño.');
  loadingAction=null;
+ return true;
+}
+async function startPet(){
+ if(!isRoomVisible()||isDecorActive())return false;
+ if(!canStart('pet'))return queueAction('pet');
+ if(!reservePetContact())return false;
  if(distance(cat,petPoint)<=1&&!cat.onChair){
   if(cat.state==='sleep'){if(!chooseDirectional('wake',cat.facing)||!await beginRoute([{kind:'wake',to:{x:cat.x,y:cat.y}}],'wake-for-contact',startPetAsk)){petRelease('wake-missing');return false;}return true;}
   await startPetAsk();return true;
@@ -184,6 +212,11 @@ async function startPet(){
  const ok=path&&await beginRoute(path,'pet',startPetAsk);
  if(!ok){petRelease('approach-blocked');msg('Mushu espera: falta animación de su recorrido.');event('contact:blocked');}
  return !!ok;
+}
+function announceGesture(name,ready){
+ const labels={page:'Massiel pasa una página.',drink:'Una taza caliente y una noche tranquila.',look:'Las luces del castillo siguen despiertas.',adjust:'Massiel se acomoda para seguir leyendo.'};
+ const fallbackLabel={drink:'La taza humea. Aún falta animar a Massiel tomando café.',look:'El paisaje de la ventana sigue vivo. Aún falta animar la mirada de Massiel.'};
+ msg(ready?(labels[name]||'Una noche tranquila.'):(fallbackLabel[name]||'La animación de '+(gestureLabels[name]||name)+' aún no está disponible.'));
 }
 async function startGesture(name){
  if(name==='pet')return startPet();
@@ -196,10 +229,13 @@ async function startGesture(name){
  loadingAction=null;
  if(name==='drink'&&ready)onDrink();
  setMode(name,ready?[key]:[],ready?clipDuration(key,2):1.7,name==='drink'&&ready?['hand','book','cup']:['hand','book']);
- const labels={page:'Massiel pasa una página.',drink:'Una taza caliente y una noche tranquila.',look:'Las luces del castillo siguen despiertas.',adjust:'Massiel se acomoda para seguir leyendo.'};
- const fallbackLabel={drink:'La taza humea. Aún falta animar a Massiel tomando café.',look:'El paisaje de la ventana sigue vivo. Aún falta animar la mirada de Massiel.'};
- msg(ready?(labels[name]||'Una noche tranquila.'):(fallbackLabel[name]||'La animación de '+(gestureLabels[name]||name)+' aún no está disponible.'));
+ announceGesture(name,ready);
  return true;
+}
+async function idleSleep(){
+  if(hasClip('mushu/sleep')){refreshPins(['mushu/sleep']);await preloadClip('mushu/sleep');if(route||petRequested)return;const sleep=()=>{catState('sleep','mushu/sleep');refreshPins();};
+   if(chooseDirectional('rest_to_sleep',cat.facing)&&await beginRoute([{kind:'rest_to_sleep',to:{x:cat.x,y:cat.y}}],'sleep',sleep))return;sleep();}
+  else missing('mushu/sleep');
 }
 async function idleCat(){
  if(route||petRequested||loadingAction||pendingChairRemoval)return;
@@ -207,12 +243,7 @@ async function idleCat(){
  if(cat.onChair){await requestExit('catHome');return;}
  if(cat.state==='sleep'){if(chooseDirectional('wake',cat.facing)&&await beginRoute([{kind:'wake',to:{x:cat.x,y:cat.y}}],'wake'))return;catState('rest');refreshPins();return;}
  if(catCycle%4===1){/* R7: depth locomotion not approved; no automatic fake chair traversal. */return;}
- if(catCycle%4===2){
-  if(hasClip('mushu/sleep')){refreshPins(['mushu/sleep']);await preloadClip('mushu/sleep');if(route||petRequested)return;const sleep=()=>{catState('sleep','mushu/sleep');refreshPins();};
-   if(chooseDirectional('rest_to_sleep',cat.facing)&&await beginRoute([{kind:'rest_to_sleep',to:{x:cat.x,y:cat.y}}],'sleep',sleep))return;sleep();}
-  else missing('mushu/sleep');
-  return;
- }
+ if(catCycle%4===2)return idleSleep();
  /* R47 contact is deliberate only. */
  /* R7: no automatic front/back movement using the lateral source. */
 }
@@ -251,7 +282,7 @@ function reportActorStatus(){
 
 function update(time,dt){
  t=time;
- advanceRoute(dt);
+ advanceRoute();
  advanceContactAndAction();
  advanceChairRemoval();
  advanceQueuedGesture();

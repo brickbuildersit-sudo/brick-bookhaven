@@ -19,18 +19,28 @@ const el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className
 function ico(icon,label,fn){const b=el('button','rv2-icon');b.type='button';b.setAttribute('aria-label',label);b.title=label;b.append(actionIcon(icon));b.onclick=e=>{e.stopPropagation();fn(e);};return b;}
 function txtIcon(text,label,fn){const b=ico('info',label,fn);b.replaceChildren(el('span',null,text));return b;}
 export function readAnchor(book){return browserReaderStorage().text(book)?.anchor||null;}
-export function mountReaderV2(target,book,doc,{audio=false,onAnchor=()=>{},onClose=()=>{},onPdf=null,sourceMeta=null,initialAnchor=null,onBoundary=null,getBoundaryPage=null,onJumpSource=null,onSearch=null,autoplay=false,initialChrome}={}){
- const storage=browserReaderStorage(),media=browserReaderMedia(),id=bookIdentity(book),record=storage.text(book)||{marks:[],notes:[],anchor:null},prefs=storage.preferences();
- const fixedSource=!!sourceMeta;if(fixedSource&&!sourceMeta.hasText)audio=false;const blocks=visibleBlocks(doc);
- const session=createTextReaderSession({blocks,record,initialAnchor,persist:value=>storage.saveText(book,value),onAnchor});
- const reading=session.readModel;
- let dead=false,chrome=initialChrome??audio,pane='',selected=null,spoken=null,narrator=null,curl=null;
+function readerOptions({audio=false,onAnchor=()=>{},onClose=()=>{},onPdf=null,sourceMeta=null,initialAnchor=null,onBoundary=null,getBoundaryPage=null,onJumpSource=null,onSearch=null,autoplay=false,initialChrome}={}){
+ return {audio,onAnchor,onClose,onPdf,sourceMeta,initialAnchor,onBoundary,getBoundaryPage,onJumpSource,onSearch,autoplay,initialChrome};
+}
+function buildReaderShell(target,book,prefs,sourceMeta,chrome){
  const host=el('section','rv2');host.setAttribute('aria-label','Lector de '+book.title);
- host.dataset.theme=prefs.theme;host.dataset.chrome=String(chrome);host.dataset.sourcePage=String(fixedSource);host.dataset.enchanted=String(prefs.enchanted);
+ host.dataset.theme=prefs.theme;host.dataset.chrome=String(chrome);host.dataset.sourcePage=String(Boolean(sourceMeta));host.dataset.enchanted=String(prefs.enchanted);
  const top=el('header','rv2-top'),page=el('article','rv2-page'),body=el('div','rv2-text'),foot=el('footer','rv2-foot'),bottom=el('div','rv2-bottom'),overlay=el('section','rv2-overlay'),status=el('p','rv2-status');status.setAttribute('aria-live','polite');
  const readingHint=makeHint('reader-gestures','Toca el centro para mostrar los controles; desliza de lado para pasar página.');
  readingHint.node.classList.add('rv2-gesture-hint');page.append(body,foot);
- host.append(top,readingHint.node,page,bottom,overlay,status);if(fixedSource){body.tabIndex=0;body.setAttribute('aria-label','Texto completo de la página '+sourceMeta.page);}target.append(host);overlay.hidden=true;
+ host.append(top,readingHint.node,page,bottom,overlay,status);if(sourceMeta){body.tabIndex=0;body.setAttribute('aria-label','Texto completo de la página '+sourceMeta.page);}target.append(host);overlay.hidden=true;
+ return {host,top,page,body,foot,bottom,overlay,status,readingHint};
+}
+export function mountReaderV2(target,book,doc,options={}){
+ const normalized=readerOptions(options);
+ const {onAnchor,onClose,onPdf,sourceMeta,initialAnchor,onBoundary,getBoundaryPage,onJumpSource,onSearch,autoplay,initialChrome}=normalized;
+ let {audio}=normalized;
+ const storage=browserReaderStorage(),media=browserReaderMedia(),id=bookIdentity(book),record=storage.text(book)||{marks:[],notes:[],anchor:null},prefs=storage.preferences();
+ const fixedSource=!!sourceMeta,unavailableSource=fixedSource&&!sourceMeta.hasText;if(unavailableSource)audio=false;const blocks=visibleBlocks(doc);
+ const session=createTextReaderSession({blocks,record,initialAnchor,persist:value=>storage.saveText(book,value),onAnchor});
+ const reading=session.readModel;
+ let dead=false,chrome=initialChrome??audio,pane='',selected=null,spoken=null,narrator=null,curl=null;
+ const {host,top,page,body,foot,bottom,overlay,status,readingHint}=buildReaderShell(target,book,prefs,sourceMeta,chrome);
  const setChrome=value=>{chrome=value;host.dataset.chrome=String(value);if(fixedSource&&spoken&&prefs.follow&&['playing','waiting','starting'].includes(narrator?.phase))requestAnimationFrame(()=>{if(!dead)followSpoken();});};
  const textSurface=createTextReaderSurface({host,page,body,foot,doc,book,blocks,sourceMeta,session,getPrefs:()=>prefs,getAudio:()=>audio,getSpoken:()=>spoken});
  const {fit,updateMagic,sourceSnapshot,followSpoken,scrollAnchor,apply}=textSurface;
@@ -43,7 +53,7 @@ export function mountReaderV2(target,book,doc,{audio=false,onAnchor=()=>{},onClo
  function setAudio(value){audio=!!value;setChrome(true);audioButton.setAttribute('aria-pressed',String(audio));if(!audio){narrator?.pause();spoken=null;}bottom.hidden=!audio;if(fixedSource&&!audio)render();else updateMagic();}
  audioButton.setAttribute('aria-pressed',String(audio));
  top.append(ico('left','Cerrar libro',onClose),paneButton('index',ico('catalog','Índice',()=>setPane('index'))),paneButton('search',ico('search','Buscar texto',()=>setPane('search'))),paneButton('marks',ico('bookmark','Mis marcadores',()=>setPane('marks'))),paneButton('settings',txtIcon('Aa','Ajustes de lectura',()=>setPane('settings'))),audioButton);
- if(fixedSource&&!sourceMeta.hasText){audioButton.disabled=true;audioButton.dataset.audioState='needs-ocr';audioButton.setAttribute('aria-label','Página sin texto narrable');}if(onPdf)top.append(ico('page','Ver página original del PDF',onPdf));
+ if(unavailableSource){audioButton.disabled=true;audioButton.dataset.audioState='needs-ocr';audioButton.setAttribute('aria-label','Página sin texto narrable');}if(onPdf)top.append(ico('page','Ver página original del PDF',onPdf));
  function setStatus(s){status.textContent=s||'';}
  function render(){if(!dead&&!curl)textSurface.render();}
  function canSourceTurn(dir){return fixedSource&&getBoundaryPage&&sourceMeta.page+dir>=1&&sourceMeta.page+dir<=sourceMeta.total;}
@@ -90,13 +100,13 @@ export function mountReaderV2(target,book,doc,{audio=false,onAnchor=()=>{},onClo
 
  }
  function renderVoicePreferences(){const group=el('label','rv2-range');group.append(el('span',null,'Voz del audiolibro'));const select=el('select','rv2-query');select.setAttribute('aria-label','Idioma de voz local');const {current,languages,preferred:selectedVoice}=narrator.voiceOptions();for(const [tag,label] of languages){const option=el('option',null,label);option.value=tag;select.append(option);}select.value=current;select.onchange=()=>{session.setLanguage(select.value||null);rebuildNarrator();buildPane();};group.append(select);group.append(el('small',null,selectedVoice?'Voz local elegida: '+languageLabel(voiceLocale(selectedVoice)):'No hay una voz local de esta variante disponible.'));overlay.append(group);if(media.canInstallVoice)overlay.append(item('Instalar voces sin conexión',()=>media.installVoice(),'Abre las voces del sistema Android; vuelve a BookHaven para reproducir.'));}
- function startPlayback(index){readingHint.dismiss();if(fixedSource&&!sourceMeta.hasText){setStatus('Esta página no tiene texto narrable.');return;}setChrome(false);narrator?.play(index);}
+ function startPlayback(index){readingHint.dismiss();if(unavailableSource){setStatus('Esta página no tiene texto narrable.');return;}setChrome(false);narrator?.play(index);}
  const play=ico('play','Reproducir narración',()=>{if(['playing','waiting','starting'].includes(narrator?.phase))narrator.pause();else startPlayback();});
  function audioStep(direction){narrator?.step(direction);}
  const prev=ico('left','Frase anterior',()=>audioStep(-1)),advance=ico('right','Frase siguiente',()=>audioStep(1));
  const speed=txtIcon(prefs.rate+'×','Velocidad de narración',()=>{prefs.rate=prefs.rate>=2?.75:Math.round((prefs.rate+.25)*100)/100;speed.textContent=prefs.rate+'×';narrator?.setRate(prefs.rate);storage.saveOptions(prefs);});
  const sleep=txtIcon('☾','Temporizador de sueño de 15 minutos',()=>{const enabled=narrator.toggleSleep();sleep.setAttribute('aria-pressed',String(enabled));setStatus(enabled?'Narración se detendrá en 15 minutos.':'Temporizador cancelado.');});
- const follow=txtIcon('◉','Seguir el texto narrado',()=>{prefs.follow=!prefs.follow;follow.setAttribute('aria-pressed',String(prefs.follow));storage.saveOptions(prefs);});follow.setAttribute('aria-pressed',String(prefs.follow));bottom.append(prev,play,advance,speed,sleep,follow);bottom.hidden=!audio;if(fixedSource&&!sourceMeta.hasText)bottom.hidden=true;
+ const follow=txtIcon('◉','Seguir el texto narrado',()=>{prefs.follow=!prefs.follow;follow.setAttribute('aria-pressed',String(prefs.follow));storage.saveOptions(prefs);});follow.setAttribute('aria-pressed',String(prefs.follow));bottom.append(prev,play,advance,speed,sleep,follow);bottom.hidden=!audio;if(unavailableSource)bottom.hidden=true;
  function updateNarrationSegment(s){spoken=s;
     if(prefs.follow&&!textSurface.hasSegment(s)){session.resetMagic();jump({block:s.block,offset:s.start},{remember:false});}
     else textSurface.paintSegment(s);
@@ -125,7 +135,7 @@ export function mountReaderV2(target,book,doc,{audio=false,onAnchor=()=>{},onClo
   onMedia:media.mediaState,
   schedule:(fn,ms)=>setTimeout(fn,ms),cancelTimer:id=>clearTimeout(id),defer:queueMicrotask});
  const rebuildNarrator=narrator.rebuild;
- rebuildNarrator();if(initialAnchor)session.save();if(autoplay&&audio&&(!fixedSource||sourceMeta.hasText))queueMicrotask(()=>{if(!dead)startPlayback();});if(fixedSource&&!sourceMeta.hasText)setChrome(true);
+ rebuildNarrator();if(initialAnchor)session.save();if(autoplay&&audio&&!unavailableSource)queueMicrotask(()=>{if(!dead)startPlayback();});if(unavailableSource)setChrome(true);
  const releaseGestures=mountTextReaderGestures({body,host,page,fixedSource,getCurl:()=>curl,startCurl,turn,magicAdvance,toggleChrome:()=>setChrome(!chrome),
   onSelection:value=>{selected=value;setPane('note');},dismissHint:readingHint.dismiss,getSelection:()=>window.getSelection(),createRange:()=>document.createRange()});
  const transport=e=>{switch(e.detail){case 'pause':case 'stop':narrator?.pause();break;case 'play':startPlayback();break;case 'previous':audioStep(-1);break;case 'next':audioStep(1);break;}};

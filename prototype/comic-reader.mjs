@@ -33,8 +33,23 @@ export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},i
  prepText.setAttribute('role','status');prepText.setAttribute('aria-live','polite');prepProgress.setAttribute('aria-label','Progreso de preparación por páginas');const prepTrack=el('div','pdf-preparation-track');prepTrack.append(prepText,prepProgress);
  prepPanel.append(prepTrack,cancel,dismiss);prepPanel.hidden=true;top.after(prepPanel);
  let prepMessageTimer=0;
- function updateAudio(meta){const phase=view.preparing?'preparing':needsLocalOcrUpgrade(meta)?'paused':meta?.status==='preparing'?'paused':meta?.status==='no-text'?'needs-ocr':meta?.status||'unprepared';audioButton.dataset.audioState=phase;audioButton.setAttribute('aria-pressed','false');audioButton.setAttribute('aria-label',phase==='ready'?'Audiolibro preparado':phase==='preparing'?'Preparando audiolibro':needsLocalOcrUpgrade(meta)?'Completar audiolibro con OCR local':phase==='paused'||phase==='error'?'Continuar preparación del audiolibro':phase==='needs-ocr'?'Audiolibro no disponible: OCR local no detectó texto':'Preparar audiolibro');audioButton.title=audioButton.getAttribute('aria-label');audioButton.disabled=view.preparing||view.reopening||!view.available;
-   if(view.preparing){clearTimeout(prepMessageTimer);prepPanel.dataset.status='preparing';prepPanel.hidden=false;prepProgress.hidden=false;cancel.hidden=false;dismiss.hidden=true;prepProgress.max=Math.max(1,meta?.total||max()||1);prepProgress.value=meta?.done||0;prepText.textContent=meta?.processingPage?'OCR local · página '+meta.processingPage+' · '+(meta.done||0)+' / '+meta.total+' guardadas. Puedes pausar.':'Preparando el texto · '+(meta?.done||0)+' / '+(meta?.total||max()||'…')+' páginas. OCR local si falta texto. Puedes pausar.';}
+ function preparationPhase(meta){
+  return view.preparing?'preparing':needsLocalOcrUpgrade(meta)?'paused':meta?.status==='preparing'?'paused':meta?.status==='no-text'?'needs-ocr':meta?.status||'unprepared';
+ }
+ function preparationLabel(phase,meta){
+  return phase==='ready'?'Audiolibro preparado':phase==='preparing'?'Preparando audiolibro':needsLocalOcrUpgrade(meta)?'Completar audiolibro con OCR local':phase==='paused'||phase==='error'?'Continuar preparación del audiolibro':phase==='needs-ocr'?'Audiolibro no disponible: OCR local no detectó texto':'Preparar audiolibro';
+ }
+ function showActivePreparation(meta){
+  clearTimeout(prepMessageTimer);prepPanel.dataset.status='preparing';prepPanel.hidden=false;
+  prepProgress.hidden=false;cancel.hidden=false;dismiss.hidden=true;
+  prepProgress.max=Math.max(1,meta?.total||max()||1);prepProgress.value=meta?.done||0;prepText.textContent=meta?.processingPage?'OCR local · página '+meta.processingPage+' · '+(meta.done||0)+' / '+meta.total+' guardadas. Puedes pausar.':'Preparando el texto · '+(meta?.done||0)+' / '+(meta?.total||max()||'…')+' páginas. OCR local si falta texto. Puedes pausar.';
+ }
+ function updateAudio(meta){
+  const phase=preparationPhase(meta);
+  audioButton.dataset.audioState=phase;audioButton.setAttribute('aria-pressed','false');
+  audioButton.setAttribute('aria-label',preparationLabel(phase,meta));
+  audioButton.title=audioButton.getAttribute('aria-label');audioButton.disabled=view.preparing||view.reopening||!view.available;
+  if(view.preparing)showActivePreparation(meta);
  }
  function showPrepMessage(message,{ready=false,brief=false}={}){clearTimeout(prepMessageTimer);prepPanel.dataset.status=ready?'ready':'notice';prepPanel.hidden=false;prepText.textContent=message;prepProgress.hidden=true;cancel.hidden=true;dismiss.hidden=false;if(brief)prepMessageTimer=setTimeout(()=>{if(!dead&&!view.preparing)prepPanel.hidden=true;},5000);}
  function showPreparationResult(meta){   if(meta.status==='ready')showPrepMessage('Audiolibro preparado. '+meta.textPages.length+' de '+meta.total+' páginas narrables.'+(meta.emptyPages?' '+meta.emptyPages+(meta.emptyPages===1?' página':' páginas')+' sin texto: consulta el PDF original.':'')+((meta.ocrPages||[]).length?' '+meta.ocrPages.length+' páginas reconocidas con OCR; puede haber errores.':'')+(meta.ocrLowConfidencePages?' '+meta.ocrLowConfidencePages+' páginas de confianza baja; revisa el PDF original.':'')+' Pulsa los auriculares verdes.',{ready:true,brief:!meta.emptyPages&&!(meta.ocrPages||[]).length});
@@ -74,6 +89,10 @@ export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},i
   setZoom:readerSession.setZoom,step,toggleChrome:()=>{chrome=!chrome;stage.dataset.chrome=String(chrome);},max,
   onPageVisible:(i,shouldRender)=>{readerSession.setIndex(i);save();status.textContent='Página '+(i+1)+' / '+max();scrub.value=i;if(shouldRender)render();}});
 
- (async()=>{try{if(!await source.open()||dead)return;if(pdfMode){const preparation=view.preparation;if(showAudioHint&&preparation?.status==='ready'&&!needsLocalOcrUpgrade(preparation)){onPrepared?.(preparation,p.index+1);return;}if(showAudioHint&&preparation?.status==='no-text')showPrepMessage('El OCR local no detectó texto narrable. Consulta el PDF original.');else if(needsLocalOcrUpgrade(preparation))showPrepMessage('Toca los auriculares grises para completar las páginas escaneadas con OCR local.');else if(showAudioHint||(!hintSeen('pdf-audio-prepare')&&!preparation))showPrepMessage('✦ Toca los auriculares grises para preparar el audiolibro localmente, incluso PDFs escaneados.');}await render();}catch{if(!dead)status.textContent=pdfMode?'No se pudo abrir el PDF original.':'No se pudo abrir el archivo gráfico.';}})();
+ function showPreparedHint(preparation){
+ if(showAudioHint&&preparation?.status==='ready'&&!needsLocalOcrUpgrade(preparation)){onPrepared?.(preparation,p.index+1);return true;}if(showAudioHint&&preparation?.status==='no-text')showPrepMessage('El OCR local no detectó texto narrable. Consulta el PDF original.');else if(needsLocalOcrUpgrade(preparation))showPrepMessage('Toca los auriculares grises para completar las páginas escaneadas con OCR local.');else if(showAudioHint||(!hintSeen('pdf-audio-prepare')&&!preparation))showPrepMessage('✦ Toca los auriculares grises para preparar el audiolibro localmente, incluso PDFs escaneados.');
+ return false;
+ }
+ (async()=>{try{if(!await source.open()||dead)return;if(pdfMode&&showPreparedHint(view.preparation))return;await render();}catch{if(!dead)status.textContent=pdfMode?'No se pudo abrir el PDF original.':'No se pudo abrir el archivo gráfico.';}})();
  return {destroy(){dead=true;surface.invalidate();turning?.cancel();source.destroy();gestures.destroy();clearTimeout(prepMessageTimer);clear();stage.remove();}};
 }

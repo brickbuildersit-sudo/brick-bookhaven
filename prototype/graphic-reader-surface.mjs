@@ -8,22 +8,54 @@ export function createGraphicReaderSurface({stage,stageBody,status,direction,spr
  let generation=0,rendering=false,detected=[];
  const isCurrent=token=>!isDead()&&token===generation;
  const clear=()=>{for(const u of urls)URL.revokeObjectURL(u);urls.clear();stageBody.replaceChildren();};
+ function pageWrap(i,container){
+  const wrap=el('div','cr2-page');wrap.dataset.index=String(i);container.append(wrap);return wrap;
+ }
+ function pdfViewport(source,foldRect){
+  const base=source.getViewport({scale:1});
+  const width=foldRect?Math.min(1200,foldRect.width*2):1400;
+  const height=foldRect?Math.min(1600,foldRect.height*2):2200;
+  return source.getViewport({scale:Math.min(2.8,width/base.width,height/base.height)});
+ }
+ async function drawPdf(doc,i,container,wrap,token,foldRect){
+  const source=await doc.getPage(i+1);
+  if(!isCurrent(token)){source.cleanup();return false;}
+  const v=pdfViewport(source,foldRect),canvas=el('canvas');
+  canvas.width=Math.ceil(v.width);canvas.height=Math.ceil(v.height);
+  if(container!==stageBody)canvas.getContext('2d',{alpha:false,willReadFrequently:true});
+  canvas.setAttribute('aria-label','Página '+(i+1));wrap.append(canvas);
+  try{await source.render({canvas,viewport:v}).promise;return true;}
+  catch(error){if(isCurrent(token)&&!isPreparing()&&container===stageBody)status.textContent='No se pudo mostrar esta página.';wrap.remove();return false;}
+  finally{source.cleanup();}
+ }
+ function drawImage(i,wrap){
+  const info=getPages()[i],url=URL.createObjectURL(info.blob);urls.add(url);
+  const image=el('img');image.src=url;image.alt='Página '+(i+1);image.width=info.width;image.height=info.height;image.draggable=false;wrap.append(image);
+ }
+ function fallbackRegion(){
+  return {x:p.mode==='rtl'?(p.panel%2===0?.5:0):(p.panel%2)*.5,y:p.panel<2?0:.5,w:.5,h:.5};
+ }
+ function cropPanel(visual,region,wrap,i){
+  const width=visual.naturalWidth||visual.width,height=visual.naturalHeight||visual.height;
+  const sx=Math.floor(region.x*width),sy=Math.floor(region.y*height),sw=Math.max(1,Math.floor(region.w*width)),sh=Math.max(1,Math.floor(region.h*height));
+  const crop=el('canvas');crop.width=sw;crop.height=sh;crop.getContext('2d').drawImage(visual,sx,sy,sw,sh,0,0,sw,sh);crop.setAttribute('aria-label','Viñeta ampliada de página '+(i+1));wrap.replaceChildren(crop);
+ }
+ async function drawPanel(wrap,i,token){
+  const visual=wrap.querySelector('img,canvas');if(visual?.tagName==='IMG')try{await visual.decode();}catch{}
+  if(!isCurrent(token))return;
+  detected=visual?panelsForImage(visual,p.mode==='rtl'):[];
+  const count=detected.length||4;readerSession.setPanel(Math.min(p.panel,count-1));
+  const region=detected[p.panel]||fallbackRegion();
+  if(visual&&isCurrent(token))cropPanel(visual,region,wrap,i);
+  wrap.dataset.panel='crop';status.textContent='Página '+(p.index+1)+' / '+max()+' · '+(detected.length?'Viñeta ':'Cuadrante ')+(p.panel+1)+' / '+count;
+ }
  async function draw(i,container,token,foldRect=null){
   if(i<0||i>=max())return false;
-  const wrap=el('div','cr2-page');wrap.dataset.index=String(i);container.append(wrap);
-  const doc=getDocument();
-  if(doc){const source=await doc.getPage(i+1);if(!isCurrent(token)){source.cleanup();return false;}const base=source.getViewport({scale:1});const scale=Math.min(2.8,(foldRect?Math.min(1200,foldRect.width*2):1400)/base.width,(foldRect?Math.min(1600,foldRect.height*2):2200)/base.height);const v=source.getViewport({scale});const c=el('canvas');c.width=Math.ceil(v.width);c.height=Math.ceil(v.height);if(container!==stageBody)c.getContext('2d',{alpha:false,willReadFrequently:true});c.setAttribute('aria-label','Página '+(i+1));wrap.append(c);try{await source.render({canvas:c,viewport:v}).promise;}catch(error){if(isCurrent(token)&&!isPreparing()&&container===stageBody)status.textContent='No se pudo mostrar esta página.';wrap.remove();return false;}finally{source.cleanup();}}
-  else{const info=getPages()[i],u=URL.createObjectURL(info.blob);urls.add(u);const img=el('img');img.src=u;img.alt='Página '+(i+1);img.width=info.width;img.height=info.height;img.draggable=false;wrap.append(img);}
-  if(p.panel>=0){const visual=wrap.querySelector('img,canvas');if(visual?.tagName==='IMG')try{await visual.decode();}catch{}
-   detected=visual?panelsForImage(visual,p.mode==='rtl'):[];const count=detected.length||4;readerSession.setPanel(Math.min(p.panel,count-1));
-   const region=detected[p.panel]||{x:p.mode==='rtl'?(p.panel%2===0?.5:0):(p.panel%2)*.5,y:p.panel<2?0:.5,w:.5,h:.5};
-   if(visual&&isCurrent(token)){
-    const width=visual.naturalWidth||visual.width,height=visual.naturalHeight||visual.height;
-    const sx=Math.floor(region.x*width),sy=Math.floor(region.y*height),sw=Math.max(1,Math.floor(region.w*width)),sh=Math.max(1,Math.floor(region.h*height));
-    const crop=el('canvas');crop.width=sw;crop.height=sh;crop.getContext('2d').drawImage(visual,sx,sy,sw,sh,0,0,sw,sh);crop.setAttribute('aria-label','Viñeta ampliada de página '+(i+1));wrap.replaceChildren(crop);
-   }
-   wrap.dataset.panel='crop';status.textContent='Página '+(p.index+1)+' / '+max()+' · '+(detected.length?'Viñeta ':'Cuadrante ')+(p.panel+1)+' / '+count;
-  }
+  const wrap=pageWrap(i,container),doc=getDocument();
+  if(doc){if(!await drawPdf(doc,i,container,wrap,token,foldRect))return false;}
+  else drawImage(i,wrap);
+  if(!isCurrent(token))return false;
+  if(p.panel>=0)await drawPanel(wrap,i,token);
   else if(p.zoom>1){wrap.style.setProperty('--scale',String(p.zoom));wrap.dataset.zoom='true';}
   return isCurrent(token);
  }
