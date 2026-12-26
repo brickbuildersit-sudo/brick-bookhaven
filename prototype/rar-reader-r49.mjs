@@ -3,15 +3,19 @@
 const MIB=1024*1024,MAX_ENTRIES=1600,MAX_TOTAL=400*MIB,MAX_ENTRY=22*MIB;
 const validPath=path=>typeof path==='string'&&path.length>0&&path.length<=511&&path===path.trim()&&!path.startsWith('/')&&!/[\\:\u0000-\u001f\u007f*?\[\]]/.test(path)&&!path.split('/').some(x=>!x||x==='.'||x==='..')&&!path.includes(' -> ')&&!path.includes(' link to ');
 const wanted=name=>!/^(?:__MACOSX\/)|(?:^|\/)\.[^/]/.test(name)&&(/\.(?:jpe?g|png|webp)$/i.test(name)||/(?:^|\/)ComicInfo\.xml$/i.test(name));
+function parseEntry(line,seen){
+  const m=/^([d-][rwxStTs-]{9})\s+\d+\s+\S+\s+\S+\s+(\d+)\s+[A-Z][a-z]{2}\s+\d{1,2}\s+(?:\d{2}:\d{2}|\d{4})\s+(.+)$/.exec(line);
+  if(!m)throw Error('Entrada RAR no compatible o insegura.');
+  const directory=m[1][0]==='d',name=directory?m[3].replace(/\/$/,''):m[3],size=Number(m[2]);
+  if(!validPath(name)||seen.has(name)||!Number.isSafeInteger(size)||size<0||size>MAX_ENTRY)throw Error('Ruta o tamaño RAR inválido.');
+ return {name,size,directory};
+}
 export function parseRarListing(lines,{select=wanted}={}){
  if(!Array.isArray(lines)||!lines.length||lines.length>MAX_ENTRIES)throw Error('RAR vacío o con demasiadas entradas.');
  const entries=[],seen=new Set();let total=0;
  for(const line of lines){
   // libarchive bsdtar -tvf, numeric ownership, C locale date, no link types.
-  const m=/^([d-][rwxStTs-]{9})\s+\d+\s+\S+\s+\S+\s+(\d+)\s+[A-Z][a-z]{2}\s+\d{1,2}\s+(?:\d{2}:\d{2}|\d{4})\s+(.+)$/.exec(line);
-  if(!m)throw Error('Entrada RAR no compatible o insegura.');
-  const directory=m[1][0]==='d',name=directory?m[3].replace(/\/$/,''):m[3],size=Number(m[2]);
-  if(!validPath(name)||seen.has(name)||!Number.isSafeInteger(size)||size<0||size>MAX_ENTRY)throw Error('Ruta o tamaño RAR inválido.');
+  const {name,size,directory}=parseEntry(line,seen);
   seen.add(name);total+=size;if(total>MAX_TOTAL)throw Error('RAR excede límite descomprimido.');
   if(directory){if(size!==0)throw Error('Directorio RAR inválido.');continue;}
   if(select(name)&&size){if(/(?:^|\/)ComicInfo\.xml$/i.test(name)&&size>65536)continue;entries.push({name,size});}
@@ -45,8 +49,11 @@ async function run(bytes,mode,entries=[]){
   }catch(error){done(error)}
  });
 }
-export async function readRarEntries(bytes,{select=wanted}={}){
+function validateRarBytes(bytes){
  if(!(bytes instanceof Uint8Array)||bytes.length<8||bytes.length>120*MIB||bytes[0]!==0x52||bytes[1]!==0x61||bytes[2]!==0x72||bytes[3]!==0x21)throw Error('RAR inválido.');
+}
+export async function readRarEntries(bytes,{select=wanted}={}){
+ validateRarBytes(bytes);
  const listing=await run(bytes,'list'),entries=parseRarListing(listing.lines,{select});
  if(!entries.length)return new Map();
  const extracted=await run(bytes,'extract',entries),result=new Map();

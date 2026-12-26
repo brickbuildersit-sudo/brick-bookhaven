@@ -43,16 +43,19 @@ function pngBytes(canvas){
 }
 // Tesseract TSV words retain engine reading order, bounding boxes and
 // confidence. No symbol tree or giant HTML/JSON geometry allocation.
+function appendWord(groups,fields,text){
+  const [left,top,width,height,conf]=fields.slice(6,11).map(Number);if(![left,top,width,height].every(Number.isFinite)||height<=0||width<=0)return;
+  const key=fields.slice(1,5).join(':');let g=groups.get(key);
+  if(!g){g={parts:[],top,bottom:top+height,left,right:left+width,confidence:0,count:0,paragraph:fields.slice(1,4).join(':')};groups.set(key,g);}
+  g.parts.push(text);g.top=Math.min(g.top,top);g.bottom=Math.max(g.bottom,top+height);g.left=Math.min(g.left,left);g.right=Math.max(g.right,left+width);if(Number.isFinite(conf)&&conf>=0){g.confidence+=conf;g.count++;}
+}
 export function linesFromTsv(tsv,{rasterHeight,pageHeight,region=0,offsetY=0}={}){
  const groups=new Map();let words=0,chars=0;
  for(const row of String(tsv||'').split(/\r?\n/)){
   const fields=row.split('\t');if(fields[0]!=='5'||fields.length<12)continue;
   const text=fields.slice(11).join('\t').trim();if(!text)continue;
   if(++words>MAX_WORDS||(chars+=text.length)>MAX_CHARS)throw Error('La página OCR supera el límite seguro de texto.');
-  const [left,top,width,height,conf]=fields.slice(6,11).map(Number);if(![left,top,width,height].every(Number.isFinite)||height<=0||width<=0)continue;
-  const key=fields.slice(1,5).join(':');let g=groups.get(key);
-  if(!g){g={parts:[],top,bottom:top+height,left,right:left+width,confidence:0,count:0,paragraph:fields.slice(1,4).join(':')};groups.set(key,g);}
-  g.parts.push(text);g.top=Math.min(g.top,top);g.bottom=Math.max(g.bottom,top+height);g.left=Math.min(g.left,left);g.right=Math.max(g.right,left+width);if(Number.isFinite(conf)&&conf>=0){g.confidence+=conf;g.count++;}
+  appendWord(groups,fields,text);
  }
  const scale=pageHeight/Math.max(1,rasterHeight);
  return [...groups.values()].map(g=>({text:g.parts.join(' '),y:clamp(pageHeight-(offsetY+(g.top+g.bottom)*.5)*scale,0,pageHeight),size:Math.max(1,(g.bottom-g.top)*scale),region,paragraphGroup:region+':'+g.paragraph,confidence:g.count?g.confidence/g.count:null})).filter(l=>/[\p{L}\p{N}]/u.test(l.text));
@@ -71,6 +74,10 @@ function folioCrop(raster,area,bottom=true){
  if(count<8||w<2||hh<3||w/hh>8||w>strip.width*.30||hh>h*.85){release(strip);return null;}
  const pad=Math.max(5,Math.round(hh*.35)),left=Math.max(0,x0-pad),top=Math.max(0,y0-pad),right=Math.min(strip.width,x1+pad+1),end=Math.min(h,y1+pad+1);
  const c=canvasOf(right-left,end-top);c.getContext('2d',{willReadFrequently:true}).drawImage(strip,left,top,c.width,c.height,0,0,c.width,c.height);release(strip);return {canvas:c,offsetY:y+top};
+}
+function rasterRegions(raster,analysis){
+ const split=analysis.gutter===null?null:Math.round(raster.width*analysis.gutter);
+ return {split,regions:split?[{x:0,w:split},{x:split,w:raster.width-split}]:[{x:0,w:raster.width}]};
 }
 export function createPdfOcrSession({signal,onStage=()=>{}}={}){
  let worker=null,pending=null,sequence=0,closed=false,started=false,currentPage=0;
@@ -100,6 +107,17 @@ export function createPdfOcrSession({signal,onStage=()=>{}}={}){
    started=true;
   }catch(error){terminate(error);throw error;}
  }
+ async function addMissingFolio(found,raster,area,base,r){
+    if(!found.some(l=>/^\d{1,5}$/.test(l.text)&&(l.y<base.height*.085||l.y>base.height*.92))){
+     for(const bottom of [true,false]){
+      check(signal);const extra=folioCrop(raster,area,bottom);if(!extra)continue;
+      let folioBytes;try{folioBytes=pngBytes(extra.canvas);}finally{release(extra.canvas);}
+      const answer=await job('recognize',{image:folioBytes,options:{tessedit_pageseg_mode:'8'},output:{text:false,tsv:true}},[folioBytes.buffer]);check(signal);
+      const recognized=linesFromTsv(answer?.tsv,{rasterHeight:raster.height,pageHeight:base.height,region:r,offsetY:extra.offsetY}).filter(l=>/^\d{1,5}$/.test(l.text)&&l.confidence>=55&&(l.y<base.height*.085||l.y>base.height*.92));
+      if(recognized.length===1){if(bottom)found.push(recognized[0]);else found.unshift(recognized[0]);break;}
+     }
+    }
+ }
  async function recognize(page,number){
   check(signal);currentPage=number;const base=page.getViewport({scale:1}),size=rasterDimensions(base.width,base.height),viewport=page.getViewport({scale:size.scale});
   const raster=canvasOf(size.width,size.height);let crop=null,renderTask=null;
@@ -113,7 +131,7 @@ export function createPdfOcrSession({signal,onStage=()=>{}}={}){
    const analysis=analyzeRaster(raster);
    if(analysis.blank)return {lines:[],attempted:true,blank:true,regions:0,confidence:null};
    await initialize();check(signal);
-   const split=analysis.gutter===null?null:Math.round(raster.width*analysis.gutter),regions=split?[{x:0,w:split},{x:split,w:raster.width-split}]:[{x:0,w:raster.width}];
+   const {split,regions}=rasterRegions(raster,analysis);
    const lines=[];const confidence=[];
    for(let r=0;r<regions.length;r++){
     check(signal);const area=regions[r];let input=raster;
@@ -124,15 +142,7 @@ export function createPdfOcrSession({signal,onStage=()=>{}}={}){
     const found=linesFromTsv(result?.tsv,{rasterHeight:raster.height,pageHeight:base.height,region:r});
     // An isolated folio is frequently omitted by automatic page segmentation.
     // Try at most one compact bottom/top margin crop per region, conservatively.
-    if(!found.some(l=>/^\d{1,5}$/.test(l.text)&&(l.y<base.height*.085||l.y>base.height*.92))){
-     for(const bottom of [true,false]){
-      check(signal);const extra=folioCrop(raster,area,bottom);if(!extra)continue;
-      let folioBytes;try{folioBytes=pngBytes(extra.canvas);}finally{release(extra.canvas);}
-      const answer=await job('recognize',{image:folioBytes,options:{tessedit_pageseg_mode:'8'},output:{text:false,tsv:true}},[folioBytes.buffer]);check(signal);
-      const recognized=linesFromTsv(answer?.tsv,{rasterHeight:raster.height,pageHeight:base.height,region:r,offsetY:extra.offsetY}).filter(l=>/^\d{1,5}$/.test(l.text)&&l.confidence>=55&&(l.y<base.height*.085||l.y>base.height*.92));
-      if(recognized.length===1){if(bottom)found.push(recognized[0]);else found.unshift(recognized[0]);break;}
-     }
-    }
+    await addMissingFolio(found,raster,area,base,r);
     lines.push(...found);
     if(found.length&&Number.isFinite(result?.confidence))confidence.push(result.confidence);
    }

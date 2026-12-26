@@ -15,6 +15,7 @@ const MAX_PAGE_CHARS=100_000;
 const MAX_PAGE_ITEMS=60_000;
 const jobs=new Map();
 const abortError=()=>Object.assign(Error('Preparación pausada. Puedes continuar desde la última página guardada.'),{code:'CANCELLED'});
+const preparationCancelled=(signal,error)=>signal?.aborted||error?.code==='CANCELLED';
 const cancelled=signal=>{if(signal?.aborted)throw abortError();};
 function validate(key){if(!KEY.test(key||''))throw Error('PDF local no disponible.');}
 function dbOpen(){return new Promise((resolve,reject)=>{
@@ -56,10 +57,15 @@ export function classifySourcePage(neighbors,number,language=''){
  const stable=blocks.map(b=>{const id=ids.get(b.id);if(b.kind==='heading')chapter=id;const row={...b,id,chapter,offset};offset+=b.text.length+2;return row;});
  const current=neighbors.find(p=>p.number===number);return {version:doc.version,format:'pdf',sourcePage:number,language,extraction:current?.extraction||'native',ocrConfidence:current?.ocrConfidence??null,ocrRegions:current?.ocrRegions||0,blocks:stable,chapters:stable.filter(b=>b.kind==='heading').map(b=>({id:b.id,title:b.text})),length:offset};
 }
-async function readPage(doc,number,signal,ocrSession){
- cancelled(signal);let page;
- try{
-  page=await doc.getPage(number);cancelled(signal);
+function appendNativeWord(lines,line,word){
+      const y=word.transform?.[5],size=word.height||Math.abs(word.transform?.[3])||12;
+      if(!word.str||!Number.isFinite(y))return line;
+      if(!line||Math.abs(line.y-y)>Math.max(3,size*.55)){line={text:'',y,size,x:word.transform?.[4]||0};lines.push(line);}
+      line.text+=(line.text&&!/\s$/.test(line.text)&&!/^\s/.test(word.str)?' ':'')+word.str;line.size=Math.max(line.size,size);
+      if(word.hasEOL)line=null;
+ return line;
+}
+async function readNativeLines(page,number,signal){
   // Stream rather than concatenating an unbounded getTextContent result.
   const reader=page.streamTextContent({disableNormalization:false}).getReader();
   let line=null,chars=0,count=0;const lines=[];
@@ -68,13 +74,16 @@ async function readPage(doc,number,signal,ocrSession){
       if(++count>MAX_PAGE_ITEMS)throw Error('La página '+number+' contiene demasiados elementos de texto. No se guardará una transcripción incompleta.');
       if(typeof word.str!=='string')continue;
       chars+=word.str.length;if(chars>MAX_PAGE_CHARS)throw Error('La página '+number+' supera el límite seguro de texto por página.');
-      const y=word.transform?.[5],size=word.height||Math.abs(word.transform?.[3])||12;
-      if(!word.str||!Number.isFinite(y))continue;
-      if(!line||Math.abs(line.y-y)>Math.max(3,size*.55)){line={text:'',y,size,x:word.transform?.[4]||0};lines.push(line);}
-      line.text+=(line.text&&!/\s$/.test(line.text)&&!/^\s/.test(word.str)?' ':'')+word.str;line.size=Math.max(line.size,size);
-      if(word.hasEOL)line=null;
+      line=appendNativeWord(lines,line,word);
     }
    }}finally{try{await reader.cancel()}catch{}reader.releaseLock();}
+ return lines;
+}
+async function readPage(doc,number,signal,ocrSession){
+ cancelled(signal);let page;
+ try{
+  page=await doc.getPage(number);cancelled(signal);
+  const lines=await readNativeLines(page,number,signal);
   let annotations=[];try{const a=await page.getAnnotations();annotations=a.filter(x=>x.subtype!=='Popup'&&(x.contentsObj?.str||x.contents)).map(x=>({id:x.id,text:String(x.contentsObj?.str||x.contents).slice(0,4000)})).slice(0,100);}catch{}
   const viewport=page.getViewport({scale:1});
   if(nativeBodyText(lines,viewport.height))return {number,height:viewport.height,lines,annotations,extraction:'native'};
@@ -85,21 +94,33 @@ async function readPage(doc,number,signal,ocrSession){
   return {number,height:viewport.height,lines:merged,annotations,extraction:recognized.lines.length?'ocr':'empty',ocrAttempted:true,ocrConfidence:recognized.confidence,ocrRegions:recognized.regions||0};
  }finally{page?.cleanup();}
 }
-async function runPreparation(key,file,{signal,onProgress=()=>{}}){
- validate(key);const db=await dbOpen();let opened,ocrSession,meta=(await get(db,META,key))||null,timer;
- try{
-  cancelled(signal);opened=await openPdfBlob(file,{signal});
-  timer=setTimeout(()=>opened.task.destroy().catch(()=>{}),BOOK_IMPORT_LIMITS.pdfTimeoutMs);
-  const doc=await opened.task.promise;clearTimeout(timer);
+function requiresNewPreparation(meta,same,legacy){
+ return !same||(!legacy&&meta?.schema!==SCHEMA)||legacy&&(meta.emptyPages>0||meta.status==='needs-ocr');
+}
+function initialPreparation(meta,doc,file,info){
+  const same=meta?.total===doc.numPages&&meta?.size===file.size,legacy=meta?.schema===1;
+  if(same&&legacy&&meta.status==='ready'&&!needsLocalOcrUpgrade(meta))return meta;
+  if(requiresNewPreparation(meta,same,legacy))meta={schema:SCHEMA,total:doc.numPages,size:file.size,done:0,textPages:[],emptyPages:0,charCount:0,language:readableLanguage(info.language),status:'paused',ocrPages:[],ocrAttemptedPages:0,ocrLowConfidencePages:0};
+  else if(legacy)meta={...meta,schema:SCHEMA,ocrPages:[],ocrAttemptedPages:0,ocrLowConfidencePages:0};
+ return meta;
+}
+function detectPageLanguage(meta,current,sample,i){
+    if(!meta.detectedLanguage&&sample.length<16000){
+     sample+=(current.lines.filter(l=>l.y<current.height*.92&&l.y>current.height*.085).map(l=>l.text).join(' ')+' ').slice(0,16000-sample.length);
+     const detected=detectNarrationLanguage(sample),words=(sample.match(/\p{L}+/gu)||[]).length;
+     if(detected&&(!meta.language||words>=80||i===meta.total)){meta.language=detected;if(words>=80||i===meta.total)meta.detectedLanguage=detected;}
+    }
+ return sample;
+}
+async function readPreparationMetadata(doc,opened,signal){
   cancelled(signal);await checkPdfCopyPermissions(doc,opened.pdfjs);
   if(doc.numPages<1||doc.numPages>BOOK_IMPORT_LIMITS.pdfPages)throw Error('Este PDF supera el límite de '+BOOK_IMPORT_LIMITS.pdfPages+' páginas.');
   const info=await readPdfMetadata(doc);
-  const same=meta?.total===doc.numPages&&meta?.size===file.size,legacy=meta?.schema===1;
-  if(same&&legacy&&meta.status==='ready'&&!needsLocalOcrUpgrade(meta))return meta;
-  if(!same||(!legacy&&meta?.schema!==SCHEMA)||legacy&&(meta.emptyPages>0||meta.status==='needs-ocr'))meta={schema:SCHEMA,total:doc.numPages,size:file.size,done:0,textPages:[],emptyPages:0,charCount:0,language:readableLanguage(info.language),status:'paused',ocrPages:[],ocrAttemptedPages:0,ocrLowConfidencePages:0};
-  else if(legacy)meta={...meta,schema:SCHEMA,ocrPages:[],ocrAttemptedPages:0,ocrLowConfidencePages:0};
-  if(meta.status==='ready'||meta.status==='no-text')return meta;
-  meta={...meta,status:'preparing',error:''};await writeMeta(db,key,meta);onProgress(meta);
+ return info;
+}
+async function runPreparation(key,file,{signal,onProgress=()=>{}}){
+ validate(key);const db=await dbOpen();let opened,ocrSession,meta=(await get(db,META,key))||null,timer;
+ async function preparePages(doc){
   const cache=new Map();let lastStage='',lastPercent=-1;
   ocrSession=createPdfOcrSession({signal,onStage:s=>{const name=s.page+':'+s.stage,percent=Math.floor((s.progress||0)*10);if(name===lastStage&&percent===lastPercent)return;lastStage=name;lastPercent=percent;onProgress({...meta,processingPage:s.page,processingStage:s.stage,ocrProgress:s.progress||0});}});
   let sample='';
@@ -107,11 +128,7 @@ async function runPreparation(key,file,{signal,onProgress=()=>{}}){
     cancelled(signal);for(let n=Math.max(1,i-2);n<=Math.min(meta.total,i+2);n++){if(!cache.has(n))cache.set(n,await readPage(doc,n,signal,ocrSession));}
     const neighbors=[...cache.values()].filter(x=>Math.abs(x.number-i)<=2);
     const current=cache.get(i);
-    if(!meta.detectedLanguage&&sample.length<16000){
-     sample+=(current.lines.filter(l=>l.y<current.height*.92&&l.y>current.height*.085).map(l=>l.text).join(' ')+' ').slice(0,16000-sample.length);
-     const detected=detectNarrationLanguage(sample),words=(sample.match(/\p{L}+/gu)||[]).length;
-     if(detected&&(!meta.language||words>=80||i===meta.total)){meta.language=detected;if(words>=80||i===meta.total)meta.detectedLanguage=detected;}
-    }
+    sample=detectPageLanguage(meta,current,sample,i);
     const parsed=classifySourcePage(neighbors,i,meta.language);
     const narrable=visibleBlocks(parsed).some(b=>['heading','paragraph','note'].includes(b.kind)&&b.text.trim());
     const next=nextPreparationPage(meta,i,parsed,current,narrable);
@@ -119,9 +136,19 @@ async function runPreparation(key,file,{signal,onProgress=()=>{}}){
     for(const n of cache.keys())if(n<=i-2)cache.delete(n);
     onProgress(meta);if(i%4===0)await new Promise(r=>setTimeout(r,0));
   }
+ }
+ try{
+  cancelled(signal);opened=await openPdfBlob(file,{signal});
+  timer=setTimeout(()=>opened.task.destroy().catch(()=>{}),BOOK_IMPORT_LIMITS.pdfTimeoutMs);
+  const doc=await opened.task.promise;clearTimeout(timer);
+  const info=await readPreparationMetadata(doc,opened,signal);
+  meta=initialPreparation(meta,doc,file,info);
+  if(meta.status==='ready'||meta.status==='no-text')return meta;
+  meta={...meta,status:'preparing',error:''};await writeMeta(db,key,meta);onProgress(meta);
+  await preparePages(doc);
   return meta;
  }catch(error){
-  const pause=signal?.aborted||error?.code==='CANCELLED';
+  const pause=preparationCancelled(signal,error);
   const status=pause?'paused':'error';
   if(meta){meta={...meta,status,error:pause?'':error.message};try{await writeMeta(db,key,meta);}catch{}onProgress(meta);}
   if(pause)throw abortError();throw error;

@@ -63,20 +63,6 @@
     "ccn": 26
   },
   {
-    "file": "prototype/comic-library.mjs",
-    "function": "importComic #1",
-    "line": 31,
-    "loc": 15,
-    "ccn": 35
-  },
-  {
-    "file": "prototype/comic-library.mjs",
-    "function": "importImageEpub #1",
-    "line": 48,
-    "loc": 23,
-    "ccn": 23
-  },
-  {
     "file": "prototype/cover-processing.mjs",
     "function": "inspectCoverPixels #1",
     "line": 11,
@@ -110,34 +96,6 @@
     "line": 197,
     "loc": 44,
     "ccn": 18
-  },
-  {
-    "file": "prototype/graphic-document-session.mjs",
-    "function": "createGraphicDocumentSession > prepare #1",
-    "line": 60,
-    "loc": 23,
-    "ccn": 23
-  },
-  {
-    "file": "prototype/graphic-page-turn.mjs",
-    "function": "startGraphicPageTurn > call callback #1",
-    "line": 37,
-    "loc": 13,
-    "ccn": 27
-  },
-  {
-    "file": "prototype/graphic-reader-gestures.mjs",
-    "function": "mountGraphicReaderGestures > listen callback #2",
-    "line": 13,
-    "loc": 8,
-    "ccn": 18
-  },
-  {
-    "file": "prototype/graphic-reader-gestures.mjs",
-    "function": "mountGraphicReaderGestures > listen callback #4",
-    "line": 22,
-    "loc": 6,
-    "ccn": 19
   },
   {
     "file": "prototype/library-drive-dialog-r49.mjs",
@@ -224,55 +182,6 @@
     "ccn": 43
   },
   {
-    "file": "prototype/pdf-audio.mjs",
-    "function": "readPage #1",
-    "line": 59,
-    "loc": 29,
-    "ccn": 28
-  },
-  {
-    "file": "prototype/pdf-audio.mjs",
-    "function": "runPreparation #1",
-    "line": 88,
-    "loc": 42,
-    "ccn": 49
-  },
-  {
-    "file": "prototype/pdf-library.mjs",
-    "function": "mountPdfReader > draw #1",
-    "line": 49,
-    "loc": 29,
-    "ccn": 17
-  },
-  {
-    "file": "prototype/pdf-ocr.mjs",
-    "function": "linesFromTsv #1",
-    "line": 46,
-    "loc": 14,
-    "ccn": 17
-  },
-  {
-    "file": "prototype/pdf-ocr.mjs",
-    "function": "createPdfOcrSession > recognize #1",
-    "line": 103,
-    "loc": 39,
-    "ccn": 22
-  },
-  {
-    "file": "prototype/pdf-preparation-state.mjs",
-    "function": "nextPreparationPage #1",
-    "line": 2,
-    "loc": 6,
-    "ccn": 17
-  },
-  {
-    "file": "prototype/pdf-text-spans.mjs",
-    "function": "pdfTextSpans #1",
-    "line": 2,
-    "loc": 19,
-    "ccn": 29
-  },
-  {
     "file": "prototype/physical-shelf.mjs",
     "function": "validateShelfManifest #1",
     "line": 23,
@@ -357,34 +266,6 @@
     "ccn": 23
   },
   {
-    "file": "prototype/rar-reader-r49.mjs",
-    "function": "parseRarListing #1",
-    "line": 6,
-    "loc": 15,
-    "ccn": 21
-  },
-  {
-    "file": "prototype/rar-reader-r49.mjs",
-    "function": "readRarEntries #1",
-    "line": 48,
-    "loc": 13,
-    "ccn": 17
-  },
-  {
-    "file": "prototype/reader-narrator.mjs",
-    "function": "createNarrator > event #1",
-    "line": 35,
-    "loc": 6,
-    "ccn": 17
-  },
-  {
-    "file": "prototype/reader-session.mjs",
-    "function": "createTextReaderSession #1",
-    "line": 10,
-    "loc": 63,
-    "ccn": 16
-  },
-  {
     "file": "prototype/sound-mixer.mjs",
     "function": "targets #1",
     "line": 9,
@@ -425,20 +306,6 @@
     "line": 115,
     "loc": 1,
     "ccn": 19
-  },
-  {
-    "file": "prototype/text-reader-gestures.mjs",
-    "function": "mountTextReaderGestures > listen callback #4",
-    "line": 11,
-    "loc": 11,
-    "ccn": 24
-  },
-  {
-    "file": "prototype/text-reader-surface.mjs",
-    "function": "createTextReaderSurface > fit #1",
-    "line": 25,
-    "loc": 18,
-    "ccn": 16
   },
   {
     "file": "prototype/ui-effects.mjs",

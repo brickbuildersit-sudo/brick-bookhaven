@@ -10,8 +10,13 @@ import {priorAnchor} from './reader-pagination.mjs';
 export function createTextReaderSession({blocks,record,initialAnchor=null,persist,onAnchor=()=>{},now=Date.now}){
  /** @param {Anchor|null|undefined} anchor */
  const valid=anchor=>anchor&&blocks.some(b=>b.id===anchor.block);
- /** @type {Anchor} */
- let position=valid(initialAnchor)&&initialAnchor?{...initialAnchor}:valid(record.anchor)&&record.anchor?{...record.anchor}:{block:blocks[0]?.id,offset:0};
+ /** @returns {Anchor} */
+ function initialPosition(){
+  if(valid(initialAnchor)&&initialAnchor)return {...initialAnchor};
+  if(valid(record.anchor)&&record.anchor)return {...record.anchor};
+  return {block:blocks[0]?.id,offset:0};
+ }
+ let position=initialPosition();
  /** @type {Anchor|null} */
  let next=null;
  /** @type {Anchor[]} */

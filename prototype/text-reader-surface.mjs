@@ -22,13 +22,14 @@ export function createTextReaderSurface({host,page,body,foot,doc,book,blocks,sou
   }
   return n;
  }
- function fit(){
-  if(fixedSource){
+ function fitFixedSource(){
    const scroll=body.scrollTop;body.replaceChildren();session.setNext(null);
    for(const b of doc.blocks)if(b.text){const n=blockNode(b,0,b.text.length);if(b.kind==='page-number'&&b.text.trim()===String(sourceMeta.page))n.hidden=true;body.append(n);}
    if(!sourceMeta.hasText){const notice=el('p','rv2-no-text','Esta página no tiene texto narrable. Puedes verla en el PDF original.');body.append(notice);}
-   body.scrollTop=scroll;foot.textContent='Pág. '+sourceMeta.page+' / '+sourceMeta.total+' (original)';host.dataset.progress=String(Math.floor(sourceMeta.page/sourceMeta.total*100));host.dataset.block=session.position().block||'';return;
-  }
+   body.scrollTop=scroll;foot.textContent='Pág. '+sourceMeta.page+' / '+sourceMeta.total+' (original)';host.dataset.progress=String(Math.floor(sourceMeta.page/sourceMeta.total*100));host.dataset.block=session.position().block||'';
+ }
+ function fit(){
+  if(fixedSource){fitFixedSource();return;}
   body.replaceChildren();
   session.setNext(fitTextPage(blocks,session.position(),Math.max(80,body.clientHeight),{
    append:(block,start,end)=>body.append(blockNode(block,start,end)),

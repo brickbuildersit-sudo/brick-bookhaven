@@ -32,6 +32,15 @@ export async function forgetPdf(key){return request('readwrite',store=>store.del
 function element(tag,text,name){
   const e=document.createElement(tag);if(text)e.textContent=text;if(name)e.className=name;return e;
 }
+function pageViewport(sourcePage,frame){
+      const natural=sourcePage.getViewport({scale:1});
+      const available=Math.max(150,Math.min(740,(frame.clientWidth||320)-2));
+      const pixelRatio=Math.min(2,window.devicePixelRatio||1);
+      const scale=Math.min(available*pixelRatio/natural.width,2200/natural.width,3000/natural.height);
+      if(!Number.isFinite(scale)||scale<=0)throw Error();
+      const viewport=sourcePage.getViewport({scale});
+      return viewport;
+}
 export function mountPdfReader(target,key,{page=1,savePage=()=>{}}={}){
   const frame=element('section',null,'pdf-viewer');frame.setAttribute('aria-label','Vista original PDF');
   const label=element('p','Abriendo PDF…','readerfoot');label.setAttribute('aria-live','polite');
@@ -54,12 +63,7 @@ export function mountPdfReader(target,key,{page=1,savePage=()=>{}}={}){
     try{
       sourcePage=await documentHandle.getPage(at);
       if(!active||!frame.isConnected)return;
-      const natural=sourcePage.getViewport({scale:1});
-      const available=Math.max(150,Math.min(740,(frame.clientWidth||320)-2));
-      const pixelRatio=Math.min(2,window.devicePixelRatio||1);
-      const scale=Math.min(available*pixelRatio/natural.width,2200/natural.width,3000/natural.height);
-      if(!Number.isFinite(scale)||scale<=0)throw Error();
-      const viewport=sourcePage.getViewport({scale});
+      const viewport=pageViewport(sourcePage,frame);
       canvas.width=Math.max(1,Math.ceil(viewport.width));canvas.height=Math.max(1,Math.ceil(viewport.height));
       renderHandle=sourcePage.render({canvas,viewport});
       await renderHandle.promise;

@@ -34,17 +34,28 @@ export function startGraphicPageTurn({stage,stageBody,surface,index,currentIndex
   // Any failed/slow adjacency must restore navigation, never leave a frozen reader.
   const safeFallback=()=>{if(done)return;const commit=released?.commit;finish(false);if(commit&&isActive())onFallback(index);};
   deadline=setTimeout(safeFallback,7000);
-  (async()=>{
-   try{for(const i of indicesAt(index)){if(done||!isActive())return;if(!await draw(i,buffer,token))throw Error('Página adyacente no disponible.');}
-    if(done||!isActive())return;
-    for(const i of indicesAt(currentIndex)){if(done||!isActive())return;if(!await draw(i,oldBuffer,token,rect))throw Error('Página actual no disponible.');}
-    if(done||!isActive())return;
-    const old=await bitmap(oldBuffer,owned,rect);if(done||!isActive()){cleanup();return;}
-    const next=await bitmap(buffer,owned,rect);if(done||!isActive()){cleanup();return;}ready=true;clearTimeout(deadline);
-    effect=makeEffect(anchor,old,next,physical,commit=>finish(Boolean(commit&&released?.commit)));
+  const stopped=()=>done||!isActive();
+  async function drawPages(at,target,message,bounds){
+   for(const i of indicesAt(at)){
+    if(stopped())return false;
+    const drawResult=bounds?await draw(i,target,token,bounds):await draw(i,target,token);
+    if(!drawResult)throw Error(message);
+   }
+   return !stopped();
+  }
+  function settlePreparedEffect(){
     if(!effect){if(released?.commit)onSound();finish(Boolean(released?.commit));return;}
     if(lastDrag&&!released)effect.drag(...lastDrag);
     if(released){if(released.commit)animateCommit();else effect.release(released.x,released.y,false);}
+  }
+  (async()=>{
+   try{
+    if(!await drawPages(index,buffer,'Página adyacente no disponible.')||stopped())return;
+    if(!await drawPages(currentIndex,oldBuffer,'Página actual no disponible.',rect)||stopped())return;
+    const old=await bitmap(oldBuffer,owned,rect);if(stopped()){cleanup();return;}
+    const next=await bitmap(buffer,owned,rect);if(stopped()){cleanup();return;}ready=true;clearTimeout(deadline);
+    effect=makeEffect(anchor,old,next,physical,commit=>finish(Boolean(commit&&released?.commit)));
+    settlePreparedEffect();
    }catch{if(!done)safeFallback();else cleanup();}finally{onPrepared(proxy);}
   })();
   return proxy;

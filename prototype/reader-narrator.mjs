@@ -32,8 +32,16 @@ export function createNarrator(host,segments,{onSegment=()=>{},onState=()=>{},on
     u.onend=()=>{if(generation===epoch)finished();};u.onerror=()=>{if(generation===epoch)fail();};host.speechSynthesis.speak(u);}
   }catch{fail();}
  }
- const event=e=>{const d=e.detail||{};if(d.type==='voices'){if(['unavailable','initializing'].includes(phase)&&voices().length)change('ready','Voz local disponible. Pulsa reproducir.');else onState(phase);return;}if(!id||d.id!==id)return;
-  if(phase==='waiting'){if(d.type==='end'){host.clearTimeout(timer);id=null;run();}else if(d.type==='error'){host.clearTimeout(timer);id=null;timer=host.setTimeout(run,segments[index-1]?.pause||500);}return;}
+ function voiceEvent(){
+  if(['unavailable','initializing'].includes(phase)&&voices().length)change('ready','Voz local disponible. Pulsa reproducir.');
+  else onState(phase);
+ }
+ function waitingEvent(d){
+  if(d.type==='end'){host.clearTimeout(timer);id=null;run();}
+  else if(d.type==='error'){host.clearTimeout(timer);id=null;timer=host.setTimeout(run,segments[index-1]?.pause||500);}
+ }
+ const event=e=>{const d=e.detail||{};if(d.type==='voices'){voiceEvent();return;}if(!id||d.id!==id)return;
+  if(phase==='waiting'){waitingEvent(d);return;}
   if(d.type==='start'){host.clearTimeout(timer);change('playing');}
   if(d.type==='range'&&Number.isFinite(d.offset)){offset=startOffset+d.offset;onRange(segments[index],offset);}
   if(d.type==='end')finished();else if(d.type==='error')fail();

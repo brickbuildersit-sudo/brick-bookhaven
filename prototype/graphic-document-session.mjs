@@ -57,6 +57,14 @@ export function createGraphicDocumentSession({comicKey,pdfKey,ports,hooks={}}){
    return true;
   }finally{opening=false;}
  }
+ async function reopenAfterPreparation(){
+   if(!dead){
+    preparing=false;reopening=true;update(meta);
+    try{await openVisual();if(!dead)await hooks.onReopen?.();}
+    catch(error){if(!dead)hooks.onReopenError?.(error);}
+    finally{reopening=false;if(!dead){update(meta);hooks.onLock?.(false);}}
+   }
+ }
  async function prepare(){
   if(dead||opening||preparing||reopening||!file||!pdfKey)return false;
   preparing=true;controller=new AbortController();hooks.onLock?.(true);update(meta);
@@ -71,12 +79,7 @@ export function createGraphicDocumentSession({comicKey,pdfKey,ports,hooks={}}){
    if(!dead){preparing=false;const saved=await readPreparation();if(!dead){update(saved);hooks.onError?.(error);}}
   }finally{
    controller=null;
-   if(!dead){
-    preparing=false;reopening=true;update(meta);
-    try{await openVisual();if(!dead)await hooks.onReopen?.();}
-    catch(error){if(!dead)hooks.onReopenError?.(error);}
-    finally{reopening=false;if(!dead){update(meta);hooks.onLock?.(false);}}
-   }
+   await reopenAfterPreparation();
   }
   return !dead;
  }
