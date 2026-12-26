@@ -10,7 +10,7 @@ function transition(row,before,after,target){
  if(row.kind==='import')return old.length===0&&fresh.length===1&&!prior.some(book=>book.entryId===target.entryId)&&sameBooks(prior,next.filter(book=>!match(book,target)));
  if(old.length!==1||row.entryId!==target.entryId||row.incarnation!==target.incarnation)return false;
  if(row.kind==='remove')return fresh.length===0&&equal(mediaReferences(old[0]),row.cleanup)&&sameBooks(prior.filter(book=>!match(book,target)),next);
- return fresh.length===1&&equal(prior.filter(book=>!match(book,target)),next.filter(book=>!match(book,target)));
+ return fresh.length===1&&coverTransition(row,old[0],fresh[0])&&sameBooks(prior.filter(book=>!match(book,target)),next.filter(book=>!match(book,target)));
 }
 function coverTransition(row,old,fresh){
  const fields=Object.keys(row.keys);

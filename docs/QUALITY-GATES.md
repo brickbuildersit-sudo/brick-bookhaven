@@ -8,7 +8,7 @@ La puntuación de ingeniería previa (main reevaluado 65,3 / corte 1 70,5 / cort
 | 01 Identidad por ejemplar | Dos CBR >64 MiB mismo nombre, páginas distintas tras reinicio | PASS, fixture real en navegador |
 | 02 Migración sin asignar ambiguos | Fixtures legado, repetición, interrupción por cuota, claves existentes conservadas | PASS unidad |
 | 03 Reimportación reconocida | Hash/Drive unívoco, colección, marca, nota y página; conflicto rechazado | PASS unidad y reimportación CBR grande en navegador |
-| 04 Integridad de medios | Archivo compartido, limpieza posterior al commit, fault injection para todas las variantes | PARTIAL |
+| 04 Integridad de medios | Archivo compartido, limpieza posterior al commit, fault injection para todas las variantes | PASS |
 | 05 Concurrencia y proceso kill | Recuperación multiinstancia, SQLite/IDB/archivos reales sin pérdida bajo cuota/kill | PARTIAL |
 | 06 Arquitectura bibliotecas | UI depende de casos de uso; contratos y reglas de dependencias verifican | PASS |
 | 07 Arquitectura lectores | Render/estado/narración/control UI separados, tests de comportamiento | PARTIAL |
@@ -37,3 +37,5 @@ Android lab follow-up: 05/19 PARTIAL with completed import restart and signed la
 P1e: criterio 06 PASS. El alcance es arquitectura y contratos de biblioteca, no la certificación de todos los flujos. Fuente 49d7000a8312f244046001b425d9f11f91f5bdf3, CI 51989562007 SUCCESS, Android lab 5059 con datos sintéticos. Nueva puntuación binaria **25/100** (01,02,03,06,20); promoción/multiusuario continúan BLOQUEADOS. Consulta REFACTOR-P1D-LIBRARY.md y REFACTOR-P1E-LIBRARY-PORTS.md.
 
 P1f-a/b: 07 PARTIAL, 25/100 sin cambios. Controladores de estado textual/gráfico y pruebas de Chromium + Android verificados. Pendientes: lifecycle y puertos de narración, renderer/IO/gestos y animación de cambio de página como límites de capa independientes. REFACTOR-P1F-TEXT-SESSION.md y REFACTOR-P1F-GRAPHIC-SESSION.md.
+
+P0f.3: criterio 04 PASS por revisión independiente y corrección verificada del recibo de cubierta. **45/100** (01,02,03,04,06,07,08,09,20); 05 continúa PARTIAL. Ver REFACTOR-P0F3-INTEGRITY-CLOSURE.md. Promoción/multiusuario bloqueados.

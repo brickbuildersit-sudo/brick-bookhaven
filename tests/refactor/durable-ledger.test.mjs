@@ -289,3 +289,22 @@ test('receipt binding rejects mismatched entry, media, collateral change and tam
   assert.equal(JSON.parse(storage.getItem(SHELF_KEY)).books.length,2);
  });
 });
+
+test('cover receipt limits transition to selected cover and proves exact previous cleanup',async()=>{
+ const storage=kv(),store=mockStrictStore(),c=createMutationCoordinator(navigator.locks),a=createShelfAuthority(storage,c,{store}),l=createDurableMutationLedger(storage,c,{store});
+ await c.run(async token=>{
+  await a.recover(token);
+  const original={title:'Original',format:'pdf',entryId:crypto.randomUUID(),incarnation:crypto.randomUUID(),pdfKey:crypto.randomUUID(),textKey:crypto.randomUUID(),coverFront:crypto.randomUUID(),coverBack:crypto.randomUUID()};
+  await commitProjection(storage,a,[original],token);
+  const shelf=createShelfStorage(storage);
+  const bad=await l.prepare('cover',{book:original,keys:{coverFront:crypto.randomUUID()},cleanup:{coverFront:crypto.randomUUID()}},token);
+  const candidate={...original,coverFront:bad.keys.coverFront};await l.markWritten(bad,candidate,token);
+  await assert.rejects(a.prepare(shelf.prepare(shelfState([candidate])),token,{ticket:bad,target:original}),/no coincide/);
+  const ticket=await l.prepare('cover',{book:original,keys:{coverFront:crypto.randomUUID()},cleanup:{coverFront:original.coverFront}},token);
+  const replacement={...original,coverFront:ticket.keys.coverFront};await l.markWritten(ticket,replacement,token);
+  for(const field of ['pdfKey','textKey','coverBack'])await assert.rejects(a.prepare(shelf.prepare(shelfState([{...replacement,[field]:crypto.randomUUID()}])),token,{ticket,target:original}),/no coincide/);
+  const plan=shelf.prepare(shelfState([replacement]));await a.prepare(plan,token,{ticket,target:original});shelf.commit(plan);await a.finalize(plan,token);
+  assert.equal((await l.read()).find(row=>row.id===ticket.id).phase,'cleanupPending');
+  assert.equal((await a.confirmed(token)).state.books[0].coverFront,replacement.coverFront);
+ });
+});

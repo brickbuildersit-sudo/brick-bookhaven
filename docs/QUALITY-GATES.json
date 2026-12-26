@@ -33,13 +33,16 @@
       "id": "04",
       "name": "Integridad de medios",
       "required": "Archivo compartido, limpieza posterior al commit, fault injection para todas las variantes",
-      "status": "PARTIAL",
+      "status": "PASS",
       "evidence": [
         "docs/REFACTOR-P1-CONTRACTS.md",
         "docs/REFACTOR-P0-POSTCOMMIT.md",
         "docs/REFACTOR-P0D-MUTATION-COORDINATOR.md",
         "docs/REFACTOR-P0E1-STRICT-LEDGER.md",
-        "docs/REFACTOR-P0E2-OWNED-MEDIA-GC.md"
+        "docs/REFACTOR-P0E2-OWNED-MEDIA-GC.md",
+        "docs/REFACTOR-P0F1-RECOVERY-GUARDS.md",
+        "docs/REFACTOR-P0F2-ATOMIC-RECEIPT.md",
+        "docs/REFACTOR-P0F3-INTEGRITY-CLOSURE.md"
       ]
     },
     {
@@ -52,7 +55,10 @@
         "docs/REFACTOR-P0-POSTCOMMIT.md",
         "docs/REFACTOR-P0D-MUTATION-COORDINATOR.md",
         "docs/REFACTOR-P0E1-STRICT-LEDGER.md",
-        "docs/REFACTOR-P0E2-OWNED-MEDIA-GC.md"
+        "docs/REFACTOR-P0E2-OWNED-MEDIA-GC.md",
+        "docs/REFACTOR-P0F1-RECOVERY-GUARDS.md",
+        "docs/REFACTOR-P0F2-ATOMIC-RECEIPT.md",
+        "docs/REFACTOR-P0F3-INTEGRITY-CLOSURE.md"
       ]
     },
     {
