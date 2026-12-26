@@ -10,7 +10,7 @@ La puntuación de ingeniería previa (main reevaluado 65,3 / corte 1 70,5 / cort
 | 03 Reimportación reconocida | Hash/Drive unívoco, colección, marca, nota y página; conflicto rechazado | PASS unidad y reimportación CBR grande en navegador |
 | 04 Integridad de medios | Archivo compartido, limpieza posterior al commit, fault injection para todas las variantes | PARTIAL |
 | 05 Concurrencia y proceso kill | Recuperación multiinstancia, SQLite/IDB/archivos reales sin pérdida bajo cuota/kill | PARTIAL |
-| 06 Arquitectura bibliotecas | UI depende de casos de uso; contratos y reglas de dependencias verifican | PARTIAL |
+| 06 Arquitectura bibliotecas | UI depende de casos de uso; contratos y reglas de dependencias verifican | PASS |
 | 07 Arquitectura lectores | Render/estado/narración/control UI separados, tests de comportamiento | PARTIAL |
 | 08 Arquitectura sala | ActorDirector y render/acciones independientes, paridad recorridos | PARTIAL |
 | 09 Arquitectura nativa | Bridges pequeños/host cohesivo; permisos y rutas revisadas | PARTIAL |
@@ -33,3 +33,5 @@ No hay certificación automática por 0 hallazgos. Para evolucionar un criterio 
 P1/P2/P3/P4 agregaron evidencia parcial en REFACTOR-P1-CONTRACTS.md y REFACTOR-P234-LABS.md; 20/100 se mantiene. La representación ejecutable QUALITY-GATES.json valida estructura y referencias de PASS, y npm run quality:promotion devuelve error mientras falten criterios. No sustituye auditoría independiente ni aprobación humana.
 
 Android lab follow-up: 05/19 PARTIAL with completed import restart and signed lab rollback evidence. Full native updater, interruption/concurrency and physical benchmarks remain incomplete. See REFACTOR-ANDROID-LAB-FOLLOWUP.md. Score 20/100.
+
+P1e: criterio 06 PASS. El alcance es arquitectura y contratos de biblioteca, no la certificación de todos los flujos. Fuente 49d7000a8312f244046001b425d9f11f91f5bdf3, CI 51989562007 SUCCESS, Android lab 5059 con datos sintéticos. Nueva puntuación binaria **25/100** (01,02,03,06,20); promoción/multiusuario continúan BLOQUEADOS. Consulta REFACTOR-P1D-LIBRARY.md y REFACTOR-P1E-LIBRARY-PORTS.md.

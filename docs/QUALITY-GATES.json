@@ -51,10 +51,12 @@
       "id": "06",
       "name": "Arquitectura bibliotecas",
       "required": "UI depende de casos de uso; contratos y reglas de dependencias verifican",
-      "status": "PARTIAL",
+      "status": "PASS",
       "evidence": [
         "docs/REFACTOR-P1-CONTRACTS.md",
-        "docs/REFACTOR-P1C-DOWNLOAD.md"
+        "docs/REFACTOR-P1C-DOWNLOAD.md",
+        "docs/REFACTOR-P1D-LIBRARY.md",
+        "docs/REFACTOR-P1E-LIBRARY-PORTS.md"
       ]
     },
     {
