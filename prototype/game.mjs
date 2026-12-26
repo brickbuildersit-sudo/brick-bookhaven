@@ -1,3 +1,6 @@
+import {createRoomBootstrap} from './room-bootstrap.mjs';
+import {mountImportProgress} from './library-progress-view.mjs';
+import {createRoomAudioDirector} from './room-audio-director.mjs';
 import {composeActorLayers} from './actor-layer-compositor.mjs';
 import {createActorBlendDirector} from './actor-blend-director.mjs';
 import {createLibraryUseCases} from './library-use-cases.mjs';
@@ -6,16 +9,14 @@ import {storedReader} from './book-formats.mjs';
 import {driveBookIndex,pendingBookIds,resolveLocalProjection} from './library-selectors.mjs';
 import {replaceIndexMap} from './shelf-organization.mjs';
 import {createLibraryRepository} from './library-repository.mjs';
-import {cleanImage,createSceneSprites} from './scene-sprites.mjs';
 import {createLocalImportBatch} from './library-batch.mjs';
 import {CONTACT_CLIP,chooseContactHome,contactApproval} from './contact-r47.mjs';
 import {roomAudio,addSoundSettings} from './sound-runtime.mjs';
 import {addAboutSettings,mountAbout} from './app-about.mjs';
 import {initUpdates,addUpdateSettings,mountUpdatePanel} from './private-updates-ui.mjs';
-import {ARTIFACTS,DECOR_ASSETS,DECOR_BY_ID,readDecoration,placeDecoration} from './decor-catalog.mjs';
+import {ARTIFACTS,DECOR_BY_ID,readDecoration,placeDecoration} from './decor-catalog.mjs';
 import {createDecorEditor} from './decor-editor.mjs';
 import {createDecorRuntime} from './decor-runtime.mjs';
-import {createHouseWallRenderer} from './house-wall.mjs';
 import {mountWardrobe,readOutfit,equipOutfit} from './wardrobe.mjs';
 import {setRobe} from './robe-material.mjs';
 import {createSceneContextMenu} from './scene-context.mjs';
@@ -30,7 +31,7 @@ import {documentFromText} from './reader-document.mjs';
 import {activePackItems} from './pack-catalog.mjs';
 import {buildPackMarket} from './pack-market.mjs';
 import {mountShelf} from './physical-shelf.mjs';
-import {createRoomLibraryRenderer,roomLibraryHit} from './room-library.mjs';
+import {roomLibraryHit} from './room-library.mjs';
 import {storeCoverWithColor,forgetAssignedCover} from './assigned-covers.mjs';
 import {mountBookCovers} from './book-covers.mjs';
 import {createOriginalCatalog} from './original-catalog-r49.mjs';
@@ -42,16 +43,14 @@ import {PROP_POINTS,spriteAttachment,clipFireplace,glowAmount,drawSteam} from '.
 import {ROOM_LAYOUT} from './scene-layout.mjs';
 import {drawFire,fireState} from './flame-field.mjs';
 import {drawWindowSky} from './window-sky.mjs';
-import {createWindowInteraction,createCasementRenderer,drawSnitch} from './window-interaction.mjs';
+import {createWindowInteraction,drawSnitch} from './window-interaction.mjs';
 import {catHeight,CAT_WALK_SCALE,CAT_REST_HEIGHT,eased} from './actor-polish.mjs';
 import {hasClip,clipInfo,clipDuration,pinClips,preloadClip,preloadClips,isClipReady,drawFlowClip,motionStatus,hitFlowClip} from "./flow-motion.mjs";
 import {distance,collisionAt,segmentCollision,walkSegments,chairRoute,exitChairRoute,depthForCat,perspectiveForCat} from "./scene-world.mjs";
 const $=id=>document.getElementById(id);
 let outfitId=readOutfit(localStorage);setRobe(outfitId);
 const cv=$('scene'), c=cv.getContext('2d'), W=480,H=570;
-const files=['backgrounds/room','backgrounds/room-wall-clean','backgrounds/house-banners','backgrounds/exterior','effects/snitch_body','effects/snitch_wing_left','effects/snitch_wing_right','massiel/read','massiel/casual-read','massiel/pet','massiel/drink','massiel/close','massiel/pet2','massiel/sip','mushu/sit_front','mushu/sit_profile','mushu/stand_profile','mushu/sleep','mushu/ask_pet','mushu/sit2','mushu/nuzzle','props/chair_front','props/rug',ROOM_LAYOUT.telescope.asset,'props/table','props/mug_left','props/books_stack','props/quill','props/book_open','effects/clouds','effects/embers','effects/owl_folded','effects/owl_open','effects/magic_swirl','effects/paper_castle','effects/paper_tree'];
-files.push(...DECOR_ASSETS,'props/book_closed');
-const art={};const {sprite,shade,spriteHit}=createSceneSprites(c,art);const lerp=(a,b,k)=>a+(b-a)*k,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),smooth=k=>k*k*(3-2*k);
+const lerp=(a,b,k)=>a+(b-a)*k,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),smooth=k=>k*k*(3-2*k);
 const libraryRepository=createLibraryRepository(localStorage);
 const seed=libraryRepository.initial;
 const config={motion:seed.motion??true,fire:seed.fire??true,window:seed.window??true,windowOpen:seed.windowOpen===true&&(seed.window??true),chair:seed.chair??true,telescope:seed.telescope??true,decorItems:readDecoration(seed.decorItems)};
@@ -63,10 +62,7 @@ let removedProgress=seed.removedProgress||{};
 let localPlayer=null, closePdf=null, closeShelf=null, activeCoverBook=null, closeActiveCover=null;
 let readerReturnLibrary=false,libraryNavEpoch=0,libraryCamera=null;
 function save(){positions[bookIndex]=page;libraryRepository.persist({...config,books,bookIndex,page,positions,pdfPositions,bookmarks,chispas,removedProgress});}
-await Promise.all(files.map(path=>new Promise((ok,no)=>{let img=new Image();img.onload=()=>{art[path]=cleanImage(img,path);ok();};img.onerror=()=>no(Error(path));img.src='../assets/'+path+'.png';})));
-const casementRenderer=createCasementRenderer();
-const roomLibrary=await createRoomLibraryRenderer();
-const houseWallRenderer=createHouseWallRenderer(art['backgrounds/room'].im,art['backgrounds/room-wall-clean'].im,art['backgrounds/house-banners'].im);
+const {art,sprite,shade,spriteHit,casementRenderer,roomLibrary,houseWallRenderer,loaded}=await createRoomBootstrap(c);
 let decorEditor=null,decorRuntime=null;
 let t=0,last=0,mode='read',modeStart=0,action=null,autoAt=12,autoGesture=0,magicStart=-100,catIdle=8,catCycle=0,queuedAction=null,loadingAction=null,petRequested=false,pendingChairRemoval=false,contactAskUntil=null;
 let route=null,routeSerial=0,steamBoostUntil=-1;
@@ -82,7 +78,7 @@ const cat={x:contactHome.x,y:contactHome.y,state:'rest',onChair:false,transfer:f
 const ENV_KEYS=[];
 const DEFAULT_KEYS=['massiel/read','mushu/idle',...ENV_KEYS];
 const blends={massiel:null,mushu:null};const priorActors={massiel:null,mushu:null};
-const stats={frames:0,mode:'read',catState:'rest',events:[],loaded:files.length,collisions:[],missingClips:{},maxBusy:0};
+const stats={frames:0,mode:'read',catState:'rest',events:[],loaded,collisions:[],missingClips:{},maxBusy:0};
 function event(name,extra={}){stats.events.push({name,ms:Math.round(t*1000),...extra});stats.events=stats.events.slice(-90);roomAudio.cue(name,extra);}
 const windowGame=createWindowInteraction({initialOpen:config.windowOpen,emit:name=>{
  event(name);if(name==='window:open'||name==='window:closed'){config.windowOpen=name==='window:open';save();}
@@ -300,11 +296,10 @@ async function idleCat(){
  /* R47 contact is deliberate only. */
  /* R7: no automatic front/back movement using the lateral source. */
 }
-let nextAudioSync=0,lastWingTick=-1,lastWingAt=-Infinity;
+const roomAudioDirector=createRoomAudioDirector(roomAudio);
 function update(dt){
- t+=dt;windowGame.step(dt,config.window);const ws=windowGame.snapshot();if(t>=nextAudioSync){nextAudioSync=t+.10;roomAudio.setScene({fire:config.fire,window:config.window,windowAmount:Math.round(ws.amount*20)/20,snitchVisible:!!ws.flightPoint,snitchTransit:ws.transit,snitchX:ws.flightPoint?.x||240});}
- // Natural recorded multi-wing flutter, paced by the same visual wing frequency; no repeated individual clicks.
- if(config.window&&ws.flightPoint&&ws.transit>.06&&$('sheet').hidden){const speed=ws.flight==='inside'?4.2:5.5;const tick=Math.floor((ws.clock*speed+.25)/4);if(tick!==lastWingTick&&t-lastWingAt>.69){lastWingTick=tick;lastWingAt=t;roomAudio.cue('snitch:flap',{transit:ws.transit,x:ws.flightPoint.x,y:ws.flightPoint.y,variant:tick%2,durationMs:740});}}else if(lastWingTick!==-1){lastWingTick=-1;lastWingAt=-Infinity;roomAudio.cue('snitch:stop');}advanceRoute(dt);if(contactAskUntil!==null&&t>=contactAskUntil&&$('sheet').hidden&&!decorEditor?.active){contactAskUntil=null;startPetContact();}
+ t+=dt;windowGame.step(dt,config.window);roomAudioDirector.update(t,windowGame.snapshot(),config,$('sheet').hidden);
+ advanceRoute(dt);if(contactAskUntil!==null&&t>=contactAskUntil&&$('sheet').hidden&&!decorEditor?.active){contactAskUntil=null;startPetContact();}
  if(mode==='pet'&&action?.paired&&!action.contactStarted&&t>=action.touchAt){action.contactStarted=true;cat.state='pet';msg('Massiel acaricia a Mushu.');event('contact:begin',{paired:true,contactReady:true,cat:{x:cat.x,y:cat.y}});}
  if(action&&t>=action.end){
   const returning=mode==='pet';
@@ -735,7 +730,7 @@ const driveState=()=>driveLibrary.getState?.()??{connected:false,busy:false,tota
 const localImport=createLocalImportBatch({importBook,driveState,onStateChange:()=>updateDriveState(),onImported:(record,source)=>updateUnifiedLibrary(record,source),onSource:()=>{lastSource='local';}});
 const {getState:localState,start:localStart,pause:localPause,resume:localResume,cancel:localCancel}=localImport;
 let libraryQuery='',librarySelection=null,libraryType='Todos',libraryPath=[],libraryCrumbs=[],librarySort='number';
-let lastLibraryProgressKey='',lastLibraryProgressAt=0;
+const libraryProgressHistory={key:'',at:0};
 function showLibrary(){
   const b=sheet('Biblioteca');
   const head=$('sheet').querySelector('.sheethead'),close=$('close');
@@ -752,7 +747,7 @@ function showLibrary(){
   const sourceIcon=el('span',null,'library-sync-source'),track=el('div',null,'library-sync-track'),line=el('div',null,'library-sync-line'),status=el('p',null,'library-sync-title'),sub=el('p',null,'library-sync-detail'),bar=el('progress',null,'library-sync-progress'),percent=el('span',null,'library-sync-percent'),controls=el('div',null,'library-sync-controls');
   status.setAttribute('role','status');status.setAttribute('aria-live','polite');bar.setAttribute('aria-label','Archivos procesados');line.append(status,percent);track.append(line,bar,sub);strip.append(sourceIcon,track,controls);b.append(strip);
   const shelfHost=el('div',null,'library-cabinet-host');b.append(shelfHost);
-  let unmountLocal,active=true,iconSource='',controlSignature='',progressTimer=0,dialog=null,viewKind=null;
+  let unmountLocal,active=true,dialog=null,viewKind=null;
   const state=()=>localState().busy?{...localState(),source:'local'}:driveState().busy?{...driveState(),source:'drive'}:lastSource==='local'?{...localState(),source:'local'}:{...driveState(),source:'drive'};
   const busy=()=>localState().busy||driveState().busy;
   function clearFilter(){libraryQuery='';librarySelection=null;search.value='';tools.hidden=true;}
@@ -814,33 +809,14 @@ function showLibrary(){
     tabs.hidden=!sortBar.hidden;
   }
 
-  function displayProgress(){
-    const d=driveState(),s=state();
-    badge.hidden=!d.connected;badge.textContent='';if(d.connected){badge.append(actionIcon('drive'));badge.title=d.version===1?'Drive conectado · solo PDF':'Drive conectado';badge.setAttribute('aria-label',badge.title);}
-    const key=[s.source,s.busy,s.total,s.done,s.message,s.failed,s.cancelled,s.lastError].join('|');
-    if(key!==lastLibraryProgressKey){lastLibraryProgressKey=key;lastLibraryProgressAt=Date.now();clearTimeout(progressTimer);progressTimer=0;}
-    const success=!s.busy&&!s.failed&&!s.cancelled&&s.total>0&&s.done>=s.total;
-    strip.hidden=(s.source==='drive'&&!s.total)||(!s.busy&&!s.message&&!s.total)||(success&&Date.now()-lastLibraryProgressAt>=3000);
-    strip.dataset.complete=String(success);
-    if(success&&!strip.hidden&&!progressTimer)progressTimer=setTimeout(()=>{progressTimer=0;if(active)displayProgress();},Math.max(1,3000-(Date.now()-lastLibraryProgressAt)));
-    const icon=s.source==='local'?'local':'drive';
-    if(icon!==iconSource){iconSource=icon;sourceIcon.replaceChildren(actionIcon(icon));}
-    let label=s.busy?(s.cancelRequested?'Finalizando importación…':s.paused?(s.networkPaused?s.message:'Importación en pausa'):s.pauseRequested?'Pausando después de este libro…':s.phase==='connecting'?'Conectando Drive…':s.phase==='refreshing'?'Buscando libros nuevos…':s.total?'Importando '+s.done+' de '+s.total:'Preparando biblioteca…'):(s.message||'Sin libros nuevos');
-    status.textContent=label;
-    const n=s.total?Math.floor(100*s.done/s.total):0;bar.max=Math.max(1,s.total||0);if(s.total)bar.value=Math.min(s.done,s.total);else if(s.busy)bar.removeAttribute('value');else bar.value=0;
-    percent.textContent=s.total&&!success?n+'%':'';bar.hidden=success;
-    sub.textContent=s.busy?(s.currentTitle||'Sin duplicados'):(s.failed&&s.lastError?s.lastError:'');sub.title=sub.textContent;
-    const sig=[s.source,!!s.busy,!!s.paused,!!s.pauseRequested,!!s.cancelRequested,s.phase].join('|');
-    if(controlSignature!==sig){
-      controlSignature=sig;controls.replaceChildren();
-      if(s.busy&&s.total>0){
-        const make=(label,icon,fn,disabled=false)=>{const x=el('button',null,'library-sync-icon');x.type='button';x.setAttribute('aria-label',label);x.title=label;x.disabled=disabled;x.append(actionIcon(icon));x.onclick=fn;return x;};
-        const local=s.source==='local',stop=!!s.cancelRequested;
-        controls.append(make(s.paused?'Reanudar importación':'Pausar importación',s.paused?'play':'pause',()=>local?(s.paused?localResume():localPause()):(s.paused?resumeDrive():driveLibrary.pause?.()),stop||(!s.paused&&s.pauseRequested)),
-          make('Cancelar importación','stop',()=>local?localCancel():driveLibrary.cancel?.(),stop));
-      }
-    }
-  }
+  const progressView=mountImportProgress({nodes:{badge,strip,sourceIcon,status,bar,percent,sub,controls},
+    getDriveState:driveState,getState:state,history:libraryProgressHistory,icon:actionIcon,command:(source,id)=>{
+      const local=source==='local';
+      if(id==='resume')return local?localResume():resumeDrive();
+      if(id==='pause')return local?localPause():driveLibrary.pause?.();
+      return local?localCancel():driveLibrary.cancel?.();
+    }});
+  const displayProgress=()=>progressView.render();
   function placeholderState(){const s=state();return {importing:!!s.busy&&!s.paused&&!s.pauseRequested&&!s.cancelRequested&&!libraryQuery,pendingCount:libraryQuery?0:Math.max(0,(s.total||0)-(s.done||0))};}
   async function refreshShelf(record=null,source=null){
     if(!active)return;displayProgress();dialog?.render();
@@ -889,7 +865,7 @@ function showLibrary(){
   search.addEventListener('input',()=>{libraryQuery=search.value;librarySelection=null;drawShelf();});
   clearSearch.onclick=()=>{clearFilter();drawShelf();};
   updateUnifiedLibrary=refreshShelf;updateDriveState=refreshShelf;drawShelf();
-  closeShelf=()=>{active=false;dialog?.close();searchHead.remove();clearTimeout(progressTimer);updateUnifiedLibrary=()=>{};updateDriveState=()=>{};unmountLocal?.();unmountLocal=null;};
+  closeShelf=()=>{active=false;dialog?.close();searchHead.remove();progressView.destroy();updateUnifiedLibrary=()=>{};updateDriveState=()=>{};unmountLocal?.();unmountLocal=null;};
   input.onchange=()=>{const files=Array.from(input.files||[]);input.value='';if(files.length)localStart(files);};
 }
 $('library').onclick=async()=>{

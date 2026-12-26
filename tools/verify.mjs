@@ -16,21 +16,28 @@ const worker=walk('christmas/tests').filter(p=>p.endsWith('.test.mjs')).sort();
 assert.ok(app.length&&worker.length,'Both test suites must exist');
 run('App & Worker tests',process.execPath,['--test',...app,...worker]);
 run('ESLint (existing debt reported, parse/unreachable errors block)',process.execPath,['node_modules/eslint/bin/eslint.js','prototype','christmas','backend']);
-run('JSDoc contract type checks',process.execPath,['node_modules/typescript/bin/tsc','--allowJs','--checkJs','--noEmit','--strict','--target','ES2022','--module','NodeNext','prototype/library-use-cases.mjs','prototype/reader-pagination.mjs','prototype/actor-layer-compositor.mjs']);
+run('JSDoc contract type checks',process.execPath,['node_modules/typescript/bin/tsc','--allowJs','--checkJs','--noEmit','--strict','--target','ES2022','--module','NodeNext','prototype/library-use-cases.mjs','prototype/reader-pagination.mjs','prototype/actor-layer-compositor.mjs','prototype/room-audio-director.mjs']);
 const graph=JSON.parse(run('Architecture graph',join(cwd,'node_modules/.bin/depcruise'),['--no-config','--output-type','json','--include-only','^(prototype|christmas|backend)/','--do-not-follow','prototype/vendor','prototype','christmas','backend'],{capture:true}));
 const modules=graph.modules??[];
 assert.ok(modules.length>50,'Unexpectedly incomplete dependency graph');
 for(const m of modules){for(const d of m.dependencies||[]){
  assert.ok(!d.circular,'Cyclic dependency: '+m.source+' -> '+d.resolved);
  if(d.couldNotResolve&&d.module.startsWith('.'))assert.ok(d.module.includes('/vendor/'),'Unresolved internal module: '+m.source+' -> '+d.module);
- const pure=['prototype/shelf-storage.mjs','prototype/library-batch.mjs','prototype/library-import.mjs','prototype/pdf-preparation-state.mjs','prototype/book-formats.mjs','prototype/library-selectors.mjs','prototype/shelf-organization.mjs','prototype/actor-route-plan.mjs','prototype/book-identity.mjs','prototype/content-fingerprint.mjs','prototype/reader-records.mjs','prototype/library-use-cases.mjs','prototype/reader-pagination.mjs','prototype/actor-layer-compositor.mjs','prototype/actor-blend-director.mjs','prototype/book-hydrator.mjs','prototype/pack-manifest.mjs'];
+ const pure=['prototype/shelf-storage.mjs','prototype/library-batch.mjs','prototype/library-import.mjs','prototype/pdf-preparation-state.mjs','prototype/book-formats.mjs','prototype/library-selectors.mjs','prototype/shelf-organization.mjs','prototype/actor-route-plan.mjs','prototype/book-identity.mjs','prototype/content-fingerprint.mjs','prototype/reader-records.mjs','prototype/library-use-cases.mjs','prototype/reader-pagination.mjs','prototype/actor-layer-compositor.mjs','prototype/actor-blend-director.mjs','prototype/book-hydrator.mjs','prototype/pack-manifest.mjs','prototype/library-progress-model.mjs','prototype/room-audio-director.mjs'];
  if(pure.includes(m.source)&&d.resolved?.startsWith('prototype/'))assert.ok(pure.includes(d.resolved),'Pure domain module imports a platform module: '+m.source);
+ const boundaries={
+  'prototype/room-assets.mjs':['prototype/scene-sprites.mjs'],
+  'prototype/room-bootstrap.mjs':['prototype/decor-catalog.mjs','prototype/scene-layout.mjs','prototype/scene-sprites.mjs','prototype/window-interaction.mjs','prototype/house-wall.mjs','prototype/room-library.mjs','prototype/room-assets.mjs'],
+  'prototype/library-progress-view.mjs':['prototype/library-progress-model.mjs'],
+ };
+ if(Object.hasOwn(boundaries,m.source)&&d.resolved?.startsWith('prototype/'))assert.ok(boundaries[m.source].includes(d.resolved),'Undeclared boundary dependency: '+m.source+' -> '+d.resolved);
  if(m.source.startsWith('backend/')||m.source.startsWith('christmas/'))assert.ok(!d.resolved?.startsWith('prototype/'),'Worker must not depend on mobile UI');
 }}
 console.log('Architecture: '+modules.length+' modules, no cyclic or unresolved first-party edges in scope');
 run('Quality matrix evidence (not promotion approval)',process.execPath,['tools/quality-gate.mjs']);
 run('Selected vendor integrity (optional private runtime input)',process.execPath,['tools/verify-vendor-runtime.mjs']);
 run('Browser update UI (synthetic bridge; not Android installation)',process.execPath,['android-build/tests/r50-update-browser.cjs']);
+run('Original pack runtime lab (no production registration)',process.execPath,['android-build/tests/pack-runtime-lab-browser.cjs']);
 const nativeDir=mkdtempSync(join(tmpdir(),'bookhaven-java-'));
 try{
  const nativeFiles=['android-build/src/org/brick/bookhaven/r13/WebAssetPolicy.java','android-build/tests/WebAssetPolicyTest.java'];
@@ -42,8 +49,9 @@ try{
  const sdk='android-build/toolchain/android-35/android.jar';
  if(existsSync(ecj)&&existsSync(sdk)){
   const sources=walk('android-build/src').filter(file=>file.endsWith('.java'));
-  run('Compile Android bridge contracts (ECJ SDK35)', 'java',['-jar',ecj,'-8','-proc:none','-nowarn','-classpath',sdk,'-d',nativeDir,...sources,'android-build/tests/UpdateBridgeTest.java']);
+  run('Compile Android bridge contracts (ECJ SDK35)', 'java',['-jar',ecj,'-8','-proc:none','-nowarn','-classpath',sdk,'-d',nativeDir,...sources,'android-build/tests/UpdateBridgeTest.java','android-build/tests/NativeReadingBridgeTest.java']);
   run('Native update bridge denied-page API', 'java',['-ea','-cp',nativeDir+':'+sdk,'org.brick.bookhaven.r13.UpdateBridgeTest']);
+  run('Native reading bridge denied-page API', 'java',['-ea','-cp',nativeDir+':'+sdk,'org.brick.bookhaven.r13.NativeReadingBridgeTest']);
  }else console.log('NOT_RUN: update bridge native compilation, Android SDK35/ECJ not available');
 }finally{rmSync(nativeDir,{recursive:true,force:true});}
 console.log('NOT_RUN: physical Android, native update installation, private visual assets, real Drive, performance and penetration testing.');

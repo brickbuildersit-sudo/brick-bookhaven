@@ -139,7 +139,8 @@
       "required": "Pack por manifiesto probado con segundo pack original y fallback",
       "status": "PARTIAL",
       "evidence": [
-        "docs/REFACTOR-P234-LABS.md"
+        "docs/REFACTOR-P234-LABS.md",
+        "docs/REFACTOR-P1B-BOUNDARIES.md"
       ]
     },
     {
@@ -148,7 +149,8 @@
       "required": "MASVS/DAST y puentes no autorizados, formatos hostiles, sesión aislada",
       "status": "PARTIAL",
       "evidence": [
-        "docs/REFACTOR-P1-CONTRACTS.md"
+        "docs/REFACTOR-P1-CONTRACTS.md",
+        "docs/REFACTOR-P1B-BOUNDARIES.md"
       ]
     },
     {

@@ -76,6 +76,7 @@ public final class MainActivity extends Activity {
     private TextToSpeech tts;
     private volatile boolean ttsReady;
     private ReadingPositionStore readingDb;
+    private final NativeReadingBridge readingPositionBridge=new NativeReadingBridge(()->trustedBridgeCall()?readingDb:null);
     private String coverRef="";
     private Bitmap mediaCover;
     private final OriginalDriveClient originalDrive=new OriginalDriveClient();
@@ -807,11 +808,10 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface public boolean saveReadingPosition(String id,int page,int block,boolean narrating,long time,int structureVersion){
-            ReadingPositionStore store=readingDb;
-            return trustedBridgeCall()&&store!=null&&store.save(id,page,block,narrating,time,structureVersion);
+            return readingPositionBridge.save(id,page,block,narrating,time,structureVersion);
         }
-        @JavascriptInterface public String readingPositions(){ReadingPositionStore store=readingDb;return trustedBridgeCall()&&store!=null?store.read():"{}";}
-        @JavascriptInterface public void forgetReadingPosition(String id){ReadingPositionStore store=readingDb;if(trustedBridgeCall()&&store!=null)store.forget(id);}
+        @JavascriptInterface public String readingPositions(){return readingPositionBridge.read();}
+        @JavascriptInterface public void forgetReadingPosition(String id){readingPositionBridge.forget(id);}
         @JavascriptInterface public void mediaState(String id, String title, int page, int total, String chapter,
                 String art, boolean playing, boolean previous, boolean next) {
             if (title == null) return;
