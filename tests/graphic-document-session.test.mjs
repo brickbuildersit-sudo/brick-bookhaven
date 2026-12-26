@@ -59,3 +59,16 @@ test('reader storage keeps options keys and independent text/graphic records',()
  repo.saveText(book,{anchor:{block:'p0',offset:0}});repo.saveGraphic(book,{index:1});assert.equal(repo.text(book).anchor.block,'p0');assert.equal(repo.graphic(book).index,1);
  data.set('bookhaven.reader.options.v2','bad');assert.equal(repo.preferences().theme,'sepia');
 });
+test('old completed source callbacks cannot change a later preparation',async()=>{
+ const first=deferred(),second=deferred();let a,b,calls=0;
+ const {source,events}=fixture({prepare:async(k,f,o)=>{if(++calls===1){a=o;first.resolve();return {status:'ready'};}b=o;second.resolve();return await new Promise(resolve=>o.signal.addEventListener('abort',()=>resolve({status:'paused'}),{once:true}));}});
+ await source.open();await source.prepare();const next=source.prepare();await second.promise;
+ a.onProgress({status:'stale'});b.onProgress({status:'current'});
+ assert.ok(events.includes('current')&&!events.includes('stale'));source.pause();await next;source.destroy();
+});
+test('duplicate open shares no second handle and preparation cannot begin in flight',async()=>{
+ const task=deferred(),started=deferred();let n=0;
+ const {source}=fixture({openPdf:async()=>{n++;started.resolve();return {task:{promise:task.promise},dispose:async()=>{}};}});
+ const first=source.open();await started.promise;assert.equal(await source.open(),false);assert.equal(await source.prepare(),false);
+ task.resolve({numPages:2});assert.equal(await first,true);assert.equal(n,1);source.destroy();
+});

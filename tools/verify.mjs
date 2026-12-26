@@ -43,6 +43,8 @@ for(const m of modules){for(const d of m.dependencies||[]){
   'prototype/reader-panes.mjs':['prototype/reader-document.mjs'],
   'prototype/reader-session.mjs':['prototype/reader-pagination.mjs'],
   'prototype/graphic-reader-session.mjs':[],
+   'prototype/comic-reader.mjs':['prototype/graphic-document-session.mjs','prototype/graphic-page-turn.mjs','prototype/graphic-reader-gestures.mjs','prototype/graphic-reader-surface.mjs','prototype/graphic-reader-session.mjs','prototype/sound-mixer.mjs','prototype/radial-icons.mjs','prototype/graphic-document-platform.mjs','prototype/reader-storage-port.mjs','prototype/reader-page-turn.mjs','prototype/context-hints.mjs'],
+   'prototype/reader-v2.mjs':['prototype/source-page-turn.mjs','prototype/text-reader-gestures.mjs','prototype/reader-narration-controller.mjs','prototype/reader-panes.mjs','prototype/text-reader-surface.mjs','prototype/reader-session.mjs','prototype/book-identity.mjs','prototype/reader-storage-port.mjs','prototype/sound-mixer.mjs','prototype/radial-icons.mjs','prototype/reader-document.mjs','prototype/reader-narration-policy.mjs','prototype/reader-media-platform.mjs','prototype/voice-policy.mjs','prototype/reader-page-turn.mjs','prototype/context-hints.mjs'],
    'prototype/graphic-document-session.mjs':[],
    'prototype/reader-storage-port.mjs':['prototype/reader-records.mjs'],
    'prototype/reader-media-platform.mjs':['prototype/reader-narrator.mjs','prototype/voice-policy.mjs'],
