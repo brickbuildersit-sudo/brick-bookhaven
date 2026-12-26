@@ -17,7 +17,11 @@ timer=setInterval(tick,250);tick();})();
 // Existing icon vocabulary: compatible line icons, not emoji; all decorative.
 const svg=path=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+path+'"/></svg>';
 function safeScene(src){if(src==='/christmas/assets/scene.webp'||/^data:image\/webp;base64,[A-Za-z0-9+/=]+$/.test(src))return src;throw new TypeError('Only local scene asset allowed')}
-export function renderChristmasGate({now=Date.now(),release=CHRISTMAS_RELEASE,nonce,sceneUrl,recipientName='',message=''}={}){
+function gateOptions({now=Date.now(),release=CHRISTMAS_RELEASE,nonce,sceneUrl,recipientName='',message=''}={}){
+ return {now,release,nonce,sceneUrl,recipientName,message};
+}
+export function renderChristmasGate(options=undefined){
+ const {now,release,nonce,sceneUrl,recipientName,message}=gateOptions(options);
  if(!/^[A-Za-z0-9_-]{16,128}$/.test(nonce||''))throw new TypeError('Nonce required');
  const {parts,seconds}=clockParts(now,release),before=seconds>0;
  const label=before?'Clave de vista previa':'Clave de acceso';

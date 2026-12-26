@@ -1,9 +1,13 @@
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const path=(s,f)=>typeof s==='string'&&/^\/(?!\/)[A-Za-z0-9._~\/-]+$/.test(s)?s:f;
 // Call only inside the existing authenticated gift route. This contains no gift password.
-export function renderIllustratedLetter({recipient='',sender='',message='',greeting='Feliz Navidad',artUrl='',secondArtUrl='',posterUrl='',apkUrl='/__bookhaven/download/BookHaven.apk',backUrl='/index.html',nonce='',preview=false}={}){
- const art=typeof artUrl==='string'&&(/^(?:data:image\/(?:webp|jpeg|png);base64,[A-Za-z0-9+/=]+|\/(?!\/)[\w./-]+)$/.test(artUrl))?artUrl:'';
- const art2=typeof secondArtUrl==='string'&&(/^(?:data:image\/(?:webp|jpeg|png);base64,[A-Za-z0-9+/=]+|\/(?!\/)[\w./-]+)$/.test(secondArtUrl))?secondArtUrl:'';
+function letterOptions({recipient='',sender='',message='',greeting='Feliz Navidad',artUrl='',secondArtUrl='',posterUrl='',apkUrl='/__bookhaven/download/BookHaven.apk',backUrl='/index.html',nonce='',preview=false}={}){
+ return {recipient,sender,message,greeting,artUrl,secondArtUrl,posterUrl,apkUrl,backUrl,nonce,preview};
+}
+function safeArtwork(url){return typeof url==='string'&&(/^(?:data:image\/(?:webp|jpeg|png);base64,[A-Za-z0-9+/=]+|\/(?!\/)[\w./-]+)$/.test(url))?url:'';}
+export function renderIllustratedLetter(options=undefined){
+ const {recipient,sender,message,greeting,artUrl,secondArtUrl,posterUrl,apkUrl,backUrl,nonce,preview}=letterOptions(options);
+ const art=safeArtwork(artUrl),art2=safeArtwork(secondArtUrl);
  const n=esc(nonce), name=esc(recipient),copy=esc(message),from=esc(sender),h=esc(greeting);
  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><title>Una carta para ti</title>
 <style nonce="${n}">

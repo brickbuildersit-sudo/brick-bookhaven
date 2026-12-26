@@ -7,27 +7,6 @@
     "ccn": 63
   },
   {
-    "file": "christmas/illustrated-letter.mjs",
-    "function": "renderIllustratedLetter #1",
-    "line": 4,
-    "loc": 27,
-    "ccn": 20
-  },
-  {
-    "file": "christmas/render-gate.mjs",
-    "function": "renderChristmasGate #1",
-    "line": 20,
-    "loc": 9,
-    "ccn": 17
-  },
-  {
-    "file": "christmas/secure-update-apk.mjs",
-    "function": "serveUpdateApk #1",
-    "line": 10,
-    "loc": 13,
-    "ccn": 18
-  },
-  {
     "file": "prototype/book-binding.mjs",
     "function": "validateBinding #1",
     "line": 14,
@@ -165,55 +144,6 @@
     "function": "createPreparedPageSession > show #1",
     "line": 30,
     "loc": 14,
-    "ccn": 19
-  },
-  {
-    "file": "prototype/private-updates-ui.mjs",
-    "function": "render #1",
-    "line": 6,
-    "loc": 24,
-    "ccn": 23
-  },
-  {
-    "file": "prototype/sound-mixer.mjs",
-    "function": "targets #1",
-    "line": 9,
-    "loc": 3,
-    "ccn": 28
-  },
-  {
-    "file": "prototype/sound-mixer.mjs",
-    "function": "cueFor #1",
-    "line": 12,
-    "loc": 24,
-    "ccn": 51
-  },
-  {
-    "file": "prototype/sound-mixer.mjs",
-    "function": "createMixer > syncMusic #1",
-    "line": 43,
-    "loc": 21,
-    "ccn": 32
-  },
-  {
-    "file": "prototype/sound-mixer.mjs",
-    "function": "createMixer > apply #1",
-    "line": 64,
-    "loc": 7,
-    "ccn": 21
-  },
-  {
-    "file": "prototype/sound-mixer.mjs",
-    "function": "createMixer > cue #1",
-    "line": 92,
-    "loc": 20,
-    "ccn": 50
-  },
-  {
-    "file": "prototype/sound-mixer.mjs",
-    "function": "createMixer > snapshot #1",
-    "line": 115,
-    "loc": 1,
     "ccn": 19
   },
   {

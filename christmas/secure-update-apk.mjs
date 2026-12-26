@@ -7,11 +7,12 @@ function reply(body,status,extra={}){return new Response(body,{status,headers:{.
 function validArtifact(artifact){
  return /^BookHaven-[0-9]{4,10}\.apk$/.test(artifact.name)&&Number.isSafeInteger(artifact.size)&&artifact.size>=1&&artifact.size<=150*1024*1024&&/^[a-f0-9]{64}$/.test(artifact.sha256);
 }
+function permittedUpdateRole(role,now,release,previewOnly){return now>=release&&(role==='preview'||(!previewOnly&&role==='gift'));}
 export async function serveUpdateApk(request,{role,now,release,env,config,authorize,fetcher=globalThis.fetch,previewOnly=true},artifact){
  const u=new URL(request.url);
  if(!artifact||u.pathname!==artifact.path)return null;
  if(!validArtifact(artifact))return reply(null,404);
- const permitted=now>=release&&(role==='preview'||(!previewOnly&&role==='gift'));
+ const permitted=permittedUpdateRole(role,now,release,previewOnly);
  if(u.protocol!=='https:'||u.search||!permitted)return reply(null,404);
  if(!['GET','HEAD'].includes(request.method))return reply(null,405,{'Allow':'GET, HEAD'});
  const range=rangeOf(request.headers.get('Range'),artifact.size);
