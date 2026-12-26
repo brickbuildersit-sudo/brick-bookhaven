@@ -1,3 +1,4 @@
+import {createGraphicReaderSession} from './graphic-reader-session.mjs';
 import {emitSound} from './sound-mixer.mjs';
 import {actionIcon} from './radial-icons.mjs';
 import {getComic} from './comic-library.mjs';
@@ -10,22 +11,23 @@ import {panelsForImage} from './comic-panels.mjs';
 import {hintSeen,markHintSeen} from './context-hints.mjs';
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
 export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},initialPage=null,onPrepared=null,showAudioHint=false}={}){
- const pdfMode=!!book.pdfKey&&!book.comicKey;const p={index:0,mode:book.metadata?.direction==='rtl'?'rtl':'ltr',double:false,brightness:1,margin:false,...readReaderRecord(localStorage,GRAPHIC_READER_KEY,book)};if(pdfMode){p.graphic=p.graphic===true;if(!p.graphic){p.mode='ltr';p.double=false;}if(Number.isFinite(initialPage))p.index=Math.max(0,initialPage-1);}
+ const pdfMode=!!book.pdfKey&&!book.comicKey;
  const stage=el('section','cr2'),top=el('div','cr2-top'),stageBody=el('div','cr2-body'),bar=el('div','cr2-bar'),status=el('div','cr2-status','Abriendo…');
- stage.dataset.pdf=String(pdfMode);stage.append(top,stageBody,status,bar);target.append(stage);let pages=[],doc=null,task=null,pdfOpened=null,pdfFile=null,pdfTotal=0,preparation=null,preparing=false,reopening=false,prepareController=null,dead=false,urls=new Set(),generation=0,zoom=1,panel=-1,chrome=true,detected=[],pinch=null,turning=null,rendering=false,foldLoading=false;
+ stage.dataset.pdf=String(pdfMode);stage.append(top,stageBody,status,bar);target.append(stage);let pages=[],doc=null,task=null,pdfOpened=null,pdfFile=null,pdfTotal=0,preparation=null,preparing=false,reopening=false,prepareController=null,dead=false,urls=new Set(),generation=0,chrome=true,detected=[],pinch=null,turning=null,rendering=false,foldLoading=false;
  const max=()=>doc?.numPages||pdfTotal||pages.length;
  const panoramic=i=>pages[i]&&pages[i].width>pages[i].height*1.18;
- const pairing=i=>p.double&&p.mode!=='vertical'&&panel<0&&i+1<max()&&!panoramic(i)&&!panoramic(i+1);
- const save=()=>{storeReaderRecord(localStorage,GRAPHIC_READER_KEY,book,{...p});onProgress(p.index,max());};
+ const readerSession=createGraphicReaderSession({pdfMode,direction:book.metadata?.direction,record:readReaderRecord(localStorage,GRAPHIC_READER_KEY,book),initialPage,getTotal:max,isPanoramic:panoramic,
+  persist:value=>storeReaderRecord(localStorage,GRAPHIC_READER_KEY,book,value),onProgress});
+ const p=readerSession.view,save=readerSession.save,indicesAt=readerSession.indicesAt,targetIndex=readerSession.targetIndex;
  const btn=(name,label,fn)=>{const b=el('button','rv2-icon');b.type='button';b.title=label;b.setAttribute('aria-label',label);b.append(actionIcon(name));b.onclick=e=>{e.stopPropagation();if((turning||foldLoading)&&!label.startsWith('Cerrar'))return;fn();};return b;};
  const textBtn=(text,label,fn)=>{const b=btn('info',label,fn);b.textContent=text;return b;};
  const prev=btn('left','Página anterior',()=>step(-1)),next=btn('right','Página siguiente',()=>step(1));
- const direction=textBtn('LTR','Modo de lectura',()=>{p.mode=p.mode==='ltr'?'rtl':p.mode==='rtl'?'vertical':'ltr';panel=-1;save();render();});
- const spread=btn('read','Páginas dobles',()=>{p.double=!p.double;panel=-1;save();render();});
- const guide=btn('catalog','Modo viñetas (detección o cuadrantes)',()=>{panel=panel<0?0:-1;render();});
- const zoomIn=textBtn('+','Ampliar',()=>{zoom=Math.min(4,zoom+.5);render();}),zoomOut=textBtn('−','Reducir',()=>{zoom=Math.max(1,zoom-.5);render();});
- const brightness=el('input');brightness.type='range';brightness.min='.45';brightness.max='1';brightness.step='.05';brightness.value=p.brightness;brightness.setAttribute('aria-label','Luminosidad');brightness.oninput=()=>{p.brightness=Number(brightness.value);stage.style.filter='brightness('+p.brightness+')';save();};
- const scrub=el('input');scrub.type='range';scrub.min='0';scrub.value=String(p.index);scrub.setAttribute('aria-label','Ir a página');scrub.onchange=()=>{if(preparing||reopening||turning||rendering||foldLoading){scrub.value=String(p.index);return;}p.index=Number(scrub.value);panel=-1;zoom=1;save();render();};
+ const direction=textBtn('LTR','Modo de lectura',()=>{readerSession.cycleMode();save();render();});
+ const spread=btn('read','Páginas dobles',()=>{readerSession.toggleSpread();save();render();});
+ const guide=btn('catalog','Modo viñetas (detección o cuadrantes)',()=>{readerSession.togglePanel();render();});
+ const zoomIn=textBtn('+','Ampliar',()=>{readerSession.setZoom(Math.min(4,p.zoom+.5));render();}),zoomOut=textBtn('−','Reducir',()=>{readerSession.setZoom(Math.max(1,p.zoom-.5));render();});
+ const brightness=el('input');brightness.type='range';brightness.min='.45';brightness.max='1';brightness.step='.05';brightness.value=p.brightness;brightness.setAttribute('aria-label','Luminosidad');brightness.oninput=()=>{readerSession.setBrightness(Number(brightness.value));stage.style.filter='brightness('+p.brightness+')';save();};
+ const scrub=el('input');scrub.type='range';scrub.min='0';scrub.value=String(p.index);scrub.setAttribute('aria-label','Ir a página');scrub.onchange=()=>{if(preparing||reopening||turning||rendering||foldLoading){scrub.value=String(p.index);return;}readerSession.setIndex(Number(scrub.value));readerSession.setPanel(-1);readerSession.setZoom(1);save();render();};
  const audioButton=btn('audio','Preparar audiolibro',()=>activateAudio()),prepPanel=el('section','pdf-preparation'),prepText=el('p',null,''),prepProgress=el('progress'),cancel=btn('close','Pausar preparación',()=>prepareController?.abort()),dismiss=btn('close','Cerrar aviso de preparación',()=>{markHintSeen('pdf-audio-prepare');prepPanel.hidden=true;});
  prepText.setAttribute('role','status');prepText.setAttribute('aria-live','polite');prepProgress.setAttribute('aria-label','Progreso de preparación por páginas');const prepTrack=el('div','pdf-preparation-track');prepTrack.append(prepText,prepProgress);
  prepPanel.append(prepTrack,cancel,dismiss);prepPanel.hidden=true;top.after(prepPanel);
@@ -52,7 +54,7 @@ export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},i
   }catch(error){if(!dead){preparing=false;try{updateAudio(await getPdfPreparation(book.pdfKey));}catch{updateAudio(null);}showPrepMessage(error.message||'No se pudo preparar el audiolibro. Puedes reintentar.');}}
   finally{if(!dead){preparing=false;reopening=true;updateAudio(preparation);try{await openVisualPdf();if(!dead)await render();}catch{if(!dead)status.textContent='No se pudo reabrir el PDF original.';}finally{reopening=false;if(!dead){updateAudio(preparation);[prev,next,scrub,zoomIn,zoomOut].forEach(x=>x.disabled=false);}}}}
  }
- if(pdfMode){const graphic=btn('catalog','Modo gráfico del PDF',()=>{if(preparing||reopening)return;p.graphic=!p.graphic;graphic.setAttribute('aria-pressed',String(p.graphic));[direction,spread,guide].forEach(x=>x.hidden=!p.graphic);if(!p.graphic){p.mode='ltr';p.double=false;panel=-1;zoom=1;}save();render();});graphic.setAttribute('aria-pressed',String(p.graphic));[direction,spread,guide].forEach(x=>x.hidden=!p.graphic);top.append(btn('left','Cerrar PDF',onClose),audioButton,graphic,direction,spread,guide,zoomOut,zoomIn);audioButton.disabled=true;audioButton.dataset.audioState='unprepared';}
+ if(pdfMode){const graphic=btn('catalog','Modo gráfico del PDF',()=>{if(preparing||reopening)return;readerSession.toggleGraphic();graphic.setAttribute('aria-pressed',String(p.graphic));[direction,spread,guide].forEach(x=>x.hidden=!p.graphic);save();render();});graphic.setAttribute('aria-pressed',String(p.graphic));[direction,spread,guide].forEach(x=>x.hidden=!p.graphic);top.append(btn('left','Cerrar PDF',onClose),audioButton,graphic,direction,spread,guide,zoomOut,zoomIn);audioButton.disabled=true;audioButton.dataset.audioState='unprepared';}
  else top.append(btn('left','Cerrar cómic',onClose),direction,spread,guide,zoomOut,zoomIn);
  bar.append(prev,scrub,next,brightness);
  const clear=()=>{for(const u of urls)URL.revokeObjectURL(u);urls.clear();stageBody.replaceChildren();};
@@ -61,24 +63,23 @@ export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},i
   const wrap=el('div','cr2-page');wrap.dataset.index=String(i);container.append(wrap);
   if(doc){const source=await doc.getPage(i+1);if(dead||token!==generation){source.cleanup();return false;}const base=source.getViewport({scale:1});const scale=Math.min(2.8,(foldRect?Math.min(1200,foldRect.width*2):1400)/base.width,(foldRect?Math.min(1600,foldRect.height*2):2200)/base.height);const v=source.getViewport({scale});const c=el('canvas');c.width=Math.ceil(v.width);c.height=Math.ceil(v.height);if(container!==stageBody)c.getContext('2d',{alpha:false,willReadFrequently:true});c.setAttribute('aria-label','Página '+(i+1));wrap.append(c);try{await source.render({canvas:c,viewport:v}).promise;}catch(error){if(!dead&&!preparing&&token===generation&&container===stageBody)status.textContent='No se pudo mostrar esta página.';wrap.remove();return false;}finally{source.cleanup();}}
   else{const info=pages[i],u=URL.createObjectURL(info.blob);urls.add(u);const img=el('img');img.src=u;img.alt='Página '+(i+1);img.width=info.width;img.height=info.height;img.draggable=false;wrap.append(img);}
-  if(panel>=0){const visual=wrap.querySelector('img,canvas');if(visual?.tagName==='IMG')try{await visual.decode();}catch{}
-   detected=visual?panelsForImage(visual,p.mode==='rtl'):[];const count=detected.length||4;panel=Math.min(panel,count-1);
-   const region=detected[panel]||{x:p.mode==='rtl'?(panel%2===0?.5:0):(panel%2)*.5,y:panel<2?0:.5,w:.5,h:.5};
+  if(p.panel>=0){const visual=wrap.querySelector('img,canvas');if(visual?.tagName==='IMG')try{await visual.decode();}catch{}
+   detected=visual?panelsForImage(visual,p.mode==='rtl'):[];const count=detected.length||4;readerSession.setPanel(Math.min(p.panel,count-1));
+   const region=detected[p.panel]||{x:p.mode==='rtl'?(p.panel%2===0?.5:0):(p.panel%2)*.5,y:p.panel<2?0:.5,w:.5,h:.5};
    if(visual&&token===generation&&!dead){
     const width=visual.naturalWidth||visual.width,height=visual.naturalHeight||visual.height;
     const sx=Math.floor(region.x*width),sy=Math.floor(region.y*height),sw=Math.max(1,Math.floor(region.w*width)),sh=Math.max(1,Math.floor(region.h*height));
     const crop=el('canvas');crop.width=sw;crop.height=sh;crop.getContext('2d').drawImage(visual,sx,sy,sw,sh,0,0,sw,sh);crop.setAttribute('aria-label','Viñeta ampliada de página '+(i+1));wrap.replaceChildren(crop);
    }
-   wrap.dataset.panel='crop';status.textContent='Página '+(p.index+1)+' / '+max()+' · '+(detected.length?'Viñeta ':'Cuadrante ')+(panel+1)+' / '+count;
+   wrap.dataset.panel='crop';status.textContent='Página '+(p.index+1)+' / '+max()+' · '+(detected.length?'Viñeta ':'Cuadrante ')+(p.panel+1)+' / '+count;
   }
-  else if(zoom>1){wrap.style.setProperty('--scale',String(zoom));wrap.dataset.zoom='true';}
+  else if(p.zoom>1){wrap.style.setProperty('--scale',String(p.zoom));wrap.dataset.zoom='true';}
   return !dead&&token===generation;
  }
- function indicesAt(index){const list=pairing(index)?[index,index+1]:[index];if(p.mode==='rtl'&&list.length===2)list.reverse();return list;}
  function display(){
-  stage.dataset.mode=p.mode;stage.dataset.double=String(p.double&&p.mode!=='vertical'&&panel<0);stage.dataset.chrome=String(chrome);
-  direction.textContent=p.mode==='vertical'?'↕':p.mode.toUpperCase();spread.setAttribute('aria-pressed',String(p.double));guide.setAttribute('aria-pressed',String(panel>=0));stage.style.filter='brightness('+p.brightness+')';
-  p.index=Math.max(0,Math.min(max()-1,p.index));status.textContent=max()?('Página '+(p.index+1)+' / '+max()+(panel>=0?' · Cuadrante '+(panel+1)+' / 4':'')):'Sin páginas';scrub.max=String(Math.max(0,max()-1));scrub.value=p.index;
+  stage.dataset.mode=p.mode;stage.dataset.double=String(p.double&&p.mode!=='vertical'&&p.panel<0);stage.dataset.chrome=String(chrome);
+  direction.textContent=p.mode==='vertical'?'↕':p.mode.toUpperCase();spread.setAttribute('aria-pressed',String(p.double));guide.setAttribute('aria-pressed',String(p.panel>=0));stage.style.filter='brightness('+p.brightness+')';
+  readerSession.clampIndex();status.textContent=max()?('Página '+(p.index+1)+' / '+max()+(p.panel>=0?' · Cuadrante '+(p.panel+1)+' / 4':'')):'Sin páginas';scrub.max=String(Math.max(0,max()-1));scrub.value=p.index;
  }
  async function render(){
   if(dead||preparing||turning)return;clearTimeout(scrollTimer);const token=++generation;rendering=true;stage.dataset.rendering='true';clear();display();
@@ -90,9 +91,9 @@ export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},i
    }else for(const i of indicesAt(p.index))if(token===generation&&!dead)await draw(i,stageBody,token);
   }finally{if(token===generation){rendering=false;stage.dataset.rendering='false';}}
  }
- const targetIndex=dir=>Math.max(0,Math.min(max()-1,p.index+dir*(dir>0?(pairing(p.index)?2:1):(p.index>=2&&pairing(p.index-2)?2:1))));
+
  const motionEnabled=()=>{try{return JSON.parse(localStorage.getItem('bookhaven.reader.options.v2')||'{}').motion!==false&&!matchMedia('(prefers-reduced-motion: reduce)').matches;}catch{return !matchMedia('(prefers-reduced-motion: reduce)').matches;}};
- const canFold=()=>pdfMode&&doc&&!preparing&&!reopening&&!rendering&&!turning&&!foldLoading&&panel<0&&zoom===1&&p.mode!=='vertical'&&motionEnabled()&&stageBody.querySelector('canvas');
+ const canFold=()=>pdfMode&&doc&&!preparing&&!reopening&&!rendering&&!turning&&!foldLoading&&p.panel<0&&p.zoom===1&&p.mode!=='vertical'&&motionEnabled()&&stageBody.querySelector('canvas');
  // Compose the existing visible PDF pixels, not a blank DOM clone of canvas.
  // Blob URLs survive PageFlip's temporary HTML clones; only ephemeral local
  // bitmaps are retained (viewport-sized, maximum 1200x1600 each).
@@ -133,7 +134,7 @@ export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},i
   const cleanup=()=>{oldBuffer.remove();buffer.remove();anchor.remove();for(const u of owned)URL.revokeObjectURL(u);owned.clear();};
   const finish=commit=>{
    if(done)return;done=true;clearTimeout(deadline);cancelAnimationFrame(frame);turning=null;foldLoading=false;stage.dataset.turning='false';
-   if(commit&&ready&&!dead&&token===generation){p.index=index;zoom=1;clear();stageBody.append(...buffer.children);display();save();}
+   if(commit&&ready&&!dead&&token===generation){readerSession.setIndex(index);readerSession.setZoom(1);clear();stageBody.append(...buffer.children);display();save();}
    cleanup();
   };
   // PageFlip's portrait flipPrev/Next shortcut can settle immediately
@@ -152,7 +153,7 @@ export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},i
   };
   turning=proxy;foldLoading=true;stage.dataset.turning='true';
   // Any failed/slow adjacency must restore navigation, never leave a frozen reader.
-  const safeFallback=()=>{if(done)return;const commit=released?.commit;finish(false);foldLoading=false;if(commit&&!dead&&token===generation){emitSound('reader:page');p.index=index;zoom=1;save();render();}};
+  const safeFallback=()=>{if(done)return;const commit=released?.commit;finish(false);foldLoading=false;if(commit&&!dead&&token===generation){emitSound('reader:page');readerSession.setIndex(index);readerSession.setZoom(1);save();render();}};
   deadline=setTimeout(safeFallback,7000);
   (async()=>{
    try{for(const i of indicesAt(index)){if(done||dead||token!==generation)return;if(!await draw(i,buffer,token))throw Error('Página adyacente no disponible.');}
@@ -169,18 +170,18 @@ export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},i
   })();
   return proxy;
  }
- function step(dir){if(preparing||reopening||rendering||turning||foldLoading)return;if(panel>=0&&panel+dir>=0&&panel+dir<(detected.length||4)){panel+=dir;render();return;}const index=targetIndex(dir);if(index===p.index)return;if(panel<0){const fold=startPdfCurl(dir);if(fold){fold.release(0,0,true);return;}}if(panel>=0)panel=dir>0?0:3;emitSound('reader:page');p.index=index;zoom=1;save();render();}
+ function step(dir){if(preparing||reopening||rendering||turning||foldLoading)return;if(p.panel>=0&&p.panel+dir>=0&&p.panel+dir<(detected.length||4)){readerSession.setPanel(p.panel+dir);render();return;}const index=targetIndex(dir);if(index===p.index)return;if(p.panel<0){const fold=startPdfCurl(dir);if(fold){fold.release(0,0,true);return;}}if(p.panel>=0)readerSession.setPanel(dir>0?0:3);emitSound('reader:page');readerSession.setIndex(index);readerSession.setZoom(1);save();render();}
  const pointers=new Map();let gesture=null,multiTouch=false;
  stageBody.addEventListener('pointerdown',e=>{
   if(preparing||reopening||rendering||(foldLoading&&!turning))return;
   if(turning&&!gesture)return;
   pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(pointers.size===1){gesture={id:e.pointerId,x:e.clientX,y:e.clientY,drag:false};multiTouch=false;}
-  if(pointers.size===2){multiTouch=true;turning?.cancel();gesture=null;if(p.mode!=='vertical'){const v=[...pointers.values()];pinch={distance:Math.hypot(v[0].x-v[1].x,v[0].y-v[1].y),zoom};}}
+  if(pointers.size===2){multiTouch=true;turning?.cancel();gesture=null;if(p.mode!=='vertical'){const v=[...pointers.values()];pinch={distance:Math.hypot(v[0].x-v[1].x,v[0].y-v[1].y),zoom:p.zoom};}}
  });
  stageBody.addEventListener('pointermove',e=>{
   if(!pointers.has(e.pointerId))return;pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
-  if(pinch&&pointers.size===2){const v=[...pointers.values()],distance=Math.hypot(v[0].x-v[1].x,v[0].y-v[1].y);zoom=Math.max(1,Math.min(4,pinch.zoom*distance/Math.max(1,pinch.distance)));for(const w of stageBody.querySelectorAll('.cr2-page')){w.dataset.zoom=String(zoom>1);w.style.setProperty('--scale',String(zoom));}return;}
+  if(pinch&&pointers.size===2){const v=[...pointers.values()],distance=Math.hypot(v[0].x-v[1].x,v[0].y-v[1].y);readerSession.setZoom(Math.max(1,Math.min(4,pinch.zoom*distance/Math.max(1,pinch.distance))));for(const w of stageBody.querySelectorAll('.cr2-page')){w.dataset.zoom=String(p.zoom>1);w.style.setProperty('--scale',String(p.zoom));}return;}
   if(multiTouch||!gesture||gesture.id!==e.pointerId)return;
   const dx=e.clientX-gesture.x,dy=e.clientY-gesture.y;
   if(!gesture.drag&&Math.abs(dx)>16&&Math.abs(dx)>Math.abs(dy)*1.5){const dir=(dx<0?1:-1)*(p.mode==='rtl'?-1:1),fold=startPdfCurl(dir);if(fold){gesture.drag=true;gesture.physical=dx<0?1:-1;gesture.fold=fold;try{stageBody.setPointerCapture(e.pointerId);}catch{}}}
@@ -190,10 +191,10 @@ export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},i
  stageBody.addEventListener('pointerup',e=>{
   pointers.delete(e.pointerId);if(multiTouch||pinch){if(!pointers.size){pinch=null;multiTouch=false;}gesture=null;return;}if(!gesture||gesture.id!==e.pointerId)return;const g=gesture;gesture=null;const dx=e.clientX-g.x,dy=e.clientY-g.y;
   if(g.drag){g.fold.release(e.clientX,e.clientY,Math.abs(dx)>stageBody.clientWidth*.42&&g.physical===(dx<0?1:-1));return;}
-  const threshold=pdfMode&&panel<0?stageBody.clientWidth*.42:45;
-  if(Math.abs(dx)>threshold&&Math.abs(dx)>Math.abs(dy)&&p.mode!=='vertical'&&zoom===1)step((dx<0?1:-1)*(p.mode==='rtl'?-1:1));else if(Math.abs(dx)<10&&Math.abs(dy)<10){chrome=!chrome;stage.dataset.chrome=String(chrome);}
+  const threshold=pdfMode&&p.panel<0?stageBody.clientWidth*.42:45;
+  if(Math.abs(dx)>threshold&&Math.abs(dx)>Math.abs(dy)&&p.mode!=='vertical'&&p.zoom===1)step((dx<0?1:-1)*(p.mode==='rtl'?-1:1));else if(Math.abs(dx)<10&&Math.abs(dy)<10){chrome=!chrome;stage.dataset.chrome=String(chrome);}
  });
- let scrollTimer=0,ignoreScrollUntil=0;stageBody.addEventListener('scroll',()=>{if(p.mode!=='vertical'||rendering||turning||performance.now()<ignoreScrollUntil)return;clearTimeout(scrollTimer);const token=generation;scrollTimer=setTimeout(()=>{if(dead||rendering||turning||token!==generation)return;const items=[...stageBody.querySelectorAll('.cr2-page')],middle=stageBody.getBoundingClientRect().top+stageBody.clientHeight*.4;const distance=n=>{const r=n.getBoundingClientRect();return middle<r.top?r.top-middle:middle>=r.bottom?middle-r.bottom:0;};const near=items.reduce((best,n)=>!best||distance(n)<distance(best)?n:best,null);if(near){const i=Number(near.dataset.index);if(i!==p.index){p.index=i;save();status.textContent='Página '+(i+1)+' / '+max();scrub.value=i;if(i>=Number(items.at(-1)?.dataset.index)-1&&i<max()-1)render();}}},180);});
+ let scrollTimer=0,ignoreScrollUntil=0;stageBody.addEventListener('scroll',()=>{if(p.mode!=='vertical'||rendering||turning||performance.now()<ignoreScrollUntil)return;clearTimeout(scrollTimer);const token=generation;scrollTimer=setTimeout(()=>{if(dead||rendering||turning||token!==generation)return;const items=[...stageBody.querySelectorAll('.cr2-page')],middle=stageBody.getBoundingClientRect().top+stageBody.clientHeight*.4;const distance=n=>{const r=n.getBoundingClientRect();return middle<r.top?r.top-middle:middle>=r.bottom?middle-r.bottom:0;};const near=items.reduce((best,n)=>!best||distance(n)<distance(best)?n:best,null);if(near){const i=Number(near.dataset.index);if(i!==p.index){readerSession.setIndex(i);save();status.textContent='Página '+(i+1)+' / '+max();scrub.value=i;if(i>=Number(items.at(-1)?.dataset.index)-1&&i<max()-1)render();}}},180);});
  (async()=>{try{if(book.comicKey)pages=await getComic(book.comicKey)||[];else if(book.pdfKey){pdfFile=await getStoredPdf(book.pdfKey);if(!pdfFile)throw Error();await openVisualPdf();if(dead)return;try{updateAudio(await getPdfPreparation(book.pdfKey));}catch{updateAudio(null);}if(showAudioHint&&preparation?.status==='ready'&&!needsLocalOcrUpgrade(preparation)){onPrepared?.(preparation,p.index+1);return;}if(showAudioHint&&preparation?.status==='no-text')showPrepMessage('El OCR local no detectó texto narrable. Consulta el PDF original.');else if(needsLocalOcrUpgrade(preparation))showPrepMessage('Toca los auriculares grises para completar las páginas escaneadas con OCR local.');else if(showAudioHint||(!hintSeen('pdf-audio-prepare')&&!preparation))showPrepMessage('✦ Toca los auriculares grises para preparar el audiolibro localmente, incluso PDFs escaneados.');}if(dead){task?.destroy();return;}if(!max())throw Error();await render();}catch{if(!dead)status.textContent=pdfMode?'No se pudo abrir el PDF original.':'No se pudo abrir el archivo gráfico.';}})();
  return {destroy(){dead=true;generation++;turning?.cancel();prepareController?.abort();clearTimeout(scrollTimer);clearTimeout(prepMessageTimer);clear();if(pdfOpened)pdfOpened.dispose();else task?.destroy();stage.remove();}};
 }
