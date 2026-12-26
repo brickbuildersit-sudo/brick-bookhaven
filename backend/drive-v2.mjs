@@ -14,6 +14,12 @@ function format(entry){const f=String(entry.name||'').match(/\.([^.]+)$/)?.[1]?.
 function version(x){const s=String(x||'');return /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z(?:\.v[0-9]{1,20})?$/.test(s)&&Number.isFinite(Date.parse(s.split('.v')[0]))?s:null;}
 const title=s=>String(s||'').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,160);
 function range(value,size){const m=/^bytes=(\d+)-(\d+)$/.exec(value||'');if(!m)return null;const a=+m[1],b=+m[2];if(!Number.isSafeInteger(a)||!Number.isSafeInteger(b)||a<0||b<a||b>=size||b-a+1>RANGE)return null;return [a,b];}
+function validUpstreamRange(up,exact,expected){
+ if(up.status!==206||up.headers.get('Content-Range')!==exact||!up.body)return false;
+ const encoding=up.headers.get('Content-Encoding'),length=up.headers.get('Content-Length');
+ if(encoding&&encoding.toLowerCase()!=='identity')return false;
+ return length===null||(/^\d+$/.test(length)&&Number(length)===expected);
+}
 export async function createDriveV2({authorize,provider,secret,clock=Date.now}){
  if(typeof authorize!=='function'||!provider||!(secret instanceof Uint8Array)||secret.byteLength<32)throw Error('Host auth, scoped provider and >=32-byte server-only existing secret required');
  // HKDF separates encryption and deterministic-nonce key; identical handles
@@ -62,7 +68,7 @@ export async function createDriveV2({authorize,provider,secret,clock=Date.now}){
    const r=range(request.headers.get('Range'),size);if(!r)return failure(416);
    const [a,b]=r,up=await provider.readRange(scope,id,{start:a,end:b,version:v});
    const exact='bytes '+a+'-'+b+'/'+size,expected=b-a+1;
-   if(up.status!==206||up.headers.get('Content-Range')!==exact||!up.body){await up.body?.cancel();return failure(502);}
+   if(!validUpstreamRange(up,exact,expected)){await up.body?.cancel();return failure(502);}
    const type=(up.headers.get('Content-Type')||'').split(';')[0].trim().toLowerCase();
    if(!mimes[f].includes(type)&&type!=='application/octet-stream'){await up.body.cancel();return failure(502);}
    const bytes=new Uint8Array(expected),reader=up.body.getReader();let read=0;
