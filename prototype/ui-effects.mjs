@@ -79,9 +79,7 @@ function updateNav(next) {
 
 function title() { return titleEl?.textContent.trim() || ''; }
 
-function syncSheet() {
-  const visible = sheet && !sheet.hidden;
-  const current = title();
+function syncSheetNavigation(visible,current) {
   if (!visible) {
     navOwner = app.classList.contains('is-decorating')?'decorate':'room';
     lastReader = null;
@@ -101,12 +99,17 @@ function syncSheet() {
   const settings = document.querySelector('#settings');
   select(settings, Boolean(visible && current === 'Ajustes'));
   if (settings) settings.setAttribute('aria-expanded', String(Boolean(visible && current === 'Ajustes')));
+}
+function currentPageNumber(){
+    const pageText = Array.from(body?.querySelectorAll('.readerfoot') || [])
+      .map(el => el.textContent).find(s => /^Página\s+\d+/i.test(s)) || '';
+    return Number(pageText.match(/\d+/)?.[0] || 0);
+}
+function syncSheetPage(visible,current) {
   const inReader = visible && ['Lectura','Audiolibro'].includes(current);
   if (!inReader) { lastReader = null; lastPage = null; pageDirection = null; }
   else {
-    const pageText = Array.from(body?.querySelectorAll('.readerfoot') || [])
-      .map(el => el.textContent).find(s => /^Página\s+\d+/i.test(s)) || '';
-    const pageNo = Number(pageText.match(/\d+/)?.[0] || 0);
+    const pageNo=currentPageNumber();
     const paper = body?.querySelector('.paper');
     if (paper && !reduced.matches && lastReader === current &&
         lastPage !== null && pageNo !== lastPage) {
@@ -118,6 +121,8 @@ function syncSheet() {
     lastPage = pageNo;
     pageDirection = null;
   }
+}
+function syncDecorControls(current) {
   // Decor toggle controls are regenerated every time game.mjs changes state.
   // Reflect their true state rather than retaining a stale clicked node.
   for (const b of body?.querySelectorAll('button') || []) {
@@ -130,10 +135,13 @@ function syncSheet() {
     }
   }
 }
-
-function syncScene() {
-  const snap = window.bookhavenQA?.snapshot?.();
-  if (!snap) return;
+function syncSheet() {
+  const visible=sheet&&!sheet.hidden,current=title();
+  syncSheetNavigation(visible,current);
+  syncSheetPage(visible,current);
+  syncDecorControls(current);
+}
+function sceneActivity(snap) {
   const mode = snap.mode;
   const cat = snap.cat?.state;
   const pending = snap.pendingAction ?? snap.queuedAction;
@@ -142,10 +150,18 @@ function syncScene() {
     ['pet','caress','interact','petWait','petApproach'].includes(cat);
   const teaActive = motionButtons.tea.includes(mode);
   const lookActive = motionButtons.look.includes(mode);
+  return {pending,exactQueue,petActive,teaActive,lookActive};
+}
+function settlePendingQuick({exactQueue,petActive,teaActive,lookActive}) {
   if (pendingQuick) {
     const began = pendingQuick === 'pet' ? petActive : pendingQuick === 'tea' ? teaActive : lookActive;
     if (exactQueue || began || performance.now() - pendingAt > 13000) pendingQuick = null;
   }
+}
+function syncScene() {
+  const snap=window.bookhavenQA?.snapshot?.();if(!snap)return;
+  const activity=sceneActivity(snap);settlePendingQuick(activity);
+  const {pending,petActive,teaActive,lookActive}=activity;
   // Older runtime does not expose an explicit queued action; its visual
   // pending cue is bounded and expires. New runtime can expose the exact queue.
   select(document.querySelector('#pet'), petActive || pending === 'pet' || pendingQuick === 'pet', 'busy');

@@ -177,12 +177,15 @@ $('close').onclick=()=>{if(readerReturnLibrary&&['Lectura','Audiolibro','PDF ori
 window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('sheet').hidden&&!document.querySelector('.r49-drive-dialog'))$('close').click();});
 $('room').onclick=closeToRoom;
 function pages(){let text=books[bookIndex].content||'',arr=[],rest=text;while(rest.length>460){let i=rest.lastIndexOf(' ',460);if(i<100)i=460;arr.push(rest.slice(0,i));rest=rest.slice(i).trimStart();}arr.push(rest);return arr;}
-function meta(){
-  const current=books[bookIndex],ps=pages();roomLibrary.syncBooks(books);page=clamp(page,0,ps.length-1);
-  $('booktitle').textContent=current.title;
+function readingStatus(current){
   const anchor=readAnchor(current),block=current.structure?.blocks.find(x=>x.id===anchor?.block);
-  $('bookstatus').textContent=current.comicKey?'Lectura gráfica · '+(current.metadata?.pages||0)+' páginas':block?(block.sourcePage?'Pág. '+block.sourcePage+' (original)':'Progreso: '+Math.round(100*(block.offset+(anchor.offset||0))/Math.max(1,current.structure.length))+' %'):!current.content?.trim()&&current.pdfKey?'PDF · Pág. '+(pdfPositions[current.pdfKey]||1)+' / '+(current.metadata?.pages||'?'):'Continuar lectura';
-  $('progress').style.width=(current.pdfKey?Math.min(100,100*(pdfPositions[current.pdfKey]||1)/Math.max(1,current.metadata?.pages||1)):(page+1)/ps.length*100)+'%';
+  if(current.comicKey)return 'Lectura gráfica · '+(current.metadata?.pages||0)+' páginas';
+  if(block?.sourcePage)return 'Pág. '+block.sourcePage+' (original)';
+  if(block)return 'Progreso: '+Math.round(100*(block.offset+(anchor.offset||0))/Math.max(1,current.structure.length))+' %';
+  if(!current.content?.trim()&&current.pdfKey)return 'PDF · Pág. '+(pdfPositions[current.pdfKey]||1)+' / '+(current.metadata?.pages||'?');
+  return 'Continuar lectura';
+}
+function syncActiveCover(current){
   if(activeCoverBook!==current){
     activeCoverBook=current;closeActiveCover?.();closeActiveCover=null;
     const cover=$('activeBookCover');cover.replaceChildren();
@@ -191,9 +194,34 @@ function meta(){
     if(current.pdfKey||current.coverFront)closeActiveCover=mountBookCovers(cover,current);
   }
 }
+function meta(){
+  const current=books[bookIndex],ps=pages();roomLibrary.syncBooks(books);page=clamp(page,0,ps.length-1);
+  $('booktitle').textContent=current.title;
+  $('bookstatus').textContent=readingStatus(current);
+  $('progress').style.width=(current.pdfKey?Math.min(100,100*(pdfPositions[current.pdfKey]||1)/Math.max(1,current.metadata?.pages||1)):(page+1)/ps.length*100)+'%';
+  syncActiveCover(current);
+}
 meta();
 function stopVoice(){localPlayer?.destroy();localPlayer=null;closePdf?.();closePdf=null;}
 window.addEventListener('pagehide',stopVoice);
+function legacyReaderTools(b,current,audio,move){
+  const tools=el('div',null,'panel-actions');b.append(tools);
+  if(current.pdfKey)button('Ver PDF original',openPdf,tools);
+  if(audio)button('Leer sin audiolibro',()=>openReader(false),tools);
+  else button('Abrir audiolibro',()=>openReader(true),tools);
+  button('Marcar página',async()=>{bookmarks[bookIndex]=page;if(await save())msg('Marcador guardado.');openReader(audio);},tools);
+  if(bookmarks[bookIndex]!=null)button('Ir al marcador',()=>move(bookmarks[bookIndex]),tools);
+  if(audio)b.append(el('p','Narración continua desde esta página. La exportación WAV en Android se limita a la página actual.','muted'));
+}
+function legacyExportControls(player,audio){
+  let exportButton,exportStatus;
+  if(audio){
+    exportStatus=el('p',null,'muted');exportStatus.setAttribute('role','status');
+    exportButton=button('Exportar esta página a WAV',()=>{},player);
+    player.append(exportStatus);
+  }
+  return {exportButton,exportStatus};
+}
 function openReaderLegacy(audio=false){
   const current=books[bookIndex];
   if(current.textUnavailable&&!current.pdfKey){const unavailable=sheet('Lectura');unavailable.append(el('p','El texto guardado no está disponible. Vuelve a importar el archivo original.','muted'));return;}
@@ -214,19 +242,8 @@ function openReaderLegacy(audio=false){
   const prev=button('‹ Anterior',()=>move(page-1),ctr),next=button('Siguiente ›',()=>{chispas++;move(page+1);},ctr);
   const updateProgress=()=>{prev.disabled=page===0;next.disabled=page===ps.length-1;};
   updateProgress();
-  const tools=el('div',null,'panel-actions');b.append(tools);
-  if(current.pdfKey)button('Ver PDF original',openPdf,tools);
-  if(audio)button('Leer sin audiolibro',()=>openReader(false),tools);
-  else button('Abrir audiolibro',()=>openReader(true),tools);
-  button('Marcar página',async()=>{bookmarks[bookIndex]=page;if(await save())msg('Marcador guardado.');openReader(audio);},tools);
-  if(bookmarks[bookIndex]!=null)button('Ir al marcador',()=>move(bookmarks[bookIndex]),tools);
-  if(audio)b.append(el('p','Narración continua desde esta página. La exportación WAV en Android se limita a la página actual.','muted'));
-  let exportButton,exportStatus;
-  if(audio){
-    exportStatus=el('p',null,'muted');exportStatus.setAttribute('role','status');
-    exportButton=button('Exportar esta página a WAV',()=>{},player);
-    player.append(exportStatus);
-  }
+  legacyReaderTools(b,current,audio,move);
+  const {exportButton,exportStatus}=legacyExportControls(player,audio);
   const onPageEnd=audio?()=>{
     if(page>=ps.length-1)return null;
     page++;chispas++;

@@ -63,20 +63,6 @@
     "ccn": 24
   },
   {
-    "file": "prototype/game.mjs",
-    "function": "meta #1",
-    "line": 180,
-    "loc": 14,
-    "ccn": 23
-  },
-  {
-    "file": "prototype/game.mjs",
-    "function": "openReaderLegacy #1",
-    "line": 197,
-    "loc": 44,
-    "ccn": 18
-  },
-  {
     "file": "prototype/local-books.mjs",
     "function": "pdfRecord #1",
     "line": 143,
@@ -138,41 +124,6 @@
     "line": 117,
     "loc": 53,
     "ccn": 43
-  },
-  {
-    "file": "prototype/prepared-page-session.mjs",
-    "function": "createPreparedPageSession > show #1",
-    "line": 30,
-    "loc": 14,
-    "ccn": 19
-  },
-  {
-    "file": "prototype/ui-effects.mjs",
-    "function": "syncSheet #1",
-    "line": 82,
-    "loc": 51,
-    "ccn": 29
-  },
-  {
-    "file": "prototype/ui-effects.mjs",
-    "function": "syncScene #1",
-    "line": 134,
-    "loc": 22,
-    "ccn": 23
-  },
-  {
-    "file": "prototype/voice-policy.mjs",
-    "function": "autoBookLanguage #1",
-    "line": 26,
-    "loc": 11,
-    "ccn": 17
-  },
-  {
-    "file": "prototype/voice-policy.mjs",
-    "function": "pickLocalVoices > rank #1",
-    "line": 51,
-    "loc": 14,
-    "ccn": 16
   },
   {
     "file": "prototype/zip-preflight-r49.mjs",

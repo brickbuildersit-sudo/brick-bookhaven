@@ -26,20 +26,27 @@ export function createPreparedPageSession({total,textPages,language,initialPage,
   if(!direction&&contains(saved))return saved;
   return first?{block:first.id,offset:0}:null;
  }
+ /** @param {number} token */
+ const active=token=>!dead&&token===epoch;
+ /** @param {SourcePart} original @param {number} number @param {ShowOptions} options */
+ function present(original,number,{anchor=null,audio=false,autoplay=false,direction=0,chrome}){
+  const part={...original,language:language||original.language||''};current=number;
+  const initial=anchorFor(part,anchor,direction),hasText=textPages.includes(number);
+  onPage({number,part,initial,hasText,audio,autoplay,chrome});
+  if(current<total)peek(current+1);
+ }
  /** @param {number} number @param {ShowOptions} [options] */
- async function show(number,{anchor=null,audio=false,autoplay=false,direction=0,sourceDoc=null,chrome}={}){
+ async function show(number,options={}){
   if(dead||!number)return false;
+  const selection={...options};
   const token=++epoch;onBegin();
-  const task=sourceDoc?Promise.resolve(sourceDoc):peek(number);pending=null;
+  const task=selection.sourceDoc?Promise.resolve(selection.sourceDoc):peek(number);pending=null;
   try{
-   const original=await task;if(dead||token!==epoch)return false;
+   const original=await task;if(!active(token))return false;
    if(!original)throw Error('Página no disponible.');
-   const part={...original,language:language||original.language||''};current=number;
-   const initial=anchorFor(part,anchor,direction),hasText=textPages.includes(number);
-   onPage({number,part,initial,hasText,audio,autoplay,chrome});
-   if(current<total)peek(current+1);
+   present(original,number,selection);
    return true;
-  }catch(error){if(!dead&&token===epoch)onError(error,number);return false;}
+  }catch(error){if(active(token))onError(error,number);return false;}
  }
  return Object.freeze({get page(){return current;},show,
   peekBoundary:(/** @type {number} */ direction)=>peek(current+direction),

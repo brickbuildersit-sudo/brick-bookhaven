@@ -25,3 +25,14 @@ test('missing prepared page triggers error without replacing committed location'
  const {session,errors,pages}=fixture({getPage:async()=>null});
  assert.equal(await session.show(2),false);assert.equal(session.page,1);assert.equal(errors.length,1);assert.equal(pages.length,0);session.destroy();
 });
+test('prepared page presentation retains invocation options across asynchronous loading',async()=>{
+ let resolvePage;const slow=new Promise(resolve=>{resolvePage=resolve;});
+ const {session,pages}=fixture({getPage:()=>slow});
+ const options={anchor:{block:'p2',offset:5},audio:true,autoplay:false,direction:1,chrome:false};
+ const pending=session.show(2,options);
+ Object.assign(options,{anchor:null,audio:false,autoplay:true,direction:-1,chrome:true});
+ resolvePage(part(2));assert.equal(await pending,true);
+ assert.deepEqual(pages[0].initial,{block:'p2',offset:5});
+ assert.equal(pages[0].audio,true);assert.equal(pages[0].autoplay,false);assert.equal(pages[0].chrome,false);
+ session.destroy();
+});

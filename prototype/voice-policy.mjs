@@ -23,16 +23,18 @@ export function detectNarrationLanguage(sample){
 function textSample(doc){
  let sample='';for(const b of doc?.blocks||[]){if(!['paragraph','heading'].includes(b.kind)||!b.text)continue;sample+=' '+String(b.text).slice(0,16000-sample.length);if(sample.length>=16000)break;}return sample;
 }
+const regionalLanguage=lang=>lang==='es'?'es-419':lang;
+function metadataLanguage(sourceMeta,doc,book){return normalizeLanguageTag(sourceMeta?.language||doc?.language||book?.metadata?.language);}
 export function autoBookLanguage({doc,book,sourceMeta,override}={}){
  const explicit=normalizeLanguageTag(override);if(explicit)return explicit;
  // Prepared PDF stores book-level language across source pages. Avoid changing
  // the language on a title page or a short quotation.
- if(sourceMeta){const tag=normalizeLanguageTag(sourceMeta.language||doc?.language||book?.metadata?.language);if(tag)return primaryLanguage(tag)==='es'?'es-419':primaryLanguage(tag);}
+ if(sourceMeta){const tag=metadataLanguage(sourceMeta,doc,book);if(tag)return regionalLanguage(primaryLanguage(tag));}
  const text=detectNarrationLanguage(textSample(doc));
- const metadata=normalizeLanguageTag(doc?.language||book?.metadata?.language);
+ const metadata=metadataLanguage(null,doc,book);
  const lang=text||primaryLanguage(metadata);
  // The language of the copy, not the language in which it was first published.
- return lang==='es'?'es-419':lang;
+ return regionalLanguage(lang);
 }
 const latinRegions=new Set('419 AR BO BR BZ CL CO CR CU DO EC GT HN MX NI PA PE PR PY SV UY VE US'.split(' '));
 function regionOf(tag){return normalizeLanguageTag(tag).split('-').slice(1).find(p=>/^[A-Z]{2}$|^\d{3}$/.test(p))||'';}
@@ -44,13 +46,7 @@ export function voiceLocale(voice){
  const m=name.match(/(?:^|[^a-z])(es|en)[-_]([a-z]{2}|419)(?=$|[^a-z])/i);
  return m&&primaryLanguage(tag)===m[1].toLowerCase()?normalizeLanguageTag(m[1]+'-'+m[2]):tag;
 }
-export function pickLocalVoices(values,requested){
- const request=normalizeLanguageTag(requested),lang=primaryLanguage(request),preferred=regionOf(request);
- if(!lang)return [];
- const matching=(Array.isArray(values)?values:[]).filter(v=>v?.localService===true&&primaryLanguage(voiceLocale(v))===lang&&String(v.voiceURI||v.name||''));
- const rank=v=>{
-  const r=regionOf(voiceLocale(v));
-  if(lang==='es'){
+function rankSpanishVoice(r,preferred){
    if(preferred==='ES')return r==='ES'?0:Infinity;
    // Spanish auto and any American preference never silently choose Spain
    // or an unspecified regional voice.
@@ -58,6 +54,13 @@ export function pickLocalVoices(values,requested){
    if(preferred&&preferred!=='419'&&r===preferred)return 0;
    if(r==='CL')return 1;if(r==='419')return 2;if(r==='MX')return 3;return 4;
   }
+export function pickLocalVoices(values,requested){
+ const request=normalizeLanguageTag(requested),lang=primaryLanguage(request),preferred=regionOf(request);
+ if(!lang)return [];
+ const matching=(Array.isArray(values)?values:[]).filter(v=>v?.localService===true&&primaryLanguage(voiceLocale(v))===lang&&String(v.voiceURI||v.name||''));
+ const rank=v=>{
+  const r=regionOf(voiceLocale(v));
+  if(lang==='es')return rankSpanishVoice(r,preferred);
   if(preferred)return r===preferred?0:Infinity;
   if(lang==='en')return r==='US'?0:r==='GB'?1:2;
   return 0;
