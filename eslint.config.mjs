@@ -14,6 +14,6 @@ export default [
     {selector:"MemberExpression[object.name=/^(window|globalThis)$/][property.name=/^(localStorage|sessionStorage|indexedDB|fetch|XMLHttpRequest|BookhavenAndroid)$/]",message:'Use injected library ports, not direct platform IO.'},
     {selector:"MemberExpression[object.name=/^(window|globalThis)$/][computed=true][property.value=/^(localStorage|sessionStorage|indexedDB|fetch|XMLHttpRequest|BookhavenAndroid)$/]",message:'Use injected library ports, not direct platform IO.'},
     {selector:"MemberExpression[object.name='navigation'][property.name=/^(resolve|navigate|importedItem)$/]",message:'UI receives navigation view commands, not persistent entities or orchestration.'}]}},
-  {files:['prototype/library-import-workflow.mjs','prototype/library-management.mjs','prototype/library-navigation.mjs','prototype/reader-session.mjs','prototype/graphic-reader-session.mjs','prototype/graphic-document-session.mjs','prototype/reader-narration-controller.mjs','prototype/prepared-page-session.mjs'],
+  {files:['prototype/library-import-workflow.mjs','prototype/library-management.mjs','prototype/library-navigation.mjs','prototype/reader-session.mjs','prototype/graphic-reader-session.mjs','prototype/graphic-document-session.mjs','prototype/reader-narration-controller.mjs','prototype/prepared-page-session.mjs','prototype/actor-director.mjs'],
    rules:{'no-restricted-globals':['error','document','window','localStorage','sessionStorage','indexedDB','fetch','XMLHttpRequest','BookhavenAndroid']}}
 ];

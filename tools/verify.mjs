@@ -34,6 +34,7 @@ for(const m of modules){for(const d of m.dependencies||[]){
  if(pure.includes(m.source)&&d.resolved?.startsWith('prototype/'))assert.ok(pure.includes(d.resolved),'Pure domain module imports a platform module: '+m.source);
  const boundaries={
   'prototype/room-assets.mjs':['prototype/scene-sprites.mjs'],
+   'prototype/actor-director.mjs':['prototype/contact-r47.mjs','prototype/actor-route-plan.mjs','prototype/locomotion.mjs','prototype/actor-polish.mjs','prototype/scene-world.mjs'],
   'prototype/room-bootstrap.mjs':['prototype/decor-catalog.mjs','prototype/scene-layout.mjs','prototype/scene-sprites.mjs','prototype/window-interaction.mjs','prototype/house-wall.mjs','prototype/room-library.mjs','prototype/room-assets.mjs'],
   'prototype/library-progress-view.mjs':['prototype/library-progress-model.mjs'],
   'prototype/library-navigation.mjs':['prototype/library-catalog-r49.mjs','prototype/library-selectors.mjs'],
