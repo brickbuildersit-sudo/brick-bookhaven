@@ -55,10 +55,11 @@ export function createLibraryUseCases({repository,getState,applyState,identity,d
       const next={...state,...repository.stageRemoval(state,book,identity(book),demo)};
       const ticket=await repository.prepareRemoval?.(book,token);
       await persist(next,'No se pudo actualizar el librero. No se borró el libro.',token);
-      const receipt=await presentCommitted(async()=>{if(ticket)await repository.collectRemoved(book,next.books,token,ticket);applyState(next);});
+      let collected=false;
+      const receipt=await presentCommitted(async()=>{if(ticket)collected=await repository.collectRemoved(book,next.books,token,ticket);applyState(next);});
       if(receipt.presentationError)throw receipt.presentationError;
       await onChanged();
-      return ticket?false:repository.collectRemoved(book,next.books,token,ticket);
+      return ticket?collected:repository.collectRemoved(book,next.books,token,ticket);
     });
   }
   /** Persist a replacement record, then update the same live object only after

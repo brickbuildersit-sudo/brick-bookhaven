@@ -6,10 +6,19 @@ const KINDS=Object.freeze(['import','remove','cover']);
 export const mutationUuid=value=>typeof value==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
 const validKey=value=>typeof value==='string'&&value.length>0&&value.length<=512;
 const validFieldMap=map=>map&&typeof map==='object'&&!Array.isArray(map)&&Object.entries(map).every(([field,key])=>MEDIA_FIELDS.includes(field)&&validKey(key));
+export const mediaKind=field=>({pdfKey:'pdf',comicKey:'comic',textKey:'text',coverFront:'cover',coverBack:'cover'})[field];
+export function validCleanupRecord(proof,key){
+ return proof&&proof.key===key&&mutationUuid(key)&&mutationUuid(proof.ownerId)&&/^[a-f0-9]{64}$/.test(proof.revision)&&['pending','deleted'].includes(proof.status);
+}
+function validCleanupState(row){
+ if(row.cleanupState===undefined)return true;
+ if(!row.cleanupState||typeof row.cleanupState!=='object'||Array.isArray(row.cleanupState))return false;
+ return Object.entries(row.cleanupState).every(([field,proof])=>validCleanupRecord(proof,row.cleanup[field]));
+}
 export function validMutationRow(row){
  return row&&mutationUuid(row.id)&&mutationUuid(row.owner)&&KINDS.includes(row.kind)&&PHASES.includes(row.phase)&&
   Number.isFinite(row.createdAt)&&validFieldMap(row.keys)&&validFieldMap(row.written)&&
-  validFieldMap(row.cleanup)&&(!row.entryId||mutationUuid(row.entryId))&&(!row.incarnation||mutationUuid(row.incarnation));
+  validFieldMap(row.cleanup)&&validCleanupState(row)&&(!row.entryId||mutationUuid(row.entryId))&&(!row.incarnation||mutationUuid(row.incarnation));
 }
 export function readDurableShelf(storage){
  const raw=storage.getItem(SHELF_KEY);

@@ -47,7 +47,7 @@ test('repository writes existing key and durably defers cleanup instead of unsaf
   const repo=await createLibraryRepository(storage,{ledgerFactory:createMutationLedger});
   await repo.runMutation(async token=>{
     const ticket=repo.prepareRemoval(first,token);
-    const next=repo.stageRemoval(state,first,'stable',demo);repo.persist(next,token);
+    const next=repo.stageRemoval(state,first,'stable',demo);await repo.persist(next,token);
     assert.equal(await repo.collectRemoved(first,next.books,token,ticket),false);
   });
   const [pending]=JSON.parse(data['bookhaven-mutation-ledger-v2']);

@@ -1,8 +1,13 @@
-import {MEDIA_FIELDS,mutationUuid,validMutationRow,readDurableShelf,hasMediaReference,mediaReferences,MUTATION_LEDGER_KEY} from './library-mutation-ledger.mjs';
+import {MEDIA_FIELDS,mutationUuid,validMutationRow,readDurableShelf,hasMediaReference,mediaReferences,MUTATION_LEDGER_KEY,mediaKind,validCleanupRecord} from './library-mutation-ledger.mjs';
+import {recordedOwner} from './owned-media-collector.mjs';
 import {createStrictLedgerStore} from './strict-ledger-store.mjs';
-const OPS='operations',LEGACY='legacy';
+const OPS='operations',LEGACY='legacy',TOMBSTONES='tombstones';
 async function digest(text){
  return [...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)))].map(byte=>byte.toString(16).padStart(2,'0')).join('');
+}
+function validCleanupProof(row,field,proof){
+ return validMutationRow(row)&&row.phase==='cleanupPending'&&row.cleanup[field]===proof.key&&
+  validCleanupRecord(proof,row.cleanup[field]);
 }
 export function createDurableMutationLedger(storage,coordinator,{store=createStrictLedgerStore(),newId=()=>crypto.randomUUID(),clock=Date.now}={}){
  const owner=newId();
@@ -63,10 +68,43 @@ export function createDurableMutationLedger(storage,coordinator,{store=createStr
  function beginImport(token){
   return prepare('import',{keys:Object.fromEntries(MEDIA_FIELDS.map(field=>[field,newId()]))},token);
  }
+ async function saveTombstone(field,proof,token){
+  coordinator.assertHeld(token);
+  const owning=recordedOwner(await read(),field,proof.key);
+  if(!owning||owning.id!==proof.ownerId)throw Error('Propiedad de limpieza no verificable.');
+  const id=mediaKind(field)+':'+proof.key,existing=await store.get(TOMBSTONES,id);
+  if(existing&&(!validCleanupRecord(existing,proof.key)||existing.ownerId!==proof.ownerId))throw Error('Tombstone contradictorio.');
+  if(existing?.status==='deleted')return;
+  await store.put(TOMBSTONES,id,{...proof,field});
+ }
+ async function assertReferenceable(books,token){
+  coordinator.assertHeld(token);
+  const tombstones=await store.all(TOMBSTONES);
+  if(!tombstones.every(t=>MEDIA_FIELDS.includes(t.field)&&validCleanupRecord(t,t.key)))throw Error('Tombstones de biblioteca dañados.');
+  if(hasMediaReference(books,Object.fromEntries(tombstones.map((t,index)=>[index,t.key]))))throw Error('Una referencia retirada no puede volver a la biblioteca.');
+ }
+ async function recordCleanup(id,field,proof,token){
+  coordinator.assertHeld(token);
+  const row=await store.get(OPS,id);
+  if(!validCleanupProof(row,field,proof))throw Error('Prueba de limpieza inválida.');
+  const previous=row.cleanupState?.[field];
+  if(previous?.ownerId&&previous.ownerId!==proof.ownerId)throw Error('Propietario de medio contradictorio.');
+  if(previous?.status==='deleted')return row;
+  if(proof.status==='deleted'&&previous?.status!=='pending')throw Error('Falta intención durable de limpieza.');
+  await saveTombstone(field,proof,token);
+  const next={...row,cleanupState:{...row.cleanupState,[field]:proof}};
+  await store.put(OPS,id,next);return next;
+ }
+ async function finishCleanup(id,token){
+  coordinator.assertHeld(token);
+  const row=await store.get(OPS,id);
+  if(!validMutationRow(row)||row.phase!=='cleanupPending'||!Object.keys(row.cleanup).every(field=>row.cleanupState?.[field]?.status==='deleted'))throw Error('Limpieza incompleta.');
+  await store.put(OPS,id,{...row,phase:'done'});
+ }
  async function reconcile(token){
   coordinator.assertHeld(token);
   try{return {recovered:0,blocked:(await read()).some(row=>row.phase!=='done')||(await store.all(LEGACY)).length>0};}
   catch{return {recovered:0,blocked:true};}
  }
- return Object.freeze({initialize,read,prepare,markWritten,markCommitted,committed,beginImport,inspect,reconcile});
+ return Object.freeze({initialize,read,prepare,markWritten,markCommitted,committed,beginImport,inspect,reconcile,recordCleanup,finishCleanup,assertReferenceable});
 }

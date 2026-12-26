@@ -38,7 +38,8 @@
         "docs/REFACTOR-P1-CONTRACTS.md",
         "docs/REFACTOR-P0-POSTCOMMIT.md",
         "docs/REFACTOR-P0D-MUTATION-COORDINATOR.md",
-        "docs/REFACTOR-P0E1-STRICT-LEDGER.md"
+        "docs/REFACTOR-P0E1-STRICT-LEDGER.md",
+        "docs/REFACTOR-P0E2-OWNED-MEDIA-GC.md"
       ]
     },
     {
@@ -50,7 +51,8 @@
         "docs/REFACTOR-ANDROID-LAB-FOLLOWUP.md",
         "docs/REFACTOR-P0-POSTCOMMIT.md",
         "docs/REFACTOR-P0D-MUTATION-COORDINATOR.md",
-        "docs/REFACTOR-P0E1-STRICT-LEDGER.md"
+        "docs/REFACTOR-P0E1-STRICT-LEDGER.md",
+        "docs/REFACTOR-P0E2-OWNED-MEDIA-GC.md"
       ]
     },
     {

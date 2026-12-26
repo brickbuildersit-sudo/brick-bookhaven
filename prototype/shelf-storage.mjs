@@ -18,21 +18,25 @@ export function createShelfStorage(storage){
  function assertCurrent(){
   if(storage.getItem(SHELF_KEY)!==expectedRaw)throw Error('La biblioteca cambió en otra instancia. Vuelve a abrir BookHaven.');
  }
- const repository={initial,damaged,assertCurrent,save(state){
+ function prepare(state){
   assertCurrent();
+  if(revision>=Number.MAX_SAFE_INTEGER)throw Error('Revisión de biblioteca agotada.');
+  const next={...state,mutationRevision:revision+1};
+  return {beforeRaw:expectedRaw,raw:JSON.stringify(next),state:next};
+ }
+ function commit(plan){
+  assertCurrent();
+  if(plan.beforeRaw!==expectedRaw||plan.raw!==JSON.stringify(plan.state))throw Error('Proyección obsoleta.');
   if(damaged){
-   // A single known recovery key will never silently replace a different backup.
    const previous=storage.getItem(RECOVERY_KEY);
    if(previous!==null&&previous!==raw)throw Error('Existe una biblioteca dañada pendiente de recuperación.');
    if(previous===null)storage.setItem(RECOVERY_KEY,raw);
   }
-  if(revision>=Number.MAX_SAFE_INTEGER)throw Error('Revisión de biblioteca agotada.');
-  const next={...state,mutationRevision:revision+1};
-  const serialized=JSON.stringify(next);
-  storage.setItem(SHELF_KEY,serialized);
-  expectedRaw=serialized;revision=next.mutationRevision;damaged=false;
-  return next;
- }};
+  storage.setItem(SHELF_KEY,plan.raw);
+  expectedRaw=plan.raw;revision=plan.state.mutationRevision;damaged=false;
+  return plan.state;
+ }
+ const repository={initial,damaged,assertCurrent,prepare,commit,save:state=>commit(prepare(state))};
  // Commit the complete versioned shelf before exposing new identities. On quota
  // failure old metadata and reader stores remain untouched, retry is safe.
  repository.migrateIdentities=()=>{

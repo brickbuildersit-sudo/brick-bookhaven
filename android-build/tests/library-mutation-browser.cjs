@@ -29,7 +29,21 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
     window.snapshot=books=>({books,bookIndex:0,page:0,positions:{},pdfPositions:{},bookmarks:{},removedProgress:{}});
    });return p;
   }
+  // Reproduce the preceding v3 database schema with one synthetic done row.
+  const seed=await context.newPage();await seed.goto(origin);
+  const priorId=await seed.evaluate(()=>new Promise((resolve,reject)=>{
+   const request=indexedDB.open('bookhaven-mutations-v3',1);
+   request.onupgradeneeded=()=>{for(const name of ['operations','legacy','authority'])request.result.createObjectStore(name);};
+   request.onerror=()=>reject(request.error);
+   request.onsuccess=()=>{
+    const db=request.result,tx=db.transaction('operations','readwrite',{durability:'strict'}),id=crypto.randomUUID();
+    tx.objectStore('operations').add({id,owner:crypto.randomUUID(),kind:'import',phase:'done',createdAt:Date.now(),keys:{},written:{},cleanup:{}},id);
+    tx.oncomplete=()=>{db.close();resolve(id);};tx.onerror=()=>reject(tx.error);
+   };
+  }));
+  await seed.close();
   const a=await page(),b=await page();
+  assert.ok(await b.evaluate(async id=>!!(await ledger.read()).find(row=>row.id===id&&row.phase==='done'),priorId));
   const first=await a.evaluate(async()=>{
    const book={title:'Original A',format:'txt',entryId:crypto.randomUUID(),incarnation:crypto.randomUUID(),textKey:crypto.randomUUID()};
    await repo.persistProjection(()=>snapshot([book]));return book;
@@ -65,7 +79,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
    const {hydrateBookContents}=await import('/prototype/book-content.mjs');
    const c=createMutationCoordinator(navigator.locks),l=createDurableMutationLedger(localStorage,c,{clock:()=>Date.now()+31*60000});
    const state=await c.run(token=>l.reconcile(token));
-   const [row]=await l.read(),[book]=await hydrateBookContents([{title:'synthetic',textKey:ticket.keys.textKey}]);
+   const row=(await l.read()).find(r=>r.id===ticket.id),[book]=await hydrateBookContents([{title:'synthetic',textKey:ticket.keys.textKey}]);
    return {state,phase:row.phase,owner:row.owner,id:row.id,content:book.content};
   },ticket);
   assert.deepEqual(recovery.state,{recovered:0,blocked:true});assert.equal(recovery.id,ticket.id);assert.equal(recovery.phase,'prepared');
@@ -78,6 +92,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
    const {createStrictLedgerStore}=await import('/prototype/strict-ledger-store.mjs');
    const textKey=await storeBookText('Original text','initial');
    const pdfKey=await storePdf(new Blob(['%PDF-synthetic'],{type:'application/pdf'}));
+   window.unowned={textKey,pdfKey};
    const data=()=>({title:'Shared',format:'pdf',entryId:crypto.randomUUID(),incarnation:crypto.randomUUID(),textKey,pdfKey});
    const a=data(),other=data();
    await repo.persistProjection(()=>({books:[a,other],bookIndex:0,page:0,positions:{},pdfPositions:{},bookmarks:{},removedProgress:{}}));
@@ -94,7 +109,101 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
    return {textRejected,pdfRejected,writes,lastStructure:await loadBookStructure(textKey),legacyCount:legacy.length,legacyRaw:legacy[0]?.raw};
   });
   assert.deepEqual(shared,{textRejected:true,pdfRejected:true,writes:1,lastStructure:'last reference',legacyCount:1,legacyRaw:'legacy synthetic malformed'});
+  // Actual strict IDB, every owned media namespace, shared references and tombstone.
+  const gc=await b.evaluate(async()=>{
+   const {createMutationCoordinator}=await import('/prototype/library-mutation.mjs');
+   const {createDurableMutationLedger}=await import('/prototype/durable-mutation-ledger.mjs');
+   const {storeBookText,loadBookStructure,updateBookStructure}=await import('/prototype/book-content.mjs');
+   const {storePdf,hasStoredPdf}=await import('/prototype/pdf-library.mjs');
+   const {storeComicPages,getComic}=await import('/prototype/comic-library.mjs');
+   const {storeValidatedCover,getAssignedCover}=await import('/prototype/assigned-covers.mjs');
+   const c=createMutationCoordinator(navigator.locks),l=createDurableMutationLedger(localStorage,c);
+   let ticket,book,other,collisions=0;
+   await c.run(async token=>{
+    ticket=await l.beginImport(token);
+    const k=ticket.keys,jpeg=new Blob([Uint8Array.of(255,216,255,217)],{type:'image/jpeg'});
+    await storePdf(new Blob(['%PDF-synthetic owned'],{type:'application/pdf'}),k.pdfKey);
+    await storeBookText('Original owned','structure',k.textKey);
+    await storeComicPages([{name:'page.jpg',blob:jpeg,width:1,height:1}],k.comicKey);
+    await storeValidatedCover(jpeg,k.coverFront);await storeValidatedCover(jpeg,k.coverBack);
+    for(const attempt of [()=>storePdf(new Blob(['%PDF-replacement']),k.pdfKey),()=>storeBookText('replacement','bad',k.textKey),()=>storeComicPages([],k.comicKey),()=>storeValidatedCover(jpeg,k.coverFront),()=>storeValidatedCover(jpeg,k.coverBack)]){
+     try{await attempt();}catch{collisions++;}
+    }
+    book={title:'Owned A',format:'pdf',entryId:crypto.randomUUID(),incarnation:crypto.randomUUID(),...k};
+    other={...book,title:'Shared B',entryId:crypto.randomUUID(),incarnation:crypto.randomUUID(),coverFront:book.coverBack,coverBack:book.coverFront};
+    await l.markWritten(ticket,book,token);
+   });
+   const shelf=books=>({books,bookIndex:0,page:0,positions:{},pdfPositions:{},bookmarks:{},removedProgress:{}});
+   await repo.persistProjection(()=>shelf([book,other]));
+   await c.run(token=>l.committed(ticket,token,{book}));
+   const exists=async()=>[await hasStoredPdf(book.pdfKey),!!await loadBookStructure(book.textKey),!!await getComic(book.comicKey),!!await getAssignedCover(book.coverFront),!!await getAssignedCover(book.coverBack)];
+   async function removeBook(target,remaining){
+    return repo.runMutation(async token=>{const r=await repo.prepareRemoval(target,token);await repo.persist(shelf(remaining),token);return repo.collectRemoved(target,remaining,token,r);});
+   }
+   const first=await removeBook(book,[other]),sharedPresent=await exists();
+   const prior=localStorage.getItem('bookhaven-lab-state');
+   const last=await removeBook(other,[]),after=await exists();
+   let late=false,reuse=false,relink=false;
+   try{await updateBookStructure(book.textKey,'resurrect','bad');}catch{late=true;}
+   await c.run(async token=>{try{await l.prepare('import',{keys:{textKey:book.textKey}},token);}catch{reuse=true;}});
+   try{await repo.persistProjection(()=>shelf([book]));}catch{relink=true;}
+   const rows=await l.read(),proof=rows.find(row=>row.kind==='remove'&&row.entryId===other.entryId);
+   localStorage.setItem('bookhaven-lab-state',prior); // simulate known old projection, not another production writer
+   return {first,last,sharedPresent,after,late,reuse,relink,collisions,unowned:[!!await loadBookStructure(window.unowned.textKey),await hasStoredPdf(window.unowned.pdfKey)],phase:proof.phase,tombstones:Object.values(proof.cleanupState).map(p=>p.status)};
+  });
+  assert.equal(gc.first,false);assert.equal(gc.last,true);assert.deepEqual(gc.sharedPresent,[true,true,true,true,true]);assert.deepEqual(gc.after,[false,false,false,false,false]);
+  assert.equal(gc.late,true);assert.equal(gc.reuse,true);assert.equal(gc.relink,true);assert.equal(gc.collisions,5);assert.deepEqual(gc.unowned,[true,true]);assert.equal(gc.phase,'done');assert.deepEqual(gc.tombstones,['deleted','deleted','deleted','deleted','deleted']);
+  await b.reload();
+  const recovered=await b.evaluate(async()=>{const {createLibraryRepository}=await import('/prototype/library-repository.mjs');const repo=await createLibraryRepository(localStorage);return {count:repo.initial.books.length,stored:JSON.parse(localStorage.getItem('bookhaven-lab-state')).books.length};});
+  assert.deepEqual(recovered,{count:0,stored:0});
+  const retry=await b.evaluate(async()=>{
+   const {createLibraryRepository}=await import('/prototype/library-repository.mjs');
+   const {createMutationCoordinator}=await import('/prototype/library-mutation.mjs');
+   const {createDurableMutationLedger}=await import('/prototype/durable-mutation-ledger.mjs');
+   const {createShelfAuthority}=await import('/prototype/shelf-authority.mjs');
+   const {createOwnedMediaCollector}=await import('/prototype/owned-media-collector.mjs');
+   const {storeBookText,loadBookStructure,forgetBookText}=await import('/prototype/book-content.mjs');
+   const repo=await createLibraryRepository(localStorage),c=createMutationCoordinator(navigator.locks);
+   const l=createDurableMutationLedger(localStorage,c),authority=createShelfAuthority(localStorage,c);
+   let owner,book,retired;const shelf=books=>({books,bookIndex:0,page:0,positions:{},pdfPositions:{},bookmarks:{},removedProgress:{}});
+   await c.run(async token=>{owner=await l.beginImport(token);const textKey=await storeBookText('retry original','structure',owner.keys.textKey);book={title:'Retry',format:'txt',entryId:crypto.randomUUID(),incarnation:crypto.randomUUID(),textKey};await l.markWritten(owner,book,token);});
+   await repo.persistProjection(()=>shelf([book]));
+   await c.run(async token=>{await l.committed(owner,token,{book});retired=await l.prepare('remove',{book,cleanup:{textKey:book.textKey}},token);});
+   await repo.persistProjection(()=>shelf([]));
+   await c.run(token=>l.committed(retired,token,{retain:true}));
+   const collector=createOwnedMediaCollector({ledger:l,authority,remove:{text:async key=>{await forgetBookText(key);throw Error('Injected interruption after delete');}}});
+   const first=await c.run(token=>collector.collect(retired,token));
+   const pending=(await l.read()).find(row=>row.id===retired.id).cleanupState.textKey.status;
+   const c2=createMutationCoordinator(navigator.locks),l2=createDurableMutationLedger(localStorage,c2),a2=createShelfAuthority(localStorage,c2);
+   const retry=createOwnedMediaCollector({ledger:l2,authority:a2,remove:{text:forgetBookText}});
+   const second=await c2.run(token=>retry.collect(retired,token));
+   const done=(await l2.read()).find(row=>row.id===retired.id).phase;
+   return {first,pending,second,done,missing:(await loadBookStructure(book.textKey))===null};
+  });
+  assert.deepEqual(retry,{first:false,pending:'pending',second:true,done:'done',missing:true});
+  // Terminate actual Chromium owners at both authority phases. No forced
+  // localStorage writeback or in-memory fake mutex is used.
+  async function interrupt(project){
+   const owner=await page();
+   await owner.evaluate(async project=>{
+    const {createMutationCoordinator}=await import('/prototype/library-mutation.mjs');
+    const {createShelfAuthority}=await import('/prototype/shelf-authority.mjs');
+    const {createShelfStorage}=await import('/prototype/shelf-storage.mjs');
+    const coordinator=createMutationCoordinator(navigator.locks),authority=createShelfAuthority(localStorage,coordinator);
+    window.interrupted=coordinator.run(async token=>{
+     const shelf=createShelfStorage(localStorage),plan=shelf.prepare({books:[{title:project?'Projected before close':'Prepared before close'}],bookIndex:0,page:0});
+     await authority.prepare(plan,token);
+     if(project)shelf.commit(plan);
+     window.interruptionReady=true;await new Promise(()=>{});
+    });
+   },project);
+   await owner.waitForFunction(()=>interruptionReady,{},{polling:100});await owner.close();
+   const next=await page();
+   const titles=await next.evaluate(()=>repo.initial.books.map(book=>book.title));await next.close();return titles;
+  }
+  assert.deepEqual(await interrupt(false),[]);
+  assert.deepEqual(await interrupt(true),['Projected before close']);
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-  console.log('PASS two pages real Web Locks: stale revision rejected; owner close releases lock; actual strict IDB ledger/staged media, legacy quarantine, shared source guard and late writer rejection.');
+  console.log('PASS two pages real Web Locks: stale revision rejected; owner close releases lock; actual strict IDB ledger/staged media, legacy quarantine, shared source guard, five actual owned media deletions after final ref, tombstones, strict authority recovery, two interrupted owner phases, actual collision rejection and deletion retry.');
  }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

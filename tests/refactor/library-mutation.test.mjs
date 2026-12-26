@@ -29,7 +29,7 @@ test('same durable shelf revision rejects stale configuration and removal/reimpo
  assert.equal(read(s).books[0].entryId,book.entryId);
  assert.equal(read(s).mutationRevision,revision);
  const fresh=await createLibraryRepository(s,{ledgerFactory:createMutationLedger});
- await fresh.runMutation(token=>{const ticket=fresh.prepareRemoval(book,token);fresh.persist(snapshot([]),token);fresh.collectRemoved(book,[],token,ticket);});
+ await fresh.runMutation(async token=>{const ticket=fresh.prepareRemoval(book,token);await fresh.persist(snapshot([]),token);await fresh.collectRemoved(book,[],token,ticket);});
  await fresh.persistProjection(()=>snapshot([{...book,incarnation:crypto.randomUUID()}]));
  await assert.rejects(a.persistProjection(()=>snapshot([book])),/otra instancia/);
  assert.notEqual(read(s).books[0].incarnation,book.incarnation);
@@ -38,7 +38,7 @@ test('coordinator queues local projection until asynchronous mutation is complet
  const s=store(),repo=await createLibraryRepository(s,{ledgerFactory:createMutationLedger});
  let release,live=snapshot([]),ran=false;
  const wait=new Promise(r=>{release=r});
- const mutation=repo.runMutation(async token=>{await wait;live=snapshot([entry()]);repo.persist(live,token)});
+ const mutation=repo.runMutation(async token=>{await wait;live=snapshot([entry()]);await repo.persist(live,token)});
  const projection=repo.persistProjection(()=>{ran=true;return {...live,fire:false}});
  await new Promise(r=>setTimeout(r,15));assert.equal(ran,false);release();await mutation;await projection;
  assert.equal(read(s).books.length,1);assert.equal(read(s).fire,false);
@@ -66,8 +66,8 @@ test('failed durable write preserves prepared intent; committed shared cover sta
  const s=store(),repo=await createLibraryRepository(s,{ledgerFactory:createMutationLedger});
  const shared=crypto.randomUUID(),a={...entry(),coverFront:shared},b={...entry(),coverBack:shared};
  await repo.persistProjection(()=>snapshot([a,b]));
- await repo.runMutation(token=>{
-  const ticket=repo.prepareRemoval(a,token);repo.persist(snapshot([b]),token);repo.collectRemoved(a,[b],token,ticket);
+ await repo.runMutation(async token=>{
+  const ticket=repo.prepareRemoval(a,token);await repo.persist(snapshot([b]),token);await repo.collectRemoved(a,[b],token,ticket);
  });
  assert.equal(read(s).books[0].coverBack,shared);
  const [row]=JSON.parse(s.getItem(MUTATION_LEDGER_KEY));

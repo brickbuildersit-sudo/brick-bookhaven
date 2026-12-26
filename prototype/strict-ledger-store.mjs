@@ -1,11 +1,11 @@
 import {storageTransaction} from './storage-transaction.mjs';
 // Strict durability is requested and verified; it is not a hardware fsync guarantee.
 export const LEDGER_DB='bookhaven-mutations-v3';
-const STORES=['operations','legacy','authority'];
+const STORES=['operations','legacy','authority','tombstones'];
 function open(factory){
  return new Promise((resolve,reject)=>{
   if(!factory){reject(Error('No hay almacenamiento durable de mutaciones.'));return;}
-  const request=factory.open(LEDGER_DB,1);
+  const request=factory.open(LEDGER_DB,2);
   request.onupgradeneeded=()=>{for(const name of STORES)if(!request.result.objectStoreNames.contains(name))request.result.createObjectStore(name);};
   request.onsuccess=()=>resolve(request.result);
   request.onerror=request.onblocked=()=>reject(Error('No se pudo abrir el registro de mutaciones.'));

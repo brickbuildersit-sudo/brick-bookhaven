@@ -23,7 +23,7 @@ export function createLibraryImporter(storage,options){
    recover:async books=>{
     const previous=await legacy.reconcile(books,bookImportServices);
     if(!ledger)return previous;
-    try{const current=await options.mutate(token=>ledger.reconcile(token));return {recovered:0,blocked:previous.blocked||current.blocked};}
+    try{const current=await options.mutate(async token=>{await options.recoverCleanup?.(token);return ledger.reconcile(token);});return {recovered:0,blocked:previous.blocked||current.blocked};}
     catch{return {recovered:0,blocked:true};}
    }};
 }

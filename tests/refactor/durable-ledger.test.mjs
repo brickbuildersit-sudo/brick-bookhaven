@@ -1,3 +1,4 @@
+import {createLibraryRepository} from '../../prototype/library-repository.mjs';
 import {storageTransaction} from '../../prototype/storage-transaction.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -5,10 +6,12 @@ import {createMutationCoordinator} from '../../prototype/library-mutation.mjs';
 import {createDurableMutationLedger} from '../../prototype/durable-mutation-ledger.mjs';
 import {MUTATION_LEDGER_KEY} from '../../prototype/library-mutation-ledger.mjs';
 import {createReferencedMediaWriter} from '../../prototype/referenced-media-writer.mjs';
-import {SHELF_KEY} from '../../prototype/shelf-storage.mjs';
-const kv=()=>{const values=new Map();return {getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v)}};
+import {createShelfAuthority} from '../../prototype/shelf-authority.mjs';
+import {createOwnedMediaCollector,recordedOwner} from '../../prototype/owned-media-collector.mjs';
+import {createShelfStorage,SHELF_KEY} from '../../prototype/shelf-storage.mjs';
+const kv=()=>{const values=new Map();return {getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)}};
 function mockStrictStore(){
- const stores=new Map(['operations','legacy','authority'].map(name=>[name,new Map()]));
+ const stores=new Map(['operations','legacy','authority','tombstones'].map(name=>[name,new Map()]));
  let fail=false;
  return {fail:()=>{fail=true;},restore:()=>{fail=false;},
   verify:async()=>{if(fail)throw Error('strict unavailable');},
@@ -43,7 +46,7 @@ test('missing strict store blocks new intent; failed legacy migration does not d
 });
 test('per-source writer rechecks durable references after queued removal and cannot resurrect',async()=>{
  const s=kv(),key=crypto.randomUUID(),c=createMutationCoordinator(navigator.locks);
- const writer=createReferencedMediaWriter(s,navigator.locks);let writes=0,release;
+ const writer=createReferencedMediaWriter(s,navigator.locks,{authorityFactory:null});let writes=0,release;
  s.setItem(SHELF_KEY,JSON.stringify({books:[{pdfKey:key},{pdfKey:key}]}));
  await writer('pdfKey',key,async()=>true,()=>writes++);assert.equal(writes,1);
  const gate=new Promise(r=>{release=r});
@@ -57,4 +60,110 @@ test('per-source writer rechecks durable references after queued removal and can
 test('strict transaction refuses a relaxed durability fallback before a request is issued',()=>{
  let aborted=false;const db={transaction:()=>({durability:'relaxed',abort:()=>{aborted=true;}})};
  assert.throws(()=>storageTransaction(db,'media','readwrite'),/estricta/);assert.equal(aborted,true);
+});
+
+const shelfState=books=>({books,bookIndex:0,page:0,positions:{},pdfPositions:{},bookmarks:{},removedProgress:{}});
+async function commitProjection(storage,authority,books,token){
+ const shelf=createShelfStorage(storage),plan=shelf.prepare(shelfState(books));
+ await authority.prepare(plan,token);shelf.commit(plan);await authority.finalize(plan,token);return plan.raw;
+}
+test('authority recovery resolves prepared-before-projection and projection-before-finalize failpoints',async()=>{
+ const storage=kv(),store=mockStrictStore(),c=createMutationCoordinator(navigator.locks);
+ const authority=createShelfAuthority(storage,c,{store});let plan;
+ await c.run(async token=>{
+  await authority.recover(token);
+  plan=createShelfStorage(storage).prepare(shelfState([{title:'not acknowledged'}]));
+  await authority.prepare(plan,token);
+  await assert.rejects(authority.confirmed(token),/sin confirmación/);
+ });
+ const newer=createMutationCoordinator(navigator.locks),recovery=createShelfAuthority(storage,newer,{store});
+ await newer.run(async token=>{await recovery.recover(token);assert.deepEqual((await recovery.confirmed(token)).state.books,[]);});
+ await newer.run(async token=>{
+  const shelf=createShelfStorage(storage);plan=shelf.prepare(shelfState([{title:'projected'}]));
+  await recovery.prepare(plan,token);shelf.commit(plan);
+ });
+ const latest=createMutationCoordinator(navigator.locks),resume=createShelfAuthority(storage,latest,{store});
+ await latest.run(async token=>{await resume.recover(token);assert.equal((await resume.confirmed(token)).state.books[0].title,'projected');});
+});
+test('known exact previous projection is restored after loss; unknown external edit is quarantined',async()=>{
+ const storage=kv(),store=mockStrictStore(),c=createMutationCoordinator(navigator.locks),authority=createShelfAuthority(storage,c,{store});
+ let earlier,latest;
+ await c.run(async token=>{await authority.recover(token);earlier=await commitProjection(storage,authority,[{title:'old'}],token);latest=await commitProjection(storage,authority,[{title:'new'}],token);});
+ storage.setItem(SHELF_KEY,earlier);
+ await c.run(async token=>{await authority.recover(token);assert.equal(storage.getItem(SHELF_KEY),latest);});
+ storage.setItem(SHELF_KEY,JSON.stringify(shelfState([{title:'external edit'}])));
+ const unknown=storage.getItem(SHELF_KEY);
+ await assert.rejects(c.run(token=>authority.recover(token)),/fuera de la autoridad/);
+ assert.equal(storage.getItem(SHELF_KEY),unknown);
+ await assert.rejects(c.run(token=>authority.confirmed(token)),/sin confirmación/);
+});
+test('cleanup all kinds: shared media retained until final durable removal; legacy unowned untouched; retry idempotent',async()=>{
+ const storage=kv(),store=mockStrictStore(),c=createMutationCoordinator(navigator.locks),authority=createShelfAuthority(storage,c,{store}),ledger=createDurableMutationLedger(storage,c,{store});
+ const media=new Set(),calls=[],remove=async key=>{calls.push(key);media.delete(key);};
+ const collector=createOwnedMediaCollector({ledger,authority,remove:{pdf:remove,comic:remove,text:remove,cover:remove}});
+ let book,other,legacy,owner,first,second,priorRaw;
+ await c.run(async token=>{
+  await authority.recover(token);owner=await ledger.beginImport(token);
+  book={title:'Owned',format:'pdf',entryId:crypto.randomUUID(),incarnation:crypto.randomUUID(),...owner.keys};
+  other={...book,title:'Shared',entryId:crypto.randomUUID(),incarnation:crypto.randomUUID(),coverFront:book.coverBack,coverBack:book.coverFront};
+  legacy={title:'Unowned',format:'txt',entryId:crypto.randomUUID(),incarnation:crypto.randomUUID(),textKey:crypto.randomUUID()};
+  Object.values(owner.keys).forEach(key=>media.add(key));media.add(legacy.textKey);
+  await ledger.markWritten(owner,book,token);await commitProjection(storage,authority,[book,other,legacy],token);await ledger.committed(owner,token,{book});
+  first=await ledger.prepare('remove',{book,cleanup:owner.keys},token);await commitProjection(storage,authority,[other,legacy],token);await ledger.committed(first,token,{retain:true});
+  assert.equal(await collector.collect(first,token),false);assert.equal(calls.length,0);
+  priorRaw=storage.getItem(SHELF_KEY);
+  second=await ledger.prepare('remove',{book:other,cleanup:owner.keys},token);await commitProjection(storage,authority,[legacy],token);await ledger.committed(second,token,{retain:true});
+  assert.equal(await collector.collect(second,token),true);
+  assert.equal(calls.length,5);assert.equal(media.size,1);assert.ok(media.has(legacy.textKey));
+  const legacyTicket=await ledger.prepare('remove',{book:legacy,cleanup:{textKey:legacy.textKey}},token);await commitProjection(storage,authority,[],token);await ledger.committed(legacyTicket,token,{retain:true});assert.equal(await collector.collect(legacyTicket,token),false);
+  await assert.rejects(ledger.prepare('import',{keys:{textKey:book.textKey}},token),/Identidad/);
+  await assert.rejects(ledger.assertReferenceable([book],token),/retirada/);
+ });
+ storage.setItem(SHELF_KEY,priorRaw);
+ await c.run(async token=>{await authority.recover(token);assert.deepEqual((await authority.confirmed(token)).state.books,[]);});
+ assert.equal(media.size,1);
+ const saved=(await ledger.read()).find(row=>row.id===second.id);assert.equal(saved.phase,'done');assert.ok(Object.values(saved.cleanupState).every(proof=>proof.status==='deleted'));
+ const proofOwner=(await ledger.read()).find(row=>row.id===owner.id);
+ assert.equal(recordedOwner([proofOwner,{...proofOwner,id:crypto.randomUUID()}],'textKey',book.textKey),null);
+});
+test('crash after delete before completion leaves retryable tombstone, new coordinator can finish safely',async()=>{
+ const storage=kv(),store=mockStrictStore(),c=createMutationCoordinator(navigator.locks),authority=createShelfAuthority(storage,c,{store}),ledger=createDurableMutationLedger(storage,c,{store});
+ let key,ticket,deletes=0,failMarker=true;
+ const original=store.put;store.put=async(name,id,value)=>{if(failMarker&&name==='operations'&&Object.values(value.cleanupState||{}).some(p=>p.status==='deleted'))throw Error('simulated process failure');return original(name,id,value);};
+ const remove=async()=>{deletes++;};
+ const collector=createOwnedMediaCollector({ledger,authority,remove:{text:remove}});
+ await c.run(async token=>{
+  await authority.recover(token);const owner=await ledger.beginImport(token);key=owner.keys.textKey;
+  const book={title:'Owned',entryId:crypto.randomUUID(),incarnation:crypto.randomUUID(),textKey:key};
+  await ledger.markWritten(owner,book,token);await commitProjection(storage,authority,[book],token);await ledger.committed(owner,token,{book});
+  ticket=await ledger.prepare('remove',{book,cleanup:{textKey:key}},token);await commitProjection(storage,authority,[],token);await ledger.committed(ticket,token,{retain:true});
+  assert.equal(await collector.collect(ticket,token),false);
+ });
+ assert.equal(deletes,1);assert.equal((await ledger.read()).find(r=>r.id===ticket.id).cleanupState.textKey.status,'pending');
+ failMarker=false;
+ const c2=createMutationCoordinator(navigator.locks),l2=createDurableMutationLedger(storage,c2,{store}),a2=createShelfAuthority(storage,c2,{store});
+ const retry=createOwnedMediaCollector({ledger:l2,authority:a2,remove:{text:remove}});
+ await c2.run(async token=>{await a2.recover(token);assert.equal(await retry.collect(ticket,token),true);});
+ assert.equal(deletes,2);assert.equal((await l2.read()).find(r=>r.id===ticket.id).phase,'done');
+});
+
+test('repository acknowledges only strict authority finalize; interruption retains and recovers projection',async()=>{
+ const storage=kv(),store=mockStrictStore(),options={
+  ledgerFactory:(s,c)=>createDurableMutationLedger(s,c,{store}),
+  authorityFactory:(s,c)=>createShelfAuthority(s,c,{store})
+ };
+ const repo=await createLibraryRepository(storage,options);
+ const book={title:'A',format:'txt',entryId:crypto.randomUUID(),incarnation:crypto.randomUUID(),textKey:crypto.randomUUID()};
+ const prior=storage.getItem(SHELF_KEY),put=store.put;
+ let fail='prepare';store.put=async(name,id,value)=>{if(name==='authority'&&((fail==='prepare'&&value.pending)||(fail==='finalize'&&!value.pending)))throw Error('quota authority');return put(name,id,value);};
+ await assert.rejects(repo.persistProjection(()=>shelfState([book])),/quota authority/);
+ assert.equal(storage.getItem(SHELF_KEY),prior);
+ await assert.rejects(repo.persistProjection(()=>shelfState([])),/quota authority/);
+ fail=null;
+ const retry=await createLibraryRepository(storage,options);fail='finalize';
+ await assert.rejects(retry.persistProjection(()=>shelfState([book])),/quota authority/);
+ assert.equal(JSON.parse(storage.getItem(SHELF_KEY)).books[0].entryId,book.entryId);
+ fail=null;
+ const recovered=await createLibraryRepository(storage,options);
+ assert.equal(recovered.initial.books[0].entryId,book.entryId);
 });

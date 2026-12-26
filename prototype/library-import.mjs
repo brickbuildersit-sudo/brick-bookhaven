@@ -42,11 +42,11 @@ async function stageMedia(file,source,progress,keys,contentHash,s){
  if(record.content)record.textKey=await s.storeBookText(record.content,record.structure,keys.textKey);
  return record;
 }
-function quarantineFailure(error,ticket,journal,onUncertainCommit,commitAttempted,record){
+function quarantineFailure(error,ticket,journal,onUncertainCommit,commitAttempted,record,confirmed){
  const outcome=journal?.inspect(ticket,record)??'unknown';
  journal?.retain(ticket);
  if(commitAttempted&&outcome!=='unreferenced')onUncertainCommit(error);
- if(commitAttempted&&outcome==='referenced')return new Error('El libro quedó guardado. Vuelve a abrir BookHaven para recargar la biblioteca.',{cause:error});
+ if(commitAttempted&&outcome==='referenced')return new Error(confirmed?'El libro quedó guardado. Vuelve a abrir BookHaven para recargar la biblioteca.':'No se pudo confirmar el guardado. Vuelve a abrir BookHaven para recuperar la biblioteca.',{cause:error});
  return error;
 }
 /** Stage media then commit metadata. Commit callback must either
@@ -63,16 +63,16 @@ export function createBookImporter({getBooks,driveIndex,save,commit,services:s,j
    return {...existing,duplicate:true};
   }
   const ticket=await journal?.begin(token),keys=ticket?.keys||{};
-  let record,commitAttempted=false;
+  let record,receipt,commitAttempted=false;
   try{
    record=await stageMedia(file,source,progress,keys,contentHash,s);
    await journal?.noteWritten?.(ticket,record,token);
    commitAttempted=true;
-   const receipt=await commit(record,source,token,()=>journal?.markCommitted?.(ticket,token,record));
+   receipt=await commit(record,source,token,()=>journal?.markCommitted?.(ticket,token,record));
    if(receipt?.presentationError)throw receipt.presentationError;
   }catch(error){
    // A callback can fail after commit. Unknown outcomes must retain media.
-   throw quarantineFailure(error,ticket,journal,onUncertainCommit,commitAttempted,record);
+   throw quarantineFailure(error,ticket,journal,onUncertainCommit,commitAttempted,record,receipt?.committed===true);
   }
   // Committed media is retained even if removal of the journal fails.
   await journal?.finish(ticket,token,record);
