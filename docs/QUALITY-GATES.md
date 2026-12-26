@@ -35,3 +35,5 @@ P1/P2/P3/P4 agregaron evidencia parcial en REFACTOR-P1-CONTRACTS.md y REFACTOR-P
 Android lab follow-up: 05/19 PARTIAL with completed import restart and signed lab rollback evidence. Full native updater, interruption/concurrency and physical benchmarks remain incomplete. See REFACTOR-ANDROID-LAB-FOLLOWUP.md. Score 20/100.
 
 P1e: criterio 06 PASS. El alcance es arquitectura y contratos de biblioteca, no la certificación de todos los flujos. Fuente 49d7000a8312f244046001b425d9f11f91f5bdf3, CI 51989562007 SUCCESS, Android lab 5059 con datos sintéticos. Nueva puntuación binaria **25/100** (01,02,03,06,20); promoción/multiusuario continúan BLOQUEADOS. Consulta REFACTOR-P1D-LIBRARY.md y REFACTOR-P1E-LIBRARY-PORTS.md.
+
+P1f-a/b: 07 PARTIAL, 25/100 sin cambios. Controladores de estado textual/gráfico y pruebas de Chromium + Android verificados. Pendientes: lifecycle y puertos de narración, renderer/IO/gestos y animación de cambio de página como límites de capa independientes. REFACTOR-P1F-TEXT-SESSION.md y REFACTOR-P1F-GRAPHIC-SESSION.md.
