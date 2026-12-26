@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4 verified ref
         with:
           distribution: temurin
-          java-version: '21.0.9+10'
+          java-version: '21.0.13+9.0.LTS'
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5 verified ref
         with:
           python-version: '3.12.12'
@@ -28,7 +28,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/bh-evidence"
           python -m unittest discover -s android-build/lab -p 'test_zip_assets.py' -v
-          python android-build/lab/reproducible.py --cache "$RUNNER_TEMP/bh-public-cache" --report "$RUNNER_TEMP/bh-evidence/synthetic-android-repro.json" --java-runtime '21.0.9+10'
+          python android-build/lab/reproducible.py --cache "$RUNNER_TEMP/bh-public-cache" --report "$RUNNER_TEMP/bh-evidence/synthetic-android-repro.json" --java-runtime '21.0.13+9'
       - name: Reconstruct pinned public runtime and emit partial SBOM
         run: |
           python tools/restore-public-vendor.py --cache "$RUNNER_TEMP/bh-public-cache" --out "$RUNNER_TEMP/bh-public-vendor"
