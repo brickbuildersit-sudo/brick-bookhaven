@@ -17,6 +17,19 @@ assert.ok(app.length&&worker.length,'Both test suites must exist');
 run('App & Worker tests',process.execPath,['--test',...app,...worker]);
 run('ESLint (existing debt reported, parse/unreachable errors block)',process.execPath,['node_modules/eslint/bin/eslint.js','prototype','christmas','backend']);
 run('JavaScript complexity debt gate',process.execPath,['tools/complexity-js.mjs','.','docs/complexity-debt-js.json']);
+const complexityPython=process.env.BOOKHAVEN_COMPLEXITY_PYTHON;
+if(complexityPython){
+ run('Java complexity debt gate',complexityPython,['tools/complexity-java.py','.','docs/complexity-debt-java.json']);
+}else if(process.env.CI){
+ const deps=mkdtempSync(join(tmpdir(),'bookhaven-complexity-'));
+ try{
+  run('Pinned complexity analyzer','python3',['-m','pip','install','--only-binary=:all:','--require-hashes','--target',deps,'-r','tools/complexity-requirements.txt']);
+  run('Java complexity debt gate','python3',['-c','import runpy,sys; sys.path.insert(0,sys.argv.pop(1)); sys.argv=sys.argv[1:]; runpy.run_path(sys.argv[0],run_name="__main__")',deps,'tools/complexity-java.py','.','docs/complexity-debt-java.json']);
+ }finally{rmSync(deps,{recursive:true,force:true});}
+}else{
+ throw Error('Set BOOKHAVEN_COMPLEXITY_PYTHON to the Python executable with pinned Lizard 1.26.2 dependencies before running the complete source gate.');
+}
+run('Monotonic complexity budget',process.execPath,['tools/complexity-budget.mjs','--git-parent']);
 const {ESLint}=await import('eslint');
 const boundaryLint=new ESLint({cwd});
 for(const [filePath,source] of [['prototype/library-screen.mjs','localStorage.setItem("example","x"); navigation.resolve({});'],['prototype/library-import-workflow.mjs','document.createElement("div"); fetch("/external");']]){

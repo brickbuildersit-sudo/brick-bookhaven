@@ -12,16 +12,11 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run verify
-      - run: python3 -m pip install --only-binary=:all: --require-hashes -r tools/complexity-requirements.txt
-      - run: python3 tools/complexity-java.py . docs/complexity-debt-java.json
-      - run: node tools/complexity-budget.mjs --git-parent
       - run: npm run audit:deps
       - run: npm run sbom:deps --silent > "$RUNNER_TEMP/bookhaven-npm-sbom.json"

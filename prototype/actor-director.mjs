@@ -217,8 +217,8 @@ async function idleCat(){
  /* R7: no automatic front/back movement using the lateral source. */
 }
 
-function update(time,dt){t=time;
- advanceRoute(dt);if(contactAskUntil!==null&&t>=contactAskUntil&&isRoomVisible()&&!isDecorActive()){contactAskUntil=null;startPetContact();}
+function advanceContactAndAction(){
+ if(contactAskUntil!==null&&t>=contactAskUntil&&isRoomVisible()&&!isDecorActive()){contactAskUntil=null;startPetContact();}
  if(mode==='pet'&&action?.paired&&!action.contactStarted&&t>=action.touchAt){action.contactStarted=true;cat.state='pet';msg('Massiel acaricia a Mushu.');event('contact:begin',{paired:true,contactReady:true,cat:{x:cat.x,y:cat.y}});}
  if(action&&t>=action.end){
   const returning=mode==='pet';
@@ -226,19 +226,37 @@ function update(time,dt){t=time;
   setMode('read');autoAt=Math.max(autoAt,t+6);
   if(returning)returnAfterPet();else msg('De vuelta al libro.');
  }
+}
+function advanceChairRemoval(){
  if(pendingChairRemoval&&!route&&!cat.transfer&&!petRequested){
   if(cat.onChair){if(!loadingAction){loadingAction='chair-removal';requestExit('catHome','chair-removal',()=>{setChair(false);pendingChairRemoval=false;save();refreshDecor();msg('Sillón retirado.');}).then(ok=>{loadingAction=null;if(!ok){pendingChairRemoval=false;msg('No se retiró el sillón: falta el descenso seguro.');}});}}
   else{setChair(false);pendingChairRemoval=false;save();refreshDecor();}
  }
+}
+function advanceQueuedGesture(){
  if(queuedAction&&canStart(queuedAction)&&isRoomVisible()&&!isDecorActive()){const next=queuedAction;queuedAction=null;startGesture(next);}
+}
+function advanceAmbient(){
  if(getConfig().motion&&!isRoomVisible()){/* Don't start ambient interactions behind a modal. */}
  else if(getConfig().motion){
   if(t>catIdle&&!route&&!petRequested&&!loadingAction){catIdle=t+12;idleCat();}
   if(t>=autoAt&&!isActorBusy()&&!queuedAction){autoAt=t+13;const choices=['page','look','adjust'].filter(k=>hasClip('massiel/'+k)&&(k!=='look'||getConfig().window));if(choices.length)startGesture(choices[(autoGesture++)%choices.length]);}
  }
+}
+function reportActorStatus(){
  report('catState',cat.state);
  onCatStatus(({rest:'tranquilo',walk:'explorando',jump:'saltando',land:'aterrizando',rise:'levantándose',sit:'sentándose',wake:'despertando',rest_to_sleep:'acomodándose para dormir',sleep:'durmiendo',chair:'en el sillón',ask:'pidiendo cariño',pet:action?.paired?'recibiendo cariño':'respondiendo'})[cat.state]||cat.state);
  maxBusy=Math.max(maxBusy,action?1:0);report('maxBusy',maxBusy);
+}
+
+function update(time,dt){
+ t=time;
+ advanceRoute(dt);
+ advanceContactAndAction();
+ advanceChairRemoval();
+ advanceQueuedGesture();
+ advanceAmbient();
+ reportActorStatus();
 }
 
  function snapshot(){

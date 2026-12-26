@@ -3,32 +3,46 @@ import {CAT_REST_HEIGHT} from './actor-polish.mjs';
 import {perspectiveForCat} from './scene-world.mjs';
 // Declarative actions and projected anchors. All effects are caller commands.
 export function createRoomActions({layout,getConfig,getActors,getWindow,hasClip,pairApproved,drinkApproved,isActorBusy,cupVisible,contextCanPage,decorSpec,commands}){
-function actionsFor(id){const {route}=getActors();
- if(id==='library')return {title:'Librero',actions:[{id:'open-library',icon:'read',label:'Abrir biblioteca',run:commands.openLibrary}]};
- if(id==='mushu')return {title:'Mushu',actions:[
+function mushuActions(route){
+ return {title:'Mushu',actions:[
   {id:'pet',icon:'pet',label:pairApproved()?'Acariciar a Mushu':'Llamar a Mushu',description:pairApproved()?'Mushu se acerca antes de que Massiel lo acaricie.':'Mushu responde con un maullido; la toma conjunta de la caricia está pendiente.',enabled:!isActorBusy()&&!route&&(hasClip('mushu/ask')||hasClip('mushu/pet')),run:commands.pet},
   {id:'cat-info',icon:'cat',label:'Conocer a Mushu',run:commands.catInfo}]};
- if(id==='coffee'&&cupVisible())return {title:'Taza de café',actions:[
+}
+function coffeeActions(){
+ return {title:'Taza de café',actions:[
   {id:'drink',icon:'drink',label:'Tomar café',enabled:drinkApproved()&&!isActorBusy(),description:drinkApproved()?'':'Animación de Massiel pendiente',run:commands.tea},
   {id:'steam',icon:'steam',label:'Observar vapor',description:'El café aún está caliente.',run:commands.warmCup}]};
- if(id==='telescope'&&getConfig().telescope)return {title:'Telescopio',actions:[{id:'observe',icon:'telescope',label:'Observar',description:'Ver el paisaje nocturno.',run:commands.observe},{id:'constellations',icon:'star',label:'Descubrir constelaciones',run:commands.constellations}]};
- if(id==='window'&&getConfig().window){
+}
+function windowActions(){
+
   const ws=getWindow();
   return {title:'Ventana',actions:[
    {id:'window-toggle',icon:ws.target?'window-close':'window-open',label:ws.closePending?'Esperando que pase la snitch':ws.target?'Cerrar ventana':'Abrir ventana',description:ws.flight==='inside'&&!ws.target?'Abre el cristal; después podrás liberar la snitch.':'Abre o cierra el cristal de la sala.',enabled:ws.canToggle,run:commands.toggleWindow},
    ...(ws.flight==='inside'?[{id:'snitch-release',icon:'snitch',label:'Liberar snitch',description:'La esfera sale solo cuando tú lo decides.',enabled:ws.canRelease,run:commands.releaseSnitch}]:[]),
    {id:'window-look',icon:'landscape',label:'Mirar por la ventana',description:hasClip('massiel/look')?'Massiel observa el paisaje.':'Animación de Massiel pendiente; abre para ver la noche.',enabled:ws.openForView&&hasClip('massiel/look')&&!isActorBusy(),run:commands.look}
   ]};
- }
- if(id==='fireplace')return {title:'Chimenea',actions:[{id:'fire-toggle',icon:getConfig().fire?'extinguish':'fire',label:getConfig().fire?'Apagar fuego':'Encender fuego',run:commands.toggleFire}]};
- if(id==='chair'&&getConfig().chair)return {title:'Sillón',actions:[{id:'read-chair',icon:'read',label:'Leer tranquilamente',run:commands.read},{id:'chair-cat',icon:'chair',label:'Invitar a Mushu al sillón',description:'Recorrido en profundidad pendiente',enabled:false}]};
- if(id==='massiel')return {title:'Massiel',actions:[
+}
+function massielActions(){
+ return {title:'Massiel',actions:[
   {id:'read',icon:'read',label:'Seguir leyendo',run:commands.read},
   {id:'page',icon:'page',label:'Pasar página',enabled:hasClip('massiel/page')&&!isActorBusy()&&contextCanPage(),run:commands.page},
   {id:'audio',icon:'audio',label:'Escuchar audiolibro',run:commands.audio},
   {id:'wardrobe',icon:'wardrobe',label:'Cambiar vestuario',run:commands.wardrobe}
  ]};
- return null;
+}
+function actionsFor(id){
+ const {route}=getActors();
+ switch(id){
+  case 'library': return {title:'Librero',actions:[{id:'open-library',icon:'read',label:'Abrir biblioteca',run:commands.openLibrary}]};
+  case 'mushu': return mushuActions(route);
+  case 'coffee': return cupVisible()?coffeeActions():null;
+  case 'telescope': return getConfig().telescope?{title:'Telescopio',actions:[{id:'observe',icon:'telescope',label:'Observar',description:'Ver el paisaje nocturno.',run:commands.observe},{id:'constellations',icon:'star',label:'Descubrir constelaciones',run:commands.constellations}]}:null;
+  case 'window': return getConfig().window?windowActions():null;
+  case 'fireplace': return {title:'Chimenea',actions:[{id:'fire-toggle',icon:getConfig().fire?'extinguish':'fire',label:getConfig().fire?'Apagar fuego':'Encender fuego',run:commands.toggleFire}]};
+  case 'chair': return getConfig().chair?{title:'Sillón',actions:[{id:'read-chair',icon:'read',label:'Leer tranquilamente',run:commands.read},{id:'chair-cat',icon:'chair',label:'Invitar a Mushu al sillón',description:'Recorrido en profundidad pendiente',enabled:false}]}:null;
+  case 'massiel': return massielActions();
+  default: return null;
+ }
 }
 // One registry of live object anchors and configured actions. Positions are
 // scene coordinates; moving Mushu follows its own projected position.

@@ -231,21 +231,32 @@ function openReaderLegacy(audio=false){
   localPlayer=createLocalPlayer({play,pause,stop,status,exportButton,exportStatus,title:books[bookIndex].title,bookLanguage:current.metadata?.language,onPageEnd});
   localPlayer.setPage(ps[page]);
 }
+function legacyPdfAnchor(current){
+ // Only legacy short PDFs without an original page need this mapping.
+ try{return current.pdfKey&&current.textKey&&!pdfPositions[current.pdfKey]?readAnchor(current):null;}
+ catch{return null;}
+}
+function applyLegacyPdfAnchor(current,structure,anchor){
+ const source=structure?.blocks?.find(b=>b.id===anchor.block)?.sourcePage;
+ if(source)pdfPositions[current.pdfKey]=source;
+}
+function needsReaderStructure(current){return !current.structure&&current.textKey;}
+function needsLegacyReader(current){return !current.content?.trim()||current.textUnavailable;}
+function activeReaderTarget(target,current){
+ return target.isConnected&&!$('sheet').hidden&&$('sheet').dataset.panel==='reader-v2'&&books[bookIndex]===current;
+}
 async function openReader(audio=false){
  const current=books[bookIndex];
  if(storedReader(current)==='graphic'){
-  // First opening of a legacy short PDF: map its old semantic anchor to
-  // an original page without reimporting or removing its legacy text record.
-  if(current.pdfKey&&current.textKey&&!pdfPositions[current.pdfKey])try{
-   const anchor=readAnchor(current);if(anchor){const old=await loadBookStructure(current.textKey);const source=old?.blocks?.find(b=>b.id===anchor.block)?.sourcePage;if(source)pdfPositions[current.pdfKey]=source;}
-  }catch{}
+  const anchor=legacyPdfAnchor(current);
+  if(anchor)try{applyLegacyPdfAnchor(current,await loadBookStructure(current.textKey),anchor);}catch{}
   if(books[bookIndex]!==current)return;openGraphic(current,{audio});return;
  }
- if(!current.content?.trim()||current.textUnavailable){if(current.pdfKey){openPdf();return;}openReaderLegacy(audio);return;}
+ if(needsLegacyReader(current)){if(current.pdfKey){openPdf();return;}openReaderLegacy(audio);return;}
  const target=sheet(audio?'Audiolibro':'Lectura');$('sheet').dataset.panel='reader-v2';
  target.append(el('p','Abriendo el libro…','readerfoot'));
- if(!current.structure&&current.textKey){try{current.structure=await loadBookStructure(current.textKey);}catch{}}
- if(!target.isConnected||$('sheet').hidden||$('sheet').dataset.panel!=='reader-v2'||books[bookIndex]!==current)return;
+ if(needsReaderStructure(current))try{current.structure=await loadBookStructure(current.textKey);}catch{}
+ if(!activeReaderTarget(target,current))return;
  current.structure ||= documentFromText(current.content,current.format);
  target.replaceChildren();
  localPlayer=mountReaderV2(target,current,current.structure,{audio,onClose:()=>$('close').click(),onPdf:current.pdfKey?()=>openGraphic(current):null,onAnchor:a=>{

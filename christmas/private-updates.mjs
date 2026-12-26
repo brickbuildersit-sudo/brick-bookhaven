@@ -26,11 +26,23 @@ async function authenticate(key,r,now){
   return v.aud==='bookhaven-update-v1'&&validRole(v.role)&&Number.isSafeInteger(v.exp)&&v.exp>now&&v.exp<=now+tokenTTL&&/^[A-Za-z0-9_-]{24}$/.test(v.jti)?v.role:null;
  }catch{return null;}
 }
+function integerInRange(value,min,max){
+ return Number.isSafeInteger(value)&&value>=min&&value<=max;
+}
+function validReleaseIdentity(m){
+ return m.packageName===PACKAGE&&m.certificateSha256===CERT&&integerInRange(m.versionCode,4960,2147483647)&&/^[0-9]+\.[0-9]+\.[0-9]+$/.test(m.versionName)&&integerInRange(m.minSdk,26,100);
+}
+function validReleaseArtifact(m){
+ return integerInRange(m.bytes,1,150*1024*1024)&&/^[a-f0-9]{64}$/.test(m.sha256);
+}
+function validReleaseNotes(notes){
+ return Array.isArray(notes)&&notes.length>=1&&notes.length<=12&&!notes.some(n=>typeof n!=='string'||!n.trim()||n.length>280);
+}
 export function parseRelease(raw){
  try{
   if(typeof raw!=='string'||raw.length>8192)return null;
   const m=JSON.parse(raw);
-  if(m.packageName!==PACKAGE||m.certificateSha256!==CERT||!Number.isSafeInteger(m.versionCode)||m.versionCode<4960||m.versionCode>2147483647||!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(m.versionName)||!Number.isSafeInteger(m.bytes)||m.bytes<1||m.bytes>150*1024*1024||!/^[a-f0-9]{64}$/.test(m.sha256)||!Array.isArray(m.notes)||m.notes.length<1||m.notes.length>12||m.notes.some(n=>typeof n!=='string'||!n.trim()||n.length>280)||!Number.isSafeInteger(m.minSdk)||m.minSdk<26||m.minSdk>100)return null;
+  if(!validReleaseIdentity(m)||!validReleaseArtifact(m)||!validReleaseNotes(m.notes))return null;
   return Object.freeze({packageName:PACKAGE,certificateSha256:CERT,versionCode:m.versionCode,versionName:m.versionName,bytes:m.bytes,sha256:m.sha256,notes:m.notes,minSdk:m.minSdk,downloadPath:APK+m.versionCode});
  }catch{return null;}
 }

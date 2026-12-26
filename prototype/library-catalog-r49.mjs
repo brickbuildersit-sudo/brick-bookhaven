@@ -22,10 +22,13 @@ export function typeOf(b){
  if(/\b(manual(?:es)?|inform[aá]tica|t[eé]cnica|documentaci[oó]n|manuals?)\b/i.test(context))return 'Manuales';
  return 'Libros';
 }
+function validRemoteHeader(id,title,format,size,modifiedTime){
+ return opaque(id)&&Boolean(title)&&Boolean(formatDescriptor(format))&&Number.isSafeInteger(size)&&size>=0&&Boolean(modifiedTime);
+}
 export function normalizeRemote(raw,path=[]){
  const id=raw?.id,title=safeText(raw?.title),format=safeText(raw?.format,10).toLowerCase();
  const size=Number(raw?.size),modifiedTime=safeText(raw?.modifiedTime,100);
- if(!opaque(id)||!title||!formatDescriptor(format)||!Number.isSafeInteger(size)||size<0||!modifiedTime)return null;
+ if(!validRemoteHeader(id,title,format,size,modifiedTime))return null;
  return {id,title,format,size,modifiedTime,theme:safeText(raw.theme,80),importable:raw.importable!==false,...(format==='pdf'&&/^[a-f0-9]{40}$/.test(raw.legacyId||'')?{legacyId:raw.legacyId}:{}),path:path.filter(p=>opaque(p.id)&&safeText(p.title)).map(p=>({id:p.id,title:safeText(p.title)}))};
 }
 export function readCatalog(storage){
@@ -38,6 +41,9 @@ export function mergeCatalog(storage,existing,selected){
  if(map.size>MAX_ENTRIES)throw Error('El catálogo local alcanzó el límite de '+MAX_ENTRIES+' metadatos.');
  const next=[...map.values()];storage.setItem(CATALOG_KEY,JSON.stringify(next));return next;
 }
+function pathForBook(book,cloud){
+ return book.collectionPathOverride??cloud?.path??book.collectionPath??(book.metadata?.series?[{id:'series:'+String(book.metadata.series),title:String(book.metadata.series)}]:[]);
+}
 export function uniteBooks(local,remote){
  const byId=new Map(remote.map(b=>[b.id,b])),claimed=new Set();
  // Stable V2 aliases identify the same PDF as the former HMAC ID. Metadata
@@ -47,7 +53,7 @@ export function uniteBooks(local,remote){
  const ids=[book.driveId,...(book.driveIds||[])].filter(Boolean);
  for(const id of ids){claimed.add(id);const match=byId.get(id);if(match)claimed.add(match.id);}
  const cloud=ids.map(id=>byId.get(id)).find(Boolean);
- const path=book.collectionPathOverride??cloud?.path??book.collectionPath??(book.metadata?.series?[{id:'series:'+String(book.metadata.series),title:String(book.metadata.series)}]:[]);
+ const path=pathForBook(book,cloud);
  return {...book,index,id:book.entryId?'entry:'+book.entryId:book.pdfKey||book.comicKey||book.driveId||'local:'+index,demo:!book.format,path,remoteId:cloud?.id??book.driveId,availability:'local',type:typeOf({...book,path,theme:cloud?.theme})};
  });
  for(const b of remote){if(claimed.has(b.id)||b.modifiedTime==='legacy-v1'&&byId.get(b.id)?.id!==b.id)continue;union.push({...b,remoteId:b.id,id:'cloud:'+b.id,availability:'cloud',type:typeOf(b)});}
@@ -55,28 +61,38 @@ export function uniteBooks(local,remote){
 }
 const localGroup={id:'@ungrouped',title:'Sin colección'};
 function prefix(path,ids){return ids.every((id,i)=>path[i]?.id===id);}
+function matchLibraryEntries(items,type,q){
+ return items.filter(b=>(type==='Todos'||b.type===type)&&(!q||[b.title,b.metadata?.author,b.metadata?.series,...(b.path||[]).map(t=>t.title)].some(v=>String(v||'').toLocaleLowerCase('es').includes(q))));
+}
+function groupedLevel(entries,path,q,groupable){
+ const groups=new Map(),leaves=[];
+ for(const b of entries){
+  const next=b.path?.[path.length];
+  if(next&&!q&&(next.id!=='@ungrouped'||(!path.length&&groupable))){
+   let group=groups.get(next.id);
+   if(!group){group={id:'group:'+next.id,title:next.title,collection:true,collectionId:next.id,items:[],count:0,availability:'mixed'};groups.set(next.id,group);}
+   group.items.push(b);group.count++;
+  }else leaves.push(b);
+ }
+ return {groups,leaves};
+}
+function collectionResponse(groups,leaves,count){
+ if(leaves.length)groups.set('@files',{id:'group:@files',title:'Ejemplares',collection:true,collectionId:'@files',items:leaves,count:leaves.length,availability:'mixed'});
+ return {kind:'collections',entries:[...groups.values()].sort((a,b)=>a.title==='Ejemplares'?1:b.title==='Ejemplares'?-1:titleOrder.compare(a.title,b.title)),count};
+}
 export function libraryView(items,{type='Todos',path=[],query='',sort='number'}={}){
  const q=query.trim().toLocaleLowerCase('es');
- let entries=items.filter(b=>(type==='Todos'||b.type===type)&&(!q||[b.title,b.metadata?.author,b.metadata?.series,...(b.path||[]).map(t=>t.title)].some(v=>String(v||'').toLocaleLowerCase('es').includes(q))));
+ let entries=matchLibraryEntries(items,type,q);
  if(q)path=[];
  const groupable=entries.some(b=>b.path?.length);
  // Preserve old independent local books when no collection exists.
  if(groupable||path.length)entries=entries.map(b=>({...b,path:b.path?.length?b.path:[localGroup]}));
  entries=entries.filter(b=>prefix(b.path||[],path));
- const groups=new Map(),leaves=[];
- for(const b of entries){const next=b.path?.[path.length];if(next&&!q&&next.id!=='@ungrouped'||next&&!q&&!path.length&&groupable){
- let group=groups.get(next.id);if(!group){group={id:'group:'+next.id,title:next.title,collection:true,collectionId:next.id,items:[],count:0,availability:'mixed'};groups.set(next.id,group);}
- group.items.push(b);group.count++;
- }else leaves.push(b);}
- if(groups.size){
- // Mixed level: loose files receive a real navigable "Ejemplares" row.
- if(leaves.length){groups.set('@files',{id:'group:@files',title:'Ejemplares',collection:true,collectionId:'@files',items:leaves,count:leaves.length,availability:'mixed'});}
- return {kind:'collections',entries:[...groups.values()].sort((a,b)=>a.title==='Ejemplares'?1:b.title==='Ejemplares'?-1:titleOrder.compare(a.title,b.title)),count:entries.length};
- }
- // Unclassified root books keep the pre-R49 insertion order and stable reader anchors.
+ const {groups,leaves}=groupedLevel(entries,path,q,groupable);
+ if(groups.size)return collectionResponse(groups,leaves,entries.length);
+ // Unclassified root books keep insertion order and stable reader anchors.
  if(!groupable&&!path.length&&!q&&type!=='Cómics')return {kind:'issues',entries:leaves,count:leaves.length};
- const compare=issueComparator(sort);
- return {kind:'issues',entries:leaves.sort(compare),count:leaves.length};
+ return {kind:'issues',entries:leaves.sort(issueComparator(sort)),count:leaves.length};
 }
 function issueComparator(sort){
  return (a,b)=>sort==='title'?titleOrder.compare(a.title,b.title):((numberOf(a)??Infinity)-(numberOf(b)??Infinity)||titleOrder.compare(a.title,b.title));

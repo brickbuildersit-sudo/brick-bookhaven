@@ -29,15 +29,8 @@
   },
   {
     "file": "christmas/private-updates.mjs",
-    "function": "parseRelease #1",
-    "line": 29,
-    "loc": 8,
-    "ccn": 21
-  },
-  {
-    "file": "christmas/private-updates.mjs",
     "function": "createPrivateUpdates > anonymous #1",
-    "line": 39,
+    "line": 51,
     "loc": 18,
     "ccn": 23
   },
@@ -110,13 +103,6 @@
     "line": 204,
     "loc": 15,
     "ccn": 16
-  },
-  {
-    "file": "prototype/actor-director.mjs",
-    "function": "createActorDirector > update #1",
-    "line": 220,
-    "loc": 23,
-    "ccn": 39
   },
   {
     "file": "prototype/actor-route-plan.mjs",
@@ -273,13 +259,6 @@
     "ccn": 18
   },
   {
-    "file": "prototype/game.mjs",
-    "function": "openReader #1",
-    "line": 234,
-    "loc": 24,
-    "ccn": 27
-  },
-  {
     "file": "prototype/graphic-document-session.mjs",
     "function": "createGraphicDocumentSession > prepare #1",
     "line": 60,
@@ -313,27 +292,6 @@
     "line": 11,
     "loc": 19,
     "ccn": 29
-  },
-  {
-    "file": "prototype/library-catalog-r49.mjs",
-    "function": "normalizeRemote #1",
-    "line": 25,
-    "loc": 6,
-    "ccn": 16
-  },
-  {
-    "file": "prototype/library-catalog-r49.mjs",
-    "function": "uniteBooks > map callback #2",
-    "line": 46,
-    "loc": 7,
-    "ccn": 17
-  },
-  {
-    "file": "prototype/library-catalog-r49.mjs",
-    "function": "libraryView #1",
-    "line": 58,
-    "loc": 23,
-    "ccn": 25
   },
   {
     "file": "prototype/library-drive-dialog-r49.mjs",
@@ -670,13 +628,6 @@
     "line": 58,
     "loc": 32,
     "ccn": 36
-  },
-  {
-    "file": "prototype/room-actions.mjs",
-    "function": "createRoomActions > actionsFor #1",
-    "line": 6,
-    "loc": 27,
-    "ccn": 33
   },
   {
     "file": "prototype/room-hit-test.mjs",

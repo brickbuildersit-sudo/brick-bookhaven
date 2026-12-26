@@ -40,14 +40,6 @@
     "ccn": 18
   },
   {
-    "file": "android-build/src/org/brick/bookhaven/r13/OfflineRequestRouter.java",
-    "function": "OfflineRequestRouter::mime( String file) #1",
-    "line": 134,
-    "loc": 23,
-    "nloc": 23,
-    "ccn": 20
-  },
-  {
     "file": "android-build/src/org/brick/bookhaven/r13/OriginalDriveClient.java",
     "function": "OriginalDriveClient::previewPdf( String id , File output , BooleanSupplier cancelled , boolean explicit) #1",
     "line": 165,
@@ -118,13 +110,5 @@
     "loc": 35,
     "nloc": 34,
     "ccn": 18
-  },
-  {
-    "file": "android-build/src/org/brick/bookhaven/r13/WavValidator.java",
-    "function": "WavValidator::valid( File file) #1",
-    "line": 14,
-    "loc": 26,
-    "nloc": 26,
-    "ccn": 36
   }
 ]

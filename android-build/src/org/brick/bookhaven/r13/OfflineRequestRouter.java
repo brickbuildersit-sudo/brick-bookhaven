@@ -131,28 +131,35 @@ final class OfflineRequestRouter {
     }
 
     private static boolean text(String mime){return mime.startsWith("text/")||mime.equals("application/javascript")||mime.equals("application/json")||mime.equals("image/svg+xml");}
+    private static final Map<String,String> EXPLICIT_MIME=explicitMimeTypes();
+    private static Map<String,String> explicitMimeTypes(){
+        Map<String,String> types=new HashMap<>();
+        types.put("mjs","application/javascript");
+        types.put("js","application/javascript");
+        types.put("json","application/json");
+        types.put("wasm","application/wasm");
+        types.put("bcmap","application/octet-stream");
+        types.put("pfb","application/octet-stream");
+        types.put("icc","application/octet-stream");
+        types.put("ttf","font/ttf");
+        types.put("woff","font/woff");
+        types.put("woff2","font/woff2");
+        types.put("webp","image/webp");
+        types.put("svg","image/svg+xml");
+        types.put("epub","application/epub+zip");
+        types.put("cbz","application/vnd.comicbook+zip");
+        types.put("cbr","application/vnd.comicbook-rar");
+        types.put("mp4","video/mp4");
+        types.put("webm","video/webm");
+        types.put("ogg","audio/ogg");
+        return java.util.Collections.unmodifiableMap(types);
+    }
     private static String mime(String file) {
         String ext=MimeTypeMap.getFileExtensionFromUrl(file).toLowerCase(Locale.ROOT);
-        switch(ext) {
-            case "mjs": case "js": return "application/javascript";
-            case "json": return "application/json";
-            case "wasm": return "application/wasm";
-            case "bcmap": case "pfb": case "icc": return "application/octet-stream";
-            case "ttf": return "font/ttf";
-            case "woff": return "font/woff";
-            case "woff2": return "font/woff2";
-            case "webp": return "image/webp";
-            case "svg": return "image/svg+xml";
-            case "epub": return "application/epub+zip";
-            case "cbz": return "application/vnd.comicbook+zip";
-            case "cbr": return "application/vnd.comicbook-rar";
-            case "mp4": return "video/mp4";
-            case "webm": return "video/webm";
-            case "ogg": return "audio/ogg";
-            default:
-                String mime=MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
-                return mime==null?"application/octet-stream":mime;
-        }
+        String explicit=EXPLICIT_MIME.get(ext);
+        if(explicit!=null)return explicit;
+        String mime=MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
+        return mime==null?"application/octet-stream":mime;
     }
     private static WebResourceResponse error(int code,String reason){
         return new WebResourceResponse("text/plain","UTF-8",code,reason,new HashMap<>(),new ByteArrayInputStream(reason.getBytes(StandardCharsets.UTF_8)));
