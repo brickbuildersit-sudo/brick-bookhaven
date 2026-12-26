@@ -34,47 +34,46 @@ export function readerRecord(records, book) {
   }
   return null;
 }
-export function planIdentityMigration(state, {newId=()=>crypto.randomUUID()}={}) {
-  if (state.identityVersion > IDENTITY_VERSION) throw Error('Versión de identidad no compatible.');
-  const books = state.books || [];
-  const counts = new Map(), ids = new Map();
-  // Include persisted legacy aliases (but not newly generated current entry IDs).
-  for (const book of books) {
-    if (!book.format) continue;
+function markRemovedAliases(books,removedProgress,counts){
+  for(const previous of Object.values(removedProgress||{})){
+    const old=previous?.legacyReaderIdentity||previous?.identity;
+    if(!safeKey(old)||old.startsWith('entry:'))continue;
+    const active=books.some(book=>isEntryId(book.entryId)&&'entry:'+book.entryId===previous.identity);
+    if(!active)counts.set(old,Math.max(2,counts.get(old)||0));
+  }
+}
+function countLegacyKeys(books,removedProgress){
+  const counts=new Map(),ids=new Map();
+  for(const book of books){
+    if(!book.format)continue;
     if(isEntryId(book.entryId))ids.set(book.entryId,(ids.get(book.entryId)||0)+1);
-    const old = book.identityVersion === IDENTITY_VERSION ? book.legacyReaderIdentity : legacyIdentity(book);
-    if (safeKey(old)) counts.set(old,(counts.get(old)||0)+1);
+    const old=book.identityVersion===IDENTITY_VERSION?book.legacyReaderIdentity:legacyIdentity(book);
+    if(safeKey(old))counts.set(old,(counts.get(old)||0)+1);
   }
-  // An old removed entry can have shared the same legacy key: do not infer owner.
-  for (const previous of Object.values(state.removedProgress || {})) {
-    const old = previous?.legacyReaderIdentity || previous?.identity;
-    if (safeKey(old) && !old.startsWith('entry:')) {
-      // Duplicate aliases for the same removed entry must not count twice.
-      const active = books.some(book => isEntryId(book.entryId) && 'entry:'+book.entryId === previous.identity);
-      if (!active) counts.set(old,Math.max(2,counts.get(old)||0));
-    }
-  }
-  const used = new Set();
-  const next = books.map(book => {
-    if (!book.format) return book;
-    const valid = isEntryId(book.entryId) && ids.get(book.entryId)===1;
-    let entryId = book.entryId;
-    if (!valid) {
-      entryId = newId();
-      if (!isEntryId(entryId) || used.has(entryId) || ids.has(entryId)) throw Error('No se pudo generar identidad única.');
-    }
-    used.add(entryId);
-    const old = book.identityVersion===IDENTITY_VERSION
-      ? valid ? book.legacyReaderIdentity : 'entry:'+book.entryId
-      : legacyIdentity(book);
-    const legacyReaderIdentity = safeKey(old) && !old.startsWith('demo:') && counts.get(old) === 1 ? old : undefined;
-    if(valid && book.identityVersion===IDENTITY_VERSION && legacyReaderIdentity===book.legacyReaderIdentity)return book;
-    // Ambiguous keys are retained in original reader storage without attaching
-    // their records to an arbitrary entry. The marker makes review possible.
-    return {...book,entryId,identityVersion:IDENTITY_VERSION,legacyReaderIdentity,
-      ambiguousLegacyIdentity:!legacyReaderIdentity && safeKey(old) ? old : book.ambiguousLegacyIdentity};
-  });
-  if (state.identityVersion === IDENTITY_VERSION && next.every((book,i)=>book===books[i])) return state;
+  markRemovedAliases(books,removedProgress,counts);
+  return {counts,ids};
+}
+function allocatedEntryId(book,valid,used,ids,newId){
+  const entryId=valid?book.entryId:newId();
+  if(!valid&&(!isEntryId(entryId)||used.has(entryId)||ids.has(entryId)))throw Error('No se pudo generar identidad única.');
+  used.add(entryId);
+  return entryId;
+}
+function migrateEntry(book,{counts,ids,used,newId}){
+  if(!book.format)return book;
+  const valid=isEntryId(book.entryId)&&ids.get(book.entryId)===1;
+  const entryId=allocatedEntryId(book,valid,used,ids,newId);
+  const old=book.identityVersion===IDENTITY_VERSION?(valid?book.legacyReaderIdentity:'entry:'+book.entryId):legacyIdentity(book);
+  const legacyReaderIdentity=safeKey(old)&&!old.startsWith('demo:')&&counts.get(old)===1?old:undefined;
+  if(valid&&book.identityVersion===IDENTITY_VERSION&&legacyReaderIdentity===book.legacyReaderIdentity)return book;
+  return {...book,entryId,identityVersion:IDENTITY_VERSION,legacyReaderIdentity,
+    ambiguousLegacyIdentity:!legacyReaderIdentity&&safeKey(old)?old:book.ambiguousLegacyIdentity};
+}
+export function planIdentityMigration(state,{newId=()=>crypto.randomUUID()}={}){
+  if(state.identityVersion>IDENTITY_VERSION)throw Error('Versión de identidad no compatible.');
+  const books=state.books||[],context={...countLegacyKeys(books,state.removedProgress),used:new Set(),newId};
+  const next=books.map(book=>migrateEntry(book,context));
+  if(state.identityVersion===IDENTITY_VERSION&&next.every((book,i)=>book===books[i]))return state;
   return {...state,identityVersion:IDENTITY_VERSION,books:next};
 }
 export function newBookIdentity(book, previous, newId=()=>crypto.randomUUID()) {

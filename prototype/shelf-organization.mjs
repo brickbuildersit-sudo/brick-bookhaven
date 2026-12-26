@@ -9,6 +9,20 @@ function withoutIndex(values, removedIndex) {
   }
   return next;
 }
+function rememberRemovedProgress(prior,book,progress){
+  const removedProgress = {...prior};
+  for (const key of [book.contentHash, book.driveId, ...(book.driveIds || [])].filter(Boolean)) {
+    // Prevent prototype keys from changing the dictionary itself.
+    const previous=Object.hasOwn(removedProgress,key)?removedProgress[key]:null;
+    const oldIdentities=previous?.ambiguous?previous.identities:previous?[previous.identity]:[];
+    const identities=[...new Set([...oldIdentities,progress.identity])];
+    const value=identities.length===1?progress:{ambiguous:true,identities};
+    Object.defineProperty(removedProgress, key, {value, enumerable: true, writable: true, configurable: true});
+  }
+  const keys = Object.keys(removedProgress);
+  for (const key of keys.slice(0, Math.max(0, keys.length - 5000))) delete removedProgress[key];
+  return removedProgress;
+}
 export function planRemoval(state, book, identity, demo) {
   const index = state.books.indexOf(book);
   if (index < 0 || !book.format) throw Error('Este ejemplar no se puede quitar.');
@@ -18,17 +32,7 @@ export function planRemoval(state, book, identity, demo) {
     pdfPage: state.pdfPositions[book.pdfKey], collectionPathOverride: book.collectionPathOverride
   };
   if(book.legacyReaderIdentity)progress.legacyReaderIdentity=book.legacyReaderIdentity;
-  const removedProgress = {...state.removedProgress};
-  for (const key of [book.contentHash, book.driveId, ...(book.driveIds || [])].filter(Boolean)) {
-    // Prevent prototype keys from changing the dictionary itself.
-    const previous=Object.hasOwn(removedProgress,key)?removedProgress[key]:null;
-    const oldIdentities=previous?.ambiguous?previous.identities:previous?[previous.identity]:[];
-    const identities=[...new Set([...oldIdentities,identity])];
-    const value=identities.length===1?progress:{ambiguous:true,identities};
-    Object.defineProperty(removedProgress, key, {value, enumerable: true, writable: true, configurable: true});
-  }
-  const keys = Object.keys(removedProgress);
-  for (const key of keys.slice(0, Math.max(0, keys.length - 5000))) delete removedProgress[key];
+  const removedProgress=rememberRemovedProgress(state.removedProgress,book,progress);
   const remaining = state.books.filter(candidate => candidate !== book);
   const books = remaining.length ? remaining : [demo];
   const bookIndex = state.bookIndex === index ? Math.max(0, Math.min(index, books.length - 1))

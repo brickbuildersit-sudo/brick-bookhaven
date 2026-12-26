@@ -1,0 +1,180 @@
+{
+  "schema": 1,
+  "criterionPoints": 5,
+  "criteria": [
+    {
+      "id": "01",
+      "name": "Identidad por ejemplar",
+      "required": "Dos CBR >64 MiB mismo nombre, páginas distintas tras reinicio",
+      "status": "PASS",
+      "evidence": [
+        "docs/REFACTOR-P0-IDENTITY.md"
+      ]
+    },
+    {
+      "id": "02",
+      "name": "Migración sin asignar ambiguos",
+      "required": "Fixtures legado, repetición, interrupción por cuota, claves existentes conservadas",
+      "status": "PASS",
+      "evidence": [
+        "docs/REFACTOR-P0-IDENTITY.md"
+      ]
+    },
+    {
+      "id": "03",
+      "name": "Reimportación reconocida",
+      "required": "Hash/Drive unívoco, colección, marca, nota y página; conflicto rechazado",
+      "status": "PASS",
+      "evidence": [
+        "docs/REFACTOR-P0-IDENTITY.md"
+      ]
+    },
+    {
+      "id": "04",
+      "name": "Integridad de medios",
+      "required": "Archivo compartido, limpieza posterior al commit, fault injection para todas las variantes",
+      "status": "PARTIAL",
+      "evidence": [
+        "docs/REFACTOR-P1-CONTRACTS.md"
+      ]
+    },
+    {
+      "id": "05",
+      "name": "Concurrencia y proceso kill",
+      "required": "Recuperación multiinstancia, SQLite/IDB/archivos reales sin pérdida bajo cuota/kill",
+      "status": "NOT_RUN",
+      "evidence": []
+    },
+    {
+      "id": "06",
+      "name": "Arquitectura bibliotecas",
+      "required": "UI depende de casos de uso; contratos y reglas de dependencias verifican",
+      "status": "PARTIAL",
+      "evidence": [
+        "docs/REFACTOR-P1-CONTRACTS.md"
+      ]
+    },
+    {
+      "id": "07",
+      "name": "Arquitectura lectores",
+      "required": "Render/estado/narración/control UI separados, tests de comportamiento",
+      "status": "PARTIAL",
+      "evidence": [
+        "docs/REFACTOR-P1-CONTRACTS.md"
+      ]
+    },
+    {
+      "id": "08",
+      "name": "Arquitectura sala",
+      "required": "ActorDirector y render/acciones independientes, paridad recorridos",
+      "status": "PARTIAL",
+      "evidence": [
+        "docs/REFACTOR-P1-CONTRACTS.md"
+      ]
+    },
+    {
+      "id": "09",
+      "name": "Arquitectura nativa",
+      "required": "Bridges pequeños/host cohesivo; permisos y rutas revisadas",
+      "status": "PARTIAL",
+      "evidence": [
+        "docs/REFACTOR-P1-CONTRACTS.md"
+      ]
+    },
+    {
+      "id": "10",
+      "name": "Legibilidad",
+      "required": "ESLint sin errores, no funciones >15 CCN sin excepción documentada; checkJS contratos",
+      "status": "PARTIAL",
+      "evidence": [
+        "docs/REFACTOR-P1-CONTRACTS.md"
+      ]
+    },
+    {
+      "id": "11",
+      "name": "Reproducibilidad",
+      "required": "checkout y CI verificable, toolchain fijado, artefactos privados no incluidos",
+      "status": "PARTIAL",
+      "evidence": [
+        "docs/REFACTOR-P1-CONTRACTS.md"
+      ]
+    },
+    {
+      "id": "12",
+      "name": "Paridad funcional de usuario",
+      "required": "Mismos casos local/Drive/lectura/configuración/updates y negativos, Android real",
+      "status": "PARTIAL",
+      "evidence": [
+        "docs/REFACTOR-P1-CONTRACTS.md"
+      ]
+    },
+    {
+      "id": "13",
+      "name": "Paridad visual y accesibilidad",
+      "required": "Capturas, geometría, transiciones, teclado/labels y dispositivo",
+      "status": "PARTIAL",
+      "evidence": [
+        "docs/REFACTOR-P1-CONTRACTS.md"
+      ]
+    },
+    {
+      "id": "14",
+      "name": "Rendimiento lector",
+      "required": "p95 apertura/transición, PSS, batería/ANR en dispositivo acordado",
+      "status": "NOT_RUN",
+      "evidence": []
+    },
+    {
+      "id": "15",
+      "name": "Rendimiento formatos grandes",
+      "required": "Streaming/páginas acotadas, carga/reinicio/memoria y OCR medido",
+      "status": "PARTIAL",
+      "evidence": [
+        "docs/REFACTOR-P234-LABS.md"
+      ]
+    },
+    {
+      "id": "16",
+      "name": "Skin escalable",
+      "required": "Pack por manifiesto probado con segundo pack original y fallback",
+      "status": "PARTIAL",
+      "evidence": [
+        "docs/REFACTOR-P234-LABS.md"
+      ]
+    },
+    {
+      "id": "17",
+      "name": "Seguridad aplicación",
+      "required": "MASVS/DAST y puentes no autorizados, formatos hostiles, sesión aislada",
+      "status": "PARTIAL",
+      "evidence": [
+        "docs/REFACTOR-P1-CONTRACTS.md"
+      ]
+    },
+    {
+      "id": "18",
+      "name": "Supply chain",
+      "required": "SBOM, dependencias runtime/vendorizadas, CVE/licencias y reproducibilidad",
+      "status": "PARTIAL",
+      "evidence": [
+        "docs/REFACTOR-P234-LABS.md"
+      ]
+    },
+    {
+      "id": "19",
+      "name": "Actualización Android",
+      "required": "Construcción, instalación/actualización de laboratorio firmada, rollback con datos sintéticos",
+      "status": "NOT_RUN",
+      "evidence": []
+    },
+    {
+      "id": "20",
+      "name": "Independencia de producción",
+      "required": "main, worker, usuario, credenciales y APK oficial intactos; alcance verificado",
+      "status": "PASS",
+      "evidence": [
+        "docs/REFACTOR-P0-IDENTITY.md"
+      ]
+    }
+  ]
+}

@@ -23,11 +23,13 @@ assert.ok(modules.length>50,'Unexpectedly incomplete dependency graph');
 for(const m of modules){for(const d of m.dependencies||[]){
  assert.ok(!d.circular,'Cyclic dependency: '+m.source+' -> '+d.resolved);
  if(d.couldNotResolve&&d.module.startsWith('.'))assert.ok(d.module.includes('/vendor/'),'Unresolved internal module: '+m.source+' -> '+d.module);
- const pure=['prototype/shelf-storage.mjs','prototype/library-batch.mjs','prototype/library-import.mjs','prototype/pdf-preparation-state.mjs','prototype/book-formats.mjs','prototype/library-selectors.mjs','prototype/shelf-organization.mjs','prototype/actor-route-plan.mjs','prototype/book-identity.mjs','prototype/content-fingerprint.mjs','prototype/reader-records.mjs','prototype/library-use-cases.mjs','prototype/reader-pagination.mjs','prototype/actor-layer-compositor.mjs','prototype/actor-blend-director.mjs'];
+ const pure=['prototype/shelf-storage.mjs','prototype/library-batch.mjs','prototype/library-import.mjs','prototype/pdf-preparation-state.mjs','prototype/book-formats.mjs','prototype/library-selectors.mjs','prototype/shelf-organization.mjs','prototype/actor-route-plan.mjs','prototype/book-identity.mjs','prototype/content-fingerprint.mjs','prototype/reader-records.mjs','prototype/library-use-cases.mjs','prototype/reader-pagination.mjs','prototype/actor-layer-compositor.mjs','prototype/actor-blend-director.mjs','prototype/book-hydrator.mjs','prototype/pack-manifest.mjs'];
  if(pure.includes(m.source)&&d.resolved?.startsWith('prototype/'))assert.ok(pure.includes(d.resolved),'Pure domain module imports a platform module: '+m.source);
  if(m.source.startsWith('backend/')||m.source.startsWith('christmas/'))assert.ok(!d.resolved?.startsWith('prototype/'),'Worker must not depend on mobile UI');
 }}
 console.log('Architecture: '+modules.length+' modules, no cyclic or unresolved first-party edges in scope');
+run('Quality matrix evidence (not promotion approval)',process.execPath,['tools/quality-gate.mjs']);
+run('Selected vendor integrity (optional private runtime input)',process.execPath,['tools/verify-vendor-runtime.mjs']);
 run('Browser update UI (synthetic bridge; not Android installation)',process.execPath,['android-build/tests/r50-update-browser.cjs']);
 const nativeDir=mkdtempSync(join(tmpdir(),'bookhaven-java-'));
 try{

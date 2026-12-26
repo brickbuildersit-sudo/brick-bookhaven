@@ -18,3 +18,5 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run verify
+      - run: npm run audit:deps
+      - run: npm run sbom:deps --silent > "$RUNNER_TEMP/bookhaven-npm-sbom.json"

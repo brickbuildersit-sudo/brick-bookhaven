@@ -29,21 +29,31 @@ function applySource(record,source){
  if(Array.isArray(source.path))record.collectionPath=source.path;
  if(source.title)record.title=source.title;
 }
+async function recoverFailedImport(ticket,keys,record,services,journal){
+ const cleanup=await rollback(ticket?keys:record||{},services);
+ if(cleanup.every(result=>result.status==='fulfilled'))journal?.finish(ticket);
+}
+function findSourceBook(source,driveIndex,getBooks){
+ const index=source?driveIndex(source.id,source.legacyId):-1;
+ return index>=0?getBooks()[index]:null;
+}
+function linkDuplicateSource(existing,source,driveIndex,save){
+ if(!source||driveIndex(source.id)>=0)return;
+ const previous=existing.driveIds;
+ existing.driveIds=[...new Set([...(Array.isArray(previous)?previous:[]),source.id])];
+ try{save();}catch(error){existing.driveIds=previous;throw error;}
+}
 /** Stage media then commit metadata. Synchronous commit callback must either
  * persist one metadata record or throw before committing. No DOM dependencies.
  * Cleanup is compensating, not a cross-IndexedDB atomic transaction. */
 export function createBookImporter({getBooks,driveIndex,save,commit,services:s,journal=null}){
  return async function importBook(file,{source,progress}={}){
-  const index=source?driveIndex(source.id,source.legacyId):-1;
-  if(index>=0)return {...getBooks()[index],duplicate:true};
+  const imported=findSourceBook(source,driveIndex,getBooks);
+  if(imported)return {...imported,duplicate:true};
   const contentHash=await contentFingerprint(file);
-  const existing=contentHash?getBooks().find(b=>b.contentHash===contentHash):null;
+  const existing=contentHash?getBooks().find(book=>book.contentHash===contentHash):null;
   if(existing){
-   if(source&&driveIndex(source.id)<0){
-    const previous=existing.driveIds;
-    existing.driveIds=[...new Set([...(Array.isArray(previous)?previous:[]),source.id])];
-    try{save();}catch(error){existing.driveIds=previous;throw error;}
-   }
+   linkDuplicateSource(existing,source,driveIndex,save);
    return {...existing,duplicate:true};
   }
   const ticket=journal?.begin(),keys=ticket?.keys||{};
@@ -56,8 +66,7 @@ export function createBookImporter({getBooks,driveIndex,save,commit,services:s,j
    if(record.content)record.textKey=await s.storeBookText(record.content,record.structure,keys.textKey);
    commit(record,source);
   }catch(error){
-   const cleanup=await rollback(ticket?keys:record||{},s);
-   if(cleanup.every(result=>result.status==='fulfilled'))journal?.finish(ticket);
+   await recoverFailedImport(ticket,keys,record,s,journal);
    throw error;
   }
   // Committed media is retained even if removal of the journal fails.

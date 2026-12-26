@@ -11,7 +11,7 @@
  */
 /** @typedef {{storeCover:(file:Blob)=>Promise<{key:string,color:string}>,forgetCover:(key:string)=>Promise<unknown>}} Media */
 /** Domain orchestration independent of elements, alerts and rendering.
- * @param {{repository:Repository,getState:()=>Shelf,applyState:(next:Shelf)=>void,identity:(book:Book)=>string,demo:Book,media:Media,onChanged?:()=>void}} dependencies
+ * @param {{repository:Repository,getState:()=>Shelf,applyState:(next:Shelf)=>void,identity:(book:Book)=>string,demo:Book,media:Media,onChanged?:()=>void|Promise<void>}} dependencies
  */
 export function createLibraryUseCases({repository,getState,applyState,identity,demo,media,onChanged=()=>{}}) {
   /** @returns {Shelf} */
@@ -37,7 +37,7 @@ export function createLibraryUseCases({repository,getState,applyState,identity,d
     const next={...state,...repository.stageRemoval(state,book,identity(book),demo)};
     persist(next,'No se pudo actualizar el librero. No se borró el libro.');
     applyState(next);
-    onChanged();
+    await onChanged();
     return repository.collectRemoved(book,next.books);
   }
   /** Persist a replacement record, then update the same live object only after

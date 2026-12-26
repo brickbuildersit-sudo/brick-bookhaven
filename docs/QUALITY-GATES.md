@@ -29,3 +29,5 @@ La puntuación de ingeniería previa (main reevaluado 65,3 / corte 1 70,5 / cort
 No hay certificación automática por 0 hallazgos. Para evolucionar un criterio deberá actualizarse la evidencia y registrar commit/fixture/resultado. Los criterios 02 y 03 necesitan además pruebas físicas para la puerta de promoción final (criterios 05/19). Los roles de ingeniería, QA, seguridad y UX se ejercen con skills de proyecto y evidencias reproducibles, sin aprobar su propio trabajo. No trabajar multiusuario antes de cumplir la puerta y contar con aprobación expresa.
 
 **Corte P0 identidad: 20/100** según la regla binaria (01,02,03,20), no equivale a la puntuación histórica de arquitectura. Sin autorización para multiusuario.
+
+P1/P2/P3/P4 agregaron evidencia parcial en REFACTOR-P1-CONTRACTS.md y REFACTOR-P234-LABS.md; 20/100 se mantiene. La representación ejecutable QUALITY-GATES.json valida estructura y referencias de PASS, y npm run quality:promotion devuelve error mientras falten criterios. No sustituye auditoría independiente ni aprobación humana.

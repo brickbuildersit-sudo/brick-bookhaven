@@ -6,7 +6,10 @@
     "start": "node server.cjs",
     "test": "node --test $(find tests -name \"*.test.mjs\" -type f | sort)",
     "test:browser": "mkdir -p captures/r32-final && node tests/r32/final-physical.cjs .",
-    "verify": "node tools/verify.mjs"
+    "verify": "node tools/verify.mjs",
+    "audit:deps": "npm audit --audit-level=high",
+    "sbom:deps": "npm sbom --sbom-format cyclonedx",
+    "quality:promotion": "node tools/quality-gate.mjs --require-100"
   },
   "devDependencies": {
     "@sparticuz/chromium": "158.0.1",

@@ -1,3 +1,4 @@
+import {createBookHydrator} from './book-hydrator.mjs';
 import {createShelfStorage,planImportCommit} from './shelf-storage.mjs';
 import {createLibraryImporter,bookImportServices} from './library-import-services.mjs';
 import {metadataOnly,hydrateBookContents} from './book-content.mjs';
@@ -10,6 +11,7 @@ import {forgetPdfPreparation} from './pdf-audio.mjs';
 export function createLibraryRepository(storage, {media=bookImportServices,
   forgetPreparation=forgetPdfPreparation}={}) {
   const shelf = createShelfStorage(storage);
+  const hydrator=createBookHydrator(hydrateBookContents);
   shelf.migrateIdentities();
   function persist(state) {
     shelf.save({...state, identityVersion:IDENTITY_VERSION, books: metadataOnly(state.books)});
@@ -29,7 +31,7 @@ export function createLibraryRepository(storage, {media=bookImportServices,
   return {
     initial: shelf.initial,
     get damaged() { return shelf.damaged; },
-    hydrate: hydrateBookContents,
+    hydrateBook: hydrator.hydrate,
     persist,
     stageImport: planImportCommit,
     stageRemoval: planRemoval,

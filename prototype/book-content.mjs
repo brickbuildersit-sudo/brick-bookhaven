@@ -29,7 +29,7 @@ export async function hydrateBookContents(books){
  if(!records.length){for(const b of books)if(typeof b.content!=='string')b.content='';return books;}
  try{
   const requests=await run('readonly',store=>records.map(b=>store.get(b.textKey)));
-  records.forEach((b,i)=>{const result=requests[i]?.result;if(typeof result==='string')b.content=result;else if(result&&typeof result.content==='string'){b.content=result.content;b.hasStructure=!!result.structure;}else{b.content=typeof b.content==='string'?b.content:'';b.textUnavailable=true;}});
+  records.forEach((b,i)=>{const result=requests[i]?.result;if(typeof result==='string'){b.content=result;delete b.textUnavailable;}else if(result&&typeof result.content==='string'){b.content=result.content;b.hasStructure=!!result.structure;delete b.textUnavailable;}else{b.content=typeof b.content==='string'?b.content:'';b.textUnavailable=true;}});
  }catch{for(const b of records){b.content=typeof b.content==='string'?b.content:'';b.textUnavailable=true;}}
  for(const b of books)if(typeof b.content!=='string')b.content='';
  return books;

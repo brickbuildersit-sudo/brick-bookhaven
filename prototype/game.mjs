@@ -57,7 +57,7 @@ const seed=libraryRepository.initial;
 const config={motion:seed.motion??true,fire:seed.fire??true,window:seed.window??true,windowOpen:seed.windowOpen===true&&(seed.window??true),chair:seed.chair??true,telescope:seed.telescope??true,decorItems:readDecoration(seed.decorItems)};
 const demo={title:'El búho de la luna',content:'Una luz parpadeaba en lo alto de la torre. Massiel cerró los ojos un instante y oyó el viento acariciar los vitrales. Mushu se acomodó a su lado, tan tranquilo como si el tiempo hubiese decidido quedarse allí.\n\nUn búho cruzó el cielo y dejó caer una pluma dorada. Ella sonrió: quizá una nueva historia comenzaba esa noche.\n\nLa pluma dibujó un camino de luz hasta la biblioteca. Tras el cristal, el castillo descansaba. Mushu levantó la cabeza y siguió la luz con los ojos. Massiel volvió a abrir el libro; algunas aventuras empiezan sin salir de casa.'};
 let books=seed.books?.length?seed.books:[demo],bookIndex=clamp(seed.bookIndex||0,0,books.length-1),page=seed.page||0,bookmarks=seed.bookmarks||{},chispas=seed.chispas||0;
-await libraryRepository.hydrate(books);
+await libraryRepository.hydrateBook(books[bookIndex]);
 const positions=seed.positions||{}, pdfPositions=seed.pdfPositions||{};
 let removedProgress=seed.removedProgress||{};
 let localPlayer=null, closePdf=null, closeShelf=null, activeCoverBook=null, closeActiveCover=null;
@@ -566,12 +566,12 @@ function closeToRoom(){
 $('close').onclick=()=>{if(readerReturnLibrary&&['Lectura','Audiolibro','PDF original'].includes($('sheetTitle').textContent)){readerReturnLibrary=false;showLibrary('local');return;}closeToRoom();};
 window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('sheet').hidden&&!document.querySelector('.r49-drive-dialog'))$('close').click();});
 $('room').onclick=closeToRoom;
-function pages(){let text=books[bookIndex].content,arr=[],rest=text;while(rest.length>460){let i=rest.lastIndexOf(' ',460);if(i<100)i=460;arr.push(rest.slice(0,i));rest=rest.slice(i).trimStart();}arr.push(rest);return arr;}
+function pages(){let text=books[bookIndex].content||'',arr=[],rest=text;while(rest.length>460){let i=rest.lastIndexOf(' ',460);if(i<100)i=460;arr.push(rest.slice(0,i));rest=rest.slice(i).trimStart();}arr.push(rest);return arr;}
 function meta(){
   const current=books[bookIndex],ps=pages();roomLibrary.syncBooks(books);page=clamp(page,0,ps.length-1);
   $('booktitle').textContent=current.title;
   const anchor=readAnchor(current),block=current.structure?.blocks.find(x=>x.id===anchor?.block);
-  $('bookstatus').textContent=current.comicKey?'Lectura gráfica · '+(current.metadata?.pages||0)+' páginas':block?(block.sourcePage?'Pág. '+block.sourcePage+' (original)':'Progreso: '+Math.round(100*(block.offset+(anchor.offset||0))/Math.max(1,current.structure.length))+' %'):!current.content.trim()&&current.pdfKey?'PDF · Pág. '+(pdfPositions[current.pdfKey]||1)+' / '+(current.metadata?.pages||'?'):'Continuar lectura';
+  $('bookstatus').textContent=current.comicKey?'Lectura gráfica · '+(current.metadata?.pages||0)+' páginas':block?(block.sourcePage?'Pág. '+block.sourcePage+' (original)':'Progreso: '+Math.round(100*(block.offset+(anchor.offset||0))/Math.max(1,current.structure.length))+' %'):!current.content?.trim()&&current.pdfKey?'PDF · Pág. '+(pdfPositions[current.pdfKey]||1)+' / '+(current.metadata?.pages||'?'):'Continuar lectura';
   $('progress').style.width=(current.pdfKey?Math.min(100,100*(pdfPositions[current.pdfKey]||1)/Math.max(1,current.metadata?.pages||1)):(page+1)/ps.length*100)+'%';
   if(activeCoverBook!==current){
     activeCoverBook=current;closeActiveCover?.();closeActiveCover=null;
@@ -687,7 +687,13 @@ function story(){
   img.onclick=()=>toggle.click();
   button('Volver a leer',()=>openReader(),tools);
 }
-function useBook(index,audio=false){
+let bookSelectionEpoch=0;
+async function useBook(index,audio=false){
+  const selected=books[index],request=++bookSelectionEpoch,nav=libraryNavEpoch;
+  if(!selected)return;
+  await libraryRepository.hydrateBook(selected);
+  if(request!==bookSelectionEpoch||nav!==libraryNavEpoch||!books.includes(selected))return;
+  index=books.indexOf(selected);
   readerReturnLibrary=$('sheetTitle').textContent==='Biblioteca'&&!$('sheet').hidden;
   if(bookIndex!==index){positions[bookIndex]=page;bookIndex=index;page=positions[index]??0;}
   save();meta();openReader(audio);
@@ -698,7 +704,7 @@ function applyLibraryState(next){
  replaceIndexMap(positions,next.positions);replaceIndexMap(bookmarks,next.bookmarks);replaceIndexMap(pdfPositions,next.pdfPositions);
 }
 const libraryUseCases=createLibraryUseCases({repository:libraryRepository,getState:getLibraryState,applyState:applyLibraryState,
- identity:bookIdentity,demo,media:{storeCover:storeCoverWithColor,forgetCover:forgetAssignedCover},onChanged:meta});
+ identity:bookIdentity,demo,media:{storeCover:storeCoverWithColor,forgetCover:forgetAssignedCover},onChanged:async()=>{await libraryRepository.hydrateBook(books[bookIndex]);meta();}});
 const libraryImporter=libraryRepository.createImporter({
  getBooks:()=>books,driveIndex:(...args)=>driveIndex(...args),save,commit:libraryUseCases.commitImport
 });
