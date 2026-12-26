@@ -35,26 +35,32 @@ final class RoomMusicController {
     }
     private void reconcile() {
         if(closed)return;
-        if(!foreground||!enabled){
-            // No hidden playback, no second player, keep the selected position.
-            backend.cancelRamp();if(prepared&&playing){try{player.pause();}catch(Exception ignored){}playing=false;}
-            current=0;if(prepared&&player!=null)try{player.setVolume(0);}catch(Exception ignored){}
-            if(player!=null&&prepared)phase="paused";return;
-        }
-        if(player==null){
-            try{
-                final Player candidate=backend.open(track);player=candidate;prepared=false;playing=false;current=0;phase="preparing";
-                candidate.prepare(()->{
-                    if(candidate!=player||closed)return;
-                    prepared=true;phase="ready";reconcile();
-                },()->{
-                    if(candidate!=player||closed)return;
-                    releaseCurrent();phase="error";
-                });
-            }catch(Exception error){releaseCurrent();phase="error";}
-            return;
-        }
-        if(!prepared)return;
+        if(!foreground||!enabled){pauseCurrent();return;}
+        if(player==null){prepareCurrent();return;}
+        if(prepared)startOrRamp();
+    }
+    private void pauseCurrent() {
+        // No hidden playback, no second player, keep the selected position.
+        backend.cancelRamp();
+        if(prepared&&playing){try{player.pause();}catch(Exception ignored){}playing=false;}
+        current=0;
+        if(prepared&&player!=null)try{player.setVolume(0);}catch(Exception ignored){}
+        if(player!=null&&prepared)phase="paused";
+    }
+    private void prepareCurrent() {
+        try{
+            final Player candidate=backend.open(track);
+            player=candidate;prepared=false;playing=false;current=0;phase="preparing";
+            candidate.prepare(()->{
+                if(candidate!=player||closed)return;
+                prepared=true;phase="ready";reconcile();
+            },()->{
+                if(candidate!=player||closed)return;
+                releaseCurrent();phase="error";
+            });
+        }catch(Exception error){releaseCurrent();phase="error";}
+    }
+    private void startOrRamp() {
         try{
             if(!playing){player.setVolume(0);current=0;player.start();playing=true;phase="playing";}
             final Player candidate=player;final float destination=target;

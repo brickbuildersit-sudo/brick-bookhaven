@@ -23,8 +23,18 @@ final class PrivateUpdateClient {
         Release(JSONObject m)throws Exception {
             code=m.getInt("versionCode");minSdk=m.getInt("minSdk");bytes=m.getLong("bytes");
             name=m.getString("versionName");hash=m.getString("sha256");path=m.getString("downloadPath");notes=m.getJSONArray("notes");
-            if(!PKG.equals(m.getString("packageName"))||!CERT.equals(m.getString("certificateSha256"))||code<4960||minSdk<26||minSdk>100||bytes<=0||bytes>CAP||!name.matches("[0-9]+\\.[0-9]+\\.[0-9]+")||!hash.matches("[a-f0-9]{64}")||!(ROOT+"/apk/"+code).equals(path)||notes.length()<1||notes.length()>12)throw new IOException("UPDATE_METADATA_INVALID");
-            for(int i=0;i<notes.length();i++){Object n=notes.get(i);if(!(n instanceof String)||((String)n).trim().isEmpty()||((String)n).length()>280)throw new IOException("UPDATE_METADATA_INVALID");}
+            validateRelease(m);
+            validateNotes();
+        }
+        private void validateRelease(JSONObject m)throws Exception {
+            if(!PKG.equals(m.getString("packageName"))||!CERT.equals(m.getString("certificateSha256"))||code<4960||minSdk<26||minSdk>100||bytes<=0||bytes>CAP||!name.matches("[0-9]+\\.[0-9]+\\.[0-9]+")||!hash.matches("[a-f0-9]{64}")||!(ROOT+"/apk/"+code).equals(path))throw new IOException("UPDATE_METADATA_INVALID");
+        }
+        private void validateNotes()throws Exception {
+            if(notes.length()<1||notes.length()>12)throw new IOException("UPDATE_METADATA_INVALID");
+            for(int i=0;i<notes.length();i++){
+                Object n=notes.get(i);
+                if(!(n instanceof String)||((String)n).trim().isEmpty()||((String)n).length()>280)throw new IOException("UPDATE_METADATA_INVALID");
+            }
         }
         JSONObject display()throws JSONException{return new JSONObject().put("versionCode",code).put("versionName",name).put("bytes",bytes).put("notes",notes).put("minSdk",minSdk);}
     }

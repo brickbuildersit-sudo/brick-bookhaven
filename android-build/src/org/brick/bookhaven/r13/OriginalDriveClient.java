@@ -170,38 +170,45 @@ public final class OriginalDriveClient {
             checkCancel(cancelled);
             long expected;
             try(Response head=transport.request("HEAD",ROOT+"/pdf/"+id,requireSession(),null)){
-                previewMetadata(head);expected=previewLength(head,false,limit);
+                previewMetadata(head);
+                expected=previewLength(head,false,limit);
             }
             checkCancel(cancelled);
-            try(Response r=transport.request("GET",ROOT+"/pdf/"+id,requireSession(),null)){
-                previewMetadata(r);
-                if(r.in==null)throw new IOException("UNEXPECTED_CONTENT");
-                long announced=previewLength(r,false,limit);
+            try(Response response=transport.request("GET",ROOT+"/pdf/"+id,requireSession(),null)){
+                previewMetadata(response);
+                if(response.in==null)throw new IOException("UNEXPECTED_CONTENT");
+                long announced=previewLength(response,false,limit);
                 if(announced!=-1&&expected!=-1&&announced!=expected)throw new IOException("PREVIEW_LENGTH_CHANGED");
-                // Content-Length is optional. Never allocate based on remote length;
-                // stream into private bounded temp file and require actual EOF.
-                long declared=expected>=0?expected:announced;
-                long cap=declared>=0?declared:limit,total=0;
-                try(OutputStream out=new FileOutputStream(output)){
-                    byte[] buf=new byte[8192];
-                    while(total<cap){
-                        checkCancel(cancelled);
-                        int n=r.in.read(buf,0,(int)Math.min(buf.length,cap-total));
-                        if(n<0)break;if(n==0)continue;
-                        total+=n;out.write(buf,0,n);
-                    }
-                    checkCancel(cancelled);
-                    if(declared>=0&&total!=declared)throw new IOException("PREVIEW_LENGTH_CHANGED");
-                    if(total==cap&&r.in.read()!=-1)throw new IOException(declared>=0?"PREVIEW_LENGTH_CHANGED":"PREVIEW_TOO_LARGE");
-                }
+                streamPreview(response.in,output,expected>=0?expected:announced,limit,cancelled);
             }
             checkCancel(cancelled);
-            try(DataInputStream in=new DataInputStream(new FileInputStream(output))){
-                byte[] prefix=new byte[5];in.readFully(prefix);
-                if(!Arrays.equals(prefix,"%PDF-".getBytes(StandardCharsets.US_ASCII)))throw new IOException("INVALID_PDF");
-            }
+            validatePreviewPdf(output);
             complete=true;
         }finally{if(!complete)output.delete();}
+    }
+    private static void streamPreview(InputStream in,File output,long declared,int limit,BooleanSupplier cancelled)throws IOException{
+        // Optional Content-Length: stream into bounded private file and require actual EOF.
+        long cap=declared>=0?declared:limit,total=0;
+        try(OutputStream out=new FileOutputStream(output)){
+            byte[] buf=new byte[8192];
+            while(total<cap){
+                checkCancel(cancelled);
+                int n=in.read(buf,0,(int)Math.min(buf.length,cap-total));
+                if(n<0)break;
+                if(n==0)continue;
+                total+=n;
+                out.write(buf,0,n);
+            }
+            checkCancel(cancelled);
+            if(declared>=0&&total!=declared)throw new IOException("PREVIEW_LENGTH_CHANGED");
+            if(total==cap&&in.read()!=-1)throw new IOException(declared>=0?"PREVIEW_LENGTH_CHANGED":"PREVIEW_TOO_LARGE");
+        }
+    }
+    private static void validatePreviewPdf(File output)throws IOException{
+        try(DataInputStream in=new DataInputStream(new FileInputStream(output))){
+            byte[] prefix=new byte[5];in.readFully(prefix);
+            if(!Arrays.equals(prefix,"%PDF-".getBytes(StandardCharsets.US_ASCII)))throw new IOException("INVALID_PDF");
+        }
     }
     static final class RangePart {
         final long total;final byte[] bytes;
@@ -213,22 +220,30 @@ public final class OriginalDriveClient {
         if(!validId(id)||start<0||end<=start||end-start>MAX_RANGE||end>Integer.MAX_VALUE||rangeTransport==null)
             throw new IOException("INVALID_RANGE");
         try(Response r=rangeTransport.request(ROOT+"/pdf/"+id,requireSession(),"bytes="+start+"-"+(end-1))){
-            if(r.status==401||r.status==403||r.status==404){cookie=null;throw new IOException("SESSION_REQUIRED");}
-            if(r.status!=206||r.in==null)throw new IOException("RANGE_UNAVAILABLE_"+r.status);
+            checkRangeStatus(r);
             String mime=r.header("Content-Type"),header=r.header("Content-Range");
             if(mime==null||!mime.split(";")[0].trim().equalsIgnoreCase("application/pdf")||header==null)
                 throw new IOException("UNEXPECTED_CONTENT");
-            java.util.regex.Matcher m=java.util.regex.Pattern.compile("bytes ([0-9]+)-([0-9]+)/([0-9]+)").matcher(header);
-            if(!m.matches())throw new IOException("INVALID_RANGE_RESPONSE");
-            long a,b,total;try{a=Long.parseLong(m.group(1));b=Long.parseLong(m.group(2));total=Long.parseLong(m.group(3));}
-            catch(NumberFormatException e){throw new IOException("INVALID_RANGE_RESPONSE");}
-            if(total<=0||total>Integer.MAX_VALUE||a!=start||b!=Math.min(end,total)-1||b<a||expectedTotal>0&&expectedTotal!=total)
-                throw new IOException("INVALID_RANGE_RESPONSE");
-            int count=(int)(b-a+1);
+            long[] parsed=parsePdfRange(header,start,end,expectedTotal);
+            int count=(int)(parsed[1]-parsed[0]+1);
             ByteArrayOutputStream out=new ByteArrayOutputStream(count);
             if(copyBounded(r.in,out,count)!=count)throw new IOException("TRUNCATED_RANGE");
-            return new RangePart(total,out.toByteArray());
+            return new RangePart(parsed[2],out.toByteArray());
         }
+    }
+    private void checkRangeStatus(Response r)throws IOException{
+        if(r.status==401||r.status==403||r.status==404){cookie=null;throw new IOException("SESSION_REQUIRED");}
+        if(r.status!=206||r.in==null)throw new IOException("RANGE_UNAVAILABLE_"+r.status);
+    }
+    private static long[] parsePdfRange(String header,long start,long end,long expectedTotal)throws IOException{
+        java.util.regex.Matcher m=java.util.regex.Pattern.compile("bytes ([0-9]+)-([0-9]+)/([0-9]+)").matcher(header);
+        if(!m.matches())throw new IOException("INVALID_RANGE_RESPONSE");
+        long a,b,total;
+        try{a=Long.parseLong(m.group(1));b=Long.parseLong(m.group(2));total=Long.parseLong(m.group(3));}
+        catch(NumberFormatException e){throw new IOException("INVALID_RANGE_RESPONSE");}
+        if(total<=0||total>Integer.MAX_VALUE||a!=start||b!=Math.min(end,total)-1||b<a||expectedTotal>0&&expectedTotal!=total)
+            throw new IOException("INVALID_RANGE_RESPONSE");
+        return new long[]{a,b,total};
     }
     public synchronized byte[] catalogV2(String folder,String cursor)throws IOException{
         if(folder==null||cursor==null||(!folder.isEmpty()&&!v2Id(folder))||(!cursor.isEmpty()&&!v2Cursor(cursor)))throw new IOException("INVALID_CATALOG_CURSOR");
@@ -245,17 +260,24 @@ public final class OriginalDriveClient {
     }
     private static void validateMagic(File f,String format)throws IOException{
         try(InputStream in=new FileInputStream(f)){
-            if("txt".equals(format)){byte[] buf=new byte[8192];for(int n;(n=in.read(buf))!=-1;)for(int i=0;i<n;i++)if(buf[i]==0)throw new IOException("INVALID_TEXT");return;}
-            if("cbr".equals(format)){
-                byte[] rar=new byte[7];new DataInputStream(in).readFully(rar);
-                boolean prefix=rar[0]==82&&rar[1]==97&&rar[2]==114&&rar[3]==33&&rar[4]==26&&rar[5]==7;
-                if(!prefix||!(rar[6]==0||rar[6]==1&&in.read()==0))throw new IOException("INVALID_FILE_MAGIC");
-                return;
-            }
-            byte[] p=new byte[5];if(in.read(p)<4)throw new IOException("INVALID_FILE_MAGIC");
-            if("pdf".equals(format)){if(!Arrays.equals(p,"%PDF-".getBytes(StandardCharsets.US_ASCII)))throw new IOException("INVALID_FILE_MAGIC");}
-            else if(p[0]!=80||p[1]!=75||p[2]!=3||p[3]!=4)throw new IOException("INVALID_FILE_MAGIC");
+            if("txt".equals(format)){validateTextMagic(in);return;}
+            if("cbr".equals(format)){validateRarMagic(in);return;}
+            byte[] p=new byte[5];
+            if(in.read(p)<4)throw new IOException("INVALID_FILE_MAGIC");
+            if("pdf".equals(format)){
+                if(!Arrays.equals(p,"%PDF-".getBytes(StandardCharsets.US_ASCII)))throw new IOException("INVALID_FILE_MAGIC");
+            }else if(p[0]!=80||p[1]!=75||p[2]!=3||p[3]!=4)throw new IOException("INVALID_FILE_MAGIC");
         }
+    }
+    private static void validateTextMagic(InputStream in)throws IOException{
+        byte[] buf=new byte[8192];
+        for(int n;(n=in.read(buf))!=-1;)
+            for(int i=0;i<n;i++)if(buf[i]==0)throw new IOException("INVALID_TEXT");
+    }
+    private static void validateRarMagic(InputStream in)throws IOException{
+        byte[] rar=new byte[7];new DataInputStream(in).readFully(rar);
+        boolean prefix=rar[0]==82&&rar[1]==97&&rar[2]==114&&rar[3]==33&&rar[4]==26&&rar[5]==7;
+        if(!prefix||!(rar[6]==0||rar[6]==1&&in.read()==0))throw new IOException("INVALID_FILE_MAGIC");
     }
     // Version-pinned ranges, bounded disk; retry same uncommitted range only on
     // transient IO failure. No persistence across sessions or identity changes.
@@ -267,26 +289,48 @@ public final class OriginalDriveClient {
         try(RandomAccessFile output=new RandomAccessFile(target,"rw")){
             output.setLength(0);
             for(long start=0;start<expected;){
-                checkCancel(cancelled);long end=Math.min(expected,start+MAX_RANGE);int count=(int)(end-start);
-                IOException failure=null;
-                for(int attempt=0;attempt<2;attempt++){
-                    checkCancel(cancelled);output.setLength(start);output.seek(start);
-                    try(Response r=rangeTransport.request(path,requireSession(),"bytes="+start+"-"+(end-1))){
-                        if(r.status==401||r.status==403||r.status==404){cookie=null;throw new IOException("SESSION_REQUIRED");}
-                        if(r.status!=206||r.in==null)throw new IOException("RANGE_UNAVAILABLE_"+r.status);
-                        String type=r.header("Content-Type"),range=r.header("Content-Range"),len=r.header("Content-Length");
-                        if(type==null||!type.split(";")[0].trim().equalsIgnoreCase(mime)||!String.format(Locale.ROOT,"bytes %d-%d/%d",start,end-1,expected).equals(range)||!Integer.toString(count).equals(len))
-                            throw new IOException("INVALID_RANGE_RESPONSE");
-                        byte[] buf=new byte[8192];int got=0;
-                        while(got<count){checkCancel(cancelled);int n=r.in.read(buf,0,Math.min(buf.length,count-got));if(n<0)throw new IOException("TRUNCATED_RANGE");if(n==0)continue;output.write(buf,0,n);got+=n;}
-                        if(r.in.read()!=-1)throw new IOException("INVALID_RANGE_RESPONSE");
-                        failure=null;break;
-                    }catch(IOException e){failure=e;if("SESSION_REQUIRED".equals(e.getMessage())||"INVALID_RANGE_RESPONSE".equals(e.getMessage())||e.getMessage()!=null&&e.getMessage().startsWith("RANGE_UNAVAILABLE_4"))throw e;}
-                }
-                if(failure!=null)throw failure;start=end;
+                checkCancel(cancelled);
+                long end=Math.min(expected,start+MAX_RANGE);
+                downloadRange(path,mime,expected,start,end,output,cancelled);
+                start=end;
             }
             checkCancel(cancelled);validateMagic(target,format);complete=true;
         }finally{if(!complete)target.delete();}
+    }
+    private void downloadRange(String path,String mime,long expected,long start,long end,RandomAccessFile output,BooleanSupplier cancelled)throws IOException{
+        int count=(int)(end-start);
+        IOException failure=null;
+        for(int attempt=0;attempt<2;attempt++){
+            checkCancel(cancelled);output.setLength(start);output.seek(start);
+            try(Response r=rangeTransport.request(path,requireSession(),"bytes="+start+"-"+(end-1))){
+                checkRangeStatus(r);
+                validateDownloadRange(r,mime,expected,start,end,count);
+                copyDownloadRange(r.in,output,count,cancelled);
+                failure=null;break;
+            }catch(IOException e){failure=e;if(!retryRange(e))throw e;}
+        }
+        if(failure!=null)throw failure;
+    }
+    private static boolean retryRange(IOException e){
+        String message=e.getMessage();
+        return !"SESSION_REQUIRED".equals(message)&&!"INVALID_RANGE_RESPONSE".equals(message)
+            &&!(message!=null&&message.startsWith("RANGE_UNAVAILABLE_4"));
+    }
+    private static void validateDownloadRange(Response r,String mime,long expected,long start,long end,int count)throws IOException{
+        String type=r.header("Content-Type"),range=r.header("Content-Range"),len=r.header("Content-Length");
+        if(type==null||!type.split(";")[0].trim().equalsIgnoreCase(mime)||!String.format(Locale.ROOT,"bytes %d-%d/%d",start,end-1,expected).equals(range)||!Integer.toString(count).equals(len))
+            throw new IOException("INVALID_RANGE_RESPONSE");
+    }
+    private static void copyDownloadRange(InputStream in,RandomAccessFile output,int count,BooleanSupplier cancelled)throws IOException{
+        byte[] buf=new byte[8192];int got=0;
+        while(got<count){
+            checkCancel(cancelled);
+            int n=in.read(buf,0,Math.min(buf.length,count-got));
+            if(n<0)throw new IOException("TRUNCATED_RANGE");
+            if(n==0)continue;
+            output.write(buf,0,n);got+=n;
+        }
+        if(in.read()!=-1)throw new IOException("INVALID_RANGE_RESPONSE");
     }
     public synchronized void logout(){
         String previous=cookie;cookie=null;

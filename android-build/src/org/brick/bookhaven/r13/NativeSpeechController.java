@@ -180,28 +180,36 @@ final class NativeSpeechController {
     }
 
         public void exportPassageWav(String text,String voiceURI,String title){
-            activity.runOnUiThread(()->{
-                if(!trusted.getAsBoolean())return;
-                if(exportFile!=null){exportEvent("error","Ya hay una exportación en curso.");return;}
-                if(ReaderService.hasSession()||(tts!=null&&tts.isSpeaking())){exportEvent("error","Detén la narración antes de exportar.");return;}
-                Voice selected=localVoice(voiceURI);
-                if(selected==null||!selected.getName().equals(voiceURI)||text==null||text.trim().isEmpty()||
-                    text.length()>Math.min(3000,TextToSpeech.getMaxSpeechInputLength())){
-                    exportEvent("error","Selecciona una voz sin conexión y un pasaje de hasta 3000 caracteres.");return;
-                }
-                if(tts.setVoice(selected)!=TextToSpeech.SUCCESS){exportEvent("error","No se pudo activar la voz local.");return;}
-                tts.setSpeechRate(0.95f);
-                exportId="export-"+UUID.randomUUID().toString();
-                try{exportFile=File.createTempFile("bookhaven-speech-", ".wav",activity.getCacheDir());}
-                catch(IOException e){finishExport("error","No se pudo crear el archivo temporal.");return;}
-                exportTitle=bounded(title,64).replaceAll("[^A-Za-z0-9áéíóúÁÉÍÓÚñÑ _-]","_").trim();
-                if(exportTitle.isEmpty())exportTitle="Bookhaven-pasaje";
-                String id=exportId;
-                exportTimeout=()->{if(id.equals(exportId)&&!exportSaving){tts.stop();failExport(id,"La síntesis local excedió el tiempo permitido.");}};
-                exportHandler.postDelayed(exportTimeout,120000);
-                exportEvent("synthesizing","Generando WAV con la voz local.");
-                if(tts.synthesizeToFile(text,new Bundle(),exportFile,id)!=TextToSpeech.SUCCESS)failExport(id,"El motor no pudo iniciar la síntesis.");
-            });
+            activity.runOnUiThread(()->beginWavExport(text,voiceURI,title));
+        }
+        private void beginWavExport(String text,String voiceURI,String title){
+            if(!trusted.getAsBoolean())return;
+            if(exportFile!=null){exportEvent("error","Ya hay una exportación en curso.");return;}
+            if(ReaderService.hasSession()||(tts!=null&&tts.isSpeaking())){exportEvent("error","Detén la narración antes de exportar.");return;}
+            Voice selected=localVoice(voiceURI);
+            if(!validWavPassage(selected,voiceURI,text)){
+                exportEvent("error","Selecciona una voz sin conexión y un pasaje de hasta 3000 caracteres.");return;
+            }
+            if(tts.setVoice(selected)!=TextToSpeech.SUCCESS){exportEvent("error","No se pudo activar la voz local.");return;}
+            tts.setSpeechRate(0.95f);
+            exportId="export-"+UUID.randomUUID().toString();
+            try{exportFile=File.createTempFile("bookhaven-speech-", ".wav",activity.getCacheDir());}
+            catch(IOException e){finishExport("error","No se pudo crear el archivo temporal.");return;}
+            configureWavExport(title);
+            String id=exportId;
+            exportEvent("synthesizing","Generando WAV con la voz local.");
+            if(tts.synthesizeToFile(text,new Bundle(),exportFile,id)!=TextToSpeech.SUCCESS)failExport(id,"El motor no pudo iniciar la síntesis.");
+        }
+        private static boolean validWavPassage(Voice selected,String voiceURI,String text){
+            return selected!=null&&selected.getName().equals(voiceURI)&&text!=null&&!text.trim().isEmpty()&&
+                text.length()<=Math.min(3000,TextToSpeech.getMaxSpeechInputLength());
+        }
+        private void configureWavExport(String title){
+            exportTitle=bounded(title,64).replaceAll("[^A-Za-z0-9áéíóúÁÉÍÓÚñÑ _-]","_").trim();
+            if(exportTitle.isEmpty())exportTitle="Bookhaven-pasaje";
+            String id=exportId;
+            exportTimeout=()->{if(id.equals(exportId)&&!exportSaving){tts.stop();failExport(id,"La síntesis local excedió el tiempo permitido.");}};
+            exportHandler.postDelayed(exportTimeout,120000);
         }
 
         public void mediaState(String id, String title, int page, int total, String chapter,

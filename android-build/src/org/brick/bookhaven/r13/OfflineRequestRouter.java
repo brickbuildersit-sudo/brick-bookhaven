@@ -79,6 +79,10 @@ final class OfflineRequestRouter {
         if(path.startsWith("/__native_drive/"))return driveFileResponse(req,path);
         String rel = path.substring(1);
         if (!WebAssetPolicy.isBundledAsset(rel)) return error(404,"Not Found");
+        return bundledResponse(req,rel);
+    }
+
+    private WebResourceResponse bundledResponse(WebResourceRequest req,String rel){
         String mime=mime(rel);
         Map<String,String> headers=new HashMap<>();
         headers.put("X-Content-Type-Options","nosniff");
@@ -86,26 +90,33 @@ final class OfflineRequestRouter {
         headers.put("Access-Control-Allow-Origin",ORIGIN);
         headers.put("Content-Security-Policy","default-src 'self' data: blob:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; frame-src 'none'; base-uri 'none'");
         try {
-            String range = null;
-            for(Map.Entry<String,String> e:req.getRequestHeaders().entrySet()) if ("range".equalsIgnoreCase(e.getKey())) range=e.getValue();
-            if(range!=null && range.matches("bytes=[0-9]*-[0-9]*")) {
-                long size; InputStream in;
-                try(AssetFileDescriptor afd=assets.openFd(rel)) {
-                    size=afd.getLength();
-                } catch(IOException compressed) {
-                    try (InputStream all=assets.open(rel)) {
-                        byte[] data=readAll(all,64*1024*1024);
-                        size=data.length;
-                        return rangeResponse(new ByteArrayInputStream(data),range,size,mime,headers);
-                    }
-                }
-                in=assets.open(rel);
-                return rangeResponse(in,range,size,mime,headers);
-            }
+            String range = requestedRange(req);
+            if(range!=null && range.matches("bytes=[0-9]*-[0-9]*"))
+                return bundledRange(rel,range,mime,headers);
             return new WebResourceResponse(mime,text(mime)?"UTF-8":null,200,"OK",headers,assets.open(rel));
         } catch(Exception miss) {
             return error(404,"Not Found");
         }
+    }
+
+    private static String requestedRange(WebResourceRequest req){
+        String range=null;
+        for(Map.Entry<String,String> e:req.getRequestHeaders().entrySet())
+            if("range".equalsIgnoreCase(e.getKey()))range=e.getValue();
+        return range;
+    }
+
+    private WebResourceResponse bundledRange(String rel,String range,String mime,Map<String,String> headers)throws IOException{
+        long size;
+        try(AssetFileDescriptor afd=assets.openFd(rel)) {
+            size=afd.getLength();
+        } catch(IOException compressed) {
+            try(InputStream all=assets.open(rel)) {
+                byte[] data=readAll(all,64*1024*1024);
+                return rangeResponse(new ByteArrayInputStream(data),range,data.length,mime,headers);
+            }
+        }
+        return rangeResponse(assets.open(rel),range,size,mime,headers);
     }
 
     private WebResourceResponse rangeResponse(InputStream in,String range,long size,String mime,Map<String,String> headers) throws IOException {

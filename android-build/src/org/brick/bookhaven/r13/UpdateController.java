@@ -91,13 +91,26 @@ final class UpdateController {
     }
     void cancel(){cancelled=true;}
     static final int UPDATE_NOTIFICATION_REQUEST=6103;
-    void install(){activity.runOnUiThread(()->{
+    void install(){activity.runOnUiThread(this::beginInstall);}
+    private void beginInstall(){
         if(closed||busy||candidate==null||!file.isFile()||!"ready".equals(snapshot.optString("state")))return;
+        if(requestInstallPermission())return;
+        if(requestCompletionNotification())return;
+        busy=true;emit("installing","Android verificará la instalación…",candidate.bytes);
+        PackageInstaller pi=activity.getPackageManager().getPackageInstaller();final PrivateUpdateClient.Release release=candidate;
+        receiver=createInstallReceiver(release);
+        if(Build.VERSION.SDK_INT>=33)activity.registerReceiver(receiver,new IntentFilter(action),Context.RECEIVER_NOT_EXPORTED);else activity.registerReceiver(receiver,new IntentFilter(action));
+        worker.execute(()->stageAndCommit(pi,release));
+    }
+    private boolean requestInstallPermission(){
         if(!activity.getPackageManager().canRequestPackageInstalls()){
             new AlertDialog.Builder(activity).setTitle("Permitir instalación").setMessage("Android necesita tu permiso una vez. Activa «Permitir desde esta fuente» para BookHaven, vuelve y pulsa instalar.").setNegativeButton("Cancelar",null).setPositiveButton("Abrir ajustes",(d,w)->{
                 try{activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+activity.getPackageName())));}catch(Exception e){emit("ready","No se pudo abrir el permiso. Revisa los ajustes de Android.",candidate.bytes);}
-            }).show();return;
+            }).show();return true;
         }
+        return false;
+    }
+    private boolean requestCompletionNotification(){
         // On modern Android, a self-update can close the app and block its automatic launch.
         // Give the reader the option of a one-tap completion notification; never require it.
         if(Build.VERSION.SDK_INT>=33&&activity.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
@@ -107,12 +120,13 @@ final class UpdateController {
                  .setMessage("Si Android cierra BookHaven al terminar, podemos avisarte para volver con un toque. Este permiso es opcional.")
                  .setNegativeButton("Ahora no",(d,w)->{prefs.edit().putBoolean("explained",true).apply();install();})
                  .setPositiveButton("Permitir aviso",(d,w)->{prefs.edit().putBoolean("explained",true).apply();activity.requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},UPDATE_NOTIFICATION_REQUEST);}).show();
-                return;
+                return true;
             }
         }
-        busy=true;emit("installing","Android verificará la instalación…",candidate.bytes);
-        PackageInstaller pi=activity.getPackageManager().getPackageInstaller();final PrivateUpdateClient.Release release=candidate;
-        receiver=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){
+        return false;
+    }
+    private BroadcastReceiver createInstallReceiver(PrivateUpdateClient.Release release){
+        return new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){
             if(!action.equals(i.getAction())||i.getIntExtra(PackageInstaller.EXTRA_SESSION_ID,-1)!=sessionId)return;
             int status=i.getIntExtra(PackageInstaller.EXTRA_STATUS,PackageInstaller.STATUS_FAILURE);
             if(status==PackageInstaller.STATUS_PENDING_USER_ACTION){
@@ -123,8 +137,8 @@ final class UpdateController {
             if(status==PackageInstaller.STATUS_SUCCESS){file.delete();emit("current","Actualización instalada.",null);}
             else emit("ready","Instalación no completada. Puedes reintentar.",release.bytes);
         }};
-        if(Build.VERSION.SDK_INT>=33)activity.registerReceiver(receiver,new IntentFilter(action),Context.RECEIVER_NOT_EXPORTED);else activity.registerReceiver(receiver,new IntentFilter(action));
-        worker.execute(()->{
+    }
+    private void stageAndCommit(PackageInstaller pi,PrivateUpdateClient.Release release){
             try{
                 // Revalidate file hash and signature immediately before staging.
                 java.security.MessageDigest digest=java.security.MessageDigest.getInstance("SHA-256");
@@ -144,8 +158,7 @@ final class UpdateController {
                     session.commit(callback.getIntentSender());
                 }
             }catch(Exception e){UpdateReturnActivity.clear(activity);if(sessionId>=0)try{pi.abandonSession(sessionId);}catch(Exception ignore){}sessionId=-1;busy=false;activity.runOnUiThread(()->{unregister();emit("ready","No se pudo instalar. Puedes reintentar.",release.bytes);});}
-        });
-    });}
+    }
     private void unregister(){if(receiver!=null){try{activity.unregisterReceiver(receiver);}catch(Exception ignored){}receiver=null;}}
     void close(){closed=true;cancelled=true;unregister();worker.shutdown();}
 }

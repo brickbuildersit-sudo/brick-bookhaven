@@ -196,46 +196,69 @@ final class NativeDriveController {
                 if(driveBusy&&!drivePreview){driveEvent("error","Otra operación en curso.",null);return;}
                 int generation=++driveGeneration;driveBusy=true;drivePreview=false;driveV2Operation=true;clearDriveFiles();
                 if(folder.isEmpty()&&cursor.isEmpty())clearDriveV2();
-                driveExecutor.execute(()->{
-                    try{
-                        JSONObject data=new JSONObject(new String(originalDrive.catalogV2(folder,cursor),StandardCharsets.UTF_8));
-                        JSONArray fs=data.getJSONArray("folders"),bs=data.getJSONArray("books");
-                        if(fs.length()+bs.length()>50)throw new IOException("INVALID_CATALOG");
-                        JSONArray folders=new JSONArray(),books=new JSONArray();
-                        Map<String,DriveV2Book> nextBooks=new HashMap<>();Set<String> nextFolders=new HashSet<>();
-                        for(int n=0;n<fs.length();n++){JSONObject b=fs.getJSONObject(n);String id=b.getString("id"),title=safeCatalogText(b.getString("title"),160);
-                            if(!OriginalDriveClient.v2Id(id)||title.isEmpty()||!nextFolders.add(id))throw new IOException("INVALID_CATALOG");
-                            folders.put(new JSONObject().put("id",id).put("title",title));}
-                        for(int n=0;n<bs.length();n++){JSONObject b=bs.getJSONObject(n);String id=b.getString("id"),title=safeCatalogText(b.getString("title"),160),format=b.getString("format"),version=b.getString("modifiedTime"),theme=safeCatalogText(b.optString("theme",""),80);long bytes=b.getLong("size");
-                            if(!OriginalDriveClient.v2Id(id)||title.isEmpty()||!OriginalDriveClient.v2Version(version)||bytes<=0||bytes>9007199254740991L||(!"cbr".equals(format)&&OriginalDriveClient.mimeFor(format)==null)||nextBooks.containsKey(id))throw new IOException("INVALID_CATALOG");
-                            boolean importable=b.optBoolean("importable",true)&&OriginalDriveClient.capFor(format)>=bytes;
-                            nextBooks.put(id,new DriveV2Book(id,title,format,version,bytes,importable));
-                            JSONObject item=new JSONObject().put("id",id).put("title",title).put("format",format).put("modifiedTime",version).put("size",bytes).put("theme",theme).put("importable",importable);
-                            String legacyId=b.optString("legacyId","");
-                            if("pdf".equals(format)&&legacyId.matches("[a-f0-9]{40}"))item.put("legacyId",legacyId);
-                            books.put(item);}
-                        String next=data.isNull("nextCursor")?"":data.getString("nextCursor");
-                        if(!next.isEmpty()&&!OriginalDriveClient.v2Cursor(next))throw new IOException("INVALID_CATALOG");
-                        activity.runOnUiThread(()->{if(generation!=driveGeneration||destroyed)return;driveBusy=false;driveV2Operation=false;
-                            if(driveV2Books.size()+nextBooks.size()>20000||driveV2Folders.size()+nextFolders.size()>20000||driveV2Cursors.size()>20000){driveEvent("error","Catálogo supera el límite local.",null);return;}
-                            driveV2Books.putAll(nextBooks);driveV2Folders.addAll(nextFolders);if(!next.isEmpty())driveV2Cursors.put(next,folder);
-                            try{driveEvent("catalogV2","Página del catálogo recibida.",new JSONObject().put("folder",folder).put("folders",folders).put("books",books).put("nextCursor",next.isEmpty()?JSONObject.NULL:next));}catch(Exception ignored){}
-                        });
-                    }catch(Exception e){
-                        if(folder.isEmpty()&&cursor.isEmpty()&&"V2_UNSUPPORTED".equals(e.getMessage())){
-                            try{
-                                JSONArray legacy=parseOriginalCatalog(originalDrive.catalog(),generation);
-                                activity.runOnUiThread(()->{
-                                    if(generation!=driveGeneration||destroyed)return;
-                                    driveBusy=false;driveV2Operation=false;clearDriveV2();
-                                    try{driveEvent("catalogLegacy","El servidor actual solo admite el catálogo PDF anterior.",
-                                        new JSONObject().put("books",legacy).put("legacyFallback",true));}catch(Exception ignored){}
-                                });
-                            }catch(Exception auth){originalDrive.clear();driveError(generation,new IOException("SESSION_REQUIRED"));}
-                        }else driveError(generation,e);
-                    }
-                });
+                driveExecutor.execute(()->retrieveCatalogV2(generation,folder,cursor));
             });
+        }
+        private static final class CatalogPage {
+            final JSONArray folders=new JSONArray(), books=new JSONArray();
+            final Map<String,DriveV2Book> nextBooks=new HashMap<>();
+            final Set<String> nextFolders=new HashSet<>();
+            String next;
+        }
+        private void retrieveCatalogV2(int generation,String folder,String cursor){
+            try{
+                CatalogPage page=parseCatalogV2(originalDrive.catalogV2(folder,cursor));
+                activity.runOnUiThread(()->publishCatalogV2(generation,folder,page));
+            }catch(Exception e){
+                if(folder.isEmpty()&&cursor.isEmpty()&&"V2_UNSUPPORTED".equals(e.getMessage()))retrieveLegacyCatalog(generation);
+                else driveError(generation,e);
+            }
+        }
+        private static CatalogPage parseCatalogV2(byte[] bytes)throws Exception{
+            JSONObject data=new JSONObject(new String(bytes,StandardCharsets.UTF_8));
+            JSONArray fs=data.getJSONArray("folders"),bs=data.getJSONArray("books");
+            if(fs.length()+bs.length()>50)throw new IOException("INVALID_CATALOG");
+            CatalogPage page=new CatalogPage();
+            for(int n=0;n<fs.length();n++)parseCatalogFolder(page,fs.getJSONObject(n));
+            for(int n=0;n<bs.length();n++)parseCatalogBook(page,bs.getJSONObject(n));
+            page.next=data.isNull("nextCursor")?"":data.getString("nextCursor");
+            if(!page.next.isEmpty()&&!OriginalDriveClient.v2Cursor(page.next))throw new IOException("INVALID_CATALOG");
+            return page;
+        }
+        private static void parseCatalogFolder(CatalogPage page,JSONObject b)throws Exception{
+            String id=b.getString("id"),title=safeCatalogText(b.getString("title"),160);
+            if(!OriginalDriveClient.v2Id(id)||title.isEmpty()||!page.nextFolders.add(id))throw new IOException("INVALID_CATALOG");
+            page.folders.put(new JSONObject().put("id",id).put("title",title));
+        }
+        private static void parseCatalogBook(CatalogPage page,JSONObject b)throws Exception{
+            String id=b.getString("id"),title=safeCatalogText(b.getString("title"),160),format=b.getString("format"),version=b.getString("modifiedTime"),theme=safeCatalogText(b.optString("theme",""),80);
+            long bytes=b.getLong("size");
+            if(!OriginalDriveClient.v2Id(id)||title.isEmpty()||!OriginalDriveClient.v2Version(version)||bytes<=0||bytes>9007199254740991L||(!"cbr".equals(format)&&OriginalDriveClient.mimeFor(format)==null)||page.nextBooks.containsKey(id))throw new IOException("INVALID_CATALOG");
+            boolean importable=b.optBoolean("importable",true)&&OriginalDriveClient.capFor(format)>=bytes;
+            page.nextBooks.put(id,new DriveV2Book(id,title,format,version,bytes,importable));
+            JSONObject item=new JSONObject().put("id",id).put("title",title).put("format",format).put("modifiedTime",version).put("size",bytes).put("theme",theme).put("importable",importable);
+            String legacyId=b.optString("legacyId","");
+            if("pdf".equals(format)&&legacyId.matches("[a-f0-9]{40}"))item.put("legacyId",legacyId);
+            page.books.put(item);
+        }
+        private void publishCatalogV2(int generation,String folder,CatalogPage page){
+            if(generation!=driveGeneration||destroyed)return;
+            driveBusy=false;driveV2Operation=false;
+            if(driveV2Books.size()+page.nextBooks.size()>20000||driveV2Folders.size()+page.nextFolders.size()>20000||driveV2Cursors.size()>20000){driveEvent("error","Catálogo supera el límite local.",null);return;}
+            driveV2Books.putAll(page.nextBooks);driveV2Folders.addAll(page.nextFolders);
+            if(!page.next.isEmpty())driveV2Cursors.put(page.next,folder);
+            try{driveEvent("catalogV2","Página del catálogo recibida.",new JSONObject().put("folder",folder).put("folders",page.folders).put("books",page.books).put("nextCursor",page.next.isEmpty()?JSONObject.NULL:page.next));}catch(Exception ignored){}
+        }
+        private void retrieveLegacyCatalog(int generation){
+            try{
+                JSONArray legacy=parseOriginalCatalog(originalDrive.catalog(),generation);
+                activity.runOnUiThread(()->{
+                    if(generation!=driveGeneration||destroyed)return;
+                    driveBusy=false;driveV2Operation=false;clearDriveV2();
+                    try{driveEvent("catalogLegacy","El servidor actual solo admite el catálogo PDF anterior.",
+                        new JSONObject().put("books",legacy).put("legacyFallback",true));}catch(Exception ignored){}
+                });
+            }catch(Exception auth){originalDrive.clear();driveError(generation,new IOException("SESSION_REQUIRED"));}
         }
         public void cancelOriginalLibraryV2(){activity.runOnUiThread(()->{
             if(!trusted.getAsBoolean()||!driveV2Operation)return;driveGeneration++;driveBusy=false;drivePreview=false;driveV2Operation=false;clearDriveFiles();
@@ -250,17 +273,27 @@ final class NativeDriveController {
                 if(size>activity.getCacheDir().getUsableSpace()){driveEvent("error","No hay espacio suficiente.",null);return;}
                 final android.net.Network wifi;try{wifi=wifiDownloadNetwork(driveWifiOnly);}catch(IOException e){driveEvent("error","La descarga requiere Wi-Fi.",null);return;}
                 int generation=++driveGeneration;driveBusy=true;drivePreview=false;driveV2Operation=true;clearDriveFiles();driveEvent("importing","Descargando archivo seleccionado por rangos…",null);
-                driveExecutor.execute(()->{File file=null;
-                    try{bindDownloadNetwork(wifi);file=File.createTempFile("bookhaven-drive-","."+format,activity.getCacheDir());originalDrive.downloadV2(id,format,modifiedTime,size,file,()->generation!=driveGeneration||destroyed||!wifiStillAvailable(wifi));File ready=file;
-                        activity.runOnUiThread(()->{if(generation!=driveGeneration||destroyed){ready.delete();return;}driveBusy=false;driveV2Operation=false;
-                            String token=UUID.randomUUID().toString().replace("-","");driveFiles.put(token,ready);
-                            handler.postDelayed(()->{File expired=driveFiles.remove(token);if(expired!=null)expired.delete();else ready.delete();},120000);
-                            try{driveEvent("importReady","Archivo recibido. Importando copia local…",new JSONObject().put("id",id).put("title",book.title).put("format",format).put("size",size).put("url","/__native_drive/"+token));}
-                            catch(Exception e){driveFiles.remove(token);ready.delete();}
-                        });
-                    }catch(Exception e){if(file!=null)file.delete();driveError(generation,e);}finally{OriginalDriveClient.setScopedConnection(null);}
-                });
+                driveExecutor.execute(()->downloadOriginalBook(generation,book,wifi,id,format,modifiedTime,size));
             });
+        }
+        private void downloadOriginalBook(int generation,DriveV2Book book,android.net.Network wifi,String id,String format,String modifiedTime,long size){
+            File file=null;
+            try{
+                bindDownloadNetwork(wifi);
+                file=File.createTempFile("bookhaven-drive-","."+format,activity.getCacheDir());
+                originalDrive.downloadV2(id,format,modifiedTime,size,file,()->generation!=driveGeneration||destroyed||!wifiStillAvailable(wifi));
+                File ready=file;
+                activity.runOnUiThread(()->publishImportedBook(generation,ready,book,id,format,size));
+            }catch(Exception e){if(file!=null)file.delete();driveError(generation,e);}
+            finally{OriginalDriveClient.setScopedConnection(null);}
+        }
+        private void publishImportedBook(int generation,File ready,DriveV2Book book,String id,String format,long size){
+            if(generation!=driveGeneration||destroyed){ready.delete();return;}
+            driveBusy=false;driveV2Operation=false;
+            String token=UUID.randomUUID().toString().replace("-","");driveFiles.put(token,ready);
+            handler.postDelayed(()->{File expired=driveFiles.remove(token);if(expired!=null)expired.delete();else ready.delete();},120000);
+            try{driveEvent("importReady","Archivo recibido. Importando copia local…",new JSONObject().put("id",id).put("title",book.title).put("format",format).put("size",size).put("url","/__native_drive/"+token));}
+            catch(Exception e){driveFiles.remove(token);ready.delete();}
         }
         public void previewOriginalPdf(String id){previewOriginal(id,false);}
         public void previewOriginalPdfExplicit(String id){previewOriginal(id,true);}
@@ -273,52 +306,60 @@ final class NativeDriveController {
                 }
                 int generation=++driveGeneration;driveBusy=true;drivePreview=true;clearDriveFiles();
                 String title=driveTitles.get(id);
-                driveExecutor.execute(()->{
-                    File file=null;
-                    try{
-                        // A range probe returns metadata without downloading the whole book.
-                        try{
-                            OriginalDriveClient.RangePart probe=originalDrive.pdfRange(id,0,16,0);
-                            if(probe.bytes.length<5||!new String(probe.bytes,StandardCharsets.US_ASCII).startsWith("%PDF-"))throw new IOException("INVALID_PDF");
-                            activity.runOnUiThread(()->{
-                                if(generation!=driveGeneration||destroyed)return;
-                                driveBusy=false;String token=UUID.randomUUID().toString().replace("-","");
-                                PreviewRange entry=new PreviewRange(id,probe.total,generation);
-                                driveRanges.put(token,entry);
-                                handler.postDelayed(()->driveRanges.remove(token,entry),120000);
-                                try{JSONObject fields=new JSONObject();fields.put("id",id);fields.put("url","/__native_drive_range/"+token);
-                                    fields.put("size",probe.total);driveEvent("rangeReady","Cargando cubiertas por segmentos.",fields);}
-                                catch(Exception e){driveRanges.remove(token);}
-                            });
-                            return;
-                        }catch(IOException rangeError){
-                            if("SESSION_REQUIRED".equals(rangeError.getMessage()))throw rangeError;
-                            // For servers that ignore ranges, retain a bounded full preview.
-                            if(generation!=driveGeneration||destroyed)return;
-                        }
-                        file=File.createTempFile("bookhaven-drive-preview-", ".pdf",activity.getCacheDir());
-                        originalDrive.previewPdf(id,file,()->generation!=driveGeneration||destroyed,explicit);File ready=file;
-                        activity.runOnUiThread(()->{
-                            if(generation!=driveGeneration||destroyed){ready.delete();return;}
-                            driveBusy=false;String token=UUID.randomUUID().toString().replace("-","");
-                            driveFiles.put(token,ready);
-                            handler.postDelayed(()->{File expired=driveFiles.remove(token);if(expired!=null)expired.delete();else ready.delete();},30000);
-                            try{JSONObject fields=new JSONObject();fields.put("id",id);fields.put("title",title);fields.put("url","/__native_drive/"+token);driveEvent("previewReady","Vista previa temporal.",fields);}
-                            catch(Exception e){driveFiles.remove(token);ready.delete();}
-                        });
-                    }catch(Exception e){
-                        if(file!=null)file.delete();
-                        String code=e.getMessage()==null?"":e.getMessage();
-                        activity.runOnUiThread(()->{
-                            if(generation!=driveGeneration||destroyed)return;driveBusy=false;drivePreview=false;
-                            try{JSONObject fields=new JSONObject();fields.put("id",id);
-                                driveEvent("previewError",code.equals("PREVIEW_TOO_LARGE")?"El PDF supera 64 MiB y el servidor no admitió segmentos.":"Vista previa temporal no disponible.",fields);
-                            }catch(Exception ignored){}
-                            if(code.equals("SESSION_REQUIRED")){driveTitles=Collections.emptyMap();driveEvent("disconnected","La sesión de biblioteca venció. Vuelve a conectar.",null);}
-                        });
-                    }
-                });
+                driveExecutor.execute(()->retrievePreview(generation,id,title,explicit));
             });
+        }
+        private void retrievePreview(int generation,String id,String title,boolean explicit){
+            File file=null;
+            try{
+                if(probePreviewRange(generation,id))return;
+                // For servers that ignore ranges, retain a bounded full preview.
+                if(generation!=driveGeneration||destroyed)return;
+                file=File.createTempFile("bookhaven-drive-preview-", ".pdf",activity.getCacheDir());
+                originalDrive.previewPdf(id,file,()->generation!=driveGeneration||destroyed,explicit);File ready=file;
+                activity.runOnUiThread(()->publishFullPreview(generation,id,title,ready));
+            }catch(Exception e){
+                if(file!=null)file.delete();
+                String code=e.getMessage()==null?"":e.getMessage();
+                activity.runOnUiThread(()->publishPreviewError(generation,id,code));
+            }
+        }
+        private boolean probePreviewRange(int generation,String id)throws IOException{
+            try{
+                // A range probe returns metadata without downloading the whole book.
+                OriginalDriveClient.RangePart probe=originalDrive.pdfRange(id,0,16,0);
+                if(probe.bytes.length<5||!new String(probe.bytes,StandardCharsets.US_ASCII).startsWith("%PDF-"))throw new IOException("INVALID_PDF");
+                activity.runOnUiThread(()->publishPreviewRange(generation,id,probe));
+                return true;
+            }catch(IOException rangeError){
+                if("SESSION_REQUIRED".equals(rangeError.getMessage()))throw rangeError;
+                return false;
+            }
+        }
+        private void publishPreviewRange(int generation,String id,OriginalDriveClient.RangePart probe){
+            if(generation!=driveGeneration||destroyed)return;
+            driveBusy=false;String token=UUID.randomUUID().toString().replace("-","");
+            PreviewRange entry=new PreviewRange(id,probe.total,generation);
+            driveRanges.put(token,entry);
+            handler.postDelayed(()->driveRanges.remove(token,entry),120000);
+            try{JSONObject fields=new JSONObject();fields.put("id",id);fields.put("url","/__native_drive_range/"+token);
+                fields.put("size",probe.total);driveEvent("rangeReady","Cargando cubiertas por segmentos.",fields);}
+            catch(Exception e){driveRanges.remove(token);}
+        }
+        private void publishFullPreview(int generation,String id,String title,File ready){
+            if(generation!=driveGeneration||destroyed){ready.delete();return;}
+            driveBusy=false;String token=UUID.randomUUID().toString().replace("-","");
+            driveFiles.put(token,ready);
+            handler.postDelayed(()->{File expired=driveFiles.remove(token);if(expired!=null)expired.delete();else ready.delete();},30000);
+            try{JSONObject fields=new JSONObject();fields.put("id",id);fields.put("title",title);fields.put("url","/__native_drive/"+token);driveEvent("previewReady","Vista previa temporal.",fields);}
+            catch(Exception e){driveFiles.remove(token);ready.delete();}
+        }
+        private void publishPreviewError(int generation,String id,String code){
+            if(generation!=driveGeneration||destroyed)return;driveBusy=false;drivePreview=false;
+            try{JSONObject fields=new JSONObject();fields.put("id",id);
+                driveEvent("previewError",code.equals("PREVIEW_TOO_LARGE")?"El PDF supera 64 MiB y el servidor no admitió segmentos.":"Vista previa temporal no disponible.",fields);
+            }catch(Exception ignored){}
+            if(code.equals("SESSION_REQUIRED")){driveTitles=Collections.emptyMap();driveEvent("disconnected","La sesión de biblioteca venció. Vuelve a conectar.",null);}
         }
         public void cancelOriginalPreview(){
             activity.runOnUiThread(()->{

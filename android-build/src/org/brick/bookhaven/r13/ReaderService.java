@@ -125,6 +125,15 @@ public final class ReaderService extends Service {
         if (session == null) return;
         String subtitle = "Página " + (page + 1) + (total > 0 ? " de " + total : "");
         if (!chapter.isEmpty()) subtitle += " · " + chapter;
+        publishMetadata(subtitle);
+        publishPlaybackState();
+        Notification card = buildMediaNotification(subtitle);
+        if (android.os.Build.VERSION.SDK_INT >= 29)
+            startForeground(ID, card, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+        else startForeground(ID, card);
+    }
+
+    private void publishMetadata(String subtitle) {
         MediaMetadata.Builder metadata = new MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, title)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, subtitle)
@@ -136,6 +145,9 @@ public final class ReaderService extends Service {
                 .putBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON,cover);
         }
         session.setMetadata(metadata.build());
+    }
+
+    private void publishPlaybackState() {
         PlaybackState.Builder state = new PlaybackState.Builder()
             .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_STOP
                 | (previous ? PlaybackState.ACTION_SKIP_TO_PREVIOUS : 0)
@@ -149,6 +161,9 @@ public final class ReaderService extends Service {
         state.setExtras(reserved).addCustomAction(STOP, "Detener y guardar", android.R.drawable.ic_menu_close_clear_cancel);
         session.setPlaybackState(state.build());
         session.setActive(active);
+    }
+
+    private Notification buildMediaNotification(String subtitle) {
         Notification.Builder builder = new Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(title).setContentText(subtitle)
@@ -170,11 +185,8 @@ public final class ReaderService extends Service {
                 "Detener y guardar", control(STOP, 3)).build());
         int[] compactSlots = new int[compact];
         for (int i=0; i<compact; i++) compactSlots[i]=i;
-        Notification card = builder.setStyle(new Notification.MediaStyle()
+        return builder.setStyle(new Notification.MediaStyle()
             .setMediaSession(session.getSessionToken()).setShowActionsInCompactView(compactSlots)).build();
-        if (android.os.Build.VERSION.SDK_INT >= 29)
-            startForeground(ID, card, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-        else startForeground(ID, card);
     }
 
     private void finish() {

@@ -39,8 +39,7 @@ public final class UpdateReturnActivity extends Activity {
         int expected=p.getInt("session",-1),target=p.getInt("version",-1);
         long age=System.currentTimeMillis()-p.getLong("created",0);
         try{
-            if(i==null||!"org.brick.bookhaven.UPDATE_RESULT".equals(i.getAction())||nonce==null||expected<0||target<1||age<0||age>WINDOW||
-              !("bookhaven-update://result/"+nonce).equals(String.valueOf(i.getData()))||i.getIntExtra(PackageInstaller.EXTRA_SESSION_ID,-1)!=expected)return;
+            if(!isExpectedResult(i,nonce,expected,target,age))return;
             int status=i.getIntExtra(PackageInstaller.EXTRA_STATUS,PackageInstaller.STATUS_FAILURE);
             if(status==PackageInstaller.STATUS_PENDING_USER_ACTION){
                 Intent confirm=i.getParcelableExtra(Intent.EXTRA_INTENT);
@@ -48,25 +47,33 @@ public final class UpdateReturnActivity extends Activity {
                 status=PackageInstaller.STATUS_FAILURE;
             }
             if(status==PackageInstaller.STATUS_SUCCESS){
-                PackageInfo installed=getPackageManager().getPackageInfo(getPackageName(),0);
-                long code=Build.VERSION.SDK_INT>=28?installed.getLongVersionCode():installed.versionCode;
-                if(code==target){
-                    clear(this);UpdateFinishedReceiver.cancel(this);
-                    // The app has been replaced. Open its normal launcher from this system-delivered Activity.
-                    Intent launch=new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                    startActivity(launch);
-                    Toast.makeText(this,"BookHaven actualizado",Toast.LENGTH_SHORT).show();
-                    return;
-                }
+                if(returnToUpdatedApp(target))return;
                 status=PackageInstaller.STATUS_FAILURE;
             }
             clear(this);
-            if(oldAction!=null){
-              Intent failure=new Intent(oldAction).setPackage(getPackageName())
-               .putExtra(PackageInstaller.EXTRA_SESSION_ID,expected).putExtra(PackageInstaller.EXTRA_STATUS,status);
-              sendBroadcast(failure);
-            }
-        }catch(Exception e){clear(this);if(oldAction!=null)sendBroadcast(new Intent(oldAction).setPackage(getPackageName()).putExtra(PackageInstaller.EXTRA_SESSION_ID,expected).putExtra(PackageInstaller.EXTRA_STATUS,PackageInstaller.STATUS_FAILURE));}
+            notifyOldSession(oldAction,expected,status);
+        }catch(Exception e){clear(this);notifyOldSession(oldAction,expected,PackageInstaller.STATUS_FAILURE);}
         finally{finish();overridePendingTransition(0,0);}
+    }
+    private static boolean isExpectedResult(Intent i,String nonce,int expected,int target,long age){
+        return !(i==null||!"org.brick.bookhaven.UPDATE_RESULT".equals(i.getAction())||nonce==null||expected<0||target<1||age<0||age>WINDOW||
+              !("bookhaven-update://result/"+nonce).equals(String.valueOf(i.getData()))||i.getIntExtra(PackageInstaller.EXTRA_SESSION_ID,-1)!=expected);
+    }
+    private boolean returnToUpdatedApp(int target)throws Exception{
+        PackageInfo installed=getPackageManager().getPackageInfo(getPackageName(),0);
+        long code=Build.VERSION.SDK_INT>=28?installed.getLongVersionCode():installed.versionCode;
+        if(code!=target)return false;
+        clear(this);UpdateFinishedReceiver.cancel(this);
+        // The app has been replaced. Open its normal launcher from this system-delivered Activity.
+        Intent launch=new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        startActivity(launch);
+        Toast.makeText(this,"BookHaven actualizado",Toast.LENGTH_SHORT).show();
+        return true;
+    }
+    private void notifyOldSession(String oldAction,int expected,int status){
+        if(oldAction==null)return;
+        Intent result=new Intent(oldAction).setPackage(getPackageName())
+            .putExtra(PackageInstaller.EXTRA_SESSION_ID,expected).putExtra(PackageInstaller.EXTRA_STATUS,status);
+        sendBroadcast(result);
     }
 }
