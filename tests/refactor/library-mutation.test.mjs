@@ -20,7 +20,7 @@ test('exclusive lock requires actual token, releases after rejection, never inve
  await assert.rejects(createMutationCoordinator(undefined).run(()=>assert.fail('missing lock executed')),/seguros/);
 });
 test('same durable shelf revision rejects stale configuration and removal/reimport ABA',async()=>{
- const s=store(),a=await createLibraryRepository(s),b=await createLibraryRepository(s);
+ const s=store(),a=await createLibraryRepository(s,{ledgerFactory:createMutationLedger}),b=await createLibraryRepository(s,{ledgerFactory:createMutationLedger});
  const book=entry();
  await a.persistProjection(()=>snapshot([book]));
  const revision=read(s).mutationRevision;
@@ -28,14 +28,14 @@ test('same durable shelf revision rejects stale configuration and removal/reimpo
  await assert.rejects(b.persistProjection(()=>snapshot([])),/otra instancia/);
  assert.equal(read(s).books[0].entryId,book.entryId);
  assert.equal(read(s).mutationRevision,revision);
- const fresh=await createLibraryRepository(s);
+ const fresh=await createLibraryRepository(s,{ledgerFactory:createMutationLedger});
  await fresh.runMutation(token=>{const ticket=fresh.prepareRemoval(book,token);fresh.persist(snapshot([]),token);fresh.collectRemoved(book,[],token,ticket);});
  await fresh.persistProjection(()=>snapshot([{...book,incarnation:crypto.randomUUID()}]));
  await assert.rejects(a.persistProjection(()=>snapshot([book])),/otra instancia/);
  assert.notEqual(read(s).books[0].incarnation,book.incarnation);
 });
 test('coordinator queues local projection until asynchronous mutation is complete',async()=>{
- const s=store(),repo=await createLibraryRepository(s);
+ const s=store(),repo=await createLibraryRepository(s,{ledgerFactory:createMutationLedger});
  let release,live=snapshot([]),ran=false;
  const wait=new Promise(r=>{release=r});
  const mutation=repo.runMutation(async token=>{await wait;live=snapshot([entry()]);repo.persist(live,token)});
@@ -44,12 +44,12 @@ test('coordinator queues local projection until asynchronous mutation is complet
  assert.equal(read(s).books.length,1);assert.equal(read(s).fire,false);
 });
 test('read-only fallback and corrupt revision cannot write any metadata',async()=>{
- const s=store(),readonly=await createLibraryRepository(s,{locks:null});
+ const s=store(),readonly=await createLibraryRepository(s,{locks:null,ledgerFactory:createMutationLedger});
  assert.equal(s.getItem(SHELF_KEY),null);
  await assert.rejects(readonly.persistProjection(()=>snapshot([entry()])),/seguros/);
  assert.equal(s.getItem(SHELF_KEY),null);
  s.setItem(SHELF_KEY,'corrupt');
- const damaged=await createLibraryRepository(s);
+ const damaged=await createLibraryRepository(s,{ledgerFactory:createMutationLedger});
  assert.equal(damaged.damaged,true);
  await assert.rejects(damaged.persistProjection(()=>snapshot([])),/dañada/);assert.equal(s.getItem(SHELF_KEY),'corrupt');
 });
@@ -63,7 +63,7 @@ test('ledger ownership and phases: crash leaves prepared record, no timed deleti
  assert.equal(JSON.parse(s.getItem(MUTATION_LEDGER_KEY)).length,1);
 });
 test('failed durable write preserves prepared intent; committed shared cover stays quarantined',async()=>{
- const s=store(),repo=await createLibraryRepository(s);
+ const s=store(),repo=await createLibraryRepository(s,{ledgerFactory:createMutationLedger});
  const shared=crypto.randomUUID(),a={...entry(),coverFront:shared},b={...entry(),coverBack:shared};
  await repo.persistProjection(()=>snapshot([a,b]));
  await repo.runMutation(token=>{
@@ -75,7 +75,7 @@ test('failed durable write preserves prepared intent; committed shared cover sta
 });
 
 test('ledger quota blocks preparation; a write-then-throw revision cannot be overwritten',async()=>{
- const s=store(),repo=await createLibraryRepository(s);
+ const s=store(),repo=await createLibraryRepository(s,{ledgerFactory:createMutationLedger});
  const original=s.setItem;let mode='ledger';
  s.setItem=(key,value)=>{
   if(mode==='ledger'&&key===MUTATION_LEDGER_KEY)throw Error('quota');

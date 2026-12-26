@@ -1,3 +1,6 @@
+import {storageTransaction} from './storage-transaction.mjs';
+import {writeReferencedMedia} from './referenced-media-writer.mjs';
+import {hasStoredPdf} from './pdf-library.mjs';
 import {nextPreparationPage} from './pdf-preparation-state.mjs';
 // R35: request-based, resumable PDF transcription. Store each source page
 // atomically with the checkpoint; keep only a five-page geometry window.
@@ -20,16 +23,16 @@ function dbOpen(){return new Promise((resolve,reject)=>{
  request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(Error('No se pudo abrir el espacio local de audiolibros.'));request.onblocked=()=>reject(Error('El espacio de audiolibros está ocupado.'));
 });}
 async function transaction(db,stores,mode,fn){return new Promise((resolve,reject)=>{
- const tx=db.transaction(stores,mode);let r;
+ const tx=storageTransaction(db,stores,mode);let r;
  try{r=fn(tx);}catch(error){try{tx.abort()}catch{}reject(error);return;}
  tx.oncomplete=()=>resolve(r?.result);tx.onabort=tx.onerror=()=>reject(Error('No se pudo guardar el audiolibro local. Comprueba el espacio disponible.'));
 });}
 async function get(db,store,key){return transaction(db,[store],'readonly',tx=>tx.objectStore(store).get(key));}
 function pageKey(key,page){return [key,page];}
-function writeMeta(db,key,meta){return transaction(db,[META],'readwrite',tx=>tx.objectStore(META).put(meta,key));}
-function commitPage(db,key,page,doc,meta){return transaction(db,[PAGES,META],'readwrite',tx=>{
+function writeMeta(db,key,meta){return writeReferencedMedia('pdfKey',key,()=>hasStoredPdf(key),()=>transaction(db,[META],'readwrite',tx=>tx.objectStore(META).put(meta,key)));}
+function commitPage(db,key,page,doc,meta){return writeReferencedMedia('pdfKey',key,()=>hasStoredPdf(key),()=>transaction(db,[PAGES,META],'readwrite',tx=>{
  tx.objectStore(PAGES).put(doc,pageKey(key,page));tx.objectStore(META).put(meta,key);
-});}
+}));}
 export async function getPdfPreparation(key){validate(key);const db=await dbOpen();try{return (await get(db,META,key))||null;}finally{db.close();}}
 export async function getPreparedPdfPage(key,page){validate(key);if(!Number.isInteger(page)||page<1)return null;const db=await dbOpen();try{return await get(db,PAGES,pageKey(key,page))||null;}finally{db.close();}}
 // Legacy R35–39 finished text-only records remain valid. Explicit preparation
@@ -140,4 +143,4 @@ export async function searchPreparedPdf(key,meta,query,{signal}={}){
  try{for(const page of meta.textPages){cancelled(signal);const doc=await get(db,PAGES,pageKey(key,page));if(!doc)continue;for(const x of searchDocument(doc,query)){result.push(x);if(result.length>=100)return result;}if(page%8===0)await new Promise(r=>setTimeout(r,0));}return result;}finally{db.close();}
 }
 
-export async function forgetPdfPreparation(key){validate(key);if(jobs.has(key))await jobs.get(key).catch(()=>{});const db=await dbOpen();try{await transaction(db,[PAGES,META],'readwrite',tx=>{tx.objectStore(META).delete(key);tx.objectStore(PAGES).delete(IDBKeyRange.bound([key,0],[key,Number.MAX_SAFE_INTEGER]));});}finally{db.close();}}
+export async function forgetPdfPreparation(key){validate(key);/* Never await a producer while the GC lock is held. Every producer commit rechecks its source. */const db=await dbOpen();try{await transaction(db,[PAGES,META],'readwrite',tx=>{tx.objectStore(META).delete(key);tx.objectStore(PAGES).delete(IDBKeyRange.bound([key,0],[key,Number.MAX_SAFE_INTEGER]));});}finally{db.close();}}

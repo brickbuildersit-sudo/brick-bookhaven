@@ -20,10 +20,12 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
    await p.evaluate(async()=>{
     const {createLibraryRepository}=await import('/prototype/library-repository.mjs');
     const {createMutationCoordinator}=await import('/prototype/library-mutation.mjs');
-    const {createMutationLedger}=await import('/prototype/library-mutation-ledger.mjs');
+    const {createDurableMutationLedger}=await import('/prototype/durable-mutation-ledger.mjs');
+    if(localStorage.getItem('bookhaven-mutation-ledger-v2')===null)localStorage.setItem('bookhaven-mutation-ledger-v2','legacy synthetic malformed');
     window.repo=await createLibraryRepository(localStorage);
     window.coordinator=createMutationCoordinator(navigator.locks);
-    window.ledger=createMutationLedger(localStorage,coordinator);
+    window.ledger=createDurableMutationLedger(localStorage,coordinator);
+    await coordinator.run(token=>ledger.initialize(token));
     window.snapshot=books=>({books,bookIndex:0,page:0,positions:{},pdfPositions:{},bookmarks:{},removedProgress:{}});
    });return p;
   }
@@ -40,9 +42,9 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
   await a.evaluate(()=>{
    window.hold=coordinator.run(async token=>{
     const {storeBookText}=await import('/prototype/book-content.mjs');
-    const ticket=ledger.beginImport(token);
+    const ticket=await ledger.beginImport(token);
     const key=await storeBookText('Original synthetic crash fixture',null,ticket.keys.textKey);
-    ledger.markWritten(ticket,{textKey:key},token);
+    await ledger.markWritten(ticket,{textKey:key},token);
     window.ticket=ticket;
     await new Promise(()=>{});
    });
@@ -59,16 +61,40 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
   await b.waitForFunction(()=>acquired,{},{polling:100});
   const recovery=await b.evaluate(async ticket=>{
    const {createMutationCoordinator}=await import('/prototype/library-mutation.mjs');
-   const {createMutationLedger}=await import('/prototype/library-mutation-ledger.mjs');
+   const {createDurableMutationLedger}=await import('/prototype/durable-mutation-ledger.mjs');
    const {hydrateBookContents}=await import('/prototype/book-content.mjs');
-   const c=createMutationCoordinator(navigator.locks),l=createMutationLedger(localStorage,c,{clock:()=>Date.now()+31*60000});
+   const c=createMutationCoordinator(navigator.locks),l=createDurableMutationLedger(localStorage,c,{clock:()=>Date.now()+31*60000});
    const state=await c.run(token=>l.reconcile(token));
-   const [row]=l.read(),[book]=await hydrateBookContents([{title:'synthetic',textKey:ticket.keys.textKey}]);
+   const [row]=await l.read(),[book]=await hydrateBookContents([{title:'synthetic',textKey:ticket.keys.textKey}]);
    return {state,phase:row.phase,owner:row.owner,id:row.id,content:book.content};
   },ticket);
   assert.deepEqual(recovery.state,{recovered:0,blocked:true});assert.equal(recovery.id,ticket.id);assert.equal(recovery.phase,'prepared');
   assert.equal(recovery.content,'Original synthetic crash fixture');
+  // Actual strict IDB text update and source existence guard after last reference.
+  const shared=await b.evaluate(async()=>{
+   const {storeBookText,updateBookStructure,loadBookStructure}=await import('/prototype/book-content.mjs');
+   const {storePdf,hasStoredPdf}=await import('/prototype/pdf-library.mjs');
+   const {writeReferencedMedia}=await import('/prototype/referenced-media-writer.mjs');
+   const {createStrictLedgerStore}=await import('/prototype/strict-ledger-store.mjs');
+   const textKey=await storeBookText('Original text','initial');
+   const pdfKey=await storePdf(new Blob(['%PDF-synthetic'],{type:'application/pdf'}));
+   const data=()=>({title:'Shared',format:'pdf',entryId:crypto.randomUUID(),incarnation:crypto.randomUUID(),textKey,pdfKey});
+   const a=data(),other=data();
+   await repo.persistProjection(()=>({books:[a,other],bookIndex:0,page:0,positions:{},pdfPositions:{},bookmarks:{},removedProgress:{}}));
+   await updateBookStructure(textKey,'Original text','first');
+   await repo.persistProjection(()=>({books:[other],bookIndex:0,page:0,positions:{},pdfPositions:{},bookmarks:{},removedProgress:{}}));
+   await updateBookStructure(textKey,'Original text','last reference');
+   let writes=0;
+   await writeReferencedMedia('pdfKey',pdfKey,()=>hasStoredPdf(pdfKey),()=>writes++);
+   await repo.persistProjection(()=>({books:[],bookIndex:0,page:0,positions:{},pdfPositions:{},bookmarks:{},removedProgress:{}}));
+   let textRejected=false,pdfRejected=false;
+   try{await updateBookStructure(textKey,'resurrect','bad');}catch{ textRejected=true; }
+   try{await writeReferencedMedia('pdfKey',pdfKey,()=>hasStoredPdf(pdfKey),()=>writes++);}catch{pdfRejected=true;}
+   const legacy=await createStrictLedgerStore().all('legacy');
+   return {textRejected,pdfRejected,writes,lastStructure:await loadBookStructure(textKey),legacyCount:legacy.length,legacyRaw:legacy[0]?.raw};
+  });
+  assert.deepEqual(shared,{textRejected:true,pdfRejected:true,writes:1,lastStructure:'last reference',legacyCount:1,legacyRaw:'legacy synthetic malformed'});
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-  console.log('PASS two pages real Web Locks: stale revision rejected; owner close releases lock; actual IDB staged media and ledger preserved without age-based deletion.');
+  console.log('PASS two pages real Web Locks: stale revision rejected; owner close releases lock; actual strict IDB ledger/staged media, legacy quarantine, shared source guard and late writer rejection.');
  }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

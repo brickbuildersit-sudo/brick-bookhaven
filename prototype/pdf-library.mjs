@@ -1,3 +1,4 @@
+import {storageTransaction} from './storage-transaction.mjs';
 import {emitSound} from './sound-mixer.mjs';
 import {BOOK_IMPORT_LIMITS,openPdfBlob} from './local-books.mjs';
 const DB='bookhaven-library-r12', STORE='pdf-sources';
@@ -14,7 +15,7 @@ async function request(mode,run){
   const db=await database();
   try{
     return await new Promise((resolve,reject)=>{
-      const tx=db.transaction(STORE,mode),r=run(tx.objectStore(STORE));
+      const tx=storageTransaction(db,STORE,mode),r=run(tx.objectStore(STORE));
       tx.oncomplete=()=>resolve(r.result);
       tx.onerror=tx.onabort=()=>reject(Error('No se pudo guardar o leer el PDF en este dispositivo.'));
     });
@@ -26,6 +27,7 @@ export async function storePdf(file,key=crypto.randomUUID()){
   await request('readwrite',store=>store.add(file.slice(0,file.size,'application/pdf'),key));
   return key;
 }
+export async function hasStoredPdf(key){return (await request('readonly',store=>store.getKey(key)))!==undefined;}
 export async function forgetPdf(key){return request('readwrite',store=>store.delete(key));}
 function element(tag,text,name){
   const e=document.createElement(tag);if(text)e.textContent=text;if(name)e.className=name;return e;

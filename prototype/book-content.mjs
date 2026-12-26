@@ -1,3 +1,5 @@
+import {writeReferencedMedia} from './referenced-media-writer.mjs';
+import {storageTransaction} from './storage-transaction.mjs';
 // Full text lives in IndexedDB, not the 5 MB JSON settings store.
 // Book metadata/progress and immutable references remain in the settings record.
 const DB='bookhaven-library-text-v1',STORE='book-text';
@@ -11,7 +13,7 @@ function dbOpen(){return new Promise((ok,fail)=>{
 async function run(mode,fn){
  const db=await dbOpen();
  try{return await new Promise((ok,fail)=>{
-  const tx=db.transaction(STORE,mode);const result=fn(tx.objectStore(STORE));
+  const tx=storageTransaction(db,STORE,mode);const result=fn(tx.objectStore(STORE));
   tx.oncomplete=()=>ok(result);tx.onerror=tx.onabort=()=>fail(Error('No se pudo guardar o leer el texto del libro.'));
  });}finally{db.close();}
 }
@@ -35,6 +37,14 @@ export async function hydrateBookContents(books){
  return books;
 }
 
-export async function updateBookStructure(key,content,structure){if(!KEY.test(key||''))return;await run('readwrite',s=>s.put({content,structure},key));}
+export async function updateBookStructure(key,content,structure){
+ if(!KEY.test(key||''))return;
+ return writeReferencedMedia('textKey',key,async()=>((await run('readonly',s=>s.getKey(key))).result!==undefined),
+  ()=>run('readwrite',store=>{
+   const existing=store.getKey(key);
+   existing.onsuccess=()=>{if(existing.result===undefined)store.transaction.abort();else store.put({content,structure},key);};
+   return existing;
+  }));
+}
 
 export async function loadBookStructure(key){if(!KEY.test(key||''))return null;const r=await run('readonly',s=>s.get(key));return r?.result?.structure||null;}

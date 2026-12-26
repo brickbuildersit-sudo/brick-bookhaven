@@ -1,9 +1,10 @@
+import {storageTransaction} from './storage-transaction.mjs';
 import {normalizeCoverBlob} from './cover-processing.mjs';
 // Locally authored cover overrides, independent of PDF and book IDB state.
 // No URLs or network. Decode and bound user-selected raster images.
 const DB='bookhaven-covers-r24',STORE='covers',MAX=5*1024*1024,KEY=/^[a-f0-9-]{36}$/;
 async function db(){return new Promise((ok,no)=>{const r=indexedDB.open(DB,1);r.onupgradeneeded=()=>r.result.createObjectStore(STORE);r.onsuccess=()=>ok(r.result);r.onerror=r.onblocked=()=>no(Error('No se pudo abrir el almacenamiento local de cubiertas.'));});}
-async function tx(mode,fn){const d=await db();try{return await new Promise((ok,no)=>{const t=d.transaction(STORE,mode),r=fn(t.objectStore(STORE));t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=()=>no(Error('No se pudo guardar la cubierta.'));});}finally{d.close();}}
+async function tx(mode,fn){const d=await db();try{return await new Promise((ok,no)=>{const t=storageTransaction(d,STORE,mode),r=fn(t.objectStore(STORE));t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=()=>no(Error('No se pudo guardar la cubierta.'));});}finally{d.close();}}
 async function normalize(file){
  if(!(file instanceof Blob)||file.size===0||file.size>MAX||!['image/png','image/jpeg','image/webp'].includes(file.type))throw Error('Elige PNG, JPG o WebP de hasta 5 MB.');
  return normalizeCoverBlob(file).catch(()=>{throw Error('No se pudo leer o normalizar la cubierta.');});

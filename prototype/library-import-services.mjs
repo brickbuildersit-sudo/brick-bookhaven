@@ -16,7 +16,7 @@ export function createLibraryImporter(storage,options){
   inspect:(ticket,record)=>ledger.inspect(ticket,record),
   noteWritten:(ticket,record,token)=>ledger.markWritten(ticket,record,token),
   markCommitted:(ticket,token,record)=>ledger.markCommitted(ticket,token,record),
-  finish:(ticket,token,record)=>{try{return ledger.committed(ticket,token,{book:record,retain:!!record.warnings?.length});}catch{return false;}},
+  finish:async(ticket,token,record)=>{try{return await ledger.committed(ticket,token,{book:record,retain:!!record.warnings?.length});}catch{return false;}},
   retain:()=>{}
  }:legacy;
  return {importBook:createBookImporter({...options,services:bookImportServices,journal}),

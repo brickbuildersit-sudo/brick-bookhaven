@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {BOOK_FORMATS,formatDescriptor,textFormat,namedFormat,storedReader} from '../../prototype/book-formats.mjs';
 import {driveBookIndex,pendingBookIds} from '../../prototype/library-selectors.mjs';
 import {planRemoval,unreferencedMedia} from '../../prototype/shelf-organization.mjs';
+import {createMutationLedger} from '../../prototype/library-mutation-ledger.mjs';
 import {createLibraryRepository} from '../../prototype/library-repository.mjs';
 import {SHELF_KEY} from '../../prototype/shelf-storage.mjs';
 
@@ -43,7 +44,7 @@ test('remove final book returns demo, keeps a valid zero page and disallows demo
 });
 test('repository writes existing key and durably defers cleanup instead of unsafe deletion',async()=>{
   const data={};const storage={getItem:key=>data[key]??null,setItem:(key,value)=>{data[key]=value;}};
-  const repo=await createLibraryRepository(storage);
+  const repo=await createLibraryRepository(storage,{ledgerFactory:createMutationLedger});
   await repo.runMutation(async token=>{
     const ticket=repo.prepareRemoval(first,token);
     const next=repo.stageRemoval(state,first,'stable',demo);repo.persist(next,token);

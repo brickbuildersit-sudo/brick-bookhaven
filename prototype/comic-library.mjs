@@ -1,3 +1,4 @@
+import {storageTransaction} from './storage-transaction.mjs';
 import {inspectZip,verifyZipOutput} from './zip-preflight-r49.mjs';
 const DB='bookhaven-comic-v1',STORE='pages';
 const maximum=120*1024*1024,totalMax=400*1024*1024,entryMax=22*1024*1024;
@@ -8,7 +9,7 @@ function safe(name){return typeof name==='string'&&name.length<512&&!name.starts
 const comicInfo=n=>/(^|\/)ComicInfo\.xml$/i.test(n);
 function imageName(n){return safe(n)&&!n.split('/').some(p=>p.startsWith('.')||p==='__MACOSX')&&ext.test(n);}
 async function db(){return new Promise((ok,no)=>{const r=indexedDB.open(DB,1);r.onupgradeneeded=()=>r.result.createObjectStore(STORE);r.onsuccess=()=>ok(r.result);r.onerror=()=>no(Error('No se pudo abrir el almacén de cómics.'));});}
-async function io(mode,fn){const d=await db();try{return await new Promise((ok,no)=>{const tx=d.transaction(STORE,mode);const r=fn(tx.objectStore(STORE));tx.oncomplete=()=>ok(r.result);tx.onerror=tx.onabort=()=>no(Error('No se pudo guardar o abrir el cómic.'));});}finally{d.close();}}
+async function io(mode,fn){const d=await db();try{return await new Promise((ok,no)=>{const tx=storageTransaction(d,STORE,mode);const r=fn(tx.objectStore(STORE));tx.oncomplete=()=>ok(r.result);tx.onerror=tx.onabort=()=>no(Error('No se pudo guardar o abrir el cómic.'));});}finally{d.close();}}
 export function getComic(key){return io('readonly',s=>s.get(key));}
 export function forgetComic(key){return io('readwrite',s=>s.delete(key));}
 async function rar(bytes){

@@ -28,11 +28,11 @@ function findSourceBook(source,driveIndex,getBooks){
  const index=source?driveIndex(source.id,source.legacyId):-1;
  return index>=0?getBooks()[index]:null;
 }
-function linkDuplicateSource(existing,source,driveIndex,save,token){
+async function linkDuplicateSource(existing,source,driveIndex,save,token){
  if(!source||driveIndex(source.id)>=0)return;
  const previous=existing.driveIds;
  existing.driveIds=[...new Set([...(Array.isArray(previous)?previous:[]),source.id])];
- try{save(token);}catch(error){existing.driveIds=previous;throw error;}
+ try{await save(token);}catch(error){existing.driveIds=previous;throw error;}
 }
 async function stageMedia(file,source,progress,keys,contentHash,s){
  const record=await parse(file,s,progress,keys);
@@ -49,7 +49,7 @@ function quarantineFailure(error,ticket,journal,onUncertainCommit,commitAttempte
  if(commitAttempted&&outcome==='referenced')return new Error('El libro quedó guardado. Vuelve a abrir BookHaven para recargar la biblioteca.',{cause:error});
  return error;
 }
-/** Stage media then commit metadata. Synchronous commit callback must either
+/** Stage media then commit metadata. Commit callback must either
  * return a durable receipt before presentation. No DOM dependencies.
  * Without a shared mutation lock, failed media is quarantined rather than deleted. */
 export function createBookImporter({getBooks,driveIndex,save,commit,services:s,journal=null,onUncertainCommit=()=>{},mutate=action=>action(undefined)}){
@@ -59,23 +59,23 @@ export function createBookImporter({getBooks,driveIndex,save,commit,services:s,j
   const contentHash=await contentFingerprint(file);
   const existing=contentHash?getBooks().find(book=>book.contentHash===contentHash):null;
   if(existing){
-   linkDuplicateSource(existing,source,driveIndex,save,token);
+   await linkDuplicateSource(existing,source,driveIndex,save,token);
    return {...existing,duplicate:true};
   }
-  const ticket=journal?.begin(token),keys=ticket?.keys||{};
+  const ticket=await journal?.begin(token),keys=ticket?.keys||{};
   let record,commitAttempted=false;
   try{
    record=await stageMedia(file,source,progress,keys,contentHash,s);
-   journal?.noteWritten?.(ticket,record,token);
+   await journal?.noteWritten?.(ticket,record,token);
    commitAttempted=true;
-   const receipt=commit(record,source,token,()=>journal?.markCommitted?.(ticket,token,record));
+   const receipt=await commit(record,source,token,()=>journal?.markCommitted?.(ticket,token,record));
    if(receipt?.presentationError)throw receipt.presentationError;
   }catch(error){
    // A callback can fail after commit. Unknown outcomes must retain media.
    throw quarantineFailure(error,ticket,journal,onUncertainCommit,commitAttempted,record);
   }
   // Committed media is retained even if removal of the journal fails.
-  journal?.finish(ticket,token,record);
+  await journal?.finish(ticket,token,record);
   return record;
  };
  return (file,options={})=>mutate(token=>importLocked(file,options,token));

@@ -3,12 +3,12 @@
 /** @typedef {Record<string, any> & {books:Book[],bookIndex:number,page:number,positions:Record<string,number>,pdfPositions:Record<string,number>,bookmarks:Record<string,number>,removedProgress:Record<string,any>}} Shelf */
 /**
  * @typedef {{
- * persist:(state:Shelf,token?:any)=>void,
+ * persist:(state:Shelf,token?:any)=>void|Promise<void>,
  * runMutation?:(action:(token:any)=>any)=>Promise<any>,
  * prepareRemoval?:(book:Book,token:any)=>any,
  * prepareCover?:(book:Book,field:string,token:any)=>any,
  * recordCover?:(ticket:any,book:Book,token:any)=>any,
- * commitCover?:(ticket:any,token:any)=>boolean,
+ * commitCover?:(ticket:any,token:any)=>boolean|Promise<boolean>,
  * blockWrites?:(reason:Error)=>void,
  * stageImport:(state:Shelf,record:Book,source?:any)=>Partial<Shelf>,
  * stageRemoval:(state:Shelf,book:Book,identity:string,demo:Book)=>Partial<Shelf>,
@@ -28,34 +28,34 @@ export function createLibraryUseCases({repository,getState,applyState,identity,d
     return {...state,positions:{...state.positions,[state.bookIndex]:state.page}};
   }
   /** @param {Shelf} state @param {string} message @param {any} [token] */
-  function persist(state,message,token) {
-    try{repository.persist(state,token);}
+  async function persist(state,message,token) {
+    try{await repository.persist(state,token);}
     catch{throw Error(message);}
   }
-  /** @param {()=>void} publish */
-  function presentCommitted(publish){
-    try{publish();return {committed:true};}
+  /** @param {()=>void|Promise<void>} publish */
+  async function presentCommitted(publish){
+    try{await publish();return {committed:true};}
     catch(error){
       const failure=new Error('Los cambios se guardaron. Vuelve a abrir BookHaven para recargar la biblioteca.',{cause:error});
       repository.blockWrites?.(failure);
       return {committed:true,presentationError:failure};
     }
   }
-  /** @param {Book} record @param {any} [source] @param {any} [token] @param {()=>void} [afterCommit] */
-  function commitImport(record,source,token,afterCommit=()=>{}) {
+  /** @param {Book} record @param {any} [source] @param {any} [token] @param {()=>void|Promise<void>} [afterCommit] */
+  async function commitImport(record,source,token,afterCommit=()=>{}) {
     const state=snapshot();
     const next={...state,...repository.stageImport(state,record,source)};
-    persist(next,'No hay espacio local suficiente para guardar este libro.',token);
-    return presentCommitted(()=>{afterCommit();applyState(next);});
+    await persist(next,'No hay espacio local suficiente para guardar este libro.',token);
+    return presentCommitted(async()=>{await afterCommit();applyState(next);});
   }
   /** @param {Book} book */
   async function remove(book) {
     return mutate(async token=>{
       const state=snapshot();
       const next={...state,...repository.stageRemoval(state,book,identity(book),demo)};
-      const ticket=repository.prepareRemoval?.(book,token);
-      persist(next,'No se pudo actualizar el librero. No se borró el libro.',token);
-      const receipt=presentCommitted(()=>{if(ticket)repository.collectRemoved(book,next.books,token,ticket);applyState(next);});
+      const ticket=await repository.prepareRemoval?.(book,token);
+      await persist(next,'No se pudo actualizar el librero. No se borró el libro.',token);
+      const receipt=await presentCommitted(async()=>{if(ticket)await repository.collectRemoved(book,next.books,token,ticket);applyState(next);});
       if(receipt.presentationError)throw receipt.presentationError;
       await onChanged();
       return ticket?false:repository.collectRemoved(book,next.books,token,ticket);
@@ -63,14 +63,14 @@ export function createLibraryUseCases({repository,getState,applyState,identity,d
   }
   /** Persist a replacement record, then update the same live object only after
    * successful storage, preserving the renderer's object identity.
-   * @param {Book} book @param {Partial<Book>} patch @param {string} message @param {any} [token] @param {()=>void} [afterCommit]
+   * @param {Book} book @param {Partial<Book>} patch @param {string} message @param {any} [token] @param {()=>void|Promise<void>} [afterCommit]
    */
-  function updateBook(book,patch,message,token,afterCommit=()=>{}) {
+  async function updateBook(book,patch,message,token,afterCommit=()=>{}) {
     const state=snapshot();
     if(!state.books.includes(book))throw Error('Libro no disponible.');
     const next={...state,books:state.books.map(candidate=>candidate===book?{...book,...patch}:candidate)};
-    persist(next,message,token);
-    const receipt=presentCommitted(()=>{afterCommit();Object.assign(book,patch);applyState({...next,books:state.books});});
+    await persist(next,message,token);
+    const receipt=await presentCommitted(async()=>{await afterCommit();Object.assign(book,patch);applyState({...next,books:state.books});});
     if(receipt.presentationError)throw receipt.presentationError;
   }
   /** @param {Book} book @param {Array<{id:string,title:string}>} path */
@@ -83,11 +83,11 @@ export function createLibraryUseCases({repository,getState,applyState,identity,d
       if(!['front','back'].includes(side))throw Error('Lado de cubierta inválido.');
       if(!getState().books.includes(book))throw Error('Libro no disponible.');
       const field=side==='front'?'coverFront':'coverBack';
-      const ticket=repository.prepareCover?.(book,field,token);
+      const ticket=await repository.prepareCover?.(book,field,token);
       const {key,color}=await media.storeCover(file,ticket?.keys[field]);
       const patch={[field]:key,[field+'Kind']:'assigned',[field+'Color']:color};
-      if(ticket)repository.recordCover?.(ticket,{...book,...patch},token);
-      updateBook(book,patch,'No hay espacio local para guardar la cubierta.',token,()=>{if(ticket)repository.commitCover?.(ticket,token);});
+      if(ticket)await repository.recordCover?.(ticket,{...book,...patch},token);
+      await updateBook(book,patch,'No hay espacio local para guardar la cubierta.',token,async()=>{if(ticket)await repository.commitCover?.(ticket,token);});
       return patch;
     });
   }

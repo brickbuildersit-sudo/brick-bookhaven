@@ -12,16 +12,16 @@ function fixture(){
  const api=createLibraryUseCases({repository,getState:()=>state,applyState:next=>{state=next;events.push(['apply']);},identity:bookIdentity,demo:{title:'Demo'},media,onChanged:()=>events.push(['changed'])});
  return {a,b,api,events,state:()=>state,fail:()=>fail=true};
 }
-test('import commits first, then applies; quota does not mutate live maps',()=>{
+test('import commits first, then applies; quota does not mutate live maps',async()=>{
  const f=fixture();f.fail();const original=structuredClone(f.state());
- assert.throws(()=>f.api.commitImport({title:'C',format:'txt'}),/espacio/);assert.deepEqual(f.state(),original);assert.deepEqual(f.events,[]);
+ await assert.rejects(()=>f.api.commitImport({title:'C',format:'txt'}),/espacio/);assert.deepEqual(f.state(),original);assert.deepEqual(f.events,[]);
 });
 test('remove persists and publishes before media cleanup',async()=>{
  const f=fixture();await f.api.remove(f.a);assert.deepEqual(f.state().books,[f.b]);assert.deepEqual(f.events.map(e=>e[0]),['persist','apply','changed','cleanup']);
 });
-test('move preserves live object identity, updates only after persistence',()=>{
- const f=fixture();const path=[{id:'a',title:'Collection'}];f.api.move(f.a,path);assert.equal(f.state().books[0],f.a);assert.deepEqual(f.a.collectionPathOverride,path);
- const g=fixture();g.fail();assert.throws(()=>g.api.move(g.a,path),/colección/);assert.equal(g.a.collectionPathOverride,undefined);
+test('move preserves live object identity, updates only after persistence',async()=>{
+ const f=fixture();const path=[{id:'a',title:'Collection'}];await f.api.move(f.a,path);assert.equal(f.state().books[0],f.a);assert.deepEqual(f.a.collectionPathOverride,path);
+ const g=fixture();g.fail();await assert.rejects(()=>g.api.move(g.a,path),/colección/);assert.equal(g.a.collectionPathOverride,undefined);
 });
 test('assigned cover cannot delete a shared prior cover; quota retains uncertain staged media',async()=>{
  const f=fixture();await f.api.assignCover(f.a,'front',new Blob());assert.equal(f.a.coverFront,'new-cover');assert.equal(f.b.coverBack,'shared');assert.ok(!f.events.some(e=>e[0]==='forget'));
