@@ -1,3 +1,5 @@
+import {createLibraryImportWorkflow} from './library-import-workflow.mjs';
+import {createLibraryManagement} from './library-management.mjs';
 import {createLibraryNavigation} from './library-navigation.mjs';
 import {mountLibraryScreen} from './library-screen.mjs';
 import {createRoomBootstrap} from './room-bootstrap.mjs';
@@ -35,7 +37,7 @@ import {roomLibraryHit} from './room-library.mjs';
 import {storeCoverWithColor,forgetAssignedCover} from './assigned-covers.mjs';
 import {mountBookCovers} from './book-covers.mjs';
 import {createOriginalCatalog} from './original-catalog-r49.mjs';
-import {readCatalog,mergeCatalog,catalogSnapshot} from './library-catalog-r49.mjs';
+import {readCatalog,mergeCatalog,catalogSnapshot,typeOf} from './library-catalog-r49.mjs';
 import {mountPdfReader} from './pdf-library.mjs';
 import {PROP_POINTS,spriteAttachment,clipFireplace,glowAmount,drawSteam} from './scene-effects.mjs';
 import {ROOM_LAYOUT} from './scene-layout.mjs';
@@ -729,14 +731,18 @@ const localImport=createLocalImportBatch({importBook,driveState,onStateChange:()
 const {getState:localState,start:localStart,pause:localPause,resume:localResume,cancel:localCancel}=localImport;
 const libraryNavigation=createLibraryNavigation({getBooks:()=>books,getCatalog:()=>remoteCatalog});
 const libraryProgressHistory={key:'',at:0};
+const libraryWorkflow=createLibraryImportWorkflow({drive:driveLibrary,getDriveState:driveState,
+  local:{getState:localState,start:localStart,pause:localPause,resume:localResume,cancel:localCancel},driveIndex,
+  getCatalog:()=>remoteCatalog,mergeSelection:selected=>{remoteCatalog=mergeCatalog(localStorage,remoteCatalog,selected);},
+  getPending:()=>[...pendingDownloads],recordPending:ids=>{for(const id of ids)pendingDownloads.add(id);persistPending();},
+  typeOf,navigation:libraryNavigation,getSource:()=>lastSource,setSource:value=>{lastSource=value;}});
+const libraryManagement=createLibraryManagement({resolve:libraryNavigation.resolve,useCases:libraryUseCases,busy:libraryWorkflow.busy,
+  read:book=>{const actual=libraryNavigation.resolve(book);if(actual)useBook(books.indexOf(actual));},
+  onCoverChanged:()=>{activeCoverBook=null;meta();}});
 function showLibrary(){
   const body=sheet('Biblioteca');
-  const screen=mountLibraryScreen({body,panel:$('sheet'),close:$('close'),navigation:libraryNavigation,libraryUseCases,getTheme:()=>outfitId,
-    imports:{driveLibrary,driveState,localState,localStart,localPause,localResume,localCancel,driveIndex,getCatalog:()=>remoteCatalog,
-      mergeSelection:selected=>{remoteCatalog=mergeCatalog(localStorage,remoteCatalog,selected);},getPending:()=>[...pendingDownloads],
-      recordPending:ids=>{for(const id of ids)pendingDownloads.add(id);persistPending();},source:()=>lastSource,setSource:value=>{lastSource=value;},history:libraryProgressHistory},
-    onRead:book=>{const actual=libraryNavigation.resolve(book);if(actual)useBook(books.indexOf(actual));},
-    onCoverChanged:()=>{activeCoverBook=null;meta();},notify:msg,
+  const screen=mountLibraryScreen({body,panel:$('sheet'),close:$('close'),navigation:libraryNavigation.view,
+    workflow:libraryWorkflow,management:libraryManagement,history:libraryProgressHistory,getTheme:()=>outfitId,notify:msg,
     onClose:()=>{updateUnifiedLibrary=()=>{};updateDriveState=()=>{};}});
   updateUnifiedLibrary=screen.refresh;updateDriveState=screen.refresh;closeShelf=screen.destroy;
 }

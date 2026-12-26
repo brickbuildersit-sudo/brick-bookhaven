@@ -1,16 +1,14 @@
-import {createDownloadSelection} from './library-download-use-case.mjs';
 import {mountImportProgress} from './library-progress-view.mjs';
 import {mountShelf} from './physical-shelf.mjs';
-import {types,numberOf,typeOf} from './library-catalog-r49.mjs';
+import {types,numberOf} from './library-catalog-r49.mjs';
 import {mountDriveSelection} from './library-drive-dialog-r49.mjs';
 import {themedPrompt,chooseCollection,circularIcon,mobilePrompt} from './library-organize-r495.mjs';
 import {actionIcon} from './radial-icons.mjs';
 
 function el(tag,txt,cls){const n=document.createElement(tag);if(txt!=null)n.textContent=txt;if(cls)n.className=cls;return n;}
 
-export function mountLibraryScreen({body:b,panel,close,navigation,imports,libraryUseCases,getTheme,onRead,onCoverChanged,notify,onClose}){
+export function mountLibraryScreen({body:b,panel,close,navigation,workflow,management,history,getTheme,notify,onClose}){
   const head=panel.querySelector('.sheethead');
-  const {driveLibrary,driveState,localState,localStart,localPause,localResume,localCancel,driveIndex,getCatalog,mergeSelection,getPending,recordPending,source,setSource,history}=imports;
   const oldSearch=head.querySelector('.r49-library-search-button');oldSearch?.remove();
   const searchHead=el('button',null,'r49-library-search-button');searchHead.type='button';searchHead.setAttribute('aria-label','Buscar en la biblioteca');searchHead.append(actionIcon('search'));head.insertBefore(searchHead,close);
   const nav=el('div',null,'r49-library-nav'),crumb=el('div',null,'r49-library-crumb'),tabs=el('div',null,'r49-library-tabs'),sortBar=el('div',null,'r49-library-sort');nav.append(crumb,tabs,sortBar);b.append(nav);
@@ -25,49 +23,35 @@ export function mountLibraryScreen({body:b,panel,close,navigation,imports,librar
   status.setAttribute('role','status');status.setAttribute('aria-live','polite');bar.setAttribute('aria-label','Archivos procesados');line.append(status,percent);track.append(line,bar,sub);strip.append(sourceIcon,track,controls);b.append(strip);
   const shelfHost=el('div',null,'library-cabinet-host');b.append(shelfHost);
   let unmountLocal,active=true,dialog=null,viewKind=null;
-  const state=()=>localState().busy?{...localState(),source:'local'}:driveState().busy?{...driveState(),source:'drive'}:source()==='local'?{...localState(),source:'local'}:{...driveState(),source:'drive'};
-  const busy=()=>localState().busy||driveState().busy;
+  const {busy,state,driveState,placeholders:placeholderState}=workflow;
   function syncFilter(){search.value=navigation.snapshot().query;tools.hidden=!search.value;}
   function clearFilter(){navigation.clearFilter();syncFilter();}
-  const sourceFor=id=>driveLibrary.getCatalog().find(b=>b.id===id)||getCatalog().find(b=>b.id===id);
-  const hasLocal=id=>driveIndex(id,sourceFor(id)?.legacyId)>=0;
+  function setDialogInert(value){nav.inert=value;shelfHost.inert=value;tools.inert=value;}
   function runDrive(forceRefresh=false){
-    if(dialog||localState().busy||driveState().busy)return;
-    setSource('drive');
-    const cached=driveState().connected&&['complete','legacy'].includes(driveState().catalogStatus);
-    const liveCatalog=()=>driveLibrary.getCatalog();
-    dialog=mountDriveSelection(panel,{getCatalog:()=>{const d=driveState();if(d.connected&&!d.busy&&['complete','legacy'].includes(d.catalogStatus))return liveCatalog();const map=new Map(getCatalog().map(b=>[b.id,b]));for(const b of liveCatalog())map.set(b.id,b);return [...map.values()];},getFolders:()=>driveLibrary.getFolders(),getState:()=>driveState(),alreadyLocal:hasLocal,canDownload:driveLibrary.canDownload,getLiveIds:()=>new Set(liveCatalog().map(b=>b.id)),getConstraints:driveLibrary.constraints,getPending,
-      onConfirm:createDownloadSelection({
-        canDownload:b=>driveLibrary.canDownload(b),isLocal:b=>driveIndex(b.id,b.legacyId)>=0,typeOf,
-        mergeSelection,
-        navigate:target=>{navigation.navigate(target);syncFilter();},
-        startDownload:(eligible,options)=>driveLibrary.download(eligible,options),errorMessage:()=>driveState().message,
-        recordPending
-      }).confirm,
-      onClose:()=>{dialog=null;if(['connecting','refreshing'].includes(driveState().phase))driveLibrary.cancel();nav.inert=false;shelfHost.inert=false;tools.inert=false;drawShelf();},
-      onCancel:()=>driveLibrary.cancel(),onRetry:()=>{if(!busy())driveLibrary.startSync();}});
-    nav.inert=true;shelfHost.inert=true;tools.inert=true;if(forceRefresh||!cached)driveLibrary.startSync();dialog?.render();
+    if(dialog)return;
+    const session=workflow.prepareDrive(forceRefresh,syncFilter);
+    if(!session)return;
+    dialog=mountDriveSelection(panel,{...session.dialog,onClose:()=>{
+      dialog=null;session.close();setDialogInert(false);drawShelf();
+    }});
+    setDialogInert(true);session.start();dialog?.render();
   }
-  function resumeDrive(){
-    const d=driveState(),gate=driveLibrary.constraints();
-    if(d.networkPaused&&gate.network!=='wifi'){
-      if(gate.network==='offline'){notify('Sin conexión.');return;}
-      if(d.wifiOnly){notify('Conéctate a Wi-Fi para continuar.');return;}
-      mobilePrompt(panel,d.remaining,d.pendingBytes,()=>driveLibrary.resume({allowMobile:true}));
-    }else driveLibrary.resume();
+  function importCommand(source,id){
+    const result=workflow.command(source,id);
+    if(result.kind==='message')notify(result.message);
+    if(result.kind==='mobile')mobilePrompt(panel,result.count,result.bytes,result.resume);
   }
   function moveLocal(book){
-    if(busy())return;const actual=navigation.resolve(book);if(!actual?.format)return;
+    if(!management.canOrganize(book))return;
     chooseCollection(panel,book,navigation.localBooks(),async path=>{
-      libraryUseCases.move(actual,path);
-      await unmountLocal?.returnBook({focus:false});navigation.select(null);drawShelf();notify('Libro movido a '+(path.map(p=>p.title).join(' / ')||'Sin colección')+'.');
+      const message=management.move(book,path);
+      await unmountLocal?.returnBook({focus:false});navigation.select(null);drawShelf();notify(message);
     });
   }
   function removeLocal(book){
-    if(busy())return;const actual=navigation.resolve(book);if(!actual?.format)return;
-    const fromDrive=!!(actual.driveId||actual.driveIds?.length);
-    themedPrompt(panel,{title:'Quitar del librero',detail:actual.title+'. '+(fromDrive?'Se eliminará la copia descargada; el archivo en Drive queda intacto.':'Se eliminará la copia de BookHaven. El archivo original no se modifica.')+' Se conserva el progreso cuando se reconoce el libro al reimportarlo.',icon:'remove',confirmIcon:'remove',confirmLabel:'Quitar copia local',onConfirm:async()=>{
-      await unmountLocal?.returnBook({focus:false});const complete=await libraryUseCases.remove(actual);navigation.select(null);drawShelf();notify(complete?'Libro retirado del librero.':'Libro retirado; queda una limpieza de archivos locales pendiente.');
+    const detail=management.removalDescription(book);if(!detail)return;
+    themedPrompt(panel,{title:'Quitar del librero',detail,icon:'remove',confirmIcon:'remove',confirmLabel:'Quitar copia local',onConfirm:async()=>{
+      await unmountLocal?.returnBook({focus:false});const message=await management.remove(book);navigation.select(null);drawShelf();notify(message);
     }});
   }
   function searchToggle(){tools.hidden=!tools.hidden;if(!tools.hidden)search.focus();else{clearFilter();drawShelf();}}
@@ -85,25 +69,20 @@ export function mountLibraryScreen({body:b,panel,close,navigation,imports,librar
   }
 
   const progressView=mountImportProgress({nodes:{badge,strip,sourceIcon,status,bar,percent,sub,controls},
-    getDriveState:driveState,getState:state,history:history,icon:actionIcon,command:(source,id)=>{
-      const local=source==='local';
-      if(id==='resume')return local?localResume():resumeDrive();
-      if(id==='pause')return local?localPause():driveLibrary.pause?.();
-      return local?localCancel():driveLibrary.cancel?.();
-    }});
+    getDriveState:driveState,getState:state,history,icon:actionIcon,command:importCommand});
   const displayProgress=()=>progressView.render();
-  function placeholderState(){const s=state(),libraryQuery=navigation.snapshot().query;return {importing:!!s.busy&&!s.paused&&!s.pauseRequested&&!s.cancelRequested&&!libraryQuery,pendingCount:libraryQuery?0:Math.max(0,(s.total||0)-(s.done||0))};}
   async function refreshShelf(record=null,source=null){
     if(!active)return;displayProgress();dialog?.render();
     const view=currentView();if(view.kind===viewKind&&unmountLocal?.updateBooks){unmountLocal.updateBooks(view.entries,placeholderState());if(!dialog)updateNav(view);}else drawShelf();
-    if(record&&!dialog){
-      const item=navigation.importedItem(record,source,driveIndex);
-      if(item&&!record.duplicate&&unmountLocal?.animateArrival){
-       if(!currentView().entries.some(b=>b.id===item.id)&&!unmountLocal.getState?.().selectedId){navigation.navigate({type:item.type,path:(item.path||[]).map(p=>p.id),crumbs:(item.path||[]).map(p=>p.title)});syncFilter();drawShelf();}
-       await unmountLocal.animateArrival(item.id);
+    if(record&&!dialog&&unmountLocal?.animateArrival){
+      const arrival=workflow.arrival(record,source,unmountLocal.getState?.().selectedId);
+      if(arrival){
+        if(arrival.navigated){syncFilter();drawShelf();}
+        await unmountLocal.animateArrival(arrival.id);
       }
     }
   }
+
   function drawShelf(){
     if(!active)return;
     const initialOpen=unmountLocal?.getState?.().doorsOpen??false;
@@ -117,7 +96,7 @@ export function mountLibraryScreen({body:b,panel,close,navigation,imports,librar
         {id:'import-local',label:'Importar desde dispositivo',icon:'local',run:()=>{if(!busy())input.click();},disabled:busy()},
         {id:'import-drive',label:'Importar desde Drive',icon:'drive',run:()=>runDrive(),disabled:busy()},
         {id:'search',label:'Buscar un libro',icon:'search',run:searchToggle},
-        {id:'refresh',label:'Actualizar catálogo Drive',icon:'refresh',run:()=>runDrive(true),visible:driveState().connected,disabled:busy()}
+        {id:'refresh',label:'Actualizar catálogo Drive',icon:'refresh',run:()=>runDrive(true),visible:workflow.connected(),disabled:busy()}
       ],
       describe:book=>{
         const kind=book.demo?'Cuento de Bookhaven':book.format?.toUpperCase()||'Archivo';
@@ -126,12 +105,11 @@ export function mountLibraryScreen({body:b,panel,close,navigation,imports,librar
       },
       hasRear:book=>!!(book.coverBack && ['assigned','pdf-back-cover'].includes(book.coverBackKind)),
       onAssignCover:async(book,side,file)=>{
-        const actual=navigation.resolve(book);if(!actual)throw Error('Libro no disponible.');
-        const patch=await libraryUseCases.assignCover(actual,side,file);
-        Object.assign(book,patch);onCoverChanged();
+        const patch=await management.assignCover(book,side,file);
+        Object.assign(book,patch);
       },
       actions:book=>[
-       {id:'read',icon:'read',label:'Leer',run:()=>{onRead(book);},primary:true},
+       {id:'read',icon:'read',label:'Leer',run:()=>{management.read(book);},primary:true},
        ...(book.demo?[]:[{id:'move',icon:'move',label:'Mover a colección',run:()=>moveLocal(book),disabled:busy()},{id:'remove',icon:'remove',label:'Quitar del librero',run:()=>removeLocal(book),disabled:busy()}])
       ],
     });
@@ -140,6 +118,6 @@ export function mountLibraryScreen({body:b,panel,close,navigation,imports,librar
   clearSearch.onclick=()=>{clearFilter();drawShelf();};
   drawShelf();
   function destroy(){active=false;dialog?.close();searchHead.remove();progressView.destroy();onClose();unmountLocal?.();unmountLocal=null;}
-  input.onchange=()=>{const files=Array.from(input.files||[]);input.value='';if(files.length)localStart(files);};
+  input.onchange=()=>{const files=Array.from(input.files||[]);input.value='';if(files.length)workflow.startLocal(files);};
   return Object.freeze({refresh:refreshShelf,destroy});
 }

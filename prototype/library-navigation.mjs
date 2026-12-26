@@ -23,5 +23,6 @@ export function createLibraryNavigation({getBooks,getCatalog}){
     const index=source?indexOfDrive(source.id,source.legacyId):books.findIndex(b=>b===record||record.contentHash&&b.contentHash===record.contentHash);
     return localBooks().find(b=>b.index===index);
   }
-  return Object.freeze({snapshot,select,clearFilter,setQuery,reset,setType,enter,back,toggleSort,navigate,localBooks,currentView,resolve,importedItem});
+  const view=Object.freeze({snapshot,select,clearFilter,setQuery,setType,enter,back,toggleSort,localBooks,currentView});
+  return Object.freeze({...view,view,reset,navigate,resolve,importedItem});
 }

@@ -16,17 +16,21 @@ const origin='https://library-download-lab.invalid';
   await page.goto(origin);
   await page.evaluate(async()=>{
    const {mountDriveSelection}=await import('/prototype/library-drive-dialog-r49.mjs');
-   const {createDownloadSelection}=await import('/prototype/library-download-use-case.mjs');
+   const {createLibraryImportWorkflow}=await import('/prototype/library-import-workflow.mjs');
    const path=[{id:'qa',title:'QA collection'}];
    const books=[{id:'new',title:'New book',size:500,format:'pdf',path},{id:'old',title:'Old book',size:1000,format:'pdf',path}];
    window.events=[];let accept=false;
-   const isLocal=b=>b.id==='old',canDownload=()=>true;
-   const command=createDownloadSelection({canDownload,isLocal,typeOf:()=> 'Libros',
-    mergeSelection:list=>events.push(['merge',list.map(x=>x.id)]),navigate:d=>events.push(['navigate',d]),
-    startDownload:(list,o)=>{events.push(['download',list.map(x=>x.id),o]);return accept;},
-    errorMessage:()=> 'Synthetic rejected download',recordPending:ids=>events.push(['pending',ids])});
+   const driveState=()=>({connected:true,busy:false,catalogStatus:'complete',message:'Synthetic rejected download'});
+   const workflow=createLibraryImportWorkflow({drive:{getCatalog:()=>books,getFolders:()=>[],canDownload:()=>true,
+    constraints:()=>({network:'wifi',bytes:10000}),download:(list,o)=>{events.push(['download',list.map(x=>x.id),o]);return accept;},
+    startSync:()=>events.push(['sync']),cancel:()=>events.push(['cancel'])},getDriveState:driveState,
+    local:{getState:()=>({busy:false}),start:()=>{},pause:()=>{},resume:()=>{},cancel:()=>{}},
+    driveIndex:id=>id==='old'?0:-1,getCatalog:()=>[],getPending:()=>[],typeOf:()=> 'Libros',
+    mergeSelection:list=>events.push(['merge',list.map(x=>x.id)]),recordPending:ids=>events.push(['pending',ids]),
+    navigation:{navigate:d=>events.push(['navigate',d])},getSource:()=> 'local',setSource:()=>{}});
    window.enableDownload=()=>{accept=true;};
-   mountDriveSelection(document.getElementById('sheet'),{getCatalog:()=>books,getFolders:()=>[],getState:()=>({connected:true,busy:false,catalogStatus:'complete'}),alreadyLocal:id=>id==='old',canDownload,getConstraints:()=>({network:'wifi',bytes:10000}),onConfirm:command.confirm,onClose:()=>events.push(['close'])});
+   const session=workflow.prepareDrive(false,()=>{});
+   mountDriveSelection(document.getElementById('sheet'),{...session.dialog,onClose:()=>{session.close();events.push(['close']);}});session.start();
   });
   await page.getByRole('button',{name:'Abrir colección QA collection'}).click();
   assert.equal(await page.getByRole('button',{name:'Ya descargado Old book'}).isEnabled(),false);
