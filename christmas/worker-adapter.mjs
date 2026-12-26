@@ -15,26 +15,36 @@ function replace(original,body,status,safeHeaders){
  for(const [key,value] of Object.entries(safeHeaders))h.set(key,value);
  return new Response(body,{status,headers:h});
 }
+function isLoginCandidate(request,url,original,deniedArt){
+ return deniedArt&&request.method==='POST'&&url.pathname==='/__bookhaven/login'&&!original.headers.has('set-cookie')&&!original.headers.has('location')&&[404,200].includes(original.status);
+}
+function shouldConcealLogin(body,status,clock,release){
+ if(!body)return false;
+ const rejected=status===404&&/<title>404\s*·\s*Bookhaven<\/title>/i.test(body)&&/EL GRINCH TE VIO/i.test(body);
+ const early=status===200&&clock()<release&&/<title>Para ti\s*·\s*Bookhaven<\/title>/i.test(body)&&/Falta poquito\. Tu regalo te espera en Navidad\./.test(body);
+ return rejected||early;
+}
+function isPublicRootCandidate(request,url,original){
+ return request.method==='GET'&&['/','/index.html'].includes(url.pathname)&&original.status===200;
+}
+function isPublicRoot(body){
+ return body&&/<title>Bookhaven\s*[·\u00b7]\s*Navidad<\/title>/i.test(body)&&/<form[^>]*action=["']\/__bookhaven\/login["']/i.test(body)&&!/id=["']bookhaven-session["']/.test(body);
+}
 export function wrapChristmasGuard(upstreamFetch,{sceneUrl,deniedArt,recipientName=()=>'',clock=()=>Date.now(),release=CHRISTMAS_RELEASE}={}){
  if(typeof upstreamFetch!=='function')throw new TypeError('Original Worker fetch required');
  return async function fetch(request,env,ctx){
   const original=await upstreamFetch(request,env,ctx),url=new URL(request.url);
   if(url.protocol!=='https:')return original;
-  // The deployed original POST handler returns the specific Grinch 404.
-  // The original also returns a distinctive 200 if the gift code is correct
-  // before release; conceal that pre-release result without granting access.
   // Any Set-Cookie/redirect, other failure, API response or unknown markup
   // remains untouched. No entered passwords are read or logged by this layer.
-  if(deniedArt&&request.method==='POST'&&url.pathname==='/__bookhaven/login'&&!original.headers.has('set-cookie')&&!original.headers.has('location')&&[404,200].includes(original.status)){
+  if(isLoginCandidate(request,url,original,deniedArt)){
    const body=await boundedHTML(original);
-   const rejected=body&&original.status===404&&/<title>404\s*·\s*Bookhaven<\/title>/i.test(body)&&/EL GRINCH TE VIO/i.test(body);
-   const early=body&&original.status===200&&clock()<release&&/<title>Para ti\s*·\s*Bookhaven<\/title>/i.test(body)&&/Falta poquito\. Tu regalo te espera en Navidad\./.test(body);
-   if(rejected||early){const n=nonce();return replace(original,renderChristmasDenied({nonce:n,...deniedArt}),404,deniedHeaders(n));}
+   if(shouldConcealLogin(body,original.status,clock,release)){const n=nonce();return replace(original,renderChristmasDenied({nonce:n,...deniedArt}),404,deniedHeaders(n));}
    return original;
   }
-  if(request.method!=='GET'||!['/','/index.html'].includes(url.pathname)||original.status!==200)return original;
+  if(!isPublicRootCandidate(request,url,original))return original;
   const body=await boundedHTML(original);
-  if(!body||!/<title>Bookhaven\s*[·\u00b7]\s*Navidad<\/title>/i.test(body)||!/<form[^>]*action=["']\/__bookhaven\/login["']/i.test(body)||/id=["']bookhaven-session["']/.test(body))return original;
+  if(!isPublicRoot(body))return original;
   const n=nonce();
   return replace(original,renderChristmasGate({now:clock(),release,nonce:n,sceneUrl,recipientName:recipientName(env)}),200,gateHeaders(n));
  }

@@ -7,32 +7,11 @@
     "ccn": 65
   },
   {
-    "file": "christmas/apk-byte-stream.mjs",
-    "function": "readSegment #1",
-    "line": 26,
-    "loc": 18,
-    "ccn": 22
-  },
-  {
-    "file": "christmas/gift-router.mjs",
-    "function": "createGiftRouter > anonymous #3",
-    "line": 20,
-    "loc": 44,
-    "ccn": 51
-  },
-  {
     "file": "christmas/illustrated-letter.mjs",
     "function": "renderIllustratedLetter #1",
     "line": 4,
     "loc": 27,
     "ccn": 20
-  },
-  {
-    "file": "christmas/private-updates.mjs",
-    "function": "createPrivateUpdates > anonymous #1",
-    "line": 51,
-    "loc": 18,
-    "ccn": 23
   },
   {
     "file": "christmas/render-gate.mjs",
@@ -42,25 +21,11 @@
     "ccn": 17
   },
   {
-    "file": "christmas/secure-apk.mjs",
-    "function": "serveGiftApk #1",
-    "line": 16,
-    "loc": 41,
-    "ccn": 46
-  },
-  {
     "file": "christmas/secure-update-apk.mjs",
     "function": "serveUpdateApk #1",
-    "line": 9,
-    "loc": 42,
-    "ccn": 54
-  },
-  {
-    "file": "christmas/worker-adapter.mjs",
-    "function": "wrapChristmasGuard > fetch #1",
-    "line": 20,
-    "loc": 21,
-    "ccn": 24
+    "line": 10,
+    "loc": 13,
+    "ccn": 18
   },
   {
     "file": "prototype/actor-route-plan.mjs",
@@ -107,14 +72,14 @@
   {
     "file": "prototype/comic-library.mjs",
     "function": "importComic #1",
-    "line": 30,
+    "line": 31,
     "loc": 15,
     "ccn": 35
   },
   {
     "file": "prototype/comic-library.mjs",
     "function": "importImageEpub #1",
-    "line": 47,
+    "line": 48,
     "loc": 23,
     "ccn": 23
   },
@@ -191,14 +156,14 @@
   {
     "file": "prototype/game.mjs",
     "function": "meta #1",
-    "line": 173,
+    "line": 180,
     "loc": 14,
     "ccn": 23
   },
   {
     "file": "prototype/game.mjs",
     "function": "openReaderLegacy #1",
-    "line": 190,
+    "line": 197,
     "loc": 44,
     "ccn": 18
   },
@@ -331,21 +296,21 @@
   {
     "file": "prototype/pdf-audio.mjs",
     "function": "readPage #1",
-    "line": 56,
+    "line": 59,
     "loc": 29,
     "ccn": 28
   },
   {
     "file": "prototype/pdf-audio.mjs",
     "function": "runPreparation #1",
-    "line": 85,
+    "line": 88,
     "loc": 42,
     "ccn": 49
   },
   {
     "file": "prototype/pdf-library.mjs",
     "function": "mountPdfReader > draw #1",
-    "line": 47,
+    "line": 49,
     "loc": 29,
     "ccn": 17
   },

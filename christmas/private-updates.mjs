@@ -46,19 +46,27 @@ export function parseRelease(raw){
   return Object.freeze({packageName:PACKAGE,certificateSha256:CERT,versionCode:m.versionCode,versionName:m.versionName,bytes:m.bytes,sha256:m.sha256,notes:m.notes,minSdk:m.minSdk,downloadPath:APK+m.versionCode});
  }catch{return null;}
 }
+function permittedRole(role,previewOnly){
+ return validRole(role)&&(!previewOnly||role==='preview');
+}
+function eligibleRequest(url,now,release,available,env){
+ return url.protocol==='https:'&&!url.search&&!(now<release)&&available(env,now);
+}
+async function enroll(req,env,{url,now,key,session,previewOnly}){
+ if(req.method!=='POST'||req.headers.get('Origin')!==url.origin||req.headers.get('Authorization'))return reply(null,404);
+ let role;try{role=await session(req,env,url.origin,now);}catch{return reply(null,503);}
+ if(!permittedRole(role,previewOnly))return reply(null,404);
+ return reply({token:await mint(key,role,now),expiresAt:now+tokenTTL});
+}
 // Call before generic routes. Session callback is authoritative; never trust client role or device name.
 export function createPrivateUpdates({available,session,config,authorize,clock=Date.now,release,fetcher=globalThis.fetch,previewOnly=true,serve=serveUpdateApk}){
  return async (req,env)=>{
   const url=new URL(req.url),p=url.pathname,now=clock();
   if(!p.startsWith(ROOT+'/'))return null;
-  if(url.protocol!=='https:'||url.search||now<release||!available(env,now))return reply(null,404);
+  if(!eligibleRequest(url,now,release,available,env))return reply(null,404);
   const key=await signingKey(env.BOOKHAVEN_UPDATE_TOKEN_SECRET);if(!key)return reply(null,503);
-  if(p===ROOT+'/enroll'){
-   if(req.method!=='POST'||req.headers.get('Origin')!==url.origin||req.headers.get('Authorization'))return reply(null,404);
-   let role;try{role=await session(req,env,url.origin,now);}catch{return reply(null,503);}if(!validRole(role)||previewOnly&&role!=='preview')return reply(null,404);
-   return reply({token:await mint(key,role,now),expiresAt:now+tokenTTL});
-  }
-  const role=await authenticate(key,req,now);if(!role||previewOnly&&role!=='preview')return reply(null,401);
+  if(p===ROOT+'/enroll')return enroll(req,env,{url,now,key,session,previewOnly});
+  const role=await authenticate(key,req,now);if(!permittedRole(role,previewOnly))return reply(null,401);
   const m=parseRelease(env.BOOKHAVEN_UPDATE_RELEASE_JSON);if(!m)return reply(null,503);
   if(p===ROOT+'/latest')return req.method==='GET'?reply(m):reply(null,405);
   if(p!==m.downloadPath)return reply(null,404);

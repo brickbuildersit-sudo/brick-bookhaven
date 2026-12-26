@@ -23,17 +23,22 @@ export function fixedOutput(length){
   total+=chunk.byteLength;if(total>length)throw Error('Size mismatch');controller.enqueue(chunk);
  },flush(){if(total!==length)throw Error('Size mismatch')}});
 }
+function validSegmentHeaders(media,contentRange,expected){
+ const type=(media.headers.get('Content-Type')||'').split(';')[0].trim().toLowerCase(),encoding=media.headers.get('Content-Encoding'),length=media.headers.get('Content-Length');
+ return media.status===206&&media.body&&[MIME,'application/octet-stream'].includes(type)&&(!encoding||encoding==='identity')&&media.headers.get('Content-Range')===contentRange&&(length===null||(/^\d+$/.test(length)&&Number(length)===expected));
+}
+async function readSegmentBody(media,expected){
+ // Bound even a malformed or overlong body to expected+1; never allocate the full APK.
+ const out=new Uint8Array(expected),reader=media.body.getReader();let offset=0;
+ try{for(;;){const {done,value}=await reader.read();if(done)break;if(offset+value.byteLength>expected)throw Error('Overlong segment');out.set(value,offset);offset+=value.byteLength}if(offset!==expected)throw Error('Truncated segment');return out}finally{try{await reader.cancel()}catch{}reader.releaseLock()}
+}
 export async function readSegment({endpoint,headers,fetcher,signal,start,end,remaining,artifactSize}){
  const expected=end-start+1,contentRange='bytes '+start+'-'+end+'/'+artifactSize;
  for(;;){
-  let media;
   try{
-   media=await fetcher(endpoint,{headers:{...headers,Accept:MIME,'Accept-Encoding':'identity',Range:'bytes='+start+'-'+end},method:'GET',redirect:'manual',cache:'no-store',signal});
-   const type=(media.headers.get('Content-Type')||'').split(';')[0].trim().toLowerCase(),encoding=media.headers.get('Content-Encoding'),length=media.headers.get('Content-Length');
-   if(media.status!==206||!media.body||![MIME,'application/octet-stream'].includes(type)||encoding&&encoding!=='identity'||media.headers.get('Content-Range')!==contentRange||length!==null&&(!/^\d+$/.test(length)||Number(length)!==expected)){await media.body?.cancel();throw Error('Invalid segment headers')}
-   // Bound even a malformed or overlong body to expected+1; never allocate the full APK.
-   const out=new Uint8Array(expected),reader=media.body.getReader();let offset=0;
-   try{for(;;){const {done,value}=await reader.read();if(done)break;if(offset+value.byteLength>expected)throw Error('Overlong segment');out.set(value,offset);offset+=value.byteLength}if(offset!==expected)throw Error('Truncated segment');return out}finally{try{await reader.cancel()}catch{}reader.releaseLock()}
+   const media=await fetcher(endpoint,{headers:{...headers,Accept:MIME,'Accept-Encoding':'identity',Range:'bytes='+start+'-'+end},method:'GET',redirect:'manual',cache:'no-store',signal});
+   if(!validSegmentHeaders(media,contentRange,expected)){await media.body?.cancel();throw Error('Invalid segment headers')}
+   return await readSegmentBody(media,expected);
   }catch(e){
    if(signal?.aborted||remaining.count<=0)throw e;
    // Total request budget: <=31 segments + 3 metadata/auth + 8 retries < 50.
