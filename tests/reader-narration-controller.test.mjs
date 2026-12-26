@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createReaderNarration} from '../prototype/reader-narration-controller.mjs';
 import {createTextReaderSession} from '../prototype/reader-session.mjs';
+import {readerNarrationPolicy} from '../prototype/reader-narration-policy.mjs';
 import {documentFromBlocks} from '../prototype/reader-document.mjs';
 function create(){
  const doc=documentFromBlocks([{kind:'heading',text:'Capítulo de prueba'},{kind:'paragraph',text:'Esta es una prueba. Es la segunda frase.'},{kind:'note',text:'Una nota corta.'}]);
@@ -9,7 +10,7 @@ function create(){
  const writes=[],calls=[],drivers=[],deferred=[],timers=new Map(),prefs={rate:1,notes:false};
  let timer=0;
  const session=createTextReaderSession({blocks:doc.blocks,record:{audio:{block:'b1',offset:4}},persist:r=>writes.push(structuredClone(r))});
- const narration=createReaderNarration({book:{title:'QA'},doc,id:'qa',session,getPreferences:()=>prefs,getVoices:()=>[{name:'Spanish CL',voiceURI:'cl',lang:'es-CL',localService:true},{name:'Spain',voiceURI:'es',lang:'es-ES',localService:true}],
+ const narration=createReaderNarration({book:{title:'QA'},doc,id:'qa',session,policy:readerNarrationPolicy,getPreferences:()=>prefs,getVoices:()=>[{name:'Spanish CL',voiceURI:'cl',lang:'es-CL',localService:true},{name:'Spain',voiceURI:'es',lang:'es-ES',localService:true}],
  createSpeech:(queue,hooks)=>{const driver={queue,hooks,index:0,phase:'ready',play(i){if(i!=null)this.index=i;this.phase='playing';calls.push(['play',i]);hooks.onState('playing');},pause(){this.phase='paused';calls.push(['pause']);hooks.onState('paused');},seek(i,opts){this.index=i;calls.push(['seek',i,opts]);},setRate(rate){calls.push(['rate',rate]);},destroy(){calls.push(['destroy']);}};drivers.push(driver);return driver;},
  onReset:()=>calls.push(['reset']),onSegment:s=>calls.push(['segment',s.block]),onState:p=>calls.push(['phase',p]),onEnded:()=>calls.push(['ended']),onStepBoundary:d=>calls.push(['boundary',d]),onMedia:args=>calls.push(['media',args]),
  schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer;},cancelTimer:id=>timers.delete(id),defer:fn=>deferred.push(fn)});
