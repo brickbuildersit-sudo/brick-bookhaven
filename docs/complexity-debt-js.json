@@ -98,27 +98,6 @@
     "ccn": 18
   },
   {
-    "file": "prototype/library-drive-dialog-r49.mjs",
-    "function": "mountDriveSelection > draw #1",
-    "line": 43,
-    "loc": 20,
-    "ccn": 24
-  },
-  {
-    "file": "prototype/library-drive-dialog-r49.mjs",
-    "function": "mountDriveSelection > render #1",
-    "line": 63,
-    "loc": 11,
-    "ccn": 26
-  },
-  {
-    "file": "prototype/library-screen.mjs",
-    "function": "mountLibraryScreen > refreshShelf #1",
-    "line": 74,
-    "loc": 11,
-    "ccn": 16
-  },
-  {
     "file": "prototype/local-books.mjs",
     "function": "pdfRecord #1",
     "line": 143,
@@ -180,76 +159,6 @@
     "line": 117,
     "loc": 53,
     "ccn": 43
-  },
-  {
-    "file": "prototype/physical-shelf.mjs",
-    "function": "validateShelfManifest #1",
-    "line": 23,
-    "loc": 11,
-    "ccn": 23
-  },
-  {
-    "file": "prototype/physical-shelf.mjs",
-    "function": "mountShelf > syncControls #1",
-    "line": 115,
-    "loc": 16,
-    "ccn": 19
-  },
-  {
-    "file": "prototype/physical-shelf.mjs",
-    "function": "mountShelf > mountModel > repaint #1",
-    "line": 203,
-    "loc": 10,
-    "ccn": 22
-  },
-  {
-    "file": "prototype/physical-shelf.mjs",
-    "function": "mountShelf > openHinge #1",
-    "line": 261,
-    "loc": 14,
-    "ccn": 16
-  },
-  {
-    "file": "prototype/physical-shelf.mjs",
-    "function": "mountShelf > returnBook #1",
-    "line": 275,
-    "loc": 28,
-    "ccn": 19
-  },
-  {
-    "file": "prototype/physical-shelf.mjs",
-    "function": "mountShelf > select #1",
-    "line": 303,
-    "loc": 17,
-    "ccn": 17
-  },
-  {
-    "file": "prototype/physical-shelf.mjs",
-    "function": "mountShelf > setDoors #1",
-    "line": 320,
-    "loc": 26,
-    "ccn": 24
-  },
-  {
-    "file": "prototype/physical-shelf.mjs",
-    "function": "mountShelf > renderMenu #1",
-    "line": 374,
-    "loc": 32,
-    "ccn": 18
-  },
-  {
-    "file": "prototype/physical-shelf.mjs",
-    "function": "mountShelf > flushUpdate #1",
-    "line": 513,
-    "loc": 36,
-    "ccn": 18
-  },
-  {
-    "file": "prototype/physical-shelf.mjs",
-    "function": "mountShelf > animateArrival #1",
-    "line": 551,
-    "loc": 23,
-    "ccn": 26
   },
   {
     "file": "prototype/prepared-page-session.mjs",

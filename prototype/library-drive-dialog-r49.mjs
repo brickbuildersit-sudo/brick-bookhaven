@@ -40,10 +40,7 @@ export function mountDriveSelection(host,{getCatalog,getFolders,getState,already
  }
  function choice(label,icon,checked,disabled,fn){const b=node('button','r495-catalog-choice');b.type='button';b.setAttribute('aria-label',label);b.setAttribute('aria-pressed',String(checked));b.disabled=disabled;if(icon!=='anchor')b.append(actionIcon(icon));b.onclick=fn;return b;}
  function go(p){currentPath=p;visible=80;content.scrollTop=0;render();}
- function draw(){
-  const prev=content.scrollTop;crumb.replaceChildren();const back=circularIcon('left','Volver a carpeta anterior',()=>go(currentPath.slice(0,-1)));back.disabled=!currentPath.length;crumb.append(back,node('span','',currentPath.length?currentPath.map(p=>p.title).join(' / '):'Mi Drive'));
-  const list=scope();summary.textContent=list.length+' disponibles · '+list.filter(local).length+' descargados';
-  tree.replaceChildren();const busy=getState().busy;
+ function drawFolders(list,busy){
   const children=new Map();
   if(!query.value.trim()){for(const f of [...folders,...list]){const p=f.path||[];if(pathEq(p,currentPath.map(v=>v.id))&&p.length>currentPath.length){const g=p[currentPath.length];children.set(g.id,g);}}}
   for(const g of [...children.values()].sort((a,b)=>titleOrder.compare(a.title,b.title))){
@@ -51,24 +48,39 @@ export function mountDriveSelection(host,{getCatalog,getFolders,getState,already
    const row=node('div','r49-drive-row r495-folder-row'),open=node('button','r495-folder-open');open.type='button';open.setAttribute('aria-label','Abrir colección '+g.title);open.append(actionIcon('folder'),node('span','',g.title),node('small','',String(group.length)),actionIcon('right'));open.onclick=()=>go(p);
    row.append(open,choice('Seleccionar carpeta '+g.title,picked===valid.length&&valid.length?'confirm':'selectall',picked===valid.length&&valid.length>0,busy||!valid.length,()=>{const deselect=valid.every(b=>chosen.has(b.id));for(const b of valid)deselect?chosen.delete(b.id):chosen.add(b.id);render();}));tree.append(row);
   }
-  const rows=list.filter(b=>query.value.trim()||(b.path||[]).length===currentPath.length).sort((a,b)=>(numberOf(a)??Infinity)-(numberOf(b)??Infinity)||titleOrder.compare(a.title,b.title));
+ }
+ function drawFileRows(rows,busy){
   for(const b of rows.slice(0,visible)){
    const row=node('div','r49-drive-row r495-file-row'),desc=node('div','r495-file-desc');const ico=node('span','r49-drive-row-icon');ico.append(actionIcon('read'));const name=node('span','r49-drive-name',b.title);name.title=b.title;
    const label=local(b)?'Descargado':!canDownload(b)?'No compatible':b.modifiedTime==='legacy-v1'?'Tamaño sin informar':bytesLabel(b.size);desc.append(name,node('small','',label));row.append(ico,desc,choice(local(b)?'Ya descargado '+b.title:'Seleccionar '+b.title,local(b)||chosen.has(b.id)?'confirm':'anchor',local(b)||chosen.has(b.id),busy||!eligible(b),()=>{chosen.has(b.id)?chosen.delete(b.id):chosen.add(b.id);render();}));tree.append(row);
   }
+ }
+ function draw(){
+  const prev=content.scrollTop;crumb.replaceChildren();const back=circularIcon('left','Volver a carpeta anterior',()=>go(currentPath.slice(0,-1)));back.disabled=!currentPath.length;crumb.append(back,node('span','',currentPath.length?currentPath.map(p=>p.title).join(' / '):'Mi Drive'));
+  const list=scope();summary.textContent=list.length+' disponibles · '+list.filter(local).length+' descargados';
+  tree.replaceChildren();const busy=getState().busy;
+  drawFolders(list,busy);
+  const rows=list.filter(b=>query.value.trim()||(b.path||[]).length===currentPath.length).sort((a,b)=>(numberOf(a)??Infinity)-(numberOf(b)??Infinity)||titleOrder.compare(a.title,b.title));
+  drawFileRows(rows,busy);
   if(rows.length>visible){const more=circularIcon('more','Mostrar más archivos',()=>{visible+=80;render();});tree.append(more);}
   if(!tree.children.length)tree.append(node('p','r49-drive-empty',busy?'Consultando carpetas…':'No hay archivos en esta vista.'));
   content.scrollTop=prev;
  }
- function render(){
-  if(closed)return;items=getCatalog();folders=getFolders();const s=getState(),list=selected(),gate=getConstraints(),bytes=selectedBytes(list),unknown=list.some(b=>b.modifiedTime==='legacy-v1');
+ function renderStatus(s){
   const scanning=!!s.busy&&['connecting','refreshing'].includes(s.phase);progress.hidden=!scanning;status.textContent=scanning?s.message||'Consultando catálogo…':s.catalogStatus==='complete'?'Catálogo disponible · '+items.length+' archivo(s).':s.message||'Catálogo disponible';status.dataset.warning=String(!scanning&&['partial','error','legacy'].includes(s.catalogStatus));
   if(scanning)status.textContent=s.phase==='connecting'?'Conectando Drive…':'Consultando catálogo · '+(s.catalogCount||0)+' encontrados';
   retry.disabled=s.busy;retry.classList.toggle('r495-spinning',scanning);stop.hidden=!scanning;wifi.disabled=s.busy;wifi.setAttribute('aria-checked',String(onlyWifi));
-  const available=scope().filter(eligible);all.disabled=s.busy||!available.length;all.setAttribute('aria-pressed',String(available.length>0&&available.every(b=>chosen.has(b.id))));
-  total.textContent=list.length+' seleccionados · '+(unknown?'Tamaño parcial':bytesLabel(bytes));
+ }
+ function renderConstraints(s,list,gate,bytes){
   const space=gate.bytes!=null&&bytes>gate.bytes;confirm.disabled=s.busy||!list.length||gate.network==='offline'||space||onlyWifi&&gate.network!=='wifi';
   note.textContent=lastError||(space?'Espacio local insuficiente.':gate.network==='offline'?'Sin conexión.':onlyWifi&&gate.network!=='wifi'?'Esperando Wi-Fi.':list.length?'Solo se descargarán los seleccionados.':'');
+ }
+ function render(){
+  if(closed)return;items=getCatalog();folders=getFolders();const s=getState(),list=selected(),gate=getConstraints(),bytes=selectedBytes(list),unknown=list.some(b=>b.modifiedTime==='legacy-v1');
+  renderStatus(s);
+  const available=scope().filter(eligible);all.disabled=s.busy||!available.length;all.setAttribute('aria-pressed',String(available.length>0&&available.every(b=>chosen.has(b.id))));
+  total.textContent=list.length+' seleccionados · '+(unknown?'Tamaño parcial':bytesLabel(bytes));
+  renderConstraints(s,list,gate,bytes);
   draw();
  }
  query.oninput=()=>{visible=80;render();};veil.onclick=e=>{if(e.target===veil)done();};

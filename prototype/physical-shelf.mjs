@@ -24,10 +24,11 @@ export function validateShelfManifest(input){
  const m=input?.cabinet??input;
  if(m?.width!==904||m.height!==1482||!artPath.test(m.carcass)||!Array.isArray(m.shelfOpenings)||m.shelfOpenings.length!==3)throw Error('Plano del librero inválido.');
  const validRect=r=>Array.isArray(r)&&r.length===4&&r.every(Number.isFinite)&&r[0]>=0&&r[1]>=0&&r[2]>0&&r[3]>0&&r[0]+r[2]<=m.width&&r[1]+r[3]<=m.height;
- for(const n of [m.doorLeft,m.doorRight]){
+ function validateDoor(n){
    if(!n||!artPath.test(n.file)||!validRect(n.closedRect)||!Array.isArray(n.pivotInDoorNormalized)||n.pivotInDoorNormalized.length!==2||n.pivotInDoorNormalized.some(v=>!Number.isFinite(v)||v<0||v>1)||!Number.isFinite(n.swingDeg)||Math.abs(n.swingDeg)<90||Math.abs(n.swingDeg)>125)
      throw Error('Bisagras del librero inválidas.');
  }
+ for(const n of [m.doorLeft,m.doorRight])validateDoor(n);
  for(const s of m.shelfOpenings)if(!validRect(s?.rect)||s.baseY!==s.rect[1]+s.rect[3])throw Error('Estante del librero inválido.');
  return m;
 }
@@ -110,21 +111,28 @@ export function mountShelf(host,books,opts={}){
  let mounted=[],vacant=[],frame=0,op=0,doorEls=[],menu=null,pendingUpdate=null,magicTimer=0;
  let importing=Boolean(opts.importing),pendingCount=Math.max(0,Math.floor(Number(opts.pendingCount)||0));
  const announce=msg=>status.textContent=msg;
+ const operationCancelled=sequence=>closed||op!==sequence;
  const setPhase=state=>{phase=state;panel.dataset.phase=state;emitSound('shelf:'+state,{durationMs:state==='door-opening'?560:state==='extracting'?530:state==='returning'?530:0});};
  const lock=()=>['loading','door-opening','door-closing','extracting','return-menu','returning','book-opening','book-closing','arriving'].includes(phase)||turning;
- function syncControls(){
-   doorToggle.disabled=closed||phase==='loading'||phase==='unavailable'||lock();
-   doorToggle.textContent=doorsOpen?'Cerrar librero':'Abrir librero';
-   doorToggle.setAttribute('aria-expanded',String(doorsOpen));
+ function syncMountedControls(){
    for(const entry of mounted){
      entry.hit.disabled=closed||lock();entry.hit.setAttribute('aria-expanded',String(entry===selected));entry.hit.setAttribute('aria-label',doorsOpen?(entry.book.collection?'Abrir colección '+entry.book.title:'Abrir ficha de '+entry.book.title):'Abrir librero: '+entry.book.title);
      if(entry.badge)entry.badge.hidden=entry===selected;
      entry.hit.dataset.empty=String(entry===selected);
    }
-   handles.hidden=doorsOpen;handles.disabled=closed||lock();
+ }
+ function syncAuxiliaryControls(){
    for(const entry of vacant)entry.hit.disabled=closed||lock()||!!selected;
    pager.querySelectorAll('button').forEach(b=>b.disabled=!doorsOpen||closed||lock()||b.dataset.bound==='1');
    details.querySelectorAll('button').forEach(b=>b.disabled=closed||lock()||b.dataset.blocked==='1');
+ }
+ function syncControls(){
+   doorToggle.disabled=closed||phase==='loading'||phase==='unavailable'||lock();
+   doorToggle.textContent=doorsOpen?'Cerrar librero':'Abrir librero';
+   doorToggle.setAttribute('aria-expanded',String(doorsOpen));
+   syncMountedControls();
+   handles.hidden=doorsOpen;handles.disabled=closed||lock();
+   syncAuxiliaryControls();
    crest.disabled=closed||lock();crest.setAttribute('aria-expanded',String(doorsOpen));crest.title=doorsOpen?'Cerrar librero':'Abrir librero y acciones';renderMenu();
    if(pendingUpdate&&layout&&!lock())flushUpdate();
  }
@@ -200,13 +208,17 @@ export function mountShelf(host,books,opts={}){
    // One rigid closed volume. No detached lid, additional paper sheet or text on the back.
    leaf.append(front);volume.append(back,spine,fore,top,bottom,leaf);object.append(volume);
    const clean=[], coverCleanup=[null,null];
+   function paintStaticCover(side,assigned,rear){
+     if(!rear||book.coverBackKind==='pdf-back-cover'||book.coverBackKind==='assigned'){if(assignCover(side,assigned,rear,rear?book.coverBackColor:book.coverFrontColor))return true;}
+     if(rear&&!book.pdfKey&&(!assigned||book.coverBackKind==='pdf-last-page'))return true;
+     if(book.demo&&!rear&&!assigned){const wrapper=element('span','book-covers');const picture=image(new URL('../assets/reader/demo-cover-flat-r25.png',import.meta.url));picture.className='book-cover-front';picture.alt='Cubierta del cuento de Bookhaven';wrapper.append(picture);side.append(wrapper);return true;}
+     return false;
+   }
    function repaint(rear=false){
      const index=rear?1:0,side=rear?back:front,assigned=rear?book.coverBack:book.coverFront;
      coverCleanup[index]?.();coverCleanup[index]=null;
      side.querySelectorAll('.book-covers').forEach(el=>el.remove());
-     if(!rear||book.coverBackKind==='pdf-back-cover'||book.coverBackKind==='assigned'){if(assignCover(side,assigned,rear,rear?book.coverBackColor:book.coverFrontColor))return;}
-     if(rear&&!book.pdfKey&&(!assigned||book.coverBackKind==='pdf-last-page'))return;
-     if(book.demo&&!rear&&!assigned){const wrapper=element('span','book-covers');const picture=image(new URL('../assets/reader/demo-cover-flat-r25.png',import.meta.url));picture.className='book-cover-front';picture.alt='Cubierta del cuento de Bookhaven';wrapper.append(picture);side.append(wrapper);return;}
+     if(paintStaticCover(side,assigned,rear))return;
      if(book.pdfKey||assigned)coverCleanup[index]=mountBookCovers(side,book,{rear});
      else if(preview&&!rear)coverCleanup[index]=preview(side,book,{rear});
    }
@@ -255,7 +267,7 @@ export function mountShelf(host,books,opts={}){
    const entry=selected,sequence=++op;
    setPhase('book-closing');syncControls();const before=hinge;hinge=0;hingeTo(entry,0);
    await waitAnimation(entry.hingedCover,[{transform:'rotateY('+before+'deg)'},{transform:'rotateY(0deg)'}],345);
-   if(closed||op!==sequence)return;
+   if(operationCancelled(sequence))return;
    setPhase('inspecting');drawDetails(false);syncControls();
  }
  async function openHinge(action){
@@ -265,12 +277,18 @@ export function mountShelf(host,books,opts={}){
    setPhase('book-opening');syncControls();
    const dest=nearer(0),before=yaw;yaw=dest;rotateTo(entry,dest);
    await waitAnimation(entry.volume,[{transform:'rotateY('+before+'deg)'},{transform:'rotateY('+dest+'deg)'}],Math.abs(before-dest)>6?210:0);
-   if(closed||op!==sequence)return;
+   if(operationCancelled(sequence))return;
    hinge=-125;hingeTo(entry,hinge);
    await waitAnimation(entry.hingedCover,[{transform:'rotateY(0deg)'},{transform:'rotateY('+hinge+'deg)'}],510);
-   if(closed||op!==sequence)return;
+   if(operationCancelled(sequence))return;
    setPhase('book-open');drawDetails(false);syncControls();
    if(action?.run){await new Promise(res=>requestAnimationFrame(()=>requestAnimationFrame(res)));if(!closed&&op===sequence)action.run();}
+ }
+ function finishReturn(entry,focus){
+   slotLayer.append(entry.object);entry.object.dataset.location='slot';entry.shadow.dataset.empty='false';
+   selected=null;menu=null;yaw=0;hinge=0;frontLayer.tabIndex=-1;setDim(false);setPhase('ready');
+   frontLayer.removeAttribute('aria-label');drawDetails(false);syncControls();updatePositions();announce('Libro devuelto a su estante.');
+   onSelect?.(null);if(focus&&panel.isConnected)entry.hit.focus({preventScroll:true});
  }
  async function returnBook({focus=true}={}){
    if(!selected||lock())return false;
@@ -283,28 +301,26 @@ export function mountShelf(host,books,opts={}){
    radial.querySelectorAll('button').forEach(b=>b.disabled=true);
    syncControls();
    if(!radial.hidden)await waitAnimation(radial,[{opacity:1},{opacity:0}],150);
-   if(closed||op!==sequence)return false;
+   if(operationCancelled(sequence))return false;
    menu=null;radial.hidden=true;radial.replaceChildren();radial.inert=false;
    // Commit a paint with no radial actions before starting the book's motion.
    if(!motion())await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-   if(closed||op!==sequence)return false;
+   if(operationCancelled(sequence))return false;
    setPhase('returning');syncControls();
    const end=position(entry,true),start=entry.object.style.transform;
    const endYaw=nearer(slotYaw),startYaw=yaw;
    entry.object.style.transform=end;rotateTo(entry,endYaw);
    await Promise.all([waitAnimation(entry.object,[{transform:start},{transform:end}],470),
       waitAnimation(entry.volume,[{transform:'rotateY('+startYaw+'deg)'},{transform:'rotateY('+endYaw+'deg)'}],440)]);
-   if(closed||op!==sequence)return false;
-   slotLayer.append(entry.object);entry.object.dataset.location='slot';entry.shadow.dataset.empty='false';
-   selected=null;menu=null;yaw=0;hinge=0;frontLayer.tabIndex=-1;setDim(false);setPhase('ready');
-   frontLayer.removeAttribute('aria-label');drawDetails(false);syncControls();updatePositions();announce('Libro devuelto a su estante.');
-   onSelect?.(null);if(focus&&panel.isConnected)entry.hit.focus({preventScroll:true});return true;
+   if(operationCancelled(sequence))return false;
+   finishReturn(entry,focus);return true;
  }
+ const selectionBlocked=()=>closed||lock()||selected;
  async function select(entry,{focus=true,notify=true}={}){
    if(!doorsOpen||lock()||closed)return;
    if(selected===entry){menu='book';renderMenu();return;}
    if(selected)await returnBook({focus:false});
-   if(closed||lock()||selected)return;
+   if(selectionBlocked())return;
    const sequence=++op;menu=null;selected=entry;entry.shadow.dataset.empty='true';
    if(notify)onSelect?.(entry.book.id??null);
    setDim(true);setPhase('extracting');syncControls();
@@ -313,24 +329,31 @@ export function mountShelf(host,books,opts={}){
    yaw=0;rotateTo(entry,0);hingeTo(entry,0);
    await Promise.all([waitAnimation(entry.object,[{transform:from},{transform:to}],530),
      waitAnimation(entry.volume,[{transform:'rotateY('+slotYaw+'deg)'},{transform:'rotateY(0deg)'}],505)]);
-   if(closed||op!==sequence)return;
+   if(operationCancelled(sequence))return;
    setPhase('inspecting');menu='book';frontLayer.tabIndex=0;frontLayer.setAttribute('aria-label','Girar '+entry.book.title+' con flechas; también puedes deslizar.');
    announce('Fuera del estante: '+entry.book.title);drawDetails(focus);syncControls();updatePositions();
  }
- async function setDoors(open){
-   if(closed||!layout||lock()||open===doorsOpen)return false;
-   if(open)shelfHint.dismiss();
-   if(!open&&selected){await returnBook({focus:false});if(closed||selected)return false;}
-   if(!open&&menu){
+ async function dismissDoorMenu(){
      const dismissal=++op;setPhase('return-menu');radial.inert=true;
      radial.querySelectorAll('button').forEach(b=>b.disabled=true);syncControls();
      await waitAnimation(radial,[{opacity:1},{opacity:0}],150);
-     if(closed||op!==dismissal)return false;
+     if(operationCancelled(dismissal))return null;
      menu=null;radial.hidden=true;radial.replaceChildren();radial.inert=false;
      if(!motion())await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-     if(closed||op!==dismissal)return false;
+     if(operationCancelled(dismissal))return null;
      setPhase('ready');
-   }
+
+   return dismissal;
+ }
+ function finishDoors(open){
+   setPhase('ready');if(!open)emitSound('shelf:door-closed',{durationMs:280});syncControls();updatePositions();announce(open?(books.length?'Elige un libro.':'Aún no hay libros en este librero.'):'Puertas cerradas.');
+ }
+ const doorsBlocked=open=>closed||!layout||lock()||open===doorsOpen;
+ async function setDoors(open){
+   if(doorsBlocked(open))return false;
+   if(open)shelfHint.dismiss();
+   if(!open&&selected){await returnBook({focus:false});if(closed||selected)return false;}
+   if(!open&&menu){const dismissal=await dismissDoorMenu();if(dismissal===null||operationCancelled(dismissal))return false;}
    menu=null;
    const sequence=++op,before=doorsOpen;
    setPhase(open?'door-opening':'door-closing');doorsOpen=open;syncControls();
@@ -339,8 +362,8 @@ export function mountShelf(host,books,opts={}){
      const from='rotateY('+(before?swing:0)+'deg)',to='rotateY('+(open?swing:0)+'deg)';
      img.style.transform=to;return waitAnimation(img,[{transform:from},{transform:to}],560);
    }));
-   if(closed||op!==sequence)return false;
-   setPhase('ready');if(!open)emitSound('shelf:door-closed',{durationMs:280});syncControls();updatePositions();announce(open?(books.length?'Elige un libro.':'Aún no hay libros en este librero.'):'Puertas cerradas.');
+   if(operationCancelled(sequence))return false;
+   finishDoors(open);
    return true;
  }
  async function toggleMoon(){
@@ -371,6 +394,18 @@ export function mountShelf(host,books,opts={}){
      {label:'Devolver al estante',icon:'returnbook',run:()=>void returnBook()}
    ];
  }
+ function drawMenuArc(items,plan,offset,w,h){
+   if(menu==='cabinet'&&items.length>1){
+     const ns='http://www.w3.org/2000/svg', arc=document.createElementNS(ns,'svg');
+     arc.setAttribute('class','moon-action-arc');arc.setAttribute('viewBox',`0 ${-offset} ${w} ${h+offset}`);arc.setAttribute('aria-hidden','true');
+     const first=plan.points[0],last=plan.points.at(-1),line=document.createElementNS(ns,'path');
+     line.setAttribute('d',`M${first.x} ${first.y} A${plan.radius} ${plan.radius} 0 0 1 ${last.x} ${last.y}`);arc.append(line);radial.append(arc);
+   }
+ }
+ function applyMenuTheme(){
+   const theme=themeFor(typeof opts.theme==='function'?opts.theme():opts.theme??'gryffindor-base');
+   for(const [key,value] of Object.entries(theme))radial.style.setProperty('--radial-'+key,value);
+ }
  function renderMenu(){
    if(!radial||closed||phase==='return-menu')return;
    radial.replaceChildren();radial.hidden=!menu;radial.dataset.kind=menu??'';
@@ -381,19 +416,13 @@ export function mountShelf(host,books,opts={}){
      const r=selected.object.getBoundingClientRect();centerX=r.left+r.width/2-stageRect.left;
      centerY=Math.max(102,r.top-stageRect.top-13);
    }
-   const theme=themeFor(typeof opts.theme==='function'?opts.theme():opts.theme??'gryffindor-base');
-   for(const [key,value] of Object.entries(theme))radial.style.setProperty('--radial-'+key,value);
+   applyMenuTheme();
    const items=radialActions();
    // A reserved area above the crest lets the cabinet fan open upward without
    // covering the moon, the first shelf or pushing the cabinet mid-animation.
    const offset=menu==='cabinet'?58:0;
    const plan=menu==='cabinet'?cabinetRadialLayout({width:w,height:h,x:centerX,y:centerY,count:items.length,diameter:44,offset}):radialLayout({width:w,height:h,x:centerX,y:centerY,count:items.length,preferred:-90,diameter:44,radii:[62,72,82],arcChoices:[120,140,160]});
-   if(menu==='cabinet'&&items.length>1){
-     const ns='http://www.w3.org/2000/svg', arc=document.createElementNS(ns,'svg');
-     arc.setAttribute('class','moon-action-arc');arc.setAttribute('viewBox',`0 ${-offset} ${w} ${h+offset}`);arc.setAttribute('aria-hidden','true');
-     const first=plan.points[0],last=plan.points.at(-1),line=document.createElementNS(ns,'path');
-     line.setAttribute('d',`M${first.x} ${first.y} A${plan.radius} ${plan.radius} 0 0 1 ${last.x} ${last.y}`);arc.append(line);radial.append(arc);
-   }
+   drawMenuArc(items,plan,offset,w,h);
    for(const [i,a] of items.entries()){
      const b=button('',()=>{if(!lock()&&!a.disabled){if(menu==='cabinet'&&a.id==='search'){menu=null;renderMenu();}a.run?.();}},'scene-context-action');
      b.setAttribute('aria-label',a.label);b.title=a.label;if(a.icon==='reverse')b.dataset.role='flip';b.disabled=Boolean(lock()||a.disabled);
@@ -468,7 +497,7 @@ export function mountShelf(host,books,opts={}){
      object.dataset.pending='true';
      const ring=element('span','physical-empty-slot-ring');object.append(ring);
    }
-   const hit=button('',async()=>{if(closed||lock()||selected)return;if(!doorsOpen){await toggleMoon();if(closed||!doorsOpen)return;}menu='cabinet';renderMenu();announce('Elige importar desde dispositivo o Drive.');},'physical-shelf-hit physical-shelf-vacant-hit');
+   const hit=button('',async()=>{if(selectionBlocked())return;if(!doorsOpen){await toggleMoon();if(closed||!doorsOpen)return;}menu='cabinet';renderMenu();announce('Elige importar desde dispositivo o Drive.');},'physical-shelf-hit physical-shelf-vacant-hit');
    hit.title='Añadir un libro';hit.setAttribute('aria-label','Añadir un libro en este espacio');const spec=layout.shelfOpenings[row],units=spec.rect[2]/columns;
    place(hit,[spec.rect[0]+col*units,spec.rect[1],units,spec.rect[3]],layout);
    const entry={object,volume,row,col,hit};hits.append(hit);
@@ -510,12 +539,7 @@ export function mountShelf(host,books,opts={}){
  }
  // A catalog append must not destroy a selected volume, its rotation, or an open
  // radial action. Reconcile on the active page and swap only changed slots.
- function flushUpdate(){
-   if(!pendingUpdate||closed||!layout||lock())return;
-   const next=pendingUpdate;pendingUpdate=null;
-   books=next.books;importing=next.importing;pendingCount=next.pendingCount;
-   if(groupMode){renderPage();return;}
-   const oldPage=page;
+ function reconcileSelection(){
    if(selected){
      const i=books.findIndex(book=>book.id===selected.book.id);
      if(i<0||Math.floor(i/capacity)!==page||i%capacity!==selected.row*columns+selected.col){
@@ -523,6 +547,19 @@ export function mountShelf(host,books,opts={}){
        frontLayer.removeAttribute('aria-label');drawDetails(false);onSelect?.(null);
      }
    }
+ }
+ function returnUnselectedVolumes(){
+   if(!selected&&frontLayer.children.length){
+     for(const entry of mounted)if(entry.object.parentNode===frontLayer){slotLayer.append(entry.object);entry.object.dataset.location='slot';entry.shadow.dataset.empty='false';rotateTo(entry,slotYaw);hingeTo(entry,0);}
+   }
+ }
+ function flushUpdate(){
+   if(!pendingUpdate||closed||!layout||lock())return;
+   const next=pendingUpdate;pendingUpdate=null;
+   books=next.books;importing=next.importing;pendingCount=next.pendingCount;
+   if(groupMode){renderPage();return;}
+   const oldPage=page;
+   reconcileSelection();
    page=bound(page,0,lastPage());
    if(page!==oldPage){renderPage();return;}
    const current=books.slice(page*capacity,(page+1)*capacity);
@@ -541,32 +578,35 @@ export function mountShelf(host,books,opts={}){
      return entry;
    });
    for(const entry of previous)if(!reused.has(entry))disposeEntry(entry);
-   if(!selected&&frontLayer.children.length){
-     for(const entry of mounted)if(entry.object.parentNode===frontLayer){slotLayer.append(entry.object);entry.object.dataset.location='slot';entry.shadow.dataset.empty='false';rotateTo(entry,slotYaw);hingeTo(entry,0);}
-   }
+   returnUnselectedVolumes();
    renderVacant();renderPager();syncControls();updatePositions();
  }
  // A successful media commit is the only trigger for the arrival animation.
  // No animation on metadata scan, paging or when an existing book is merely listed.
- async function animateArrival(id){
-   if(closed||groupMode||selected||motion())return false;
-   for(let i=0;i<40&&!closed&&(!layout||phase==='loading'||phase==='door-opening');i++)await new Promise(r=>setTimeout(r,50));
-   if(closed||!layout||lock()||selected)return false;
-   const idx=books.findIndex(b=>b.id===id&&b.availability!=='cloud');
-   if(idx<0)return false;
-   const targetPage=Math.floor(idx/capacity);
-   if(page!==targetPage){page=targetPage;renderPage();}
-   if(!doorsOpen){await setDoors(true);if(closed||!doorsOpen||lock()||selected)return false;}
-   const entry=mounted.find(e=>e.book.id===id);
-   if(!entry)return false;
-   const sequence=++op,end=position(entry,true),start=position(entry,false);
+ const arrivalBlocked=()=>closed||!layout||lock()||selected;
+ const waitingForShelf=()=>!closed&&(!layout||phase==='loading'||phase==='door-opening');
+ function displayArrival(entry,end){
    setPhase('arriving');entry.shadow.dataset.empty='true';entry.object.dataset.location='arrival';
    if(entry.badge)entry.badge.hidden=true;
    frontLayer.append(entry.object);entry.object.style.transform=end;rotateTo(entry,slotYaw);
    syncControls();if(entry.badge)entry.badge.hidden=true;entry.object.dataset.arriving='true';
+ }
+ async function animateArrival(id){
+   if(closed||groupMode||selected||motion())return false;
+   for(let i=0;i<40&&waitingForShelf();i++)await new Promise(r=>setTimeout(r,50));
+   if(arrivalBlocked())return false;
+   const idx=books.findIndex(b=>b.id===id&&b.availability!=='cloud');
+   if(idx<0)return false;
+   const targetPage=Math.floor(idx/capacity);
+   if(page!==targetPage){page=targetPage;renderPage();}
+   if(!doorsOpen){await setDoors(true);if(!doorsOpen||selectionBlocked())return false;}
+   const entry=mounted.find(e=>e.book.id===id);
+   if(!entry)return false;
+   const sequence=++op,end=position(entry,true),start=position(entry,false);
+   displayArrival(entry,end);
    await Promise.all([waitAnimation(entry.object,[{transform:start,opacity:0},{transform:start,opacity:1,offset:.22},{transform:end,opacity:1}],620),
       waitAnimation(entry.volume,[{transform:'rotateY(0deg)'},{transform:'rotateY('+slotYaw+'deg)'}],575)]);
-   if(closed||sequence!==op)return false;
+   if(operationCancelled(sequence))return false;
    slotLayer.append(entry.object);entry.object.dataset.location='slot';delete entry.object.dataset.arriving;entry.shadow.dataset.empty='false';
    setPhase('ready');syncControls();updatePositions();announce('Guardado en el librero: '+entry.book.title);
    return true;

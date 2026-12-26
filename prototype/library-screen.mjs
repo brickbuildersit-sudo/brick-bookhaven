@@ -71,9 +71,7 @@ export function mountLibraryScreen({body:b,panel,close,navigation,workflow,manag
   const progressView=mountImportProgress({nodes:{badge,strip,sourceIcon,status,bar,percent,sub,controls},
     getDriveState:driveState,getState:state,history,icon:actionIcon,command:importCommand});
   const displayProgress=()=>progressView.render();
-  async function refreshShelf(record=null,source=null){
-    if(!active)return;displayProgress();dialog?.render();
-    const view=currentView();if(view.kind===viewKind&&unmountLocal?.updateBooks){unmountLocal.updateBooks(view.entries,placeholderState());if(!dialog)updateNav(view);}else drawShelf();
+  async function showArrival(record,source){
     if(record&&!dialog&&unmountLocal?.animateArrival){
       const arrival=workflow.arrival(record,source,unmountLocal.getState?.().selectedId);
       if(arrival){
@@ -81,6 +79,11 @@ export function mountLibraryScreen({body:b,panel,close,navigation,workflow,manag
         await unmountLocal.animateArrival(arrival.id);
       }
     }
+  }
+  async function refreshShelf(record=null,source=null){
+    if(!active)return;displayProgress();dialog?.render();
+    const view=currentView();if(view.kind===viewKind&&unmountLocal?.updateBooks){unmountLocal.updateBooks(view.entries,placeholderState());if(!dialog)updateNav(view);}else drawShelf();
+    await showArrival(record,source);
   }
 
   function drawShelf(){
