@@ -57,6 +57,7 @@ export function unreferencedMedia(book, remaining) {
   return jobs;
 }
 export function replaceIndexMap(destination, source) {
+  if(destination===source)return;
   for (const key of Object.keys(destination)) delete destination[key];
   Object.assign(destination, source);
 }

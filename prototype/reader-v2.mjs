@@ -1,3 +1,4 @@
+import {fitTextPage,blockIntervals,priorAnchor} from './reader-pagination.mjs';
 import {bookIdentity} from './book-identity.mjs';
 import {readReaderRecord,storeReaderRecord,TEXT_READER_KEY} from './reader-records.mjs';
 export {bookIdentity} from './book-identity.mjs';
@@ -49,14 +50,12 @@ export function mountReaderV2(target,book,doc,{audio=false,onAnchor=()=>{},onClo
   const n=el(b.kind==='heading'?'h2':b.kind==='note'||b.kind==='annotation'?'aside':'p','rv2-block rv2-'+b.kind);
   n.dataset.block=b.id;n.dataset.start=String(start);
   // Sentence and annotation segmentation without HTML injection.
-  const ranges=(record.notes||[]).filter(x=>x.block===b.id),cuts=new Set([start,end]);
-  for(const s of byBlock.get(b.id)||[]){if(s.block===b.id){if(s.start>start&&s.start<end)cuts.add(s.start);if(s.end>start&&s.end<end)cuts.add(s.end);}}
-  for(const r of ranges){if(r.start>start&&r.start<end)cuts.add(r.start);if(r.end>start&&r.end<end)cuts.add(r.end);}
-  const keys=[...cuts].sort((a,b)=>a-b);
-  for(let i=0;i<keys.length-1;i++){const a=keys[i],z=keys[i+1],span=el('span',null,b.text.slice(a,z));span.dataset.start=String(a);span.dataset.end=String(z);
-   if(ranges.some(r=>r.start<z&&r.end>a))span.classList.add('rv2-highlight');
-   if(spoken?.block===b.id&&spoken.start<z&&spoken.end>a)span.classList.add('rv2-speaking');
-   n.append(span);}
+  for(const interval of blockIntervals(b,start,end,record.notes||[],byBlock.get(b.id)||[],spoken)){
+   const span=el('span',null,interval.text);span.dataset.start=String(interval.start);span.dataset.end=String(interval.end);
+   if(interval.highlight)span.classList.add('rv2-highlight');
+   if(interval.speaking)span.classList.add('rv2-speaking');
+   n.append(span);
+  }
   return n;
  }
  function fit(){
@@ -66,19 +65,13 @@ export function mountReaderV2(target,book,doc,{audio=false,onAnchor=()=>{},onClo
    if(!sourceMeta.hasText){const notice=el('p','rv2-no-text','Esta página no tiene texto narrable. Puedes verla en el PDF original.');body.append(notice);}
    body.scrollTop=scroll;foot.textContent='Pág. '+sourceMeta.page+' / '+sourceMeta.total+' (original)';host.dataset.progress=String(Math.floor(sourceMeta.page/sourceMeta.total*100));host.dataset.block=pos.block||'';return;
   }
-  body.replaceChildren();next=null;let i=blocks.findIndex(b=>b.id===pos.block);if(i<0)i=0;
-  const available=Math.max(80,body.clientHeight);
-  for(let count=0;i<blocks.length&&count<90;i++,count++){
-   const b=blocks[i],offset=blocks[i].id===pos.block?clamp(pos.offset||0,0,b.text.length):0;
-   if(offset>=b.text.length)continue;
-   const n=blockNode(b,offset,b.text.length);body.append(n);
-   if(body.scrollHeight<=available+1)continue;
-   n.remove();let lo=offset+1,hi=b.text.length,best=offset;
-   while(lo<=hi){const mid=(lo+hi)>>1,tmp=blockNode(b,offset,mid);body.append(tmp);const ok=body.scrollHeight<=available+1;tmp.remove();if(ok){best=mid;lo=mid+1;}else hi=mid-1;}
-   if(best>offset){const word=b.text.lastIndexOf(' ',best);if(word>offset)best=word+1;body.append(blockNode(b,offset,best));}
-   else if(body.childElementCount===0){best=Math.min(b.text.length,offset+1);body.append(blockNode(b,offset,best));}
-   next=best<b.text.length?{block:b.id,offset:best}:blocks[i+1]?{block:blocks[i+1].id,offset:0}:null;break;
-  }
+  body.replaceChildren();
+  next=fitTextPage(blocks,pos,Math.max(80,body.clientHeight),{
+   append:(block,start,end)=>body.append(blockNode(block,start,end)),
+   removeLast:()=>body.lastElementChild?.remove(),
+   height:()=>body.scrollHeight,
+   count:()=>body.childElementCount
+  });
   const b=locate(doc,pos),fraction=((b?.offset||0)+(pos.offset||0))/Math.max(1,doc.length),percent=Math.min(100,Math.max(0,Math.round((sourceMeta?(sourceMeta.page-1+fraction)/sourceMeta.total:fraction)*100)));
   foot.textContent=book.title+' · '+(sourceMeta?'Pág. '+sourceMeta.page+' / '+sourceMeta.total+' (original) · ':b?.sourcePage?'Pág. '+b.sourcePage+' (original) · ':'')+percent+' %';
   host.dataset.progress=String(percent);host.dataset.block=pos.block||'';
@@ -135,7 +128,7 @@ export function mountReaderV2(target,book,doc,{audio=false,onAnchor=()=>{},onClo
   }).catch(()=>finish(false));
   return proxy;
  }
- function candidate(direction){if(fixedSource)return null;if(direction>0)return next;return history.at(-1)||(()=>{const i=blocks.findIndex(b=>b.id===pos.block);return pos.offset>0?{block:pos.block,offset:0}:i>0?{block:blocks[i-1].id,offset:0}:null;})();}
+ function candidate(direction){if(fixedSource)return null;if(direction>0)return next;return priorAnchor(blocks,pos,history);}
  function commitTurn(direction,anchor){readingHint.dismiss();if(direction<0&&history.length)history.pop();magicIndex=0;spoken=null;jump(anchor,{remember:direction>0,syncAudio:true});}
  function startCurl(direction){if(fixedSource)return startSourceCurl(direction);const anchor=candidate(direction);if(!anchor||curl||pane||dead||!prefs.motion||matchMedia('(prefers-reduced-motion: reduce)').matches)return null;
   narrator?.pause();const oldPage=page.cloneNode(true),oldPos=pos,oldMagic=magicIndex;pos={...anchor};magicIndex=0;fit();updateMagic();const newPage=page.cloneNode(true);pos=oldPos;magicIndex=oldMagic;fit();updateMagic();

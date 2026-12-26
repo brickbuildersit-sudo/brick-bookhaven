@@ -1,6 +1,9 @@
+import {composeActorLayers} from './actor-layer-compositor.mjs';
+import {createActorBlendDirector} from './actor-blend-director.mjs';
+import {createLibraryUseCases} from './library-use-cases.mjs';
 import {directionalClip,routeClipKeys} from './actor-route-plan.mjs';
 import {storedReader} from './book-formats.mjs';
-import {driveBookIndex,pendingBookIds} from './library-selectors.mjs';
+import {driveBookIndex,pendingBookIds,resolveLocalProjection} from './library-selectors.mjs';
 import {replaceIndexMap} from './shelf-organization.mjs';
 import {createLibraryRepository} from './library-repository.mjs';
 import {cleanImage,createSceneSprites} from './scene-sprites.mjs';
@@ -378,22 +381,8 @@ function roomProps(){
 }
 const gestureLabels={page:'pasar página',drink:'tomar café',look:'mirar la ventana',adjust:'acomodarse',pet:'acariciar'};
 const MUSHU_FALLBACK={rest:'mushu/sit_profile',sleep:'mushu/sleep',chair:'mushu/sit_profile',ask:'mushu/ask_pet',pet:'mushu/nuzzle',land:'mushu/sit_profile',walk:'mushu/stand_profile',jump:'mushu/stand_profile'};
-function actorClip(actor,key,x,y,elapsed,options={}){
- const before=priorActors[actor];
- if(before?.clip!==key){
-  if(before?.ready&&!before.clip.startsWith('pair/pet')&&!key.startsWith('pair/pet')&&isClipReady(before.clip)){
-   blends[actor]={...before,start:t};refreshPins();
-  }else blends[actor]=null;
- }
- const b=blends[actor],age=b?t-b.start:1;
- // The cup is owned by the drink atlas; avoid a double cup at its handoff.
- const seconds=(key==='massiel/drink'||b?.clip==='massiel/drink')?.12:.25;
- const transition=b&&age<seconds?{...b,weight:1-eased(age/seconds)}:null;
- const result=drawFlowClip(c,key,x,y,elapsed,{...options,transition});
- if(result)priorActors[actor]=result;
- if(b&&age>=seconds){blends[actor]=null;refreshPins();}
- return result;
-}
+const actorClip=createActorBlendDirector({blends,priorActors,clock:()=>t,ready:isClipReady,
+ renderClip:(key,x,y,elapsed,options)=>drawFlowClip(c,key,x,y,elapsed,options),ease:eased,refreshPins});
 function massiel(){
  const key=mode==='pet'&&!action?.paired&&!hasClip('massiel/pet')?'massiel/read':'massiel/'+mode;
  shade(MASSIEL_ANCHOR.x,456,114,14,'#0009');
@@ -439,14 +428,9 @@ function draw(){
  if(config.window&&drawSnitch(c,ws,{ball:art['effects/snitch_body'].im,left:art['effects/snitch_wing_left'].im,right:art['effects/snitch_wing_right'].im}))stats.layers.push('snitch-flight');
  const depth=depthForCat(cat.y,cat.state,cat.onChair,cat.transfer);
  const paired=mode==='pet'&&action?.paired&&isClipReady(action.keys[0]);
- if(depth==='behind'&&!paired&&!cat.onChair&&!cat.transfer){mushu();stats.layers.push('mushu-rear');drawChair();stats.layers.push('chair');}
- else{
-  drawChair();stats.layers.push('chair-back');
-  if(depth==='behind'&&!paired){mushu();stats.layers.push('mushu-rear');if(cat.onChair||cat.transfer){chairFront();stats.layers.push('chair-front-occlusion');}}
- }
- roomProps();stats.layers.push('room-props');
- const usedPair=massiel();stats.layers.push(usedPair?'pair-contact':'massiel');
- if(depth==='front'&&!usedPair){mushu();stats.layers.push('mushu-front');}
+ composeActorLayers({depth,paired,onChair:cat.onChair,transfer:cat.transfer},{
+  mushu,chair:drawChair,chairFront,props:roomProps,massiel,layer:name=>stats.layers.push(name)
+ });
  decorRuntime?.drawForeground(c,t);if(config.motion)magical();stats.frames++;
 }
 function frame(ts){if(!last)last=ts;const dt=Math.min(.05,(ts-last)/1000);last=ts;if(!document.hidden){update(dt);draw();refreshSceneContext(ts);}requestAnimationFrame(frame);}requestAnimationFrame(frame);
@@ -708,16 +692,15 @@ function useBook(index,audio=false){
   if(bookIndex!==index){positions[bookIndex]=page;bookIndex=index;page=positions[index]??0;}
   save();meta();openReader(audio);
 }
+const getLibraryState=()=>({...config,books,bookIndex,page,positions,pdfPositions,bookmarks,chispas,removedProgress});
+function applyLibraryState(next){
+ ({books,bookIndex,page,removedProgress}=next);
+ replaceIndexMap(positions,next.positions);replaceIndexMap(bookmarks,next.bookmarks);replaceIndexMap(pdfPositions,next.pdfPositions);
+}
+const libraryUseCases=createLibraryUseCases({repository:libraryRepository,getState:getLibraryState,applyState:applyLibraryState,
+ identity:bookIdentity,demo,media:{storeCover:storeCoverWithColor,forgetCover:forgetAssignedCover},onChanged:meta});
 const libraryImporter=libraryRepository.createImporter({
-  getBooks:()=>books,driveIndex:(...args)=>driveIndex(...args),save,
-  commit:(record,source)=>{
-    const next=libraryRepository.stageImport({books,bookIndex,page,positions,pdfPositions,bookmarks,removedProgress},record,source);
-    // Keep the current in-memory state untouched until metadata has committed.
-    try{libraryRepository.persist({...config,...next,chispas,removedProgress});}
-    catch{throw Error('No hay espacio local suficiente para guardar este libro.');}
-    Object.assign(positions,next.positions);Object.assign(pdfPositions,next.pdfPositions);Object.assign(bookmarks,next.bookmarks);
-    books=next.books;
-  }
+ getBooks:()=>books,driveIndex:(...args)=>driveIndex(...args),save,commit:libraryUseCases.commitImport
 });
 if(!libraryRepository.damaged)void libraryImporter.recover(books);
 async function importBook(file,options){
@@ -747,17 +730,6 @@ const localImport=createLocalImportBatch({importBook,driveState,onStateChange:()
 const {getState:localState,start:localStart,pause:localPause,resume:localResume,cancel:localCancel}=localImport;
 let libraryQuery='',librarySelection=null,libraryType='Todos',libraryPath=[],libraryCrumbs=[],librarySort='number';
 let lastLibraryProgressKey='',lastLibraryProgressAt=0;
-// Local-only organization, with atomic shelf metadata update before GC.
-async function removeLocalBook(actual){
- const next=libraryRepository.stageRemoval({books,bookIndex,page,positions,pdfPositions,bookmarks,removedProgress},actual,bookIdentity(actual),demo);
- try{libraryRepository.persist({...config,...next,chispas});}
- catch{throw Error('No se pudo actualizar el librero. No se borró el libro.');}
- // Publish live state only after successful metadata persistence.
- ({books,bookIndex,page,removedProgress}=next);
- replaceIndexMap(positions,next.positions);replaceIndexMap(bookmarks,next.bookmarks);replaceIndexMap(pdfPositions,next.pdfPositions);
- meta();
- return libraryRepository.collectRemoved(actual,books);
-}
 function showLibrary(){
   const b=sheet('Biblioteca');
   const head=$('sheet').querySelector('.sheethead'),close=$('close');
@@ -810,18 +782,17 @@ function showLibrary(){
     }else driveLibrary.resume();
   }
   function moveLocal(book){
-    if(busy())return;const actual=books[book.index];if(!actual?.format)return;
+    if(busy())return;const actual=resolveLocalProjection(books,book);if(!actual?.format)return;
     chooseCollection($('sheet'),book,localShelfBooks(books,remoteCatalog),async path=>{
-      const previous=actual.collectionPathOverride;actual.collectionPathOverride=path;
-      try{save();}catch(e){actual.collectionPathOverride=previous;throw Error('No se pudo guardar la colección.');}
+      libraryUseCases.move(actual,path);
       await unmountLocal?.returnBook({focus:false});librarySelection=null;drawShelf();msg('Libro movido a '+(path.map(p=>p.title).join(' / ')||'Sin colección')+'.');
     });
   }
   function removeLocal(book){
-    if(busy())return;const actual=books[book.index];if(!actual?.format)return;
+    if(busy())return;const actual=resolveLocalProjection(books,book);if(!actual?.format)return;
     const fromDrive=!!(actual.driveId||actual.driveIds?.length);
     themedPrompt($('sheet'),{title:'Quitar del librero',detail:actual.title+'. '+(fromDrive?'Se eliminará la copia descargada; el archivo en Drive queda intacto.':'Se eliminará la copia de BookHaven. El archivo original no se modifica.')+' Se conserva el progreso cuando se reconoce el libro al reimportarlo.',icon:'remove',confirmIcon:'remove',confirmLabel:'Quitar copia local',onConfirm:async()=>{
-      await unmountLocal?.returnBook({focus:false});const complete=await removeLocalBook(actual);librarySelection=null;drawShelf();msg(complete?'Libro retirado del librero.':'Libro retirado; queda una limpieza de archivos locales pendiente.');
+      await unmountLocal?.returnBook({focus:false});const complete=await libraryUseCases.remove(actual);librarySelection=null;drawShelf();msg(complete?'Libro retirado del librero.':'Libro retirado; queda una limpieza de archivos locales pendiente.');
     }});
   }
   function searchToggle(){tools.hidden=!tools.hidden;if(!tools.hidden)search.focus();else{clearFilter();drawShelf();}}
@@ -899,17 +870,12 @@ function showLibrary(){
       },
       hasRear:book=>!!(book.coverBack && ['assigned','pdf-back-cover'].includes(book.coverBackKind)),
       onAssignCover:async(book,side,file)=>{
-        if(!['front','back'].includes(side))throw Error('Lado de cubierta inválido.');
-        const actual=books[book.index];if(!actual)throw Error('Libro no disponible.');
-        const {key,color}=await storeCoverWithColor(file);
-        if(!books.includes(actual)){await forgetAssignedCover(key).catch(()=>{});throw Error('El ejemplar ya no está disponible.');}
-        const field=side==='front'?'coverFront':'coverBack',kind=field+'Kind',colorField=field+'Color',old=actual[field],oldKind=actual[kind],oldColor=actual[colorField];
-        actual[field]=key;actual[kind]='assigned';actual[colorField]=color;try{save();}catch(err){actual[field]=old;actual[kind]=oldKind;actual[colorField]=oldColor;await forgetAssignedCover(key).catch(()=>{});throw Error('No hay espacio local para guardar la cubierta.');}
-        book[field]=key;book[kind]='assigned';book[colorField]=color;activeCoverBook=null;meta();
-        if(old&&old!==key&&!books.some(candidate=>candidate.coverFront===old||candidate.coverBack===old))await forgetAssignedCover(old).catch(()=>{});
+        const actual=resolveLocalProjection(books,book);if(!actual)throw Error('Libro no disponible.');
+        const patch=await libraryUseCases.assignCover(actual,side,file);
+        Object.assign(book,patch);activeCoverBook=null;meta();
       },
       actions:book=>[
-       {id:'read',icon:'read',label:'Leer',run:()=>useBook(book.index),primary:true},
+       {id:'read',icon:'read',label:'Leer',run:()=>{const actual=resolveLocalProjection(books,book);if(actual)useBook(books.indexOf(actual));},primary:true},
        ...(book.demo?[]:[{id:'move',icon:'move',label:'Mover a colección',run:()=>moveLocal(book),disabled:busy()},{id:'remove',icon:'remove',label:'Quitar del librero',run:()=>removeLocal(book),disabled:busy()}])
       ],
     });

@@ -27,7 +27,7 @@ await page.goto(origin+'/prototype/index.html');await page.waitForFunction(()=>w
 await page.locator('#settings').tap();await page.getByRole('button',{name:'Acerca de BookHaven'}).tap();
 assert.match(await page.locator('.bh-about-card').innerText(),/0\.50\.5/);assert.match(await page.locator('.bh-about-card').innerText(),/No está a la venta/);
 await page.getByText('Componentes y licencias',{exact:true}).tap();await page.getByRole('button',{name:'fflate · MIT'}).tap();await page.waitForFunction(()=>[...document.querySelectorAll('.bh-about-license pre')].some(x=>!x.hidden&&/MIT License/i.test(x.textContent)));
-await page.screenshot({path:path.join(evidence,'r496-about.png')});
+await page.screenshot({path:path.join(evidence,'r496-about.png'),animations:'disabled'});
 await page.getByRole('button',{name:'Volver a Ajustes'}).tap();await page.getByRole('button',{name:'Acerca de BookHaven'}).waitFor();await page.locator('#close').tap();
 await page.locator('#listen').tap();await page.getByRole('button',{name:'Reproducir narración'}).tap();
 await page.waitForFunction(()=>document.querySelector('.rv2')?.dataset.audioInk==='true');assert.ok(await page.locator('[data-ink="future"]').count());await page.evaluate(()=>window.qaEnd());await page.waitForTimeout(650);
@@ -51,7 +51,7 @@ for(const format of ['pdf','ocr','epub','txt']){
  await page.evaluate(()=>window.qaEnd());await page.waitForTimeout(650);assert.ok(await reader.locator('[data-ink="past"]').count());
  await page.evaluate(()=>window.qaEnd());await page.waitForTimeout(650);assert.ok(await reader.locator('.rv2-block:nth-child(2) [data-ink="current"]').count());
  if(['pdf','ocr'].includes(format))assert.match(await reader.locator('.rv2-foot').innerText(),/7 \/ 9/);
- await page.screenshot({path:path.join(evidence,'r496-'+format+'.png')});
+ await page.screenshot({path:path.join(evidence,'r496-'+format+'.png'),animations:'disabled'});
  await reader.locator('.rv2-text').tap({position:{x:150,y:150}});await reader.getByRole('button',{name:'Pausar narración'}).tap();assert.equal(await reader.getAttribute('data-audio-ink'),'true');await reader.getByRole('button',{name:'Ajustes de lectura'}).tap();await reader.getByRole('button',{name:'Lectura encantada del audiolibro'}).tap();assert.equal(await reader.getAttribute('data-audio-ink'),'false');assert.equal(await reader.locator('[data-ink]').count(),0);await reader.getByRole('button',{name:'Lectura encantada del audiolibro'}).tap();await reader.getByRole('button',{name:'Oscuro',exact:true}).tap();await reader.getByRole('button',{name:'Ocultar panel'}).tap();await reader.getByRole('button',{name:'Reproducir narración'}).tap();await page.waitForFunction(()=>document.querySelector('#qa-ink .rv2')?.dataset.audioInk==='true');assert.equal(await reader.getAttribute('data-theme'),'dark');
  await page.evaluate(()=>window.current.destroy());
 }

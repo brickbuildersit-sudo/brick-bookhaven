@@ -13,7 +13,8 @@
     "dependency-cruiser": "18.9.1",
     "eslint": "10.17.0",
     "jscpd": "5.4.4",
-    "playwright": "1.62.1"
+    "playwright": "1.62.1",
+    "typescript": "5.9.3"
   },
   "version": "0.50.5"
 }

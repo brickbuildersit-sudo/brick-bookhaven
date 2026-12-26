@@ -16,13 +16,14 @@ const worker=walk('christmas/tests').filter(p=>p.endsWith('.test.mjs')).sort();
 assert.ok(app.length&&worker.length,'Both test suites must exist');
 run('App & Worker tests',process.execPath,['--test',...app,...worker]);
 run('ESLint (existing debt reported, parse/unreachable errors block)',process.execPath,['node_modules/eslint/bin/eslint.js','prototype','christmas','backend']);
+run('JSDoc contract type checks',process.execPath,['node_modules/typescript/bin/tsc','--allowJs','--checkJs','--noEmit','--strict','--target','ES2022','--module','NodeNext','prototype/library-use-cases.mjs','prototype/reader-pagination.mjs','prototype/actor-layer-compositor.mjs']);
 const graph=JSON.parse(run('Architecture graph',join(cwd,'node_modules/.bin/depcruise'),['--no-config','--output-type','json','--include-only','^(prototype|christmas|backend)/','--do-not-follow','prototype/vendor','prototype','christmas','backend'],{capture:true}));
 const modules=graph.modules??[];
 assert.ok(modules.length>50,'Unexpectedly incomplete dependency graph');
 for(const m of modules){for(const d of m.dependencies||[]){
  assert.ok(!d.circular,'Cyclic dependency: '+m.source+' -> '+d.resolved);
  if(d.couldNotResolve&&d.module.startsWith('.'))assert.ok(d.module.includes('/vendor/'),'Unresolved internal module: '+m.source+' -> '+d.module);
- const pure=['prototype/shelf-storage.mjs','prototype/library-batch.mjs','prototype/library-import.mjs','prototype/pdf-preparation-state.mjs','prototype/book-formats.mjs','prototype/library-selectors.mjs','prototype/shelf-organization.mjs','prototype/actor-route-plan.mjs','prototype/book-identity.mjs','prototype/content-fingerprint.mjs','prototype/reader-records.mjs'];
+ const pure=['prototype/shelf-storage.mjs','prototype/library-batch.mjs','prototype/library-import.mjs','prototype/pdf-preparation-state.mjs','prototype/book-formats.mjs','prototype/library-selectors.mjs','prototype/shelf-organization.mjs','prototype/actor-route-plan.mjs','prototype/book-identity.mjs','prototype/content-fingerprint.mjs','prototype/reader-records.mjs','prototype/library-use-cases.mjs','prototype/reader-pagination.mjs','prototype/actor-layer-compositor.mjs','prototype/actor-blend-director.mjs'];
  if(pure.includes(m.source)&&d.resolved?.startsWith('prototype/'))assert.ok(pure.includes(d.resolved),'Pure domain module imports a platform module: '+m.source);
  if(m.source.startsWith('backend/')||m.source.startsWith('christmas/'))assert.ok(!d.resolved?.startsWith('prototype/'),'Worker must not depend on mobile UI');
 }}

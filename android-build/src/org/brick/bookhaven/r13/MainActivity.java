@@ -175,7 +175,7 @@ public final class MainActivity extends Activity {
         view.addJavascriptInterface(new LocalSpeech(), "BookhavenLocalSpeech");
         view.addJavascriptInterface(new LegacySpeech(), "BookhavenAndroid");
         updates=new UpdateController(this,j->{if(view!=null&&trustedDownloadBridge)view.evaluateJavascript("window.dispatchEvent(new CustomEvent('bh-private-update',{detail:"+j.toString()+"}))",null);});
-        view.addJavascriptInterface(new UpdateBridge(()->trustedDownloadBridge&&!destroyed?updates:null),"BookhavenUpdates");
+        view.addJavascriptInterface(new UpdateBridge(()->trustedBridgeCall()?updates:null),"BookhavenUpdates");
         view.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView w, WebResourceRequest req) {
                 return assetResponse(req);
@@ -400,6 +400,7 @@ public final class MainActivity extends Activity {
     }
     public final class LocalSpeech {
         @JavascriptInterface public String voices() {
+            if(!trustedBridgeCall())return "[]";
             JSONArray result = new JSONArray();
             if(ttsReady&&tts!=null) {
                 Set<Voice> vs=tts.getVoices();
@@ -414,6 +415,7 @@ public final class MainActivity extends Activity {
         }
         @JavascriptInterface public void speak(String text,String voice,String id) {
             runOnUiThread(() -> {
+                if(!trustedDrivePage())return;
                 if(exportFile!=null){notifySpeech(id,"error");return;}
                 Voice selected=localVoice(voice);
                 if(selected==null||text==null||text.isEmpty()||text.length()>4000) {notifySpeech(id,"error");return;}
@@ -422,7 +424,7 @@ public final class MainActivity extends Activity {
                 if(rc!=TextToSpeech.SUCCESS)notifySpeech(id,"error");
             });
         }
-        @JavascriptInterface public void stop() {runOnUiThread(()->{if(tts!=null)tts.stop();});}
+        @JavascriptInterface public void stop() {runOnUiThread(()->{if(trustedDrivePage()&&tts!=null)tts.stop();});}
     }
 
     private static String bounded(String text, int size) {
@@ -502,6 +504,7 @@ public final class MainActivity extends Activity {
         },"bookhaven-wav-save").start();
     }
 
+    private boolean trustedBridgeCall(){return trustedDownloadBridge&&!destroyed&&!isFinishing();}
     private boolean trustedDrivePage(){
         if(view==null||isFinishing()||destroyed)return false;
         Uri location=Uri.parse(view.getUrl()==null?"":view.getUrl());
@@ -780,9 +783,7 @@ public final class MainActivity extends Activity {
 
         @JavascriptInterface public void exportPassageWav(String text,String voiceURI,String title){
             runOnUiThread(()->{
-                if(view==null||isFinishing())return;
-                Uri location=Uri.parse(view.getUrl()==null?"":view.getUrl());
-                if(!isLocal(location)||!isPageRoute(location.getPath()))return;
+                if(!trustedDrivePage())return;
                 if(exportFile!=null){exportEvent("error","Ya hay una exportación en curso.");return;}
                 if(ReaderService.hasSession()||(tts!=null&&tts.isSpeaking())){exportEvent("error","Detén la narración antes de exportar.");return;}
                 Voice selected=localVoice(voiceURI);
@@ -806,15 +807,16 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface public boolean saveReadingPosition(String id,int page,int block,boolean narrating,long time,int structureVersion){
-            return !isFinishing()&&readingDb.save(id,page,block,narrating,time,structureVersion);
+            ReadingPositionStore store=readingDb;
+            return trustedBridgeCall()&&store!=null&&store.save(id,page,block,narrating,time,structureVersion);
         }
-        @JavascriptInterface public String readingPositions(){return isFinishing()?"{}":readingDb.read();}
-        @JavascriptInterface public void forgetReadingPosition(String id){if(!isFinishing())readingDb.forget(id);}
+        @JavascriptInterface public String readingPositions(){ReadingPositionStore store=readingDb;return trustedBridgeCall()&&store!=null?store.read():"{}";}
+        @JavascriptInterface public void forgetReadingPosition(String id){ReadingPositionStore store=readingDb;if(trustedBridgeCall()&&store!=null)store.forget(id);}
         @JavascriptInterface public void mediaState(String id, String title, int page, int total, String chapter,
                 String art, boolean playing, boolean previous, boolean next) {
             if (title == null) return;
             runOnUiThread(() -> {
-                if (!isFinishing() && (playing || ReaderService.hasSession())) {
+                if (trustedDrivePage() && (playing || ReaderService.hasSession())) {
                     ReaderService.update(MainActivity.this, bounded(title,140), Math.max(0,page),
                         Math.max(1,total), bounded(chapter,75), loadMediaCover(art == null ? "" : art), playing, previous, next);
                 }
@@ -822,34 +824,36 @@ public final class MainActivity extends Activity {
         }
         @JavascriptInterface public void silence(int ms, String id) {
             runOnUiThread(() -> {
+                if (!trustedDrivePage())return;
                 if (exportFile!=null || id==null || !id.matches("(bh|kids)-[0-9]{1,12}") || isFinishing() || tts == null ||
                     tts.playSilentUtterance(Math.max(0, Math.min(1500,ms)),TextToSpeech.QUEUE_ADD,id) != TextToSpeech.SUCCESS)
                     notifySpeech(id,"error");
             });
         }
         @JavascriptInterface public void endMedia() {
-            runOnUiThread(() -> ReaderService.clear(MainActivity.this));
+            runOnUiThread(() -> {if(trustedDrivePage())ReaderService.clear(MainActivity.this);});
         }
 
         @JavascriptInterface public void setRoomMusic(String track,double gain,boolean enabled) {
             if(!Double.isFinite(gain)||!("herbs".equals(track)||"snow".equals(track)))return;
-            runOnUiThread(()->{if(!destroyed&&roomMusic!=null&&view!=null&&isLocal(Uri.parse(view.getUrl()==null?"":view.getUrl())))roomMusic.configure(track,(float)gain,enabled);});
+            runOnUiThread(()->{if(trustedDrivePage()&&roomMusic!=null)roomMusic.configure(track,(float)gain,enabled);});
         }
         @JavascriptInterface public String roomMusicState() {
-            RoomMusicController m=roomMusic;if(m==null)return "{}";
+            RoomMusicController m=roomMusic;if(!trustedBridgeCall()||m==null)return "{}";
             try{return new JSONObject().put("track",m.track()).put("phase",m.phase()).put("target",m.target()).put("native",true).put("paused",!"playing".equals(m.phase())).toString();}catch(Exception e){return "{}";}
         }
         @JavascriptInterface public void installLocalVoices() {
-            runOnUiThread(()->{if(destroyed||isFinishing())return;
+            runOnUiThread(()->{if(!trustedDrivePage())return;
                 try {startActivity(new Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA));}
                 catch(ActivityNotFoundException e){try{startActivity(new Intent("com.android.settings.TTS_SETTINGS"));}catch(ActivityNotFoundException ignored){Toast.makeText(MainActivity.this,"Abre Ajustes de texto a voz de Android e instala el idioma.",Toast.LENGTH_LONG).show();}}
             });
         }
-        @JavascriptInterface public boolean speechReady() { return ttsReady; }
+        @JavascriptInterface public boolean speechReady() { return trustedBridgeCall()&&ttsReady; }
         @JavascriptInterface public String availableVoices() { return new LocalSpeech().voices(); }
         @JavascriptInterface public void speak(String text,String id,String voice,double rate) {
             if(id==null || !id.matches("(bh|kids)-[0-9]{1,12}"))return;
             runOnUiThread(()->{
+                if(!trustedDrivePage())return;
                 if(exportFile!=null){notifySpeech(id,"error");return;}
                 Voice selected=localVoice(voice);
                 if(selected==null || !selected.getName().equals(voice) || text==null || text.isEmpty() || text.length()>4000 || !Double.isFinite(rate)) {notifySpeech(id,"error");return;}
