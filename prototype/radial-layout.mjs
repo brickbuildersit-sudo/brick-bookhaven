@@ -8,30 +8,41 @@ export const RADIAL_THEMES=Object.freeze({
 });
 export const themeFor=id=>RADIAL_THEMES[id]??RADIAL_THEMES.casual;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),deg=Math.PI/180;
+function candidateArcs(count){return count===1?[0]:count===2?[70,90,120]:count===3?[120,150,180]:count===4?[165,210,240]:[Math.min(300,(count-1)*58),Math.min(330,(count-1)*70)];}
+function fits(points,width,height,margin,minDist){
+ if(points.some(p=>p.x<margin||p.x>width-margin||p.y<margin||p.y>height-margin))return false;
+ return !points.some((p,i)=>points.slice(0,i).some(q=>Math.hypot(p.x-q.x,p.y-q.y)<minDist));
+}
+function fallbackRing({center,margin,width,height,count,preferred}){
+ // Only very narrow/clipped scenes fall back to a center with room for a ring.
+ const safe={x:clamp(center.x,margin+62,width-margin-62),y:clamp(center.y,margin+62,height-margin-62)};
+ const points=Array.from({length:count},(_,i)=>{const a=(preferred+i*360/count)*deg;return {x:safe.x+62*Math.cos(a),y:safe.y+62*Math.sin(a),angle:a};});
+ return {center:safe,points,radius:62};
+}
+function bestAtRadius(best,{radius,arcs,degrees,count,center,width,height,margin,minDist,preferred}){
+  for(const arc of arcs)for(const mid of degrees){
+   const points=Array.from({length:count},(_,i)=>{const a=(mid+(count===1?0:(i/(count-1)-.5)*arc))*deg;return {x:center.x+Math.cos(a)*radius,y:center.y+Math.sin(a)*radius,angle:a};});
+   if(!fits(points,width,height,margin,minDist))continue;
+   const turn=Math.abs(((mid-preferred+540)%360)-180);
+   const score=radius*.8+turn*.15+(arc-arcs[0])*.05;
+   if(!best||score<best.score)best={center,points,radius,score};
+  }
+ return best;
+}
 export function radialLayout({width,height,x,y,count,preferred=-90,diameter=44,radii=[54,62,70,80],arcChoices=null}){
  const margin=diameter/2+3;
  const center={x:clamp(x,margin,width-margin),y:clamp(y,margin,height-margin)};
  if(!count)return {center,points:[],radius:0};
  const minDist=diameter+2;
- const arcs=arcChoices??(count===1?[0]:count===2?[70,90,120]:count===3?[120,150,180]:count===4?[165,210,240]:[Math.min(300,(count-1)*58),Math.min(330,(count-1)*70)]);
+ const arcs=arcChoices??candidateArcs(count);
  let best=null;
  const degrees=Array.from({length:24},(_,i)=>preferred+(i%2?1:-1)*Math.ceil(i/2)*15);
  for(const radius of radii){
-  for(const arc of arcs)for(const mid of degrees){
-   const points=Array.from({length:count},(_,i)=>{const a=(mid+(count===1?0:(i/(count-1)-.5)*arc))*deg;return {x:center.x+Math.cos(a)*radius,y:center.y+Math.sin(a)*radius,angle:a};});
-   if(points.some(p=>p.x<margin||p.x>width-margin||p.y<margin||p.y>height-margin))continue;
-   if(points.some((p,i)=>points.slice(0,i).some(q=>Math.hypot(p.x-q.x,p.y-q.y)<minDist)))continue;
-   const turn=Math.abs(((mid-preferred+540)%360)-180);
-   const score=radius*.8+turn*.15+(arc-arcs[0])*.05;
-   if(!best||score<best.score)best={center,points,radius,score};
-  }
+  best=bestAtRadius(best,{radius,arcs,degrees,count,center,width,height,margin,minDist,preferred});
   if(best&&radius>=best.radius+8)break;
  }
  if(best)return best;
- // Only very narrow/clipped scenes fall back to a center with room for a ring.
- const safe={x:clamp(center.x,margin+62,width-margin-62),y:clamp(center.y,margin+62,height-margin-62)};
- const points=Array.from({length:count},(_,i)=>{const a=(preferred+i*360/count)*deg;return {x:safe.x+62*Math.cos(a),y:safe.y+62*Math.sin(a),angle:a};});
- return {center:safe,points,radius:62};
+ return fallbackRing({center,margin,width,height,count,preferred});
 }
 
 // The cabinet is centered under a reserved 58px crown, unlike free-form room

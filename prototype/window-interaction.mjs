@@ -28,26 +28,37 @@ export function createWindowInteraction({initialOpen=false,emit=()=>{}}={}){
   if(flight!=='inside'||target!==1||!gate()||closePending||exitRequested)return false;
   exitRequested=true;emit('snitch:release-requested');return true;
  }
- function step(dt,enabled=true){
-  dt=clamp(dt,0,.05);clock+=dt;
-  if(!enabled){amount=target=0;admitAt=-1;closePending=false;flight='outside';flightPoint=null;exitRequested=false;return;}
-  const was=amount;amount=clamp(amount+Math.sign(target-amount)*Math.min(Math.abs(target-amount),dt/WINDOW_SECONDS));
-  if(was!==amount&&amount===target)emit(amount?'window:open':'window:closed');
-  if(flight==='outside'&&gate()&&target===1&&admitAt>=0&&clock>=admitAt){admitAt=-1;insideTime=0;begin('entering');}
-  const prev=flightPoint;flightTime+=dt;
-  if(flight==='entering'){
+ function stepEntering(){
    const u=clamp(flightTime/ENTRY_SECONDS);
    flightPoint=bezier(point(PORTAL.entryX,PORTAL.entryY),point(313,111),point(309,125),routeAt(0),u);
    if(u===1){begin('inside');insideTime=0;flightPoint=routeAt(0);if(closePending){closePending=false;target=0;exitRequested=false;emit('window:closing');}}
-  }else if(flight==='inside'){
+ }
+ function stepInside(dt){
    insideTime+=dt;flightPoint=routeAt(insideTime);
    if(target===1&&gate()&&exitRequested){const next=routeAt(insideTime+.55);exitFrom={...flightPoint,control:point(flightPoint.x+(next.x-flightPoint.x)*2,flightPoint.y+(next.y-flightPoint.y)*2)};exitRequested=false;begin('exiting');}
-  }else if(flight==='exiting'){
+ }
+ function stepExiting(){
    const u=clamp(flightTime/EXIT_SECONDS),p=point(PORTAL.entryX,PORTAL.entryY);
    const tangent=exitFrom.control;
    flightPoint=bezier(exitFrom,tangent,point(317,105),p,u);
    if(u===1){begin('outside');flightPoint=null;cooldown=clock+COOLDOWN;if(closePending){closePending=false;target=0;emit('window:closing');}}
-  }else flightPoint=null;
+ }
+ function stepCasement(dt){
+  const was=amount;amount=clamp(amount+Math.sign(target-amount)*Math.min(Math.abs(target-amount),dt/WINDOW_SECONDS));
+  if(was!==amount&&amount===target)emit(amount?'window:open':'window:closed');
+  if(flight==='outside'&&gate()&&target===1&&admitAt>=0&&clock>=admitAt){admitAt=-1;insideTime=0;begin('entering');}
+ }
+ function step(dt,enabled=true){
+  dt=clamp(dt,0,.05);clock+=dt;
+  if(!enabled){amount=target=0;admitAt=-1;closePending=false;flight='outside';flightPoint=null;exitRequested=false;return;}
+  stepCasement(dt);
+  const prev=flightPoint;flightTime+=dt;
+  switch(flight){
+   case 'entering':stepEntering();break;
+   case 'inside':stepInside(dt);break;
+   case 'exiting':stepExiting();break;
+   default:flightPoint=null;
+  }
   if(prev&&flightPoint){const dx=flightPoint.x-prev.x,dy=flightPoint.y-prev.y;if(Math.hypot(dx,dy)>.006)spin=Math.atan2(dy,dx);}
  }
  function snapshot(){

@@ -98,16 +98,15 @@ function sampleCel(ctx,key,frame,x,y,options={}){
  else ctx.drawImage(im,sx,sy,info.w,info.h,-anchor[0]*scale,-anchor[1]*scale,info.w*scale,info.h*scale);
  ctx.restore();rec.last=++clock;used.add(key);return !!mirror;
 }
-export function drawFlowClip(ctx,key,x,y,elapsed,options={}){
- const semantic=key;key=outfitClip(key);
- const info=manifest.get(key),rec=records.get(key);
- if(!info||errors[key]||!rec?.images)return null;
+function selectFlowFrame(key,semantic,info,elapsed,options){
  const raw=frameAt(info,elapsed,options.motion!==false,options.phase??null);
  const loop=options.phase==null?loopSample(key==='casual/read'?key:semantic,info,elapsed,options.motion!==false):null;
  const frame=options.frameIndex??loop?.frame??raw.frame,phase=options.phase!=null?raw.phase:frame/info.count;
  let mix=options.transition?{...options.transition,clip:outfitClip(options.transition.clip)}:null;
  if(!mix&&loop?.blend&&options.frameIndex==null)mix={clip:key,frame:loop.blend.frame,weight:loop.blend.weight,facing:options.facing,displayHeight:options.displayHeight,loop:true};
- const mirror=!!(options.facing&&options.facing!==(info.facing||'left')&&info.mirrorSafe!==false);
+ return {frame,phase,mix};
+}
+function renderFlowFrame(ctx,key,frame,x,y,mix,options){
  if(mix&&records.get(mix.clip)?.images&&mix.weight>=1){sampleCel(ctx,mix.clip,mix.frame,x,y,{facing:mix.facing,displayHeight:mix.displayHeight});}
  else if(mix&&records.get(mix.clip)?.images&&mix.weight>0&&mix.weight<1){
   if(!transitionCanvas){transitionCanvas=document.createElement('canvas');transitionCanvas.width=480;transitionCanvas.height=570;transitionContext=transitionCanvas.getContext('2d');}
@@ -116,19 +115,35 @@ export function drawFlowClip(ctx,key,x,y,elapsed,options={}){
   sampleCel(q,key,frame,x,y,{...options,alpha:1-mix.weight});
   q.globalCompositeOperation='source-over';ctx.drawImage(transitionCanvas,0,0);
  }else sampleCel(ctx,key,frame,x,y,options);
+}
+function flowFrameReport(semantic,key,info,frame,phase,mirror,mix,options){
  return {clip:semantic,assetClip:key,frame,total:info.count,phase,source:info.source||'Flow',engine:info.engine||(info.source?info.source+' cel atlas':'Flow cel atlas'),mesh:false,mirror,ready:true,groundAnchor:mushuGroundAnchor(key,info,frame),displayHeight:options.displayHeight??info.displayHeight,facing:options.facing,blending:!!(mix&&mix.weight>0&&mix.weight<1)};
+}
+export function drawFlowClip(ctx,key,x,y,elapsed,options={}){
+ const semantic=key;key=outfitClip(key);
+ const info=manifest.get(key),rec=records.get(key);
+ if(!info||errors[key]||!rec?.images)return null;
+ const {frame,phase,mix}=selectFlowFrame(key,semantic,info,elapsed,options);
+ const mirror=!!(options.facing&&options.facing!==(info.facing||'left')&&info.mirrorSafe!==false);
+ renderFlowFrame(ctx,key,frame,x,y,mix,options);
+ return flowFrameReport(semantic,key,info,frame,phase,mirror,mix,options);
 }
 // Point-test only the exact displayed cel; read one alpha pixel on demand.
 // No extra atlas copies or geometry change. Returns false when not decoded.
 let hitCanvas;
-export function hitFlowClip(rendered,px,py,x,y,displayHeight){
- if(!rendered?.ready||!Number.isInteger(rendered.frame))return false;
- const concrete=rendered.assetClip??outfitClip(rendered.clip);const info=manifest.get(concrete),rec=records.get(concrete);if(!info||!rec?.images)return false;
+function hitCoordinates(concrete,info,rendered,px,py,x,y,displayHeight){
  const scale=(displayHeight??info.displayHeight)/info.contentHeight;
  const anchor=mushuGroundAnchor(concrete,info,rendered.frame);
  const sx=Math.floor(anchor[0]+(px-x)/scale*(rendered.mirror?-1:1));
  const sy=Math.floor(anchor[1]+(py-y)/scale);
- if(sx<0||sx>=info.w||sy<0||sy>=info.h)return false;
+ if(sx<0||sx>=info.w||sy<0||sy>=info.h)return null;
+ return {sx,sy};
+}
+export function hitFlowClip(rendered,px,py,x,y,displayHeight){
+ if(!rendered?.ready||!Number.isInteger(rendered.frame))return false;
+ const concrete=rendered.assetClip??outfitClip(rendered.clip);const info=manifest.get(concrete),rec=records.get(concrete);if(!info||!rec?.images)return false;
+ const point=hitCoordinates(concrete,info,rendered,px,py,x,y,displayHeight);if(!point)return false;
+ const {sx,sy}=point;
  const n=info.parts.findIndex(s=>rendered.frame>=s.start&&rendered.frame<s.start+s.count);
  if(n<0)return false;
  const part=info.parts[n],i=rendered.frame-part.start;

@@ -18,11 +18,19 @@ function catHit(x,y){const {cat}=actors;
  if(catHit(x,y))return 'mushu';
  if(cupVisible()&&spriteHit('props/mug_left',x,y,63,407,43))return 'coffee';
  if(hitFlowClip(stats.massielMotion,x,y,MASSIEL_ANCHOR.x,MASSIEL_ANCHOR.y,MASSIEL_HEIGHT))return 'massiel';
+ const furniture=hitFurniture();if(furniture)return furniture;
+ const fixed=hitFixedObjects();if(fixed)return fixed;
+ if(libraryHit(x,y))return 'library';
+ return null;
+ function hitFurniture(){
  const tel=layout.telescope;if(config.telescope&&spriteHit(tel.asset,x,y,tel.x,tel.y,tel.height,tel.flip))return 'telescope';
  const chair=layout.chair;if(config.chair&&spriteHit('props/chair_front',x,y,chair.x,chair.y,chair.height))return 'chair';
+ return null;
+ }
+ function hitFixedObjects(){
  const artifact=decorHit(x,y);if(artifact)return artifact;
  if(x>=4&&x<=77&&y>=115&&y<=224)return 'fireplace';
  if(config.window&&x>=250&&x<=414&&y>=39&&y<=167)return 'window';
- if(libraryHit(x,y))return 'library';
  return null;
+ }
 }

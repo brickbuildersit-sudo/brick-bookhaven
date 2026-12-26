@@ -66,17 +66,21 @@ export function createDecorRuntime({config,art,context,save,notify,event,getTime
   c.drawImage(f.obj.im,f.sx,f.sy,f.sw,f.sh,-ww/2,-hh/2,ww,hh);c.restore();return {x,y,w:ww,h:hh};
  }
  function ground(c,x,y,w,h=8){c.save();c.translate(x,y-1);c.scale(1,h/w);const g=c.createRadialGradient(0,0,1,0,0,w*.65);g.addColorStop(0,'#000b');g.addColorStop(1,'#0000');c.fillStyle=g;c.fillRect(-w,-w,w*2,w*2);c.restore();}
+ function portraitPose(t,e,k,alive,motion,staticPose){
+  let offset=staticPose?0:portraitAway?1:0,turn=0,gest=0;
+  if(alive&&portraitMode==='leave'){offset=smooth(clamp((k-.15)/.65,0,1));turn=smooth(clamp(k/.22,0,1));}
+  if(alive&&portraitMode==='return'){offset=1-smooth(clamp(k/.72,0,1));turn=1-smooth(clamp((k-.60)/.4,0,1));}
+  if(alive&&['talk','greet'].includes(portraitMode)){gest=motion?(portraitMode==='greet'?Math.sin(k*Math.PI)**2:(.5+.5*Math.sin((t-e.start)*9))*.9):.75;}
+  if(!motion&&!staticPose){offset=portraitAway?1:0;turn=0;}
+  return {offset,turn,gest};
+ }
  function portrait(c,a,t,{ghost=false,staticPose=false}={}){
   const e=effects.portrait,k=age('portrait',t),alive=!staticPose&&e&&k<1, motion=config.motion&&!isReduced();
   const frame=sprite(c,'decor32/portrait-frame',a.x,a.y,a.maxWidth,a.height,{shadow:true});if(!frame)return;
   const w=frame.w,h=frame.h,l=a.x-w/2,top=a.y-h;
   // Aperture follows the painted frame's projected angle. Never move the frame.
   c.save();c.beginPath();[[.235,.155],[.855,.215],[.855,.823],[.235,.852]].forEach(([u,v],i)=>i?c.lineTo(l+u*w,top+v*h):c.moveTo(l+u*w,top+v*h));c.closePath();c.clip();
-  let offset=staticPose?0:portraitAway?1:0,turn=0,gest=0;
-  if(alive&&portraitMode==='leave'){offset=smooth(clamp((k-.15)/.65,0,1));turn=smooth(clamp(k/.22,0,1));}
-  if(alive&&portraitMode==='return'){offset=1-smooth(clamp(k/.72,0,1));turn=1-smooth(clamp((k-.60)/.4,0,1));}
-  if(alive&&['talk','greet'].includes(portraitMode)){gest=motion?(portraitMode==='greet'?Math.sin(k*Math.PI)**2:(.5+.5*Math.sin((t-e.start)*9))*.9):.75;}
-  if(!motion&&!staticPose){offset=portraitAway?1:0;turn=0;}
+  const {offset,turn,gest}=portraitPose(t,e,k,alive,motion,staticPose);
   if(offset<.999){const cx=l+.56*w+offset*w*1.12,yy=top+.86*h;
    // Actual separately authored character cels, softly blended in aperture.
    sprite(c,'decor32/witch-idle',cx,yy,w*.91,h*.68,{alpha:1-Math.max(turn,gest)});
@@ -85,35 +89,38 @@ export function createDecorRuntime({config,art,context,save,notify,event,getTime
    }
   c.restore();
  }
- function baseDraw(c,id,a,t,{ghost=false,staticPose=false}={}){
-  const w=a.maxWidth,h=a.height,x=a.x,y=a.y,e=effects[id],k=age(id,t),alive=!staticPose&&!!e&&k<1,motion=config.motion&&!isReduced();
-  c.save();if(ghost)c.globalAlpha=.77;
-  if(a.surface==='rear-floor')ground(c,x,y,w);
-  if(id==='portrait'){portrait(c,a,t,{ghost,staticPose});}
-  else if(id==='sorting-hat'){
+ function drawHat(c,{w,h,x,y,e,alive,motion,t}){
     const pillarH=h*.70,hatH=h*.34;
     const pillar=sprite(c,'decor32/hat-pillar',x,y,w*.89,pillarH);
     const topY=y-(pillar?.h||pillarH)+(pillar?.h||pillarH)*.085;
     const pose=sprite(c,'decor32/hat-idle',x,topY,w,hatH);
     if(pose&&alive&&motion){const amt=.5+.5*Math.sin((t-e.start)*13);c.save();c.beginPath();c.ellipse(x,topY-pose.h*.29,pose.w*.44,pose.h*.23,0,0,tau);c.clip();sprite(c,'decor32/hat-talk',x,topY,w,hatH,{alpha:smooth(amt)});c.restore();}
-  }else if(id==='time-turner'){
+
+ }
+ function drawTimeTurner(c,{w,x,y,e,k,alive,motion,t}){
     const shelf=sprite(c,'decor32/time-shelf',x,y,w,21,{shadow:true});
     const pendantY=y-(shelf?.h||21)*.80; // pendant rests into velvet, never floats with support
     sprite(c,'decor32/time-pendant',x,pendantY,15,17);
     if(alive&&motion){const rot=Math.sin(k*Math.PI)*Math.PI*(e.kind==='turn-time'?-1:1);sprite(c,'decor32/time-ring',x,pendantY,15.4,16.5,{rot,alpha:.9});
      c.save();c.fillStyle='#edc474';for(let n=0;n<4;n++){const f=((t-e.start)*1.9+n/4)%1;c.globalAlpha=.8*(1-f);c.fillRect(x-.5,pendantY-9+5*f,.6,.8);}c.restore();}
-  }else if(id==='wand'){
+
+ }
+ function drawWand(c,{w,x,y,k,alive,motion,staticPose,t}){
     sprite(c,'decor32/wand-mount',x,y,w,11,{shadow:true});
     sprite(c,'decor32/wand-body',x,y-7,w*.94,9);
     if(!staticPose&&(light||alive)){const q=stateAmount('wand',light,t,'lumos','nox');glow(c,x+w*.43,y-15,17,q*.85,'255,218,135');if(alive)magic(c,x+w*.43,y-15,12,k,t,'#ffe5a0',motion);}
-  }else if(id==='broom'){
+
+ }
+ function drawBroom(c,{w,h,x,y,e,k,alive,motion,staticPose,t}){
     // Two independent wall hooks remain attached to the new cabinet side panel.
     sprite(c,'decor32/broom-hook',x+1,y-h*.61,8,12,{shadow:true});
     sprite(c,'decor32/broom-hook',x+1,y-h*.37,8,12,{shadow:true});
     let lift=staticPose?0:broomLift?1:0;if(alive&&motion)lift=e.kind==='broom-float'?smooth(k):1-smooth(k);
     const yy=y-lift*22-(motion&&lift>.99?Math.sin(t*2.4)*2:0),xx=x-lift*4;
     sprite(c,'decor32/broom-upright',xx,yy,w,h,{rot:.045+lift*.02,shadow:lift<.08});
-  }else if(id==='map'){
+
+ }
+ function drawMap(c,{w,h,x,y,e,k,alive,motion,staticPose}){
     const stand=sprite(c,'decor32/lectern',x,y,w,h);
     let open=staticPose?1:mapped?1:0;if(alive&&motion)open=e.kind==='map-reveal'?smooth(k):1-smooth(k);
     const surfaceH=stand?.h||h,surfaceW=stand?.w||w,mapY=y-surfaceH*.64,drawMap=(key,alpha)=>sprite(c,'decor32/'+key,x+surfaceW*.04,mapY,surfaceW*.87,surfaceH*.35,{alpha});
@@ -121,7 +128,9 @@ export function createDecorRuntime({config,art,context,save,notify,event,getTime
     if(open<.5){const p=open*2;drawMap('map-folded',1-p);drawMap('map-half',p);}
     else{const p=(open-.5)*2;drawMap('map-half',1-p);drawMap('map-open',p);}
     if(!staticPose&&open>.90&&mapped){const actors=getActors();const dot=(p,color,label)=>{const sx=x-w*.33+clamp(p.x/480,0,1)*w*.66,sy=mapY-surfaceH*.25+clamp(p.y/570,0,1)*surfaceH*.17;c.fillStyle=color;c.beginPath();c.arc(sx,sy,1.7,0,tau);c.fill();c.font='5px Georgia';c.fillText(label,sx+2,sy-1);};dot(actors.massiel,'#9c2343','M');dot(actors.mushu,'#8e4d21','m');}
-  }else if(id==='pensieve'){
+
+ }
+ function drawPensieve(c,{w,h,x,y,alive,motion,staticPose,t}){
     const bowl=sprite(c,'decor32/pensieve-base',x,y,w,h);if(bowl){
      const cy=y-bowl.h*.91,ww=bowl.w*.88,hh=bowl.h*.108;
      sprite(c,'decor32/pensieve-water',x,cy+hh/2,ww,hh,{stretch:true});
@@ -129,6 +138,26 @@ export function createDecorRuntime({config,art,context,save,notify,event,getTime
       if(motion){c.save();c.beginPath();c.ellipse(x,cy,ww*.48,hh*.48,0,0,tau);c.clip();for(let n=0;n<3;n++){const f=((t*(alive?.9:.23)+n/3)%1);c.strokeStyle='rgba(205,237,255,'+((1-f)*q*.65)+')';c.lineWidth=.65;c.beginPath();c.ellipse(x,cy,Math.max(.1,ww*.5*f),Math.max(.1,hh*.5*f),0,0,tau);c.stroke();}c.restore();
        if(alive){for(let n=0;n<5;n++){const f=((t*.55+n*.19)%1);glow(c,x+Math.sin(f*6+n)*ww*.17,cy-2-f*19,5+f*4,.16*(1-f),'188,223,255');}}}}
     }
+ }
+ function artifactFrame(id,a,t,staticPose){
+  const w=a.maxWidth,h=a.height,x=a.x,y=a.y,e=effects[id],k=age(id,t),alive=!staticPose&&!!e&&k<1,motion=config.motion&&!isReduced();
+  return {w,h,x,y,e,k,alive,motion,staticPose,t};
+ }
+ function baseDraw(c,id,a,t,{ghost=false,staticPose=false}={}){
+  const scene=artifactFrame(id,a,t,staticPose);
+  const {w,x,y}=scene;
+  c.save();if(ghost)c.globalAlpha=.77;
+  if(a.surface==='rear-floor')ground(c,x,y,w);
+  if(id==='portrait'){portrait(c,a,t,{ghost,staticPose});}
+  else{
+   switch(id){
+    case 'sorting-hat':drawHat(c,scene);break;
+    case 'time-turner':drawTimeTurner(c,scene);break;
+    case 'wand':drawWand(c,scene);break;
+    case 'broom':drawBroom(c,scene);break;
+    case 'map':drawMap(c,scene);break;
+    case 'pensieve':drawPensieve(c,scene);break;
+   }
   }
   c.restore();
  }

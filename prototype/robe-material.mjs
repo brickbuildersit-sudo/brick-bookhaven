@@ -55,6 +55,23 @@ function rgbHue(h,s,v){
  if(h<60){r=chroma;g=t;}else if(h<120){r=t;g=chroma;}else if(h<180){g=chroma;b=t;}else if(h<240){g=t;b=chroma;}else if(h<300){r=t;b=chroma;}else{r=chroma;b=t;}
  return [r+m,g+m,b+m];
 }
+function protectedContactPixel(k,info){
+  const x=k/4%info.w,y=Math.floor(k/4/info.w);return (x>=360||y<106||(x>=180&&x<235&&y<135)||(x>=348&&y>=200&&y<=285)||(x>=140&&x<=315&&y>=160&&y<=290) );
+}
+function tintRobePixel(d,k,mask,target){
+  const r=d[k],g=d[k+1],b=d[k+2],v=Math.max(r,g,b),min=Math.min(r,g,b),delta=v-min;
+  if(v<22||delta<10||r!==v)return;
+  let hue=60*((g-b)/delta);if(hue<0)hue+=360;
+  // Red/burgundy material only. Orange skin, leather, gold, and hair
+  // highlights are not a tint source; luminance texture stays in the cloth.
+  const redAngle=hue>330?hue-360:hue;
+  if(redAngle>27||redAngle< -20||r-g<10)return;
+  const weight=clamp((27-redAngle)/9,0,1)*clamp((r-g-10)/14,0,1)*(mask[k+3]/255);
+  if(weight<.01)return;
+  const saturation=clamp(delta/v*(target===37?1.3:.78),.15,.79);
+  const [rr,gg,bb]=rgbHue(target,saturation,clamp(v*(target===37?1.47:1.04),0,255));
+  d[k]=r+(rr-r)*weight;d[k+1]=g+(gg-g)*weight;d[k+2]=b+(bb-b)*weight;
+}
 export function materialCel(key,info,im,frame,sx,sy,robe=active){
  if((!key.startsWith('massiel/')&&key!=='pair/pet47')||!Object.hasOwn(hues,robe))return null;
  const id=robe+':'+key+':'+frame;
@@ -68,19 +85,8 @@ export function materialCel(key,info,im,frame,sx,sy,robe=active){
  const target=hues[robe];
  for(let k=0;k<d.length;k+=4){
   if(d[k+3]<12||mask[k+3]<1)continue;
-  if(key==='pair/pet47'){const x=k/4%info.w,y=Math.floor(k/4/info.w);if(x>=360||y<106||(x>=180&&x<235&&y<135)||(x>=348&&y>=200&&y<=285)||(x>=140&&x<=315&&y>=160&&y<=290))continue;}
-  const r=d[k],g=d[k+1],b=d[k+2],v=Math.max(r,g,b),min=Math.min(r,g,b),delta=v-min;
-  if(v<22||delta<10||r!==v)continue;
-  let hue=60*((g-b)/delta);if(hue<0)hue+=360;
-  // Red/burgundy material only. Orange skin, leather, gold, and hair
-  // highlights are not a tint source; luminance texture stays in the cloth.
-  const redAngle=hue>330?hue-360:hue;
-  if(redAngle>27||redAngle< -20||r-g<10)continue;
-  const weight=clamp((27-redAngle)/9,0,1)*clamp((r-g-10)/14,0,1)*(mask[k+3]/255);
-  if(weight<.01)continue;
-  const saturation=clamp(delta/v*(target===37?1.3:.78),.15,.79);
-  const [rr,gg,bb]=rgbHue(target,saturation,clamp(v*(target===37?1.47:1.04),0,255));
-  d[k]=r+(rr-r)*weight;d[k+1]=g+(gg-g)*weight;d[k+2]=b+(bb-b)*weight;
+  if(key==='pair/pet47'&&protectedContactPixel(k,info))continue;
+  tintRobePixel(d,k,mask,target);
  }
  celCtx.putImageData(data,0,0);
  const rendered=document.createElement('canvas');rendered.width=info.w;rendered.height=info.h;rendered.getContext('2d').drawImage(celCanvas,0,0);

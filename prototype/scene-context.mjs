@@ -58,6 +58,14 @@ export function createSceneContextMenu(canvas,{onOpen=()=>{},onClose=()=>{},getT
   if(keyboard)queueMicrotask(()=>(buttons.find(b=>!b.disabled)||center)?.focus({preventScroll:true}));
   return true;
  }
+ function syncMarker(s,w,h){
+   let b=markerMap.get(s.id);
+   if(!b){b=makeButton('scene-hotspot','Interactuar con '+s.title,s.icon||'info');b.dataset.sceneObject=s.id;b.setAttribute('aria-controls',root.id);b.setAttribute('aria-expanded','false');
+    b.addEventListener('click',e=>{const fresh=resolve(s.id);if(fresh)open(fresh,{keyboard:e.detail===0});});markers.append(b);markerMap.set(s.id,b);
+   }
+   const x=Math.max(25,Math.min(w-25,s.x/480*w)),y=Math.max(25,Math.min(h-25,s.y/570*h));
+   const xp=x.toFixed(1)+'px',yp=y.toFixed(1)+'px';if(b.style.left!==xp)b.style.left=xp;if(b.style.top!==yp)b.style.top=yp;
+ }
  function sync(objects,now=performance.now()){
   if(now-lastSync<65)return;lastSync=now;theme();const visible=isVisible();markers.hidden=!visible;
   if(!visible){close();return;}
@@ -65,12 +73,7 @@ export function createSceneContextMenu(canvas,{onOpen=()=>{},onClose=()=>{},getT
   for(const [id,b] of markerMap){if(!byId.has(id)){b.remove();markerMap.delete(id);}}
   const w=world.clientWidth,h=world.clientHeight;
   for(const s of byId.values()){
-   let b=markerMap.get(s.id);
-   if(!b){b=makeButton('scene-hotspot','Interactuar con '+s.title,s.icon||'info');b.dataset.sceneObject=s.id;b.setAttribute('aria-controls',root.id);b.setAttribute('aria-expanded','false');
-    b.addEventListener('click',e=>{const fresh=resolve(s.id);if(fresh)open(fresh,{keyboard:e.detail===0});});markers.append(b);markerMap.set(s.id,b);
-   }
-   const x=Math.max(25,Math.min(w-25,s.x/480*w)),y=Math.max(25,Math.min(h-25,s.y/570*h));
-   const xp=x.toFixed(1)+'px',yp=y.toFixed(1)+'px';if(b.style.left!==xp)b.style.left=xp;if(b.style.top!==yp)b.style.top=yp;
+   syncMarker(s,w,h);
   }
   if(active){const fresh=byId.get(active)||(active==='objects'?spec:null);if(!fresh){close();return;}spec=fresh;if(signature(fresh)!==lastSignature)render(fresh);else drawLayout(fresh);}
  }

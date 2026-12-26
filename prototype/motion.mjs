@@ -25,7 +25,7 @@ export class ActorMotion{
   let start=t;this.transitions=list.map(part=>{const item={...part,start,duration:data.clips[part.name].duration};start+=item.duration;return item});
   this.transition=this.transitions[0]||null;this.key=key;this.start=start;
  }
- draw(ctx,x,y,t,flip=false,motion=true,phase=null){
+ sample(t,motion,phase){
   let active=this.actor+'/'+this.key,q=0;
   if(this.transition&&t<this.start){let tr=this.transitions.find(x=>t<x.start+x.duration)||this.transition;active=tr.name;q=clamp((t-tr.start)/tr.duration,0,1);if(tr.reverse)q=1-q;}
   else {
@@ -33,6 +33,10 @@ export class ActorMotion{
    if(phase!==null&&clip?.loop)q=((phase%1)+1)%1;
    if(!motion&&clip?.loop)q=0;
   }
+  return {active,q};
+ }
+ draw(ctx,x,y,t,flip=false,motion=true,phase=null){
+  const {active,q}=this.sample(t,motion,phase);
   const clip=data.clips[active],actor=data.actors[this.actor];if(!clip)throw Error('missing '+active);
   const idx=clip.loop?Math.floor(q*clip.count)%clip.count:Math.min(clip.count-1,Math.round(q*(clip.count-1)));
   ctx.save();ctx.translate(x,y);if(flip)ctx.scale(-1,1);ctx.scale(actor.scale,actor.scale);

@@ -28,13 +28,6 @@
     "ccn": 18
   },
   {
-    "file": "prototype/actor-route-plan.mjs",
-    "function": "routeClipKeys #1",
-    "line": 11,
-    "loc": 36,
-    "ccn": 17
-  },
-  {
     "file": "prototype/book-binding.mjs",
     "function": "validateBinding #1",
     "line": 14,
@@ -84,32 +77,11 @@
     "ccn": 23
   },
   {
-    "file": "prototype/contact-r47.mjs",
-    "function": "contactApproval #1",
-    "line": 5,
-    "loc": 8,
-    "ccn": 22
-  },
-  {
     "file": "prototype/cover-processing.mjs",
     "function": "inspectCoverPixels #1",
     "line": 11,
     "loc": 38,
     "ccn": 24
-  },
-  {
-    "file": "prototype/decor-runtime.mjs",
-    "function": "createDecorRuntime > portrait #2",
-    "line": 69,
-    "loc": 19,
-    "ccn": 24
-  },
-  {
-    "file": "prototype/decor-runtime.mjs",
-    "function": "createDecorRuntime > baseDraw #1",
-    "line": 88,
-    "loc": 47,
-    "ccn": 61
   },
   {
     "file": "prototype/drive-cover-preview.mjs",
@@ -124,34 +96,6 @@
     "line": 143,
     "loc": 20,
     "ccn": 24
-  },
-  {
-    "file": "prototype/enchantment-vfx.mjs",
-    "function": "mountEnchantment > draw #1",
-    "line": 67,
-    "loc": 75,
-    "ccn": 30
-  },
-  {
-    "file": "prototype/enchantment-vfx.mjs",
-    "function": "mountEnchantment > draw > motes #1",
-    "line": 108,
-    "loc": 15,
-    "ccn": 16
-  },
-  {
-    "file": "prototype/flow-motion.mjs",
-    "function": "drawFlowClip #1",
-    "line": 101,
-    "loc": 20,
-    "ccn": 37
-  },
-  {
-    "file": "prototype/flow-motion.mjs",
-    "function": "hitFlowClip #1",
-    "line": 124,
-    "loc": 15,
-    "ccn": 16
   },
   {
     "file": "prototype/game.mjs",
@@ -259,13 +203,6 @@
     "ccn": 41
   },
   {
-    "file": "prototype/motion.mjs",
-    "function": "draw #1",
-    "line": 28,
-    "loc": 16,
-    "ccn": 21
-  },
-  {
     "file": "prototype/original-library.mjs",
     "function": "createOriginalLibrary > getState #1",
     "line": 12,
@@ -285,13 +222,6 @@
     "line": 117,
     "loc": 53,
     "ccn": 43
-  },
-  {
-    "file": "prototype/pack-catalog.mjs",
-    "function": "checkPack #1",
-    "line": 37,
-    "loc": 18,
-    "ccn": 16
   },
   {
     "file": "prototype/pdf-audio.mjs",
@@ -427,13 +357,6 @@
     "ccn": 23
   },
   {
-    "file": "prototype/radial-layout.mjs",
-    "function": "radialLayout #1",
-    "line": 11,
-    "loc": 25,
-    "ccn": 21
-  },
-  {
     "file": "prototype/rar-reader-r49.mjs",
     "function": "parseRarListing #1",
     "line": 6,
@@ -460,34 +383,6 @@
     "line": 10,
     "loc": 63,
     "ccn": 16
-  },
-  {
-    "file": "prototype/robe-material.mjs",
-    "function": "materialCel #1",
-    "line": 58,
-    "loc": 32,
-    "ccn": 36
-  },
-  {
-    "file": "prototype/room-hit-test.mjs",
-    "function": "roomObjectAt #1",
-    "line": 6,
-    "loc": 23,
-    "ccn": 20
-  },
-  {
-    "file": "prototype/scene-context.mjs",
-    "function": "createSceneContextMenu > sync #1",
-    "line": 61,
-    "loc": 16,
-    "ccn": 16
-  },
-  {
-    "file": "prototype/scene-world.mjs",
-    "function": "findGroundPath #1",
-    "line": 35,
-    "loc": 18,
-    "ccn": 20
   },
   {
     "file": "prototype/sound-mixer.mjs",
@@ -572,13 +467,6 @@
     "line": 51,
     "loc": 14,
     "ccn": 16
-  },
-  {
-    "file": "prototype/window-interaction.mjs",
-    "function": "createWindowInteraction > step #1",
-    "line": 31,
-    "loc": 22,
-    "ccn": 24
   },
   {
     "file": "prototype/zip-preflight-r49.mjs",

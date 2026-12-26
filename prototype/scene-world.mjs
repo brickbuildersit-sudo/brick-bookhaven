@@ -32,6 +32,16 @@ export function segmentCollision(a,b,config={}){
 }
 const GRAPH=['catHome','pet','rightFloor','rightMid','rightBack','chairLaunch'];
 // Deterministic shortest unobstructed path using fixed safe waypoints plus start/end.
+function nextNode(nodes,d,visited){
+  let best=-1;for(let i=0;i<nodes.length;i++)if(!visited.has(i)&&(best<0||d[i]<d[best]))best=i;
+ return best;
+}
+function relaxEdges(best,nodes,d,prev,visited,config){
+  for(let j=1;j<nodes.length;j++){if(visited.has(j)||j===best)continue;
+   if(segmentCollision(nodes[best],nodes[j],config))continue;
+   const cost=d[best]+distance(nodes[best],nodes[j]);if(cost+EPS<d[j]){d[j]=cost;prev[j]=best;}
+  }
+}
 export function findGroundPath(from,to,config={}){
  from=point(from);to=point(to);
  if(collisionAt(from.x,from.y,config)||collisionAt(to.x,to.y,config))return null;
@@ -39,12 +49,9 @@ export function findGroundPath(from,to,config={}){
  const nodes=[{x:from.x,y:from.y},{x:to.x,y:to.y},...GRAPH.map(k=>POINTS[k])];
  const d=Array(nodes.length).fill(Infinity),prev=Array(nodes.length).fill(-1),visited=new Set();d[0]=0;
  while(visited.size<nodes.length){
-  let best=-1;for(let i=0;i<nodes.length;i++)if(!visited.has(i)&&(best<0||d[i]<d[best]))best=i;
+  const best=nextNode(nodes,d,visited);
   if(best<0||!Number.isFinite(d[best]))break;if(best===1)break;visited.add(best);
-  for(let j=1;j<nodes.length;j++){if(visited.has(j)||j===best)continue;
-   if(segmentCollision(nodes[best],nodes[j],config))continue;
-   const cost=d[best]+distance(nodes[best],nodes[j]);if(cost+EPS<d[j]){d[j]=cost;prev[j]=best;}
-  }
+  relaxEdges(best,nodes,d,prev,visited,config);
  }
  if(!Number.isFinite(d[1]))return null;
  let path=[],i=1;while(i>0){path.unshift({...nodes[i]});i=prev[i];}

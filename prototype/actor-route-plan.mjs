@@ -14,6 +14,17 @@ export function routeClipKeys(segments, start, {hasClip,clipInfo,missing}) {
   let facing = start.facing;
   let lastClip = null;
   const choose = (kind, direction) => directionalClip(kind, direction, hasClip, clipInfo);
+  function resolveLanding(segment, facing, lastClip) {
+      segment.facing = facing;
+      segment.clip = choose('land', facing) || 'mushu/idle';
+      if (segment.clip === 'mushu/idle' && lastClip && clipInfo(lastClip)?.includesLanding) {
+        segment.clip = lastClip;
+        segment.holdTerminal = true;
+      } else if (segment.clip === 'mushu/idle') {
+        missing('mushu/land');
+      }
+      if (hasClip(segment.clip)) keys.push(segment.clip);
+  }
   for (const segment of segments) {
     if (segment.kind === 'walk' || segment.kind === 'jump') {
       facing = segment.to.x > previous.x + 1 ? 'right'
@@ -30,15 +41,7 @@ export function routeClipKeys(segments, start, {hasClip,clipInfo,missing}) {
       keys.push(segment.clip);
       facing = segment.facing;
     } else {
-      segment.facing = facing;
-      segment.clip = choose('land', facing) || 'mushu/idle';
-      if (segment.clip === 'mushu/idle' && lastClip && clipInfo(lastClip)?.includesLanding) {
-        segment.clip = lastClip;
-        segment.holdTerminal = true;
-      } else if (segment.clip === 'mushu/idle') {
-        missing('mushu/land');
-      }
-      if (hasClip(segment.clip)) keys.push(segment.clip);
+      resolveLanding(segment, facing, lastClip);
     }
     previous = segment.to;
   }

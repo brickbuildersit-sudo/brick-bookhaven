@@ -34,20 +34,25 @@ const release = (options={}) => ({
   adapters:options.adapters??VERIFIED_PACK_ADAPTERS,
 });
 
+function checkPackParts(pack,assets){
+  const prefix='/assets/packs/'+pack.id+'/';
+  for (const part of PARTS) {
+    const refs=pack.assets?.[part];
+    if (!Array.isArray(refs)||!refs.length)
+      return {ready:false,reason:'missing-part',part,pack};
+    if (!refs.every(ref=>safeRef(ref)&&ref.startsWith(prefix)&&assets.includes(ref)))
+      return {ready:false,reason:'unverified-asset',part,pack};
+  }
+ return null;
+}
+
 export function checkPack(id, options) {
   const c = release(options), pack = c.catalog.find(p=>p.id===id);
   if (!pack || !safeId(id)) return {ready:false,reason:'unknown-pack'};
   if (id===BASE_PACK_ID && pack.classification==='base') return {ready:true,base:true,pack};
   if (pack.classification!=='bundled') return {ready:false,reason:'reference-only',pack};
   if (!Number.isSafeInteger(pack.version)||pack.version<1) return {ready:false,reason:'invalid-version',pack};
-  const prefix='/assets/packs/'+id+'/';
-  for (const part of PARTS) {
-    const refs=pack.assets?.[part];
-    if (!Array.isArray(refs)||!refs.length)
-      return {ready:false,reason:'missing-part',part,pack};
-    if (!refs.every(ref=>safeRef(ref)&&ref.startsWith(prefix)&&c.assets.includes(ref)))
-      return {ready:false,reason:'unverified-asset',part,pack};
-  }
+  const missing=checkPackParts(pack,c.assets);if(missing)return missing;
   if (!Object.hasOwn(c.adapters,id)||typeof c.adapters[id]?.apply!=='function')
     return {ready:false,reason:'no-renderer',pack};
   return {ready:true,base:false,pack};
