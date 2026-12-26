@@ -42,8 +42,10 @@
       "id": "05",
       "name": "Concurrencia y proceso kill",
       "required": "Recuperación multiinstancia, SQLite/IDB/archivos reales sin pérdida bajo cuota/kill",
-      "status": "NOT_RUN",
-      "evidence": []
+      "status": "PARTIAL",
+      "evidence": [
+        "docs/REFACTOR-ANDROID-LAB-FOLLOWUP.md"
+      ]
     },
     {
       "id": "06",
@@ -111,7 +113,8 @@
       "status": "PARTIAL",
       "evidence": [
         "docs/REFACTOR-P1-CONTRACTS.md",
-        "docs/REFACTOR-P1C-ANDROID-LAB.md"
+        "docs/REFACTOR-P1C-ANDROID-LAB.md",
+        "docs/REFACTOR-ANDROID-LAB-FOLLOWUP.md"
       ]
     },
     {
@@ -139,7 +142,8 @@
       "required": "Streaming/páginas acotadas, carga/reinicio/memoria y OCR medido",
       "status": "PARTIAL",
       "evidence": [
-        "docs/REFACTOR-P234-LABS.md"
+        "docs/REFACTOR-P234-LABS.md",
+        "docs/REFACTOR-ANDROID-LAB-FOLLOWUP.md"
       ]
     },
     {
@@ -175,9 +179,10 @@
       "id": "19",
       "name": "Actualización Android",
       "required": "Construcción, instalación/actualización de laboratorio firmada, rollback con datos sintéticos",
-      "status": "NOT_RUN",
+      "status": "PARTIAL",
       "evidence": [
-        "docs/REFACTOR-P1C-ANDROID-LAB.md"
+        "docs/REFACTOR-P1C-ANDROID-LAB.md",
+        "docs/REFACTOR-ANDROID-LAB-FOLLOWUP.md"
       ]
     },
     {

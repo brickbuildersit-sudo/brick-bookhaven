@@ -9,7 +9,7 @@ La puntuación de ingeniería previa (main reevaluado 65,3 / corte 1 70,5 / cort
 | 02 Migración sin asignar ambiguos | Fixtures legado, repetición, interrupción por cuota, claves existentes conservadas | PASS unidad |
 | 03 Reimportación reconocida | Hash/Drive unívoco, colección, marca, nota y página; conflicto rechazado | PASS unidad y reimportación CBR grande en navegador |
 | 04 Integridad de medios | Archivo compartido, limpieza posterior al commit, fault injection para todas las variantes | PARTIAL |
-| 05 Concurrencia y proceso kill | Recuperación multiinstancia, SQLite/IDB/archivos reales sin pérdida bajo cuota/kill | NOT_RUN |
+| 05 Concurrencia y proceso kill | Recuperación multiinstancia, SQLite/IDB/archivos reales sin pérdida bajo cuota/kill | PARTIAL |
 | 06 Arquitectura bibliotecas | UI depende de casos de uso; contratos y reglas de dependencias verifican | PARTIAL |
 | 07 Arquitectura lectores | Render/estado/narración/control UI separados, tests de comportamiento | PARTIAL |
 | 08 Arquitectura sala | ActorDirector y render/acciones independientes, paridad recorridos | PARTIAL |
@@ -23,7 +23,7 @@ La puntuación de ingeniería previa (main reevaluado 65,3 / corte 1 70,5 / cort
 | 16 Skin escalable | Pack por manifiesto probado con segundo pack original y fallback | PARTIAL |
 | 17 Seguridad aplicación | MASVS/DAST y puentes no autorizados, formatos hostiles, sesión aislada | PARTIAL |
 | 18 Supply chain | SBOM, dependencias runtime/vendorizadas, CVE/licencias y reproducibilidad | PARTIAL |
-| 19 Actualización Android | Construcción, instalación/actualización de laboratorio firmada, rollback con datos sintéticos | NOT_RUN |
+| 19 Actualización Android | Construcción, instalación/actualización de laboratorio firmada, rollback con datos sintéticos | PARTIAL |
 | 20 Independencia de producción | main, worker, usuario, credenciales y APK oficial intactos; alcance verificado | PASS |
 
 No hay certificación automática por 0 hallazgos. Para evolucionar un criterio deberá actualizarse la evidencia y registrar commit/fixture/resultado. Los criterios 02 y 03 necesitan además pruebas físicas para la puerta de promoción final (criterios 05/19). Los roles de ingeniería, QA, seguridad y UX se ejercen con skills de proyecto y evidencias reproducibles, sin aprobar su propio trabajo. No trabajar multiusuario antes de cumplir la puerta y contar con aprobación expresa.
@@ -31,3 +31,5 @@ No hay certificación automática por 0 hallazgos. Para evolucionar un criterio 
 **Corte P0 identidad: 20/100** según la regla binaria (01,02,03,20), no equivale a la puntuación histórica de arquitectura. Sin autorización para multiusuario.
 
 P1/P2/P3/P4 agregaron evidencia parcial en REFACTOR-P1-CONTRACTS.md y REFACTOR-P234-LABS.md; 20/100 se mantiene. La representación ejecutable QUALITY-GATES.json valida estructura y referencias de PASS, y npm run quality:promotion devuelve error mientras falten criterios. No sustituye auditoría independiente ni aprobación humana.
+
+Android lab follow-up: 05/19 PARTIAL with completed import restart and signed lab rollback evidence. Full native updater, interruption/concurrency and physical benchmarks remain incomplete. See REFACTOR-ANDROID-LAB-FOLLOWUP.md. Score 20/100.
