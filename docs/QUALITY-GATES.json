@@ -77,9 +77,10 @@
       "id": "08",
       "name": "Arquitectura sala",
       "required": "ActorDirector y render/acciones independientes, paridad recorridos",
-      "status": "PARTIAL",
+      "status": "PASS",
       "evidence": [
-        "docs/REFACTOR-P1-CONTRACTS.md"
+        "docs/REFACTOR-P1-CONTRACTS.md",
+        "docs/REFACTOR-P1IJ-ROOM-ARCHITECTURE.md"
       ]
     },
     {
