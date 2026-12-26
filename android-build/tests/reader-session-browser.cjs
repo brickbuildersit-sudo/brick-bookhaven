@@ -47,6 +47,7 @@ const {readFileSync}=require('node:fs'),{resolve}=require('node:path'),assert=re
   await reader.getByRole('button',{name:'Guardar marcador aquí'}).click();
   assert.equal((await page.evaluate(()=>record().marks)).length,1);
   await page.evaluate(()=>{reader.destroy();window.reader=mount();});
+  await reader.locator('.rv2-block').first().waitFor();
   assert.match(await reader.locator('.rv2-foot').innerText(),/7 \/ 9/);
   assert.equal((await page.evaluate(()=>record().marks)).length,1);
   await page.evaluate(()=>reader.destroy());
