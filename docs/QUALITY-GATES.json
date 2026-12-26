@@ -68,7 +68,8 @@
         "docs/REFACTOR-P1-CONTRACTS.md",
         "docs/REFACTOR-P1C-READER.md",
         "docs/REFACTOR-P1F-TEXT-SESSION.md",
-        "docs/REFACTOR-P1F-GRAPHIC-SESSION.md"
+        "docs/REFACTOR-P1F-GRAPHIC-SESSION.md",
+        "docs/REFACTOR-P1G-READER-LAYERS.md"
       ]
     },
     {

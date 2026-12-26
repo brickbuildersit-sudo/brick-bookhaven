@@ -1,0 +1,13 @@
+# P1g — reader layers, verified incremental cut
+
+Base e0b865ea8625a0b660eeef0354d73a31a098f78c. Code cut b82946a3d30916a421f3df1ec28d93481d4222ab; main remains unchanged R50.5.
+
+- P1g-a: narrator orchestration separated. Its first CI failed strict transitive types; P1g-b (ba81063a7843ba4ac80cea67ee59da7103bd6f3f) corrected via policy ports, CI 51994012478 success.
+- Text page surface, gestures, source curl separated from semantic session. Narration controller owns driver lifetime, generation guards, cursor, range and events.
+- P1g-c graphic rendering, gesture/pinch/scroll and curl buffer lifecycle separated; direct platform IO prohibited on these adapters, dependency graph permits only explicit imports. No visual assets nor CSS changed.
+- Nonblank coordinator lines: reader-v2 202 to 134, comic-reader 199 to 84. This is reduction in coordinator responsibility, not a claim of global complexity reduction.
+- 247/247 Node tests on Windows elevated test environment. CI 51994630030 success includes strict JSDoc, dependency graph and actual Chromium graphic IDB images (forward/back bounds, double/RTL pages, panorama, persistence) and text reader events. Browser speech simulated, not a real voice.
+- Android API 35 isolated AVD, lab package 5063, SHA256 E2D7755F511DB32D399C43EF52EE787175F5C3A7230F52D2A4B412018BE3431E, disposable lab cert, update installed over lab 5061, launch successful. Real UI: library > QA-Lab-Collection > CBR previously saved at 2/3 > next 3/3 > previous 2/3 > close/return. Library > Sin colección > synthetic body PDF > page 1/2 > prepared audiobooks > exact original transcript 1/2 > swipe to 2/2. Narration request displays Android voice preparing; actual speech audio NOT_RUN (no usable voice). Fresh OCR, EPUB retest in 5063, pixel parity and source PDF curl frame validation NOT_RUN. PDF arrow intermittent mechanism unisolated; no fix claimed. No new gesture browser test was published; actual Android swipe verified text.
+- AVD and private ADB shut down after tests; no physical device or production endpoints touched.
+
+Criterion 07 remains PARTIAL: graphical source document loading and prepare/reopen/cancel lifetime still resides in comic-reader UI composition, and text composition still has raw platform preference/storage routes; remaining source and IO ports must be verified with failure/cancellation and actual UI tests before closing. Score 25/100, no threshold changed. Next cut: separate PDF/comic media source lifecycle, including preparation ready/no-text/abort/reopen/destroy; retain old user-visible status and rendering; test prepare with a fresh synthetic document and source open failures. Then isolate text composition IO ports and compare behavior.
