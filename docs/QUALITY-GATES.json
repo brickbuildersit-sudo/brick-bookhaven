@@ -35,7 +35,8 @@
       "required": "Archivo compartido, limpieza posterior al commit, fault injection para todas las variantes",
       "status": "PARTIAL",
       "evidence": [
-        "docs/REFACTOR-P1-CONTRACTS.md"
+        "docs/REFACTOR-P1-CONTRACTS.md",
+        "docs/REFACTOR-P0-POSTCOMMIT.md"
       ]
     },
     {
@@ -44,7 +45,8 @@
       "required": "Recuperación multiinstancia, SQLite/IDB/archivos reales sin pérdida bajo cuota/kill",
       "status": "PARTIAL",
       "evidence": [
-        "docs/REFACTOR-ANDROID-LAB-FOLLOWUP.md"
+        "docs/REFACTOR-ANDROID-LAB-FOLLOWUP.md",
+        "docs/REFACTOR-P0-POSTCOMMIT.md"
       ]
     },
     {
