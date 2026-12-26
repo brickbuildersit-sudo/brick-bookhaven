@@ -25,6 +25,6 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: npm-developer-sbom
-          path: "$RUNNER_TEMP/bookhaven-npm-sbom.json"
+          path: "${{ runner.temp }}/bookhaven-npm-sbom.json"
           if-no-files-found: error
           retention-days: 14
