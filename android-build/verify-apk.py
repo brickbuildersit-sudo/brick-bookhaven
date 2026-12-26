@@ -1,8 +1,9 @@
 import hashlib,json,pathlib,sys,zipfile
+from verify_zip_assets import verify_zip_assets
 apk, assets, badging, perms = map(pathlib.Path,sys.argv[1:5])
 source=pathlib.Path(sys.argv[5]) if len(sys.argv)>5 else None
 with zipfile.ZipFile(apk) as z:
-    members=set(z.namelist())
+    members=verify_zip_assets(z,assets)
     assert z.testzip() is None
     for f in ['AndroidManifest.xml','classes.dex','resources.arsc','assets/prototype/index.html','assets/prototype/game.mjs','assets/prototype/local-player.mjs','assets/prototype/scene-context.mjs']:
         assert f in members,f
