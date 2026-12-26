@@ -1,20 +1,21 @@
-import {createActorDirector,MASSIEL_ANCHOR,MASSIEL_HEIGHT} from './actor-director.mjs';
+import {roomLibraryHit} from './room-library.mjs';
+import {roomObjectAt} from './room-hit-test.mjs';
+import {createRoomActions} from './room-actions.mjs';
+import {createRoomRenderer} from './room-renderer.mjs';
+import {isCupVisible} from './room-visual-policy.mjs';
+import {createActorDirector,MASSIEL_ANCHOR} from './actor-director.mjs';
 import {createLibraryImportWorkflow} from './library-import-workflow.mjs';
 import {createLibraryManagement} from './library-management.mjs';
 import {createLibraryNavigation} from './library-navigation.mjs';
 import {mountLibraryScreen} from './library-screen.mjs';
 import {createRoomBootstrap} from './room-bootstrap.mjs';
 import {createRoomAudioDirector} from './room-audio-director.mjs';
-import {composeActorLayers} from './actor-layer-compositor.mjs';
-import {createActorBlendDirector} from './actor-blend-director.mjs';
 import {createLibraryUseCases} from './library-use-cases.mjs';
-import {directionalClip,routeClipKeys} from './actor-route-plan.mjs';
 import {storedReader} from './book-formats.mjs';
 import {driveBookIndex,pendingBookIds} from './library-selectors.mjs';
 import {replaceIndexMap} from './shelf-organization.mjs';
 import {createLibraryRepository} from './library-repository.mjs';
 import {createLocalImportBatch} from './library-batch.mjs';
-import {CONTACT_CLIP,chooseContactHome,contactApproval} from './contact-r47.mjs';
 import {roomAudio,addSoundSettings} from './sound-runtime.mjs';
 import {addAboutSettings,mountAbout} from './app-about.mjs';
 import {initUpdates,addUpdateSettings,mountUpdatePanel} from './private-updates-ui.mjs';
@@ -34,20 +35,15 @@ import {mountPreparedPdfReader} from './pdf-prepared-reader.mjs';
 import {documentFromText} from './reader-document.mjs';
 import {activePackItems} from './pack-catalog.mjs';
 import {buildPackMarket} from './pack-market.mjs';
-import {roomLibraryHit} from './room-library.mjs';
 import {storeCoverWithColor,forgetAssignedCover} from './assigned-covers.mjs';
 import {mountBookCovers} from './book-covers.mjs';
 import {createOriginalCatalog} from './original-catalog-r49.mjs';
 import {readCatalog,mergeCatalog,catalogSnapshot,typeOf} from './library-catalog-r49.mjs';
 import {mountPdfReader} from './pdf-library.mjs';
-import {PROP_POINTS,spriteAttachment,clipFireplace,glowAmount,drawSteam} from './scene-effects.mjs';
 import {ROOM_LAYOUT} from './scene-layout.mjs';
-import {drawFire,fireState} from './flame-field.mjs';
-import {drawWindowSky} from './window-sky.mjs';
-import {createWindowInteraction,drawSnitch} from './window-interaction.mjs';
-import {catHeight,CAT_REST_HEIGHT,eased} from './actor-polish.mjs';
+import {createWindowInteraction} from './window-interaction.mjs';
 import {hasClip,clipInfo,clipDuration,pinClips,preloadClip,preloadClips,isClipReady,drawFlowClip,motionStatus,hitFlowClip} from "./flow-motion.mjs";
-import {depthForCat,perspectiveForCat} from "./scene-world.mjs";
+import {depthForCat} from "./scene-world.mjs";
 const $=id=>document.getElementById(id);
 let outfitId=readOutfit(localStorage);setRobe(outfitId);
 const cv=$('scene'), c=cv.getContext('2d'), W=480,H=570;
@@ -68,7 +64,7 @@ let decorEditor=null,decorRuntime=null;
 let t=0,last=0,magicStart=-100,steamBoostUntil=-1;
 const ENV_KEYS=[];
 const DEFAULT_KEYS=['massiel/read','mushu/idle',...ENV_KEYS];
-const blends={massiel:null,mushu:null};const priorActors={massiel:null,mushu:null};
+
 const stats={frames:0,mode:'read',catState:'rest',events:[],loaded,collisions:[],missingClips:{},maxBusy:0};
 function event(name,extra={}){stats.events.push({name,ms:Math.round(t*1000),...extra});stats.events=stats.events.slice(-90);roomAudio.cue(name,extra);}
 const windowGame=createWindowInteraction({initialOpen:config.windowOpen,emit:name=>{
@@ -81,138 +77,27 @@ function toggleWindow(){if(!config.window||!windowGame.snapshot().canToggle)retu
 function releaseSnitch(){if(config.window&&windowGame.release())msg('La snitch se dirige hacia la ventana.');}
 function missing(key,why='No approved Flow clip'){if(stats.missingClips[key]!==why){stats.missingClips[key]=why;event('asset:missing',{key,why});}}
 function msg(s){$('speech').textContent=s;}
-function activePins(extra=[]){return [...DEFAULT_KEYS,...Object.values(blends).filter(v=>v&&t-v.start<.3).map(v=>v.clip),...actor.activeKeys(extra),...(magicStart>=0&&t-magicStart<clipDuration('effects/magic',2)?['effects/magic']:[])];}
+function activePins(extra=[]){return [...DEFAULT_KEYS,...renderer.activeBlendKeys(t),...actor.activeKeys(extra),...(magicStart>=0&&t-magicStart<clipDuration('effects/magic',2)?['effects/magic']:[])];}
 function refreshPins(extra=[]){pinClips(activePins(extra));}
 const actor=createActorDirector({getConfig:()=>config,getOutfit:()=>outfitId,hasClip,clipInfo,clipDuration,preloadClip,preloadClips,missing,msg,event,refreshPins,
- onTransition:(name,time)=>{if(priorActors[name]?.ready)blends[name]={...priorActors[name],start:time};},
+ onTransition:(name,time)=>renderer.transition(name,time),
  report:(key,value)=>{stats[key]=value;},onCollision:value=>stats.collisions.push(value),cue:(name,value)=>roomAudio.cue(name,value),doMagic,onDrink:()=>{steamBoostUntil=-1;},
  isRoomVisible:()=>$('sheet').hidden,isDecorActive:()=>Boolean(decorEditor?.active),refreshDecor:()=>decorEditor?.refresh(),setChair:value=>{config.chair=value;},save,onCatStatus:value=>{$('catstatus').textContent=value;}});
 const {pairKey,pairApproved,drinkApproved,isActorBusy,requestChair,requestExit,requestChairVisibility}=actor;
 const pet=()=>actor.startGesture('pet'),tea=()=>actor.startGesture('drink'),look=()=>actor.startGesture('look'),turnPage=()=>actor.startGesture('page'),adjust=()=>actor.startGesture('adjust');
-refreshPins();
-await preloadClips(DEFAULT_KEYS.filter(hasClip));
 function doMagic(){
  magicStart=t;event('ventana:magia');if(hasClip('effects/magic')){refreshPins(['effects/magic']);preloadClip('effects/magic');}else missing('effects/magic');
 }
 const roomAudioDirector=createRoomAudioDirector(roomAudio);
 function update(dt){t+=dt;windowGame.step(dt,config.window);roomAudioDirector.update(t,windowGame.snapshot(),config,$('sheet').hidden);actor.update(t,dt);}
-function background(){const {mode}=actor.snapshot();
- const {image:original,theme}=houseWallRenderer.paint(outfitId),ext=art['backgrounds/exterior'].im;const room=roomLibrary.backdrop(original);
- if(stats.houseWall!==theme.id){stats.houseWall=theme.id;$('realmLabel').textContent=theme.label;}
- c.drawImage(room,0,0,1448,700,0,0,W,232);c.drawImage(room,0,700,1448,386,0,232,W,H-232);
- if(config.window){
-   c.save();c.beginPath();const xs=[[760,820],[836,865],[897,945],[958,994],[1026,1073],[1085,1114],[1144,1173],[1185,1229]],ys=[[123,186],[195,255],[263,324],[332,395],[403,491]];
-   for(const [x1,x2] of xs)for(const [y1,y2] of ys)c.rect(x1/1448*W,y1/1448*W,(x2-x1)/1448*W,(y2-y1)/1448*W);c.clip();
-   stats.windowMotion=drawWindowSky(c,ext,t,{motion:config.motion||mode==='look'});c.restore();
-   casementRenderer.draw(c,windowGame.snapshot().amount,()=>drawWindowSky(c,ext,t,{motion:config.motion||mode==='look'}));
- }
- const g=c.createLinearGradient(0,236,0,H);g.addColorStop(0,'#07070a00');g.addColorStop(1,'#100807bb');c.fillStyle=g;c.fillRect(0,236,W,H-236);
-}
-function roomBack(){
- const hearth=fireState(t,config.fire,config.motion);
- const flicker=glowAmount(t,config.motion)*hearth.light;
- if(flicker>.001){shade(34,200,117,113,'rgba(246,103,28,'+(.23*flicker)+')');shade(42,226,96,29,'rgba(246,112,44,'+(.15*flicker)+')');}
- c.save();clipFireplace(c,W,232);
- if(flicker>.001)shade(36,195,35,62,'rgba(251,132,42,'+(.29*flicker)+')');
- const {x,y,height}=ROOM_LAYOUT.fire;
- stats.fireMotion=drawFire(c,x,y,height,t,{enabled:config.fire,motion:config.motion,state:hearth});c.restore();
- 
- sprite('props/rug',238,486,166);
-}
-function drawChair(){
- if(!config.chair)return;const {x,y,height}=ROOM_LAYOUT.chair;shade(x+1,y+7,height*.475,height*.114,'#0008');sprite('props/chair_front',x,y,height);
-}
-// Original chair artwork is re-painted through three furniture-only masks.
-// The back is behind the cat; both armrests and cushion front are in front of
-// the occupied seat. No alpha/mesh transformations are performed.
-function chairFront(){
- if(!config.chair)return;
- const chair=ROOM_LAYOUT.chair;
- const {box:[sx,sy,sw,sh]}=art['props/chair_front'],s=chair.height/sh,x=chair.x-sw*s/2,y=chair.y-chair.height;
- const polys=[
-  [[56,171],[97,160],[127,172],[142,189],[151,214],[153,305],[83,318],[76,274],[65,246],[58,218]],
-  [[250,170],[286,155],[326,163],[347,182],[350,213],[334,245],[320,280],[304,308],[283,311],[280,247],[267,223]],
-  [[148,239],[289,231],[299,257],[293,300],[149,304]]
- ];
- c.save();c.beginPath();
- for(const p of polys){c.moveTo(x+(p[0][0]-sx)*s,y+(p[0][1]-sy)*s);for(const [a,b] of p.slice(1))c.lineTo(x+(a-sx)*s,y+(b-sy)*s);c.closePath();}
- c.clip();sprite('props/chair_front',chair.x,chair.y,chair.height);c.restore();
-}
-function cupVisible(){const {mode,action}=actor.snapshot();return !(mode==='drink'&&action?.keys.includes('massiel/drink')&&drinkApproved()&&isClipReady('massiel/drink'));}
-function roomProps(){
- sprite('props/table',58,474,90);sprite('props/books_stack',54,439,43);
- stats.cupVisible=cupVisible();
- if(stats.cupVisible){
-  sprite('props/mug_left',63,407,43);
-  const rim=spriteAttachment(art['props/mug_left'].box,63,407,43,PROP_POINTS.mug);
-  stats.steamMotion=drawSteam(c,rim.x,rim.y,t,{enabled:config.motion||t<steamBoostUntil,intensity:t<steamBoostUntil?1.5:1});
- }else stats.steamMotion={source:'suppressed-for-authored-cup',enabled:false};
-}
-const MUSHU_FALLBACK={rest:'mushu/sit_profile',sleep:'mushu/sleep',chair:'mushu/sit_profile',ask:'mushu/ask_pet',pet:'mushu/nuzzle',land:'mushu/sit_profile',walk:'mushu/stand_profile',jump:'mushu/stand_profile'};
-const actorClip=createActorBlendDirector({blends,priorActors,clock:()=>t,ready:isClipReady,
- renderClip:(key,x,y,elapsed,options)=>drawFlowClip(c,key,x,y,elapsed,options),ease:eased,refreshPins});
-function massiel(){const {mode,modeStart,action}=actor.snapshot();
- const key=mode==='pet'&&!action?.paired&&!hasClip('massiel/pet')?'massiel/read':'massiel/'+mode;
- shade(MASSIEL_ANCHOR.x,456,114,14,'#0009');
- if(action?.paired&&mode==='pet'){
-  const pair=drawFlowClip(c,action.keys[0],MASSIEL_ANCHOR.x,MASSIEL_ANCHOR.y,t-modeStart,{motion:true});
-  if(pair){priorActors.massiel=priorActors.mushu=pair;stats.massielMotion=stats.mushuMotion=pair;return true;}
- }
- const flow=actorClip('massiel',key,MASSIEL_ANCHOR.x,MASSIEL_ANCHOR.y,key==='massiel/read'?t:t-modeStart,{motion:key!=='massiel/read'||config.motion,displayHeight:MASSIEL_HEIGHT});
- if(!flow){
-  const idle=mode!=='read'&&drawFlowClip(c,'massiel/read',MASSIEL_ANCHOR.x,MASSIEL_ANCHOR.y,t,{motion:config.motion,displayHeight:MASSIEL_HEIGHT});
-  if(!idle)sprite(outfitId==='casual'?'massiel/casual-read':'massiel/read',MASSIEL_ANCHOR.x,MASSIEL_ANCHOR.y,MASSIEL_HEIGHT);missing(key);
-  stats.massielMotion={clip:key,source:'unavailable',fallback:idle?'massiel/read':'static-reference',ready:false,mesh:false};return false;
- }
- stats.massielMotion=flow;return false;
-}
-function mushu(){const {cat,route}=actor.snapshot();
- const behind=depthForCat(cat.y,cat.state,cat.onChair,cat.transfer)==='behind';
- const heightScale=perspectiveForCat(cat.y,cat.onChair);
- // Ground shadow is never above the seat or following vertical flying motion.
- if(!cat.transfer)shade(cat.x,cat.y+1,(cat.onChair?18:24)*heightScale,4*heightScale,cat.onChair?'#0006':'#0009');
- let key=cat.clip||'mushu/idle';
- if(cat.state==='chair')key='mushu/idle';
- if(cat.state==='pet'&&!hasClip(key))key=hasClip('mushu/ask')?'mushu/ask':'mushu/idle';
- const info=clipInfo(key),duration=t-cat.segmentStart,defaultHeight=catHeight(key);
- const flow=actorClip('mushu',key,cat.x,cat.visualY,duration,{motion:config.motion||cat.state==='walk'||cat.state==='jump'||cat.state==='land'||cat.state==='pet'||['rise','sit','wake','rest_to_sleep'].includes(cat.state),phase:cat.state==='walk'||cat.state==='jump'||['rise','sit','wake','rest_to_sleep'].includes(cat.state)||(cat.state==='land'&&route?.current?.holdTerminal)?cat.phase:null,facing:cat.facing,displayHeight:defaultHeight*heightScale});
- if(!flow){sprite(MUSHU_FALLBACK[cat.state]||'mushu/sit_profile',cat.x,cat.visualY,defaultHeight*heightScale,{flip:cat.facing==='right'});missing(key);}
- stats.mushuMotion=flow||{clip:key,source:'static-fallback',ready:false,mesh:false};stats.catDepth=behind?'behind':'front';
-}
-function magical(){
- const age=t-magicStart,d=clipDuration('effects/magic',2);if(age<0||age>d)return;
- const flow=drawFlowClip(c,'effects/magic',361,176,age,{motion:true});
- if(!flow){/* No animated effect is fabricated from static art. */return;}
- stats.magicMotion=flow;
-}
-function draw(){const {cat,mode,action}=actor.snapshot();
- stats.layers=['background'];background();decorRuntime?.backdrop(c,W,H,t);roomLibrary.draw(c);stats.layers.push('library-cabinet');roomBack();stats.layers.push('room-back');
- decorRuntime?.draw(c,t,decorEditor?.preview);stats.layers.push('decor-artifacts');
- if(config.telescope){const {asset,x,y,height,flip}=ROOM_LAYOUT.telescope;shade(x,y-1,height*.34,height*.075,'#0006');sprite(asset,x,y,height,{flip});}
- const preview=decorEditor?.preview;
- if(preview&&!preview.installed&&preview.id==='chair')sprite('props/chair_front',ROOM_LAYOUT.chair.x,ROOM_LAYOUT.chair.y,ROOM_LAYOUT.chair.height,{alpha:.8});
- if(preview&&!preview.installed&&preview.id==='telescope'){const a=ROOM_LAYOUT.telescope;sprite(a.asset,a.x,a.y,a.height,{flip:a.flip,alpha:.8});}
- const ws=windowGame.snapshot();stats.windowInteraction=ws;
- if(config.window&&drawSnitch(c,ws,{ball:art['effects/snitch_body'].im,left:art['effects/snitch_wing_left'].im,right:art['effects/snitch_wing_right'].im}))stats.layers.push('snitch-flight');
- const depth=depthForCat(cat.y,cat.state,cat.onChair,cat.transfer);
- const paired=mode==='pet'&&action?.paired&&isClipReady(action.keys[0]);
- composeActorLayers({depth,paired,onChair:cat.onChair,transfer:cat.transfer},{
-  mushu,chair:drawChair,chairFront,props:roomProps,massiel,layer:name=>stats.layers.push(name)
- });
- decorRuntime?.drawForeground(c,t);if(config.motion)magical();stats.frames++;
-}
+const renderer=createRoomRenderer({c,W,H,layout:ROOM_LAYOUT,art,sprite,shade,casementRenderer,roomLibrary,houseWallRenderer,hasClip,clipInfo,clipDuration,isClipReady,drawFlowClip,drinkApproved,missing,refreshPins,onTheme:label=>{$('realmLabel').textContent=label;}});
+function cupVisible(){return isCupVisible(actor.snapshot(),drinkApproved,isClipReady);}
+function draw(){Object.assign(stats,renderer.render({actors:actor.snapshot(),config,outfitId,t,windowState:windowGame.snapshot(),decorRuntime,preview:decorEditor?.preview,steamBoostUntil,magicStart}));}
+refreshPins();
+await preloadClips(DEFAULT_KEYS.filter(hasClip));
 function frame(ts){if(!last)last=ts;const dt=Math.min(.05,(ts-last)/1000);last=ts;if(!document.hidden){update(dt);draw();refreshSceneContext(ts);}requestAnimationFrame(frame);}requestAnimationFrame(frame);
 // Resolve the actual displayed object footprint; no blanket left/right
 // screen regions that can trigger actions on empty floor or hidden furniture.
-function catHit(x,y){const {cat}=actor.snapshot();
- const h=perspectiveForCat(cat.y,cat.onChair),rendered=stats.mushuMotion;
- const occluded=depthForCat(cat.y,cat.state,cat.onChair,cat.transfer)==='behind'&&hitFlowClip(stats.massielMotion,x,y,MASSIEL_ANCHOR.x,MASSIEL_ANCHOR.y,MASSIEL_HEIGHT);
- if(occluded)return false;
- if(rendered?.clip?.startsWith('pair/pet47'))return x>cat.x-72&&x<cat.x+102&&y>cat.y-166&&y<cat.y+6;
- const info=clipInfo(rendered?.clip);
- return hitFlowClip(rendered,x,y,cat.x,cat.visualY,catHeight(rendered?.clip)*h)||
-   (!rendered?.ready&&spriteHit(MUSHU_FALLBACK[cat.state]||'mushu/sit_profile',x,y,cat.x,cat.visualY,catHeight(rendered?.clip)*h,cat.facing==='right'));
-}
 let contextTarget=null,contextSyncAt=-Infinity,contextBook=null,contextPageCount=0;
 const contextMenu=createSceneContextMenu(cv,{
  getTheme:()=>outfitId,resolve:id=>contextSpec(id),isVisible:()=>$('sheet').hidden&&!decorEditor?.active,
@@ -230,70 +115,20 @@ function viewLandscape(fromTelescope=false){
  button('Volver a la sala',()=>{$('sheet').hidden=true;},body);event('context:landscape',{source:fromTelescope?'telescope':'window'});return true;
 }
 function warmCup(){steamBoostUntil=t+2;msg('El café todavía está caliente.');event('context:coffee-steam');}
-function actionsFor(id){const {route}=actor.snapshot();
- if(id==='library')return {title:'Librero',actions:[{id:'open-library',icon:'read',label:'Abrir biblioteca',run:()=>$('library').click()}]};
- if(id==='mushu')return {title:'Mushu',actions:[
-  {id:'pet',icon:'pet',label:pairApproved()?'Acariciar a Mushu':'Llamar a Mushu',description:pairApproved()?'Mushu se acerca antes de que Massiel lo acaricie.':'Mushu responde con un maullido; la toma conjunta de la caricia está pendiente.',enabled:!isActorBusy()&&!route&&(hasClip('mushu/ask')||hasClip('mushu/pet')),run:pet},
-  {id:'cat-info',icon:'cat',label:'Conocer a Mushu',run:()=>{const b=sheet('Mushu');const i=el('img');i.src='../assets/mushu/sit_front.png';i.alt='Mushu';i.style.cssText='width:100%;max-height:230px;object-fit:contain';b.append(i,el('p','Mushu · '+$('catstatus').textContent));button('Volver a la sala',()=>{$('sheet').hidden=true;},b);}}]};
- if(id==='coffee'&&cupVisible())return {title:'Taza de café',actions:[
-  {id:'drink',icon:'drink',label:'Tomar café',enabled:drinkApproved()&&!isActorBusy(),description:drinkApproved()?'':'Animación de Massiel pendiente',run:tea},
-  {id:'steam',icon:'steam',label:'Observar vapor',description:'El café aún está caliente.',run:warmCup}]};
- if(id==='telescope'&&config.telescope)return {title:'Telescopio',actions:[{id:'observe',icon:'telescope',label:'Observar',description:'Ver el paisaje nocturno.',run:()=>viewLandscape(true)},{id:'constellations',icon:'star',label:'Descubrir constelaciones',run:()=>{const b=sheet('Constelaciones');const i=el('img');i.src='../assets/backgrounds/exterior.png';i.alt='El cielo nocturno';i.style.cssText='width:100%;border-radius:9px';b.append(i,el('p','Orión · La Osa Mayor · Casiopea. Busca las formas en el cielo de la noche.','muted'));}}]};
- if(id==='window'&&config.window){
-  const ws=windowGame.snapshot();
-  return {title:'Ventana',actions:[
-   {id:'window-toggle',icon:ws.target?'window-close':'window-open',label:ws.closePending?'Esperando que pase la snitch':ws.target?'Cerrar ventana':'Abrir ventana',description:ws.flight==='inside'&&!ws.target?'Abre el cristal; después podrás liberar la snitch.':'Abre o cierra el cristal de la sala.',enabled:ws.canToggle,run:toggleWindow},
-   ...(ws.flight==='inside'?[{id:'snitch-release',icon:'snitch',label:'Liberar snitch',description:'La esfera sale solo cuando tú lo decides.',enabled:ws.canRelease,run:releaseSnitch}]:[]),
-   {id:'window-look',icon:'landscape',label:'Mirar por la ventana',description:hasClip('massiel/look')?'Massiel observa el paisaje.':'Animación de Massiel pendiente; abre para ver la noche.',enabled:ws.openForView&&hasClip('massiel/look')&&!isActorBusy(),run:look}
-  ]};
- }
- if(id==='fireplace')return {title:'Chimenea',actions:[{id:'fire-toggle',icon:config.fire?'extinguish':'fire',label:config.fire?'Apagar fuego':'Encender fuego',run:()=>{config.fire=!config.fire;save();event('context:fire',{enabled:config.fire});msg(config.fire?'El fuego ilumina la sala.':'La chimenea descansa.');}}]};
- if(id==='chair'&&config.chair)return {title:'Sillón',actions:[{id:'read-chair',icon:'read',label:'Leer tranquilamente',run:()=>openReader()},{id:'chair-cat',icon:'chair',label:'Invitar a Mushu al sillón',description:'Recorrido en profundidad pendiente',enabled:false}]};
- if(id==='massiel')return {title:'Massiel',actions:[
-  {id:'read',icon:'read',label:'Seguir leyendo',run:()=>openReader()},
-  {id:'page',icon:'page',label:'Pasar página',enabled:hasClip('massiel/page')&&!isActorBusy()&&contextCanPage(),run:()=>{if(contextCanPage()){page++;chispas++;save();meta();turnPage();}}},
-  {id:'audio',icon:'audio',label:'Escuchar audiolibro',run:()=>openReader(true)},
-  {id:'wardrobe',icon:'wardrobe',label:'Cambiar vestuario',run:()=>$('character').click()}
- ]};
- return null;
-}
-// One registry of live object anchors and configured actions. Positions are
-// scene coordinates; moving Mushu follows its own projected position.
-const CONTEXT_OBJECTS=['massiel','mushu','fireplace','window','telescope','chair','coffee','library',...ARTIFACTS.map(i=>i.id)];
-function contextSpec(id){const {cat}=actor.snapshot();
- if(DECOR_BY_ID[id]&&id!=='chair'&&id!=='telescope')return decorRuntime?.spec(id)||null;
- const info=actionsFor(id);if(!info)return null;
- const tel=ROOM_LAYOUT.telescope,chair=ROOM_LAYOUT.chair;
- const anchors={
-  massiel:{x:262,y:305,preferred:0,icon:'person'},
-  library:{x:433,y:117,preferred:180,icon:'read'},
-  mushu:{x:cat.x+12,y:cat.visualY-CAT_REST_HEIGHT*perspectiveForCat(cat.y,cat.onChair)-10,preferred:-90,icon:'cat'},
-  fireplace:{x:42,y:158,preferred:0,icon:config.fire?'fire':'extinguish'},
-  window:{x:315,y:101,preferred:90,icon:windowGame.snapshot().target?'window-close':'window-open'},
-  telescope:{x:tel.x-7,y:tel.y-tel.height*.72,preferred:180,icon:'telescope'},
-  chair:{x:chair.x-20,y:chair.y-chair.height*.68,preferred:180,icon:'chair'},
-  coffee:{x:63,y:365,preferred:0,icon:'drink'}
- };
- const a=anchors[id];return a?{id,...info,...a}:null;
-}
-function contextObjects(){return CONTEXT_OBJECTS.map(contextSpec).filter(Boolean);}
+const roomActions=createRoomActions({layout:ROOM_LAYOUT,getConfig:()=>config,getActors:()=>actor.snapshot(),getWindow:()=>windowGame.snapshot(),hasClip,pairApproved,drinkApproved,isActorBusy,cupVisible,contextCanPage,decorSpec:id=>decorRuntime?.spec(id),commands:{
+ openLibrary:()=>$('library').click(),pet,tea,warmCup,observe:()=>viewLandscape(true),toggleWindow,releaseSnitch,look,
+ read:()=>openReader(),audio:()=>openReader(true),wardrobe:()=>$('character').click(),
+ page:()=>{if(contextCanPage()){page++;chispas++;save();meta();turnPage();}},
+ toggleFire:()=>{config.fire=!config.fire;save();event('context:fire',{enabled:config.fire});msg(config.fire?'El fuego ilumina la sala.':'La chimenea descansa.');},
+ catInfo:()=>{const b=sheet('Mushu');const i=el('img');i.src='../assets/mushu/sit_front.png';i.alt='Mushu';i.style.cssText='width:100%;max-height:230px;object-fit:contain';b.append(i,el('p','Mushu · '+$('catstatus').textContent));button('Volver a la sala',()=>{$('sheet').hidden=true;},b);},
+ constellations:()=>{const b=sheet('Constelaciones');const i=el('img');i.src='../assets/backgrounds/exterior.png';i.alt='El cielo nocturno';i.style.cssText='width:100%;border-radius:9px';b.append(i,el('p','Orión · La Osa Mayor · Casiopea. Busca las formas en el cielo de la noche.','muted'));}
+}});
+const {contextSpec,contextObjects}=roomActions;
 function refreshSceneContext(ts){
  if(ts-contextSyncAt<75)return;contextSyncAt=ts;contextMenu.sync(contextObjects(),ts);
 }
 function openContext(id){const spec=contextSpec(id);return spec?contextMenu.open(spec):false;}
-function objectAt(x,y){
- // Foreground actor masks are tested before furniture actually behind them.
- if(catHit(x,y))return 'mushu';
- if(cupVisible()&&spriteHit('props/mug_left',x,y,63,407,43))return 'coffee';
- if(hitFlowClip(stats.massielMotion,x,y,MASSIEL_ANCHOR.x,MASSIEL_ANCHOR.y,MASSIEL_HEIGHT))return 'massiel';
- const tel=ROOM_LAYOUT.telescope;if(config.telescope&&spriteHit(tel.asset,x,y,tel.x,tel.y,tel.height,tel.flip))return 'telescope';
- const chair=ROOM_LAYOUT.chair;if(config.chair&&spriteHit('props/chair_front',x,y,chair.x,chair.y,chair.height))return 'chair';
- const artifact=decorRuntime?.hit(x,y);if(artifact)return artifact;
- if(x>=4&&x<=77&&y>=115&&y<=224)return 'fireplace';
- if(config.window&&x>=250&&x<=414&&y>=39&&y<=167)return 'window';
- if(roomLibraryHit(x,y))return 'library';
- return null;
-}
+function objectAt(x,y){return roomObjectAt(x,y,{actors:actor.snapshot(),stats,config,layout:ROOM_LAYOUT,cupVisible,spriteHit,hitFlowClip,decorHit:(a,b)=>decorRuntime?.hit(a,b),libraryHit:roomLibraryHit});}
 cv.addEventListener('pointerup',e=>{
  const r=cv.getBoundingClientRect(),x=(e.clientX-r.left)*W/r.width,y=(e.clientY-r.top)*H/r.height;
  if(!$('sheet').hidden)return;
@@ -548,7 +383,7 @@ $('character').onclick=()=>{
    if(!await preloadClip('massiel/read',id))return {ok:false,reason:'missing-animation'};
    if(isActorBusy())return {ok:false,reason:'action-in-progress'};
    const result=equipOutfit(id,localStorage,wardrobe);
-   if(result.ok){outfitId=id;setRobe(id);actor.resetOutfit();priorActors.massiel=null;blends.massiel=null;refreshPins();event('wardrobe:equip',{id});msg(id==='casual'?'Una noche de lectura sin uniforme.':'Un nuevo encanto en tu atuendo.');}
+   if(result.ok){outfitId=id;setRobe(id);actor.resetOutfit();renderer.resetOutfit();refreshPins();event('wardrobe:equip',{id});msg(id==='casual'?'Una noche de lectura sin uniforme.':'Un nuevo encanto en tu atuendo.');}
    return result;
  }});
 };

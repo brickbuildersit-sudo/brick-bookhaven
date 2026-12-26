@@ -1,0 +1,2 @@
+export const MUSHU_FALLBACK=Object.freeze({rest:'mushu/sit_profile',sleep:'mushu/sleep',chair:'mushu/sit_profile',ask:'mushu/ask_pet',pet:'mushu/nuzzle',land:'mushu/sit_profile',walk:'mushu/stand_profile',jump:'mushu/stand_profile'});
+export function isCupVisible({mode,action},drinkApproved,isClipReady){return !(mode==='drink'&&action?.keys.includes('massiel/drink')&&drinkApproved()&&isClipReady('massiel/drink'));}

@@ -35,6 +35,10 @@ for(const m of modules){for(const d of m.dependencies||[]){
  const boundaries={
   'prototype/room-assets.mjs':['prototype/scene-sprites.mjs'],
    'prototype/actor-director.mjs':['prototype/contact-r47.mjs','prototype/actor-route-plan.mjs','prototype/locomotion.mjs','prototype/actor-polish.mjs','prototype/scene-world.mjs'],
+   'prototype/room-renderer.mjs':['prototype/actor-director.mjs','prototype/actor-layer-compositor.mjs','prototype/actor-blend-director.mjs','prototype/scene-effects.mjs','prototype/flame-field.mjs','prototype/window-sky.mjs','prototype/window-interaction.mjs','prototype/actor-polish.mjs','prototype/scene-world.mjs','prototype/room-visual-policy.mjs'],
+   'prototype/room-hit-test.mjs':['prototype/actor-director.mjs','prototype/actor-polish.mjs','prototype/room-visual-policy.mjs','prototype/scene-world.mjs'],
+   'prototype/room-actions.mjs':['prototype/decor-catalog.mjs','prototype/actor-polish.mjs','prototype/scene-world.mjs'],
+   'prototype/room-visual-policy.mjs':[],
   'prototype/room-bootstrap.mjs':['prototype/decor-catalog.mjs','prototype/scene-layout.mjs','prototype/scene-sprites.mjs','prototype/window-interaction.mjs','prototype/house-wall.mjs','prototype/room-library.mjs','prototype/room-assets.mjs'],
   'prototype/library-progress-view.mjs':['prototype/library-progress-model.mjs'],
   'prototype/library-navigation.mjs':['prototype/library-catalog-r49.mjs','prototype/library-selectors.mjs'],
