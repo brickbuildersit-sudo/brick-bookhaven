@@ -1,3 +1,4 @@
+import {textFormat} from './book-formats.mjs';
 import {pdfTextSpans} from './pdf-text-spans.mjs';
 import {documentFromText,documentFromBlocks,pdfBlocks} from './reader-document.mjs';
 /**
@@ -39,12 +40,8 @@ function boundedContent(raw) {
 function cancelIfNeeded(signal){if(signal?.aborted)fail('CANCELLED','Importación cancelada.')}
 function progress(cb,done,total){if(typeof cb==='function')cb({done,total})}
 function detectType(file){
-  const ext=String(file.name||'').toLowerCase().match(/\.([^.]+)$/)?.[1]; 
-  if(['txt','pdf','epub'].includes(ext))return ext;
-  const type=String(file.type||'').split(';')[0].toLowerCase();
-  if(type==='application/pdf')return 'pdf';
-  if(type==='application/epub+zip')return 'epub';
-  if(type==='text/plain')return 'txt';
+  const type=textFormat(file);
+  if(type)return type;
   fail('FORMAT','Elige un archivo TXT, PDF o EPUB.');
 }
 function decodeText(data,warnings){

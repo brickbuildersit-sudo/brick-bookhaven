@@ -1,10 +1,10 @@
+import {formatDescriptor} from './book-formats.mjs';
 // R49 metadata-only library. No media, credentials, or provider paths are stored.
 export const CATALOG_KEY='bookhaven-library-catalog-r49';
 export const MAX_ENTRIES=5000;
 export const types=['Todos','Libros','Cómics','Manuales'];
 export const safeText=(value,max=160)=>typeof value==='string'?value.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,max):'';
 export const opaque=(v,max=512)=>typeof v==='string'&&v.length>0&&v.length<=max&&/^[A-Za-z0-9_-]+$/.test(v);
-const formats=new Set(['pdf','epub','cbz','cbr','txt']);
 export const titleOrder=new Intl.Collator('es',{numeric:true,sensitivity:'base'});
 export function numberOf(b){
  // Numbered collection filenames carry the reading order before the series issue.
@@ -25,7 +25,7 @@ export function typeOf(b){
 export function normalizeRemote(raw,path=[]){
  const id=raw?.id,title=safeText(raw?.title),format=safeText(raw?.format,10).toLowerCase();
  const size=Number(raw?.size),modifiedTime=safeText(raw?.modifiedTime,100);
- if(!opaque(id)||!title||!formats.has(format)||!Number.isSafeInteger(size)||size<0||!modifiedTime)return null;
+ if(!opaque(id)||!title||!formatDescriptor(format)||!Number.isSafeInteger(size)||size<0||!modifiedTime)return null;
  return {id,title,format,size,modifiedTime,theme:safeText(raw.theme,80),importable:raw.importable!==false,...(format==='pdf'&&/^[a-f0-9]{40}$/.test(raw.legacyId||'')?{legacyId:raw.legacyId}:{}),path:path.filter(p=>opaque(p.id)&&safeText(p.title)).map(p=>({id:p.id,title:safeText(p.title)}))};
 }
 export function readCatalog(storage){
@@ -75,13 +75,16 @@ export function libraryView(items,{type='Todos',path=[],query='',sort='number'}=
  }
  // Unclassified root books keep the pre-R49 insertion order and stable reader anchors.
  if(!groupable&&!path.length&&!q&&type!=='Cómics')return {kind:'issues',entries:leaves,count:leaves.length};
- const compare=(a,b)=>sort==='title'?titleOrder.compare(a.title,b.title):((numberOf(a)??Infinity)-(numberOf(b)??Infinity)||titleOrder.compare(a.title,b.title));
+ const compare=issueComparator(sort);
  return {kind:'issues',entries:leaves.sort(compare),count:leaves.length};
+}
+function issueComparator(sort){
+ return (a,b)=>sort==='title'?titleOrder.compare(a.title,b.title):((numberOf(a)??Infinity)-(numberOf(b)??Infinity)||titleOrder.compare(a.title,b.title));
 }
 export function selectView(items,options){
  if(options.path?.at(-1)==='@files'){
  const parent=options.path.slice(0,-1);const data=items.filter(b=>prefix(b.path||[],parent)&&(b.path||[]).length===parent.length);
- return {kind:'issues',entries:data.filter(b=>options.type==='Todos'||b.type===options.type).sort((a,b)=>options.sort==='title'?titleOrder.compare(a.title,b.title):((numberOf(a)??Infinity)-(numberOf(b)??Infinity)||titleOrder.compare(a.title,b.title))),count:data.length};
+ return {kind:'issues',entries:data.filter(b=>options.type==='Todos'||b.type===options.type).sort(issueComparator(options.sort)),count:data.length};
  }
  return libraryView(items,options);
 }

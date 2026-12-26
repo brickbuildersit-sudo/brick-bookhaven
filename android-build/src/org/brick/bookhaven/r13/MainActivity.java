@@ -175,7 +175,7 @@ public final class MainActivity extends Activity {
         view.addJavascriptInterface(new LocalSpeech(), "BookhavenLocalSpeech");
         view.addJavascriptInterface(new LegacySpeech(), "BookhavenAndroid");
         updates=new UpdateController(this,j->{if(view!=null&&trustedDownloadBridge)view.evaluateJavascript("window.dispatchEvent(new CustomEvent('bh-private-update',{detail:"+j.toString()+"}))",null);});
-        view.addJavascriptInterface(new UpdateBridge(),"BookhavenUpdates");
+        view.addJavascriptInterface(new UpdateBridge(()->trustedDownloadBridge&&!destroyed?updates:null),"BookhavenUpdates");
         view.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView w, WebResourceRequest req) {
                 return assetResponse(req);
@@ -594,14 +594,6 @@ public final class MainActivity extends Activity {
             }).create();
         dialog.setOnDismissListener(d->{field.getText().clear();drivePrompt=false;if(!submitted[0])driveEvent("error","Conexión cancelada; no se envió la clave.",null);});
         dialog.show();if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-    }
-    public final class UpdateBridge {
-        @JavascriptInterface public String status(){return trustedDownloadBridge&&!destroyed&&updates!=null?updates.status():"{}";}
-        @JavascriptInterface public void check(boolean manual){if(trustedDownloadBridge&&!destroyed&&updates!=null)updates.check(manual);}
-        @JavascriptInterface public void link(){if(trustedDownloadBridge&&!destroyed&&updates!=null)updates.link();}
-        @JavascriptInterface public void download(){if(trustedDownloadBridge&&!destroyed&&updates!=null)updates.download();}
-        @JavascriptInterface public void cancel(){if(trustedDownloadBridge&&!destroyed&&updates!=null)updates.cancel();}
-        @JavascriptInterface public void install(){if(trustedDownloadBridge&&!destroyed&&updates!=null)updates.install();}
     }
     public final class LegacySpeech {
         @JavascriptInterface public void connectOriginalLibrary(){runOnUiThread(()->openOriginalPrompt(false));}

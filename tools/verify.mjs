@@ -22,7 +22,8 @@ assert.ok(modules.length>50,'Unexpectedly incomplete dependency graph');
 for(const m of modules){for(const d of m.dependencies||[]){
  assert.ok(!d.circular,'Cyclic dependency: '+m.source+' -> '+d.resolved);
  if(d.couldNotResolve&&d.module.startsWith('.'))assert.ok(d.module.includes('/vendor/'),'Unresolved internal module: '+m.source+' -> '+d.module);
- if(['prototype/shelf-storage.mjs','prototype/library-batch.mjs','prototype/library-import.mjs','prototype/pdf-preparation-state.mjs'].includes(m.source))assert.ok(!d.resolved?.startsWith('prototype/'),'Pure domain module imports a platform module: '+m.source);
+ const pure=['prototype/shelf-storage.mjs','prototype/library-batch.mjs','prototype/library-import.mjs','prototype/pdf-preparation-state.mjs','prototype/book-formats.mjs','prototype/library-selectors.mjs','prototype/shelf-organization.mjs','prototype/actor-route-plan.mjs'];
+ if(pure.includes(m.source)&&d.resolved?.startsWith('prototype/'))assert.ok(pure.includes(d.resolved),'Pure domain module imports a platform module: '+m.source);
  if(m.source.startsWith('backend/')||m.source.startsWith('christmas/'))assert.ok(!d.resolved?.startsWith('prototype/'),'Worker must not depend on mobile UI');
 }}
 console.log('Architecture: '+modules.length+' modules, no cyclic or unresolved first-party edges in scope');
@@ -35,6 +36,12 @@ try{
  if(javac.status===0){run('Native boundary policy compile','javac',['-d',nativeDir,...nativeFiles]);run('Native boundary policy assertions','java',['-ea','-cp',nativeDir,'org.brick.bookhaven.r13.WebAssetPolicyTest']);}
  else if(existsSync(ecj)){run('Native boundary policy compile (ECJ)','java',['-jar',ecj,'-8','-proc:none','-d',nativeDir,...nativeFiles]);run('Native boundary policy assertions','java',['-ea','-cp',nativeDir,'org.brick.bookhaven.r13.WebAssetPolicyTest']);}
  else console.log('NOT_RUN: Java policy assertions, no compiler in this environment');
+ const sdk='android-build/toolchain/android-35/android.jar';
+ if(existsSync(ecj)&&existsSync(sdk)){
+  const sources=walk('android-build/src').filter(file=>file.endsWith('.java'));
+  run('Compile Android bridge contracts (ECJ SDK35)', 'java',['-jar',ecj,'-8','-proc:none','-nowarn','-classpath',sdk,'-d',nativeDir,...sources,'android-build/tests/UpdateBridgeTest.java']);
+  run('Native update bridge denied-page API', 'java',['-ea','-cp',nativeDir+':'+sdk,'org.brick.bookhaven.r13.UpdateBridgeTest']);
+ }else console.log('NOT_RUN: update bridge native compilation, Android SDK35/ECJ not available');
 }finally{rmSync(nativeDir,{recursive:true,force:true});}
 console.log('NOT_RUN: physical Android, native update installation, private visual assets, real Drive, performance and penetration testing.');
 console.log('VERIFIED: local source gate, without deploy/release.');

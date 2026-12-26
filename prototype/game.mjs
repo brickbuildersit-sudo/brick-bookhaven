@@ -1,6 +1,9 @@
-import {createLibraryImporter,bookImportServices} from './library-import-services.mjs';
+import {directionalClip,routeClipKeys} from './actor-route-plan.mjs';
+import {storedReader} from './book-formats.mjs';
+import {driveBookIndex,pendingBookIds} from './library-selectors.mjs';
+import {replaceIndexMap} from './shelf-organization.mjs';
+import {createLibraryRepository} from './library-repository.mjs';
 import {cleanImage,createSceneSprites} from './scene-sprites.mjs';
-import {createShelfStorage,planImportCommit} from './shelf-storage.mjs';
 import {createLocalImportBatch} from './library-batch.mjs';
 import {CONTACT_CLIP,chooseContactHome,contactApproval} from './contact-r47.mjs';
 import {roomAudio,addSoundSettings} from './sound-runtime.mjs';
@@ -14,7 +17,7 @@ import {mountWardrobe,readOutfit,equipOutfit} from './wardrobe.mjs';
 import {setRobe} from './robe-material.mjs';
 import {createSceneContextMenu} from './scene-context.mjs';
 import {actionIcon} from './radial-icons.mjs';
-import {forgetBookText,metadataOnly,hydrateBookContents,loadBookStructure} from './book-content.mjs';
+import {loadBookStructure} from './book-content.mjs';
 import {WALK_POLICY,PENDING_DIRECTIONS,walkCalibration,walkKinematics,walkFrame,unsupportedRoute} from './locomotion.mjs';
 import {createLocalPlayer} from './local-player.mjs';
 import {mountReaderV2,readAnchor,bookIdentity} from './reader-v2.mjs';
@@ -31,8 +34,7 @@ import {createOriginalCatalog} from './original-catalog-r49.mjs';
 import {readCatalog,mergeCatalog,localShelfBooks,selectView,types,numberOf,typeOf,catalogSnapshot} from './library-catalog-r49.mjs';
 import {mountDriveSelection} from './library-drive-dialog-r49.mjs';
 import {themedPrompt,chooseCollection,circularIcon,mobilePrompt} from './library-organize-r495.mjs';
-import {forgetPdfPreparation} from './pdf-audio.mjs';
-import {mountPdfReader,forgetPdf} from './pdf-library.mjs';
+import {mountPdfReader} from './pdf-library.mjs';
 import {PROP_POINTS,spriteAttachment,clipFireplace,glowAmount,drawSteam} from './scene-effects.mjs';
 import {ROOM_LAYOUT} from './scene-layout.mjs';
 import {drawFire,fireState} from './flame-field.mjs';
@@ -47,17 +49,17 @@ const cv=$('scene'), c=cv.getContext('2d'), W=480,H=570;
 const files=['backgrounds/room','backgrounds/room-wall-clean','backgrounds/house-banners','backgrounds/exterior','effects/snitch_body','effects/snitch_wing_left','effects/snitch_wing_right','massiel/read','massiel/casual-read','massiel/pet','massiel/drink','massiel/close','massiel/pet2','massiel/sip','mushu/sit_front','mushu/sit_profile','mushu/stand_profile','mushu/sleep','mushu/ask_pet','mushu/sit2','mushu/nuzzle','props/chair_front','props/rug',ROOM_LAYOUT.telescope.asset,'props/table','props/mug_left','props/books_stack','props/quill','props/book_open','effects/clouds','effects/embers','effects/owl_folded','effects/owl_open','effects/magic_swirl','effects/paper_castle','effects/paper_tree'];
 files.push(...DECOR_ASSETS,'props/book_closed');
 const art={};const {sprite,shade,spriteHit}=createSceneSprites(c,art);const lerp=(a,b,k)=>a+(b-a)*k,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),smooth=k=>k*k*(3-2*k);
-const shelfStorage=createShelfStorage(localStorage);
-const seed=shelfStorage.initial;
+const libraryRepository=createLibraryRepository(localStorage);
+const seed=libraryRepository.initial;
 const config={motion:seed.motion??true,fire:seed.fire??true,window:seed.window??true,windowOpen:seed.windowOpen===true&&(seed.window??true),chair:seed.chair??true,telescope:seed.telescope??true,decorItems:readDecoration(seed.decorItems)};
 const demo={title:'El búho de la luna',content:'Una luz parpadeaba en lo alto de la torre. Massiel cerró los ojos un instante y oyó el viento acariciar los vitrales. Mushu se acomodó a su lado, tan tranquilo como si el tiempo hubiese decidido quedarse allí.\n\nUn búho cruzó el cielo y dejó caer una pluma dorada. Ella sonrió: quizá una nueva historia comenzaba esa noche.\n\nLa pluma dibujó un camino de luz hasta la biblioteca. Tras el cristal, el castillo descansaba. Mushu levantó la cabeza y siguió la luz con los ojos. Massiel volvió a abrir el libro; algunas aventuras empiezan sin salir de casa.'};
 let books=seed.books?.length?seed.books:[demo],bookIndex=clamp(seed.bookIndex||0,0,books.length-1),page=seed.page||0,bookmarks=seed.bookmarks||{},chispas=seed.chispas||0;
-await hydrateBookContents(books);
+await libraryRepository.hydrate(books);
 const positions=seed.positions||{}, pdfPositions=seed.pdfPositions||{};
 let removedProgress=seed.removedProgress||{};
 let localPlayer=null, closePdf=null, closeShelf=null, activeCoverBook=null, closeActiveCover=null;
 let readerReturnLibrary=false,libraryNavEpoch=0,libraryCamera=null;
-function save(){positions[bookIndex]=page;shelfStorage.save({...config,books:metadataOnly(books),bookIndex,page,positions,pdfPositions,bookmarks,chispas,removedProgress});}
+function save(){positions[bookIndex]=page;libraryRepository.persist({...config,books,bookIndex,page,positions,pdfPositions,bookmarks,chispas,removedProgress});}
 await Promise.all(files.map(path=>new Promise((ok,no)=>{let img=new Image();img.onload=()=>{art[path]=cleanImage(img,path);ok();};img.onerror=()=>no(Error(path));img.src='../assets/'+path+'.png';})));
 const casementRenderer=createCasementRenderer();
 const roomLibrary=await createRoomLibraryRenderer();
@@ -104,25 +106,8 @@ function queueAction(name){
  // Last deliberate request replaces the one waiting, never the active action.
  queuedAction=name;msg('Un instante, terminando el movimiento…');event('action:queued',{action:name});return true;
 }
-function chooseDirectional(kind,facing){
- const base='mushu/'+kind,other=base+'_'+facing;
- if(hasClip(other))return other;
- const info=clipInfo(base);if(!hasClip(base)||!info)return null;
- if((info.facing||'left')!==facing&&info.mirrorSafe===false)return null;
- return base;
-}
-function routePlanKeys(segments,start=cat){
- let p=start,keys=[],lastFacing=cat.facing,lastClip=null;
- for(const s of segments){
-  if(s.kind==='walk'||s.kind==='jump'){
-   s.facing=s.to.x>p.x+1?'right':s.to.x<p.x-1?'left':lastFacing;lastFacing=s.facing;
-   s.clip=chooseDirectional(s.kind,s.facing);if(!s.clip)return null;
-   keys.push(s.clip);lastClip=s.clip;
-  }else if(['rise','sit','wake','rest_to_sleep'].includes(s.kind)){s.facing=s.nextFacing||lastFacing;s.clip=chooseDirectional(s.kind,s.facing);if(!s.clip)return null;keys.push(s.clip);lastFacing=s.facing;}else{s.facing=lastFacing;s.clip=chooseDirectional('land',lastFacing)||'mushu/idle';if(s.clip==='mushu/idle'&&lastClip&&clipInfo(lastClip)?.includesLanding){s.clip=lastClip;s.holdTerminal=true;}else if(s.clip==='mushu/idle')missing('mushu/land');if(hasClip(s.clip))keys.push(s.clip);}
-  p=s.to;
- }
- return [...new Set(keys)];
-}
+const chooseDirectional=(kind,facing)=>directionalClip(kind,facing,hasClip,clipInfo);
+const routePlanKeys=(segments,start=cat)=>routeClipKeys(segments,start,{hasClip,clipInfo,missing});
 async function beginRoute(segments,kind,after){
  if(route||!segments)return false;
  if(!segments.length){after?.();return true;}
@@ -661,7 +646,7 @@ function openReaderLegacy(audio=false){
 }
 async function openReader(audio=false){
  const current=books[bookIndex];
- if(current.comicKey||current.pdfKey){
+ if(storedReader(current)==='graphic'){
   // First opening of a legacy short PDF: map its old semantic anchor to
   // an original page without reimporting or removing its legacy text record.
   if(current.pdfKey&&current.textKey&&!pdfPositions[current.pdfKey])try{
@@ -723,28 +708,28 @@ function useBook(index,audio=false){
   if(bookIndex!==index){positions[bookIndex]=page;bookIndex=index;page=positions[index]??0;}
   save();meta();openReader(audio);
 }
-const libraryImporter=createLibraryImporter(localStorage,{
+const libraryImporter=libraryRepository.createImporter({
   getBooks:()=>books,driveIndex:(...args)=>driveIndex(...args),save,
   commit:(record,source)=>{
-    const next=planImportCommit({books,bookIndex,page,positions,pdfPositions,bookmarks,removedProgress},record,source);
+    const next=libraryRepository.stageImport({books,bookIndex,page,positions,pdfPositions,bookmarks,removedProgress},record,source);
     // Keep the current in-memory state untouched until metadata has committed.
-    try{shelfStorage.save({...config,...next,books:metadataOnly(next.books),chispas,removedProgress});}
+    try{libraryRepository.persist({...config,...next,chispas,removedProgress});}
     catch{throw Error('No hay espacio local suficiente para guardar este libro.');}
     Object.assign(positions,next.positions);Object.assign(pdfPositions,next.pdfPositions);Object.assign(bookmarks,next.bookmarks);
     books=next.books;
   }
 });
-if(!shelfStorage.damaged)void libraryImporter.recover(books);
+if(!libraryRepository.damaged)void libraryImporter.recover(books);
 async function importBook(file,options){
  const result=await libraryImporter.importBook(file,options);
  if(!result.duplicate)meta();
  return result;
 }
-const driveIndex=(id,legacyId=null)=>{const v2=remoteCatalog.find(b=>b.legacyId===id)?.id;const keys=[id,legacyId,v2].filter(Boolean);return books.findIndex(book=>keys.includes(book.driveId)||(Array.isArray(book.driveIds)&&book.driveIds.some(key=>keys.includes(key))));};
+const driveIndex=(id,legacyId=null)=>driveBookIndex(books,remoteCatalog,id,legacyId);
 let updateUnifiedLibrary=()=>{}, updateDriveState=()=>{};
 let remoteCatalog=readCatalog(localStorage);
 const pendingKey='bookhaven-library-download-pending-r49';
-function readPending(){try{const ids=JSON.parse(localStorage.getItem(pendingKey)||'[]');return Array.isArray(ids)?ids.filter(id=>typeof id==='string'&&id.length<=512&&!books.some(b=>b.driveId===id||b.driveIds?.includes(id))).slice(0,5000):[];}catch{return [];}}
+function readPending(){try{return pendingBookIds(JSON.parse(localStorage.getItem(pendingKey)||'[]'),books);}catch{return [];}}
 let pendingDownloads=new Set(readPending());
 function persistPending(){try{localStorage.setItem(pendingKey,JSON.stringify([...pendingDownloads]));}catch{}}
 
@@ -764,28 +749,14 @@ let libraryQuery='',librarySelection=null,libraryType='Todos',libraryPath=[],lib
 let lastLibraryProgressKey='',lastLibraryProgressAt=0;
 // Local-only organization, with atomic shelf metadata update before GC.
 async function removeLocalBook(actual){
- const i=books.indexOf(actual);if(i<0||!actual.format)throw Error('Este ejemplar no se puede quitar.');
- const previous={books,bookIndex,page,positions:{...positions},bookmarks:{...bookmarks},pdfPositions:{...pdfPositions},removedProgress};
- positions[bookIndex]=page;
- const record={identity:bookIdentity(actual),page:positions[i]||0,bookmark:bookmarks[i],pdfPage:pdfPositions[actual.pdfKey],collectionPathOverride:actual.collectionPathOverride};
- const keys=[actual.contentHash,actual.driveId,...(actual.driveIds||[])].filter(Boolean);
- removedProgress={...removedProgress};for(const k of keys)removedProgress[k]=record;
- // Bound retained metadata; content is never retained in this registry.
- for(const k of Object.keys(removedProgress).slice(0,Math.max(0,Object.keys(removedProgress).length-5000)))delete removedProgress[k];
- const remap=o=>{const copy={...o};for(const k of Object.keys(o))delete o[k];for(const [k,v] of Object.entries(copy)){const n=Number(k);if(Number.isInteger(n)&&n!==i)o[n>i?n-1:n]=v;}};
- remap(positions);remap(bookmarks);if(actual.pdfKey)delete pdfPositions[actual.pdfKey];
- books=books.filter(b=>b!==actual);if(!books.length)books=[demo];
- bookIndex=previous.bookIndex===i?Math.max(0,Math.min(i,books.length-1)):previous.bookIndex>i?previous.bookIndex-1:previous.bookIndex;
- page=positions[bookIndex]??0;
- try{save();}catch(e){books=previous.books;bookIndex=previous.bookIndex;page=previous.page;removedProgress=previous.removedProgress;for(const [dest,src] of [[positions,previous.positions],[bookmarks,previous.bookmarks],[pdfPositions,previous.pdfPositions]]){for(const k of Object.keys(dest))delete dest[k];Object.assign(dest,src);}throw Error('No se pudo actualizar el librero. No se borró el libro.');}
+ const next=libraryRepository.stageRemoval({books,bookIndex,page,positions,pdfPositions,bookmarks,removedProgress},actual,bookIdentity(actual),demo);
+ try{libraryRepository.persist({...config,...next,chispas});}
+ catch{throw Error('No se pudo actualizar el librero. No se borró el libro.');}
+ // Publish live state only after successful metadata persistence.
+ ({books,bookIndex,page,removedProgress}=next);
+ replaceIndexMap(positions,next.positions);replaceIndexMap(bookmarks,next.bookmarks);replaceIndexMap(pdfPositions,next.pdfPositions);
  meta();
- const jobs=[];const exclusive=(field)=>actual[field]&&!books.some(b=>b[field]===actual[field]);
- if(exclusive('pdfKey'))jobs.push(forgetPdf(actual.pdfKey),forgetPdfPreparation(actual.pdfKey));
- if(exclusive('comicKey'))jobs.push(bookImportServices.forgetComic(actual.comicKey));
- if(exclusive('textKey'))jobs.push(forgetBookText(actual.textKey));
- for(const k of [actual.coverFront,actual.coverBack])if(k&&!books.some(b=>b.coverFront===k||b.coverBack===k))jobs.push(forgetAssignedCover(k));
- const results=await Promise.allSettled(jobs);
- return results.every(r=>r.status==='fulfilled');
+ return libraryRepository.collectRemoved(actual,books);
 }
 function showLibrary(){
   const b=sheet('Biblioteca');

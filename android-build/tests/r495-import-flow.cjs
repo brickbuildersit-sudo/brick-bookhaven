@@ -1,3 +1,5 @@
+const portable=require('@sparticuz/chromium').default;
+const os=require('node:os');
 const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),assert=require('assert/strict');
 const root=path.resolve(process.env.BOOKHAVEN_APK_ASSETS||path.join(__dirname,'base/assets')),origin='https://appassets.androidplatform.net';
 const data=[
@@ -8,8 +10,10 @@ const data=[
 const mime={'.mjs':'application/javascript','.js':'application/javascript','.css':'text/css','.html':'text/html','.json':'application/json','.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml','.woff':'font/woff','.woff2':'font/woff2','.ttf':'font/ttf','.wasm':'application/wasm','.ogg':'audio/ogg','.txt':'text/plain','.mp3':'audio/mpeg','.wav':'audio/wav'};
 const assetMime={cbr:'application/vnd.comicbook-rar',cbz:'application/vnd.comicbook+zip'};
 const csp="default-src 'self' data: blob:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; frame-src 'none'; base-uri 'none'";
+const evidence=process.env.BOOKHAVEN_EVIDENCE_DIR||fs.mkdtempSync(path.join(os.tmpdir(),'bookhaven-qa-'));
+fs.mkdirSync(evidence,{recursive:true});
 (async()=>{
- const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'/usr/bin/chromium',args:['--no-sandbox','--disable-dev-shm-usage','--mute-audio','--enable-unsafe-swiftshader']});
+ const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||await portable.executablePath(),args:['--no-sandbox','--disable-dev-shm-usage','--mute-audio','--enable-unsafe-swiftshader']});
  try{
  const page=await browser.newPage({viewport:{width:393,height:852},isMobile:true,hasTouch:true}),errors=[],external=[],downloads=[];
  page.on('pageerror',e=>errors.push(String(e)));
@@ -39,7 +43,7 @@ const csp="default-src 'self' data: blob:; script-src 'self' 'wasm-unsafe-eval';
  const ready=async m=>{await m.getByText('Catálogo disponible · 3 archivo(s).',{exact:true}).waitFor({timeout:30000});};
  const settled=async()=>page.waitForFunction(()=>!document.querySelector('.library-sync-controls button'),null,{timeout:30000});
  const comics=async n=>page.waitForFunction(n=>JSON.parse(localStorage.getItem('bookhaven-lab-state')||'{}').books?.filter(b=>b.comicKey).length===n,n,{timeout:60000});
- const snap=async name=>page.screenshot({path:path.join(__dirname,name+'.png')});
+ const snap=async name=>page.screenshot({path:path.join(evidence,name+'.png')});
  await page.locator('#local-book-input').setInputFiles(path.join(__dirname,'fixtures/manual.pdf'));await page.waitForFunction(()=>JSON.parse(localStorage.getItem('bookhaven-lab-state')||'{}').books?.some(b=>b.pdfKey));await settled();
  let m=await showDrive();
  await m.getByRole('progressbar',{name:'Consultando catálogo'}).waitFor();await snap('r495-catalog-loading');

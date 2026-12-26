@@ -1,12 +1,13 @@
+import {namedFormat} from './book-formats.mjs';
 async function hash(file){
  if(file.size>64*1024*1024||!globalThis.crypto?.subtle)return null;
  const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
  return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
 }
 async function parse(file,services,progress,keys){
- const comic=/\.(cbz|cbr)$/i.test(file.name),imageEpub=/\.epub$/i.test(file.name);
- if(comic)return services.importComic(file,keys.comicKey);
- if(imageEpub){const record=await services.importImageEpub(file,keys.comicKey);if(record)return record;}
+ const adapter=namedFormat(file)?.adapter;
+ if(adapter==='comic')return services.importComic(file,keys.comicKey);
+ if(adapter==='epub'){const record=await services.importImageEpub(file,keys.comicKey);if(record)return record;}
  return services.readLocalBook(file,{onProgress:progress,allowVisualOnly:true,deferPdf:true});
 }
 async function prepareCovers(record,file,s,keys){
