@@ -87,10 +87,11 @@
       "id": "09",
       "name": "Arquitectura nativa",
       "required": "Bridges pequeños/host cohesivo; permisos y rutas revisadas",
-      "status": "PARTIAL",
+      "status": "PASS",
       "evidence": [
         "docs/REFACTOR-P1-CONTRACTS.md",
-        "docs/REFACTOR-P1C-ANDROID-LAB.md"
+        "docs/REFACTOR-P1C-ANDROID-LAB.md",
+        "docs/REFACTOR-P1K-NATIVE-CAPABILITIES.md"
       ]
     },
     {
