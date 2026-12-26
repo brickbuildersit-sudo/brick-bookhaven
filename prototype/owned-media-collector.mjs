@@ -17,7 +17,7 @@ export function createOwnedMediaCollector({ledger,authority,remove}){
   await ledger.recordCleanup(row.id,field,proof,token);
   const latest=await authority.confirmed(token);
   if(latest.hash!==before.hash||hasMediaReference(latest.state.books||[],{[field]:key}))return false;
-  await remove[mediaKind(field)](key);
+  if(!await ledger.deletedReceipt(field,key,owner.id,token))await remove[mediaKind(field)](key);
   await ledger.recordCleanup(row.id,field,{...proof,status:'deleted'},token);
   return true;
  }

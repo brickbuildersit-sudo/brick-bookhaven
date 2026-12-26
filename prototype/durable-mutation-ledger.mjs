@@ -34,6 +34,9 @@ export function createDurableMutationLedger(storage,coordinator,{store=createStr
   const existing=new Set(rows.flatMap(row=>Object.values(row.keys)));
   const row={id:newId(),owner,kind,phase:'prepared',createdAt:clock(),keys,written:{},cleanup,entryId:book.entryId,incarnation:book.incarnation};
   if(!validMutationRow(row)||reserved.some(key=>!mutationUuid(key)||existing.has(key))||new Set(reserved).size!==reserved.length)throw Error('Identidad de mutación inválida.');
+  if(reserved.length){
+   if((await store.all(TOMBSTONES)).some(t=>reserved.includes(t.key))||hasMediaReference(readDurableShelf(storage).books,keys))throw Error('Identidad de medio ya referenciada.');
+  }
   await store.add(OPS,row.id,row);return row;
  }
  async function patch(ticket,updates,token){
@@ -77,6 +80,13 @@ export function createDurableMutationLedger(storage,coordinator,{store=createStr
   if(existing?.status==='deleted')return;
   await store.put(TOMBSTONES,id,{...proof,field});
  }
+ async function deletedReceipt(field,key,ownerId,token){
+  coordinator.assertHeld(token);
+  const id=mediaKind(field)+':'+key,proof=await store.get(TOMBSTONES,id);
+  if(!proof)return false;
+  if(!validCleanupRecord(proof,key)||proof.ownerId!==ownerId||mediaKind(proof.field)!==mediaKind(field))throw Error('Tombstone contradictorio.');
+  return proof.status==='deleted';
+ }
  async function assertReferenceable(books,token){
   coordinator.assertHeld(token);
   const tombstones=await store.all(TOMBSTONES);
@@ -106,5 +116,5 @@ export function createDurableMutationLedger(storage,coordinator,{store=createStr
   try{return {recovered:0,blocked:(await read()).some(row=>row.phase!=='done')||(await store.all(LEGACY)).length>0};}
   catch{return {recovered:0,blocked:true};}
  }
- return Object.freeze({initialize,read,prepare,markWritten,markCommitted,committed,beginImport,inspect,reconcile,recordCleanup,finishCleanup,assertReferenceable});
+ return Object.freeze({initialize,read,prepare,markWritten,markCommitted,committed,beginImport,inspect,reconcile,recordCleanup,finishCleanup,assertReferenceable,deletedReceipt});
 }

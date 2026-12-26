@@ -1,0 +1,5 @@
+# P0f.1 - Reserve live references and recognize durable cleanup receipts
+
+Verified in the isolated candidate only against a00ef94. Authority absence with existing operations/tombstones now fails closed rather than adopting unverified localStorage. Existing v3 schema-1 synthetic upgrade fixture includes a valid authority, distinguishing migration from corruption. Reserve against all live references even when the underlying blob is absent, and tombstones. A verified deleted tombstone is adopted after checking current confirmed snapshot and unique original ownership; subsequent pending rows do not repeat physical deletion.
+
+Evidence: 304/304 Node tests, Chromium real two-context integration PASS, CCN ratchet unchanged 89. Added negative fixtures for absent authority (operations or tombstones), dangling cover alias cross-field and retired key collision, and exact one-delete after interrupted operation marking; legacy uncertainty remains quarantined. Android re-run and exact operation receipt binding are next cut, NOT_RUN here. No claims of full 04/05 or production readiness.

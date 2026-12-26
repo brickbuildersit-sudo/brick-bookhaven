@@ -145,7 +145,7 @@ test('crash after delete before completion leaves retryable tombstone, new coord
  const c2=createMutationCoordinator(navigator.locks),l2=createDurableMutationLedger(storage,c2,{store}),a2=createShelfAuthority(storage,c2,{store});
  const retry=createOwnedMediaCollector({ledger:l2,authority:a2,remove:{text:remove}});
  await c2.run(async token=>{await a2.recover(token);assert.equal(await retry.collect(ticket,token),true);});
- assert.equal(deletes,2);assert.equal((await l2.read()).find(r=>r.id===ticket.id).phase,'done');
+ assert.equal(deletes,1);assert.equal((await l2.read()).find(r=>r.id===ticket.id).phase,'done');
 });
 
 test('repository acknowledges only strict authority finalize; interruption retains and recovers projection',async()=>{
@@ -218,4 +218,23 @@ test('each owned media namespace retries independently after a failed first clea
    assert.equal(await collector.collect(ticket,token),true,field);assert.equal(media.size,0,field);
   });
  }
+});
+
+test('missing authority with any durable operations or tombstones fails closed',async()=>{
+ for(const name of ['operations','tombstones']){
+  const storage=kv(),store=mockStrictStore(),c=createMutationCoordinator(navigator.locks),authority=createShelfAuthority(storage,c,{store});
+  const raw=JSON.stringify(shelfState([{title:'unverified legacy'}]));storage.setItem(SHELF_KEY,raw);
+  await store.add(name,'existing',{evidence:'retained'});
+  await assert.rejects(c.run(token=>authority.recover(token)),/Falta autoridad/);
+  assert.equal(storage.getItem(SHELF_KEY),raw);assert.equal(await store.get('authority','shelf'),undefined);
+ }
+});
+test('reserve keys against dangling live references and tombstones before any write',async()=>{
+ const storage=kv(),store=mockStrictStore(),c=createMutationCoordinator(navigator.locks),ledger=createDurableMutationLedger(storage,c,{store});
+ const key=crypto.randomUUID();storage.setItem(SHELF_KEY,JSON.stringify(shelfState([{title:'dangling',coverBack:key}])));
+ await assert.rejects(c.run(token=>ledger.prepare('import',{keys:{coverFront:key}},token)),/ya referenciada/);
+ assert.deepEqual(await ledger.read(),[]);
+ storage.setItem(SHELF_KEY,JSON.stringify(shelfState([])));await store.add('tombstones','cover:'+key,{key});
+ await assert.rejects(c.run(token=>ledger.prepare('cover',{keys:{coverFront:key}},token)),/ya referenciada/);
+ assert.deepEqual(await ledger.read(),[]);
 });

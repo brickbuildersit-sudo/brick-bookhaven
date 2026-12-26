@@ -31,16 +31,19 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
   }
   // Reproduce the preceding v3 database schema with one synthetic done row.
   const seed=await context.newPage();await seed.goto(origin);
-  const priorId=await seed.evaluate(()=>new Promise((resolve,reject)=>{
+  const priorId=await seed.evaluate(async()=>{
+   const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('absent:')))].map(b=>b.toString(16).padStart(2,'0')).join('');
+   return new Promise((resolve,reject)=>{
    const request=indexedDB.open('bookhaven-mutations-v3',1);
    request.onupgradeneeded=()=>{for(const name of ['operations','legacy','authority'])request.result.createObjectStore(name);};
    request.onerror=()=>reject(request.error);
    request.onsuccess=()=>{
-    const db=request.result,tx=db.transaction('operations','readwrite',{durability:'strict'}),id=crypto.randomUUID();
+    const db=request.result,tx=db.transaction(['operations','authority'],'readwrite',{durability:'strict'}),id=crypto.randomUUID();
+    tx.objectStore('authority').add({schema:1,committed:{raw:null,hash},pending:null,history:[]},'shelf');
     tx.objectStore('operations').add({id,owner:crypto.randomUUID(),kind:'import',phase:'done',createdAt:Date.now(),keys:{},written:{},cleanup:{}},id);
     tx.oncomplete=()=>{db.close();resolve(id);};tx.onerror=()=>reject(tx.error);
    };
-  }));
+  });});
   await seed.close();
   const a=await page(),b=await page();
   assert.ok(await b.evaluate(async id=>!!(await ledger.read()).find(row=>row.id===id&&row.phase==='done'),priorId));
