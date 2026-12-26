@@ -17,6 +17,27 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --only-binary=:all: --require-hashes -r tools/complexity-requirements.txt
       - run: npm run verify
+      - run: python tools/complexity-java.py . docs/complexity-debt-java.json
+      - name: Verify debt budget never increases
+        if: github.event_name == 'push'
+        env:
+          PREVIOUS: ${{ github.event.before }}
+        shell: bash
+        run: |
+          if [[ "$PREVIOUS" == "0000000000000000000000000000000000000000" ]]; then
+            exit 0
+          fi
+          git fetch --no-tags --depth=1 origin "$PREVIOUS"
+          if git cat-file -e "$PREVIOUS:docs/complexity-debt-js.json" 2>/dev/null; then
+            for language in js java; do
+              git show "$PREVIOUS:docs/complexity-debt-$language.json" > "$RUNNER_TEMP/complexity-before-$language.json"
+              node tools/complexity-budget.mjs "$RUNNER_TEMP/complexity-before-$language.json" "docs/complexity-debt-$language.json"
+            done
+          fi
       - run: npm run audit:deps
       - run: npm run sbom:deps --silent > "$RUNNER_TEMP/bookhaven-npm-sbom.json"

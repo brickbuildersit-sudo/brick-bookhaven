@@ -16,6 +16,7 @@ const worker=walk('christmas/tests').filter(p=>p.endsWith('.test.mjs')).sort();
 assert.ok(app.length&&worker.length,'Both test suites must exist');
 run('App & Worker tests',process.execPath,['--test',...app,...worker]);
 run('ESLint (existing debt reported, parse/unreachable errors block)',process.execPath,['node_modules/eslint/bin/eslint.js','prototype','christmas','backend']);
+run('JavaScript complexity debt gate',process.execPath,['tools/complexity-js.mjs','.','docs/complexity-debt-js.json']);
 const {ESLint}=await import('eslint');
 const boundaryLint=new ESLint({cwd});
 for(const [filePath,source] of [['prototype/library-screen.mjs','localStorage.setItem("example","x"); navigation.resolve({});'],['prototype/library-import-workflow.mjs','document.createElement("div"); fetch("/external");']]){

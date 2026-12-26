@@ -1,0 +1,863 @@
+[
+  {
+    "file": "backend/drive-v2.mjs",
+    "function": "createDriveV2 > handle #1",
+    "line": 27,
+    "loc": 50,
+    "ccn": 65
+  },
+  {
+    "file": "christmas/gift-router.mjs",
+    "function": "createGiftRouter > anonymous #3",
+    "line": 20,
+    "loc": 44,
+    "ccn": 51
+  },
+  {
+    "file": "christmas/illustrated-letter.mjs",
+    "function": "renderIllustratedLetter #1",
+    "line": 4,
+    "loc": 27,
+    "ccn": 20
+  },
+  {
+    "file": "christmas/private-updates.mjs",
+    "function": "parseRelease #1",
+    "line": 29,
+    "loc": 8,
+    "ccn": 21
+  },
+  {
+    "file": "christmas/private-updates.mjs",
+    "function": "createPrivateUpdates > anonymous #1",
+    "line": 39,
+    "loc": 18,
+    "ccn": 23
+  },
+  {
+    "file": "christmas/render-gate.mjs",
+    "function": "renderChristmasGate #1",
+    "line": 20,
+    "loc": 9,
+    "ccn": 17
+  },
+  {
+    "file": "christmas/secure-apk.mjs",
+    "function": "readSegment #1",
+    "line": 36,
+    "loc": 18,
+    "ccn": 22
+  },
+  {
+    "file": "christmas/secure-apk.mjs",
+    "function": "serveGiftApk #1",
+    "line": 56,
+    "loc": 41,
+    "ccn": 46
+  },
+  {
+    "file": "christmas/secure-update-apk.mjs",
+    "function": "readSegment #1",
+    "line": 29,
+    "loc": 18,
+    "ccn": 22
+  },
+  {
+    "file": "christmas/secure-update-apk.mjs",
+    "function": "serveUpdateApk #1",
+    "line": 49,
+    "loc": 42,
+    "ccn": 54
+  },
+  {
+    "file": "christmas/worker-adapter.mjs",
+    "function": "wrapChristmasGuard > fetch #1",
+    "line": 20,
+    "loc": 21,
+    "ccn": 24
+  },
+  {
+    "file": "prototype/book-binding.mjs",
+    "function": "validateBinding #1",
+    "line": 14,
+    "loc": 9,
+    "ccn": 22
+  },
+  {
+    "file": "prototype/book-covers.mjs",
+    "function": "renderPdfCovers #1",
+    "line": 40,
+    "loc": 81,
+    "ccn": 25
+  },
+  {
+    "file": "prototype/book-covers.mjs",
+    "function": "renderPdfCovers > call callback #1",
+    "line": 80,
+    "loc": 31,
+    "ccn": 22
+  },
+  {
+    "file": "prototype/book-covers.mjs",
+    "function": "mountBookCovers #1",
+    "line": 142,
+    "loc": 39,
+    "ccn": 23
+  },
+  {
+    "file": "prototype/book-covers.mjs",
+    "function": "mountBookCovers > show #1",
+    "line": 152,
+    "loc": 22,
+    "ccn": 26
+  },
+  {
+    "file": "prototype/comic-library.mjs",
+    "function": "importComic #1",
+    "line": 30,
+    "loc": 15,
+    "ccn": 35
+  },
+  {
+    "file": "prototype/comic-library.mjs",
+    "function": "importImageEpub #1",
+    "line": 47,
+    "loc": 23,
+    "ccn": 23
+  },
+  {
+    "file": "prototype/comic-reader.mjs",
+    "function": "mountComicReader > updateAudio #1",
+    "line": 35,
+    "loc": 3,
+    "ccn": 32
+  },
+  {
+    "file": "prototype/comic-reader.mjs",
+    "function": "mountComicReader > activateAudio #1",
+    "line": 40,
+    "loc": 17,
+    "ccn": 32
+  },
+  {
+    "file": "prototype/comic-reader.mjs",
+    "function": "mountComicReader > draw #1",
+    "line": 61,
+    "loc": 18,
+    "ccn": 33
+  },
+  {
+    "file": "prototype/comic-reader.mjs",
+    "function": "mountComicReader > startPdfCurl > call callback #1",
+    "line": 159,
+    "loc": 13,
+    "ccn": 34
+  },
+  {
+    "file": "prototype/comic-reader.mjs",
+    "function": "mountComicReader > addEventListener callback #2",
+    "line": 183,
+    "loc": 8,
+    "ccn": 18
+  },
+  {
+    "file": "prototype/comic-reader.mjs",
+    "function": "mountComicReader > addEventListener callback #4",
+    "line": 192,
+    "loc": 6,
+    "ccn": 19
+  },
+  {
+    "file": "prototype/comic-reader.mjs",
+    "function": "mountComicReader > call callback #1",
+    "line": 199,
+    "loc": 1,
+    "ccn": 25
+  },
+  {
+    "file": "prototype/contact-r47.mjs",
+    "function": "contactApproval #1",
+    "line": 5,
+    "loc": 8,
+    "ccn": 22
+  },
+  {
+    "file": "prototype/cover-processing.mjs",
+    "function": "inspectCoverPixels #1",
+    "line": 11,
+    "loc": 38,
+    "ccn": 24
+  },
+  {
+    "file": "prototype/decor-runtime.mjs",
+    "function": "createDecorRuntime > portrait #2",
+    "line": 69,
+    "loc": 19,
+    "ccn": 24
+  },
+  {
+    "file": "prototype/decor-runtime.mjs",
+    "function": "createDecorRuntime > baseDraw #1",
+    "line": 88,
+    "loc": 47,
+    "ccn": 61
+  },
+  {
+    "file": "prototype/drive-cover-preview.mjs",
+    "function": "createDriveCoverPreview > addEventListener callback #1",
+    "line": 84,
+    "loc": 33,
+    "ccn": 29
+  },
+  {
+    "file": "prototype/drive-cover-preview.mjs",
+    "function": "createDriveCoverPreview > requestExplicit #1",
+    "line": 143,
+    "loc": 20,
+    "ccn": 24
+  },
+  {
+    "file": "prototype/enchantment-vfx.mjs",
+    "function": "mountEnchantment > draw #1",
+    "line": 67,
+    "loc": 75,
+    "ccn": 30
+  },
+  {
+    "file": "prototype/enchantment-vfx.mjs",
+    "function": "mountEnchantment > draw > motes #1",
+    "line": 108,
+    "loc": 15,
+    "ccn": 16
+  },
+  {
+    "file": "prototype/flow-motion.mjs",
+    "function": "drawFlowClip #1",
+    "line": 101,
+    "loc": 20,
+    "ccn": 37
+  },
+  {
+    "file": "prototype/flow-motion.mjs",
+    "function": "hitFlowClip #1",
+    "line": 124,
+    "loc": 15,
+    "ccn": 16
+  },
+  {
+    "file": "prototype/game.mjs",
+    "function": "routePlanKeys #1",
+    "line": 121,
+    "loc": 12,
+    "ccn": 18
+  },
+  {
+    "file": "prototype/game.mjs",
+    "function": "beginRoute #1",
+    "line": 133,
+    "loc": 21,
+    "ccn": 24
+  },
+  {
+    "file": "prototype/game.mjs",
+    "function": "beginSegment #1",
+    "line": 160,
+    "loc": 23,
+    "ccn": 23
+  },
+  {
+    "file": "prototype/game.mjs",
+    "function": "advanceRoute #1",
+    "line": 183,
+    "loc": 23,
+    "ccn": 21
+  },
+  {
+    "file": "prototype/game.mjs",
+    "function": "startPet #1",
+    "line": 268,
+    "loc": 19,
+    "ccn": 17
+  },
+  {
+    "file": "prototype/game.mjs",
+    "function": "startGesture #1",
+    "line": 287,
+    "loc": 16,
+    "ccn": 18
+  },
+  {
+    "file": "prototype/game.mjs",
+    "function": "idleCat #1",
+    "line": 307,
+    "loc": 15,
+    "ccn": 16
+  },
+  {
+    "file": "prototype/game.mjs",
+    "function": "update #1",
+    "line": 323,
+    "loc": 25,
+    "ccn": 53
+  },
+  {
+    "file": "prototype/game.mjs",
+    "function": "actorClip #1",
+    "line": 403,
+    "loc": 16,
+    "ccn": 18
+  },
+  {
+    "file": "prototype/game.mjs",
+    "function": "massiel #1",
+    "line": 419,
+    "loc": 15,
+    "ccn": 16
+  },
+  {
+    "file": "prototype/game.mjs",
+    "function": "mushu #1",
+    "line": 434,
+    "loc": 13,
+    "ccn": 25
+  },
+  {
+    "file": "prototype/game.mjs",
+    "function": "draw #1",
+    "line": 453,
+    "loc": 21,
+    "ccn": 30
+  },
+  {
+    "file": "prototype/game.mjs",
+    "function": "catHit #1",
+    "line": 487,
+    "loc": 9,
+    "ccn": 16
+  },
+  {
+    "file": "prototype/game.mjs",
+    "function": "actionsFor #1",
+    "line": 513,
+    "loc": 27,
+    "ccn": 33
+  },
+  {
+    "file": "prototype/game.mjs",
+    "function": "objectAt #1",
+    "line": 564,
+    "loc": 13,
+    "ccn": 21
+  },
+  {
+    "file": "prototype/game.mjs",
+    "function": "meta #1",
+    "line": 618,
+    "loc": 14,
+    "ccn": 22
+  },
+  {
+    "file": "prototype/game.mjs",
+    "function": "openReaderLegacy #1",
+    "line": 635,
+    "loc": 44,
+    "ccn": 18
+  },
+  {
+    "file": "prototype/game.mjs",
+    "function": "openReader #1",
+    "line": 679,
+    "loc": 24,
+    "ccn": 28
+  },
+  {
+    "file": "prototype/game.mjs",
+    "function": "importBook #1",
+    "line": 743,
+    "loc": 49,
+    "ccn": 45
+  },
+  {
+    "file": "prototype/game.mjs",
+    "function": "removeLocalBook #1",
+    "line": 837,
+    "loc": 24,
+    "ccn": 21
+  },
+  {
+    "file": "prototype/game.mjs",
+    "function": "showLibrary > displayProgress #1",
+    "line": 940,
+    "loc": 27,
+    "ccn": 45
+  },
+  {
+    "file": "prototype/game.mjs",
+    "function": "showLibrary > refreshShelf #1",
+    "line": 968,
+    "loc": 12,
+    "ccn": 21
+  },
+  {
+    "file": "prototype/library-catalog-r49.mjs",
+    "function": "normalizeRemote #1",
+    "line": 25,
+    "loc": 6,
+    "ccn": 16
+  },
+  {
+    "file": "prototype/library-catalog-r49.mjs",
+    "function": "uniteBooks > map callback #2",
+    "line": 46,
+    "loc": 7,
+    "ccn": 16
+  },
+  {
+    "file": "prototype/library-catalog-r49.mjs",
+    "function": "libraryView #1",
+    "line": 58,
+    "loc": 23,
+    "ccn": 25
+  },
+  {
+    "file": "prototype/library-drive-dialog-r49.mjs",
+    "function": "mountDriveSelection > draw #1",
+    "line": 43,
+    "loc": 20,
+    "ccn": 24
+  },
+  {
+    "file": "prototype/library-drive-dialog-r49.mjs",
+    "function": "mountDriveSelection > render #1",
+    "line": 63,
+    "loc": 11,
+    "ccn": 26
+  },
+  {
+    "file": "prototype/local-books.mjs",
+    "function": "pdfRecord #1",
+    "line": 145,
+    "loc": 89,
+    "ccn": 68
+  },
+  {
+    "file": "prototype/local-books.mjs",
+    "function": "verifyZip #1",
+    "line": 237,
+    "loc": 22,
+    "ccn": 23
+  },
+  {
+    "file": "prototype/local-books.mjs",
+    "function": "resolveArchivePath #1",
+    "line": 288,
+    "loc": 20,
+    "ccn": 16
+  },
+  {
+    "file": "prototype/local-books.mjs",
+    "function": "extractBody #1",
+    "line": 310,
+    "loc": 21,
+    "ccn": 21
+  },
+  {
+    "file": "prototype/local-books.mjs",
+    "function": "epubSemantic > walk #1",
+    "line": 333,
+    "loc": 13,
+    "ccn": 27
+  },
+  {
+    "file": "prototype/local-books.mjs",
+    "function": "epubRecord #1",
+    "line": 348,
+    "loc": 75,
+    "ccn": 41
+  },
+  {
+    "file": "prototype/motion.mjs",
+    "function": "draw #1",
+    "line": 28,
+    "loc": 16,
+    "ccn": 21
+  },
+  {
+    "file": "prototype/original-catalog-r49.mjs",
+    "function": "createOriginalCatalog > state #1",
+    "line": 14,
+    "loc": 1,
+    "ccn": 25
+  },
+  {
+    "file": "prototype/original-catalog-r49.mjs",
+    "function": "createOriginalCatalog > handlePage #1",
+    "line": 45,
+    "loc": 20,
+    "ccn": 26
+  },
+  {
+    "file": "prototype/original-catalog-r49.mjs",
+    "function": "createOriginalCatalog > next #1",
+    "line": 70,
+    "loc": 14,
+    "ccn": 28
+  },
+  {
+    "file": "prototype/original-catalog-r49.mjs",
+    "function": "createOriginalCatalog > download #1",
+    "line": 91,
+    "loc": 15,
+    "ccn": 17
+  },
+  {
+    "file": "prototype/original-catalog-r49.mjs",
+    "function": "createOriginalCatalog > readOnce #1",
+    "line": 106,
+    "loc": 26,
+    "ccn": 41
+  },
+  {
+    "file": "prototype/original-catalog-r49.mjs",
+    "function": "createOriginalCatalog > addEventListener callback #1",
+    "line": 132,
+    "loc": 20,
+    "ccn": 49
+  },
+  {
+    "file": "prototype/original-catalog-r49.mjs",
+    "function": "createOriginalCatalog > cancel #1",
+    "line": 154,
+    "loc": 8,
+    "ccn": 18
+  },
+  {
+    "file": "prototype/original-library.mjs",
+    "function": "createOriginalLibrary > getState #1",
+    "line": 12,
+    "loc": 7,
+    "ccn": 27
+  },
+  {
+    "file": "prototype/original-library.mjs",
+    "function": "createOriginalLibrary > readOnce #1",
+    "line": 100,
+    "loc": 17,
+    "ccn": 17
+  },
+  {
+    "file": "prototype/original-library.mjs",
+    "function": "createOriginalLibrary > addEventListener callback #1",
+    "line": 117,
+    "loc": 53,
+    "ccn": 43
+  },
+  {
+    "file": "prototype/pack-catalog.mjs",
+    "function": "checkPack #1",
+    "line": 37,
+    "loc": 18,
+    "ccn": 16
+  },
+  {
+    "file": "prototype/pdf-audio.mjs",
+    "function": "readPage #1",
+    "line": 55,
+    "loc": 29,
+    "ccn": 28
+  },
+  {
+    "file": "prototype/pdf-audio.mjs",
+    "function": "runPreparation #1",
+    "line": 84,
+    "loc": 43,
+    "ccn": 62
+  },
+  {
+    "file": "prototype/pdf-library.mjs",
+    "function": "mountPdfReader > draw #1",
+    "line": 47,
+    "loc": 29,
+    "ccn": 17
+  },
+  {
+    "file": "prototype/pdf-ocr.mjs",
+    "function": "linesFromTsv #1",
+    "line": 46,
+    "loc": 14,
+    "ccn": 17
+  },
+  {
+    "file": "prototype/pdf-ocr.mjs",
+    "function": "createPdfOcrSession > recognize #1",
+    "line": 103,
+    "loc": 39,
+    "ccn": 22
+  },
+  {
+    "file": "prototype/pdf-prepared-reader.mjs",
+    "function": "mountPreparedPdfReader > show #1",
+    "line": 15,
+    "loc": 20,
+    "ccn": 27
+  },
+  {
+    "file": "prototype/physical-shelf.mjs",
+    "function": "validateShelfManifest #1",
+    "line": 23,
+    "loc": 11,
+    "ccn": 23
+  },
+  {
+    "file": "prototype/physical-shelf.mjs",
+    "function": "mountShelf > syncControls #1",
+    "line": 115,
+    "loc": 16,
+    "ccn": 19
+  },
+  {
+    "file": "prototype/physical-shelf.mjs",
+    "function": "mountShelf > mountModel > repaint #1",
+    "line": 203,
+    "loc": 10,
+    "ccn": 22
+  },
+  {
+    "file": "prototype/physical-shelf.mjs",
+    "function": "mountShelf > openHinge #1",
+    "line": 261,
+    "loc": 14,
+    "ccn": 16
+  },
+  {
+    "file": "prototype/physical-shelf.mjs",
+    "function": "mountShelf > returnBook #1",
+    "line": 275,
+    "loc": 28,
+    "ccn": 19
+  },
+  {
+    "file": "prototype/physical-shelf.mjs",
+    "function": "mountShelf > select #1",
+    "line": 303,
+    "loc": 17,
+    "ccn": 17
+  },
+  {
+    "file": "prototype/physical-shelf.mjs",
+    "function": "mountShelf > setDoors #1",
+    "line": 320,
+    "loc": 26,
+    "ccn": 24
+  },
+  {
+    "file": "prototype/physical-shelf.mjs",
+    "function": "mountShelf > renderMenu #1",
+    "line": 374,
+    "loc": 32,
+    "ccn": 18
+  },
+  {
+    "file": "prototype/physical-shelf.mjs",
+    "function": "mountShelf > flushUpdate #1",
+    "line": 513,
+    "loc": 36,
+    "ccn": 18
+  },
+  {
+    "file": "prototype/physical-shelf.mjs",
+    "function": "mountShelf > animateArrival #1",
+    "line": 551,
+    "loc": 23,
+    "ccn": 26
+  },
+  {
+    "file": "prototype/private-updates-ui.mjs",
+    "function": "render #1",
+    "line": 6,
+    "loc": 24,
+    "ccn": 23
+  },
+  {
+    "file": "prototype/radial-layout.mjs",
+    "function": "radialLayout #1",
+    "line": 11,
+    "loc": 25,
+    "ccn": 21
+  },
+  {
+    "file": "prototype/rar-reader-r49.mjs",
+    "function": "parseRarListing #1",
+    "line": 6,
+    "loc": 15,
+    "ccn": 21
+  },
+  {
+    "file": "prototype/rar-reader-r49.mjs",
+    "function": "readRarEntries #1",
+    "line": 48,
+    "loc": 13,
+    "ccn": 17
+  },
+  {
+    "file": "prototype/reader-document.mjs",
+    "function": "pdfBlocks #1",
+    "line": 30,
+    "loc": 28,
+    "ccn": 31
+  },
+  {
+    "file": "prototype/reader-narrator.mjs",
+    "function": "createNarrator > event #1",
+    "line": 35,
+    "loc": 6,
+    "ccn": 17
+  },
+  {
+    "file": "prototype/reader-v2.mjs",
+    "function": "mountReaderV2 #1",
+    "line": 18,
+    "loc": 188,
+    "ccn": 44
+  },
+  {
+    "file": "prototype/reader-v2.mjs",
+    "function": "mountReaderV2 > blockNode #1",
+    "line": 46,
+    "loc": 14,
+    "ccn": 23
+  },
+  {
+    "file": "prototype/reader-v2.mjs",
+    "function": "mountReaderV2 > fit #1",
+    "line": 60,
+    "loc": 24,
+    "ccn": 30
+  },
+  {
+    "file": "prototype/reader-v2.mjs",
+    "function": "mountReaderV2 > buildPane #1",
+    "line": 147,
+    "loc": 16,
+    "ccn": 42
+  },
+  {
+    "file": "prototype/reader-v2.mjs",
+    "function": "mountReaderV2 > rebuildNarrator > onState #1",
+    "line": 177,
+    "loc": 1,
+    "ccn": 31
+  },
+  {
+    "file": "prototype/reader-v2.mjs",
+    "function": "mountReaderV2 > addEventListener callback #4",
+    "line": 189,
+    "loc": 11,
+    "ccn": 24
+  },
+  {
+    "file": "prototype/robe-material.mjs",
+    "function": "materialCel #1",
+    "line": 58,
+    "loc": 32,
+    "ccn": 36
+  },
+  {
+    "file": "prototype/scene-context.mjs",
+    "function": "createSceneContextMenu > sync #1",
+    "line": 61,
+    "loc": 16,
+    "ccn": 16
+  },
+  {
+    "file": "prototype/scene-world.mjs",
+    "function": "findGroundPath #1",
+    "line": 35,
+    "loc": 18,
+    "ccn": 20
+  },
+  {
+    "file": "prototype/sound-mixer.mjs",
+    "function": "targets #1",
+    "line": 9,
+    "loc": 3,
+    "ccn": 28
+  },
+  {
+    "file": "prototype/sound-mixer.mjs",
+    "function": "cueFor #1",
+    "line": 12,
+    "loc": 24,
+    "ccn": 51
+  },
+  {
+    "file": "prototype/sound-mixer.mjs",
+    "function": "createMixer > syncMusic #1",
+    "line": 43,
+    "loc": 21,
+    "ccn": 32
+  },
+  {
+    "file": "prototype/sound-mixer.mjs",
+    "function": "createMixer > apply #1",
+    "line": 64,
+    "loc": 7,
+    "ccn": 21
+  },
+  {
+    "file": "prototype/sound-mixer.mjs",
+    "function": "createMixer > cue #1",
+    "line": 92,
+    "loc": 20,
+    "ccn": 50
+  },
+  {
+    "file": "prototype/sound-mixer.mjs",
+    "function": "createMixer > snapshot #1",
+    "line": 115,
+    "loc": 1,
+    "ccn": 19
+  },
+  {
+    "file": "prototype/ui-effects.mjs",
+    "function": "syncSheet #1",
+    "line": 82,
+    "loc": 51,
+    "ccn": 29
+  },
+  {
+    "file": "prototype/ui-effects.mjs",
+    "function": "syncScene #1",
+    "line": 134,
+    "loc": 22,
+    "ccn": 23
+  },
+  {
+    "file": "prototype/voice-policy.mjs",
+    "function": "autoBookLanguage #1",
+    "line": 26,
+    "loc": 11,
+    "ccn": 17
+  },
+  {
+    "file": "prototype/voice-policy.mjs",
+    "function": "pickLocalVoices > rank #1",
+    "line": 51,
+    "loc": 14,
+    "ccn": 16
+  },
+  {
+    "file": "prototype/window-interaction.mjs",
+    "function": "createWindowInteraction > step #1",
+    "line": 31,
+    "loc": 22,
+    "ccn": 24
+  },
+  {
+    "file": "prototype/zip-preflight-r49.mjs",
+    "function": "inspectZip #1",
+    "line": 3,
+    "loc": 27,
+    "ccn": 43
+  }
+]

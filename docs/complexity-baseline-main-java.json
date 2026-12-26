@@ -1,0 +1,138 @@
+[
+  {
+    "file": "android-build/src/org/brick/bookhaven/r13/MainActivity.java",
+    "function": "MainActivity::assetResponse( WebResourceRequest req) #1",
+    "line": 270,
+    "loc": 40,
+    "nloc": 39,
+    "ccn": 24
+  },
+  {
+    "file": "android-build/src/org/brick/bookhaven/r13/MainActivity.java",
+    "function": "MainActivity::mime( String file) #1",
+    "line": 335,
+    "loc": 23,
+    "nloc": 23,
+    "ccn": 20
+  },
+  {
+    "file": "android-build/src/org/brick/bookhaven/r13/MainActivity.java",
+    "function": "MainActivity::onActivityResult( int request , int result , Intent data) #1",
+    "line": 366,
+    "loc": 24,
+    "nloc": 24,
+    "ccn": 19
+  },
+  {
+    "file": "android-build/src/org/brick/bookhaven/r13/MainActivity.java",
+    "function": "MainActivity::LegacySpeech::refreshOriginalLibraryV2( String folder , String cursor) #1",
+    "line": 640,
+    "loc": 49,
+    "nloc": 49,
+    "ccn": 48
+  },
+  {
+    "file": "android-build/src/org/brick/bookhaven/r13/MainActivity.java",
+    "function": "MainActivity::LegacySpeech::importOriginalBook( String id , String format , String modifiedTime , long size) #1",
+    "line": 692,
+    "loc": 22,
+    "nloc": 22,
+    "ccn": 21
+  },
+  {
+    "file": "android-build/src/org/brick/bookhaven/r13/MainActivity.java",
+    "function": "MainActivity::LegacySpeech::previewOriginal( String id , boolean explicit) #1",
+    "line": 716,
+    "loc": 56,
+    "nloc": 54,
+    "ccn": 28
+  },
+  {
+    "file": "android-build/src/org/brick/bookhaven/r13/MainActivity.java",
+    "function": "MainActivity::LegacySpeech::exportPassageWav( String text , String voiceURI , String title) #1",
+    "line": 804,
+    "loc": 26,
+    "nloc": 26,
+    "ccn": 21
+  },
+  {
+    "file": "android-build/src/org/brick/bookhaven/r13/OriginalDriveClient.java",
+    "function": "OriginalDriveClient::previewPdf( String id , File output , BooleanSupplier cancelled , boolean explicit) #1",
+    "line": 165,
+    "loc": 41,
+    "nloc": 39,
+    "ccn": 18
+  },
+  {
+    "file": "android-build/src/org/brick/bookhaven/r13/OriginalDriveClient.java",
+    "function": "OriginalDriveClient::pdfRange( String id , long start , long end , long expectedTotal) #1",
+    "line": 212,
+    "loc": 21,
+    "nloc": 21,
+    "ccn": 25
+  },
+  {
+    "file": "android-build/src/org/brick/bookhaven/r13/OriginalDriveClient.java",
+    "function": "OriginalDriveClient::validateMagic( File f , String format) #1",
+    "line": 246,
+    "loc": 14,
+    "nloc": 14,
+    "ccn": 22
+  },
+  {
+    "file": "android-build/src/org/brick/bookhaven/r13/OriginalDriveClient.java",
+    "function": "OriginalDriveClient::downloadV2( String id , String format , String version , long expected , File target , BooleanSupplier cancelled) #1",
+    "line": 262,
+    "loc": 29,
+    "nloc": 29,
+    "ccn": 29
+  },
+  {
+    "file": "android-build/src/org/brick/bookhaven/r13/PrivateUpdateClient.java",
+    "function": "PrivateUpdateClient::Release::Release( JSONObject m) #1",
+    "line": 23,
+    "loc": 6,
+    "nloc": 6,
+    "ccn": 17
+  },
+  {
+    "file": "android-build/src/org/brick/bookhaven/r13/ReaderService.java",
+    "function": "ReaderService::publish() #1",
+    "line": 124,
+    "loc": 55,
+    "nloc": 54,
+    "ccn": 18
+  },
+  {
+    "file": "android-build/src/org/brick/bookhaven/r13/RoomMusicController.java",
+    "function": "RoomMusicController::reconcile() #1",
+    "line": 36,
+    "loc": 28,
+    "nloc": 27,
+    "ccn": 22
+  },
+  {
+    "file": "android-build/src/org/brick/bookhaven/r13/UpdateController.java",
+    "function": "UpdateController::install() #1",
+    "line": 94,
+    "loc": 55,
+    "nloc": 41,
+    "ccn": 20
+  },
+  {
+    "file": "android-build/src/org/brick/bookhaven/r13/UpdateReturnActivity.java",
+    "function": "UpdateReturnActivity::handle( Intent i) #1",
+    "line": 37,
+    "loc": 35,
+    "nloc": 34,
+    "ccn": 18
+  },
+  {
+    "file": "android-build/src/org/brick/bookhaven/r13/WavValidator.java",
+    "function": "WavValidator::valid( File file) #1",
+    "line": 14,
+    "loc": 26,
+    "nloc": 26,
+    "ccn": 36
+  }
+]
