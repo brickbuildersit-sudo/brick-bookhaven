@@ -29,6 +29,7 @@ for(const m of modules){for(const d of m.dependencies||[]){
   'prototype/room-assets.mjs':['prototype/scene-sprites.mjs'],
   'prototype/room-bootstrap.mjs':['prototype/decor-catalog.mjs','prototype/scene-layout.mjs','prototype/scene-sprites.mjs','prototype/window-interaction.mjs','prototype/house-wall.mjs','prototype/room-library.mjs','prototype/room-assets.mjs'],
   'prototype/library-progress-view.mjs':['prototype/library-progress-model.mjs'],
+  'prototype/reader-panes.mjs':['prototype/reader-document.mjs'],
  };
  if(Object.hasOwn(boundaries,m.source)&&d.resolved?.startsWith('prototype/'))assert.ok(boundaries[m.source].includes(d.resolved),'Undeclared boundary dependency: '+m.source+' -> '+d.resolved);
  if(m.source.startsWith('backend/')||m.source.startsWith('christmas/'))assert.ok(!d.resolved?.startsWith('prototype/'),'Worker must not depend on mobile UI');
@@ -38,6 +39,7 @@ run('Quality matrix evidence (not promotion approval)',process.execPath,['tools/
 run('Selected vendor integrity (optional private runtime input)',process.execPath,['tools/verify-vendor-runtime.mjs']);
 run('Browser update UI (synthetic bridge; not Android installation)',process.execPath,['android-build/tests/r50-update-browser.cjs']);
 run('Catalog selection UI and download command',process.execPath,['android-build/tests/library-download-dialog-browser.cjs']);
+run('Reader pane lifecycle (real reader, synthetic document)',process.execPath,['android-build/tests/reader-panes-browser.cjs']);
 run('Original pack runtime lab (no production registration)',process.execPath,['android-build/tests/pack-runtime-lab-browser.cjs']);
 const nativeDir=mkdtempSync(join(tmpdir(),'bookhaven-java-'));
 try{

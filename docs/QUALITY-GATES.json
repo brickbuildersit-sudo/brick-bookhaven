@@ -61,7 +61,8 @@
       "required": "Render/estado/narración/control UI separados, tests de comportamiento",
       "status": "PARTIAL",
       "evidence": [
-        "docs/REFACTOR-P1-CONTRACTS.md"
+        "docs/REFACTOR-P1-CONTRACTS.md",
+        "docs/REFACTOR-P1C-READER.md"
       ]
     },
     {
@@ -88,7 +89,8 @@
       "required": "ESLint sin errores, no funciones >15 CCN sin excepción documentada; checkJS contratos",
       "status": "PARTIAL",
       "evidence": [
-        "docs/REFACTOR-P1-CONTRACTS.md"
+        "docs/REFACTOR-P1-CONTRACTS.md",
+        "docs/REFACTOR-P1C-READER.md"
       ]
     },
     {

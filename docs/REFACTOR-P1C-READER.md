@@ -1,0 +1,6 @@
+# P1c-b — reader panes
+
+Base c3a3d69d5cbb7a94a7c7755267fccd3d24e15dd5, official main untouched.
+The reader's pane lifecycle owns panel rendering, current search cancellation, and actions dispatched to navigation and persistence commands. Separate index/search/marks/selection rendering replaces the former buildPane (CCN42). Settings/voice UI has separate functions; the reader still owns overall pagination, narration binding, gesture state and save commands. This is not a complete state/render separation; gate 07 remains PARTIAL.
+A dependency rule prevents reader panes importing UI coordinators or platform adapters. All extracted functions are below the configured complexity limit; mountReaderV2, fit, narration onState and pointerup still exceed it. No blanket exceptions added.
+Actual reader component + current CSS and bundled source via isolated Chromium, original synthetic text, async search adapter: identical PASS before/after for cancellation/stale result, marker persistence within session and duplicate suppression, chapter jump, dark theme, closing search cancellation and teardown. Re-run node android-build/tests/reader-panes-browser.cjs; optionally BOOKHAVEN_READER_BASELINE=<prior-commit> for the baseline module. No full private room, physical Android, real TTS, device gestures, real Drive or APK. No production mutation.
