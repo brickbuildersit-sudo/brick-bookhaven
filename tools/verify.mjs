@@ -23,14 +23,14 @@ for(const [filePath,source] of [['prototype/library-screen.mjs','localStorage.se
  assert.ok(result.messages.filter(m=>m.severity===2).length>=2,'Architecture forbidden-access negative fixture did not fail: '+filePath);
 }
 console.log('Architecture: direct IO/domain DOM and UI persistent entity access rejected');
-run('JSDoc contract type checks',process.execPath,['node_modules/typescript/bin/tsc','--allowJs','--checkJs','--noEmit','--strict','--target','ES2022','--module','NodeNext','prototype/library-use-cases.mjs','prototype/library-download-use-case.mjs','prototype/library-import-workflow.mjs','prototype/library-management.mjs','prototype/reader-pagination.mjs','prototype/reader-session.mjs','prototype/graphic-reader-session.mjs','prototype/actor-layer-compositor.mjs','prototype/room-audio-director.mjs']);
+run('JSDoc contract type checks',process.execPath,['node_modules/typescript/bin/tsc','--allowJs','--checkJs','--noEmit','--strict','--target','ES2022','--module','NodeNext','prototype/library-use-cases.mjs','prototype/library-download-use-case.mjs','prototype/library-import-workflow.mjs','prototype/library-management.mjs','prototype/reader-pagination.mjs','prototype/reader-session.mjs','prototype/graphic-reader-session.mjs','prototype/reader-narration-controller.mjs','prototype/actor-layer-compositor.mjs','prototype/room-audio-director.mjs']);
 const graph=JSON.parse(run('Architecture graph',join(cwd,'node_modules/.bin/depcruise'),['--no-config','--output-type','json','--include-only','^(prototype|christmas|backend)/','--do-not-follow','prototype/vendor','prototype','christmas','backend'],{capture:true}));
 const modules=graph.modules??[];
 assert.ok(modules.length>50,'Unexpectedly incomplete dependency graph');
 for(const m of modules){for(const d of m.dependencies||[]){
  assert.ok(!d.circular,'Cyclic dependency: '+m.source+' -> '+d.resolved);
  if(d.couldNotResolve&&d.module.startsWith('.'))assert.ok(d.module.includes('/vendor/'),'Unresolved internal module: '+m.source+' -> '+d.module);
- const pure=['prototype/shelf-storage.mjs','prototype/library-batch.mjs','prototype/library-import.mjs','prototype/pdf-preparation-state.mjs','prototype/book-formats.mjs','prototype/library-catalog-r49.mjs','prototype/library-navigation.mjs','prototype/library-selectors.mjs','prototype/shelf-organization.mjs','prototype/actor-route-plan.mjs','prototype/book-identity.mjs','prototype/content-fingerprint.mjs','prototype/reader-records.mjs','prototype/library-use-cases.mjs','prototype/library-download-use-case.mjs','prototype/library-import-workflow.mjs','prototype/library-management.mjs','prototype/reader-pagination.mjs','prototype/reader-session.mjs','prototype/graphic-reader-session.mjs','prototype/actor-layer-compositor.mjs','prototype/actor-blend-director.mjs','prototype/book-hydrator.mjs','prototype/pack-manifest.mjs','prototype/library-progress-model.mjs','prototype/room-audio-director.mjs'];
+ const pure=['prototype/shelf-storage.mjs','prototype/library-batch.mjs','prototype/library-import.mjs','prototype/pdf-preparation-state.mjs','prototype/book-formats.mjs','prototype/library-catalog-r49.mjs','prototype/library-navigation.mjs','prototype/library-selectors.mjs','prototype/shelf-organization.mjs','prototype/actor-route-plan.mjs','prototype/book-identity.mjs','prototype/content-fingerprint.mjs','prototype/reader-records.mjs','prototype/reader-document.mjs','prototype/voice-policy.mjs','prototype/library-use-cases.mjs','prototype/library-download-use-case.mjs','prototype/library-import-workflow.mjs','prototype/library-management.mjs','prototype/reader-pagination.mjs','prototype/reader-session.mjs','prototype/graphic-reader-session.mjs','prototype/reader-narration-controller.mjs','prototype/actor-layer-compositor.mjs','prototype/actor-blend-director.mjs','prototype/book-hydrator.mjs','prototype/pack-manifest.mjs','prototype/library-progress-model.mjs','prototype/room-audio-director.mjs'];
  if(pure.includes(m.source)&&d.resolved?.startsWith('prototype/'))assert.ok(pure.includes(d.resolved),'Pure domain module imports a platform module: '+m.source);
  const boundaries={
   'prototype/room-assets.mjs':['prototype/scene-sprites.mjs'],
@@ -43,6 +43,7 @@ for(const m of modules){for(const d of m.dependencies||[]){
   'prototype/reader-panes.mjs':['prototype/reader-document.mjs'],
   'prototype/reader-session.mjs':['prototype/reader-pagination.mjs'],
   'prototype/graphic-reader-session.mjs':[],
+  'prototype/reader-narration-controller.mjs':['prototype/reader-document.mjs','prototype/voice-policy.mjs'],
  };
  if(Object.hasOwn(boundaries,m.source)&&d.resolved?.startsWith('prototype/'))assert.ok(boundaries[m.source].includes(d.resolved),'Undeclared boundary dependency: '+m.source+' -> '+d.resolved);
  if(m.source.startsWith('backend/')||m.source.startsWith('christmas/'))assert.ok(!d.resolved?.startsWith('prototype/'),'Worker must not depend on mobile UI');
