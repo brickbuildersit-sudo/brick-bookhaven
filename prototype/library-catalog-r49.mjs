@@ -1,6 +1,12 @@
 import {formatDescriptor} from './book-formats.mjs';
 // R49 metadata-only library. No media, credentials, or provider paths are stored.
 export const CATALOG_KEY='bookhaven-library-catalog-r49';
+export const PENDING_DRIVE_KEY='bookhaven-library-download-pending-r49';
+// Clear only cached remote metadata and queued source IDs, never local library records.
+export function clearRemoteLibraryCache(storage){
+ let failed=false;for(const key of [CATALOG_KEY,PENDING_DRIVE_KEY])try{storage.removeItem(key);}catch{failed=true;}
+ return !failed;
+}
 export const MAX_ENTRIES=5000;
 export const types=['Todos','Libros','Cómics','Manuales'];
 export const safeText=(value,max=160)=>typeof value==='string'?value.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,max):'';

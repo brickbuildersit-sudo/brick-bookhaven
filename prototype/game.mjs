@@ -38,7 +38,7 @@ import {buildPackMarket} from './pack-market.mjs';
 import {storeCoverWithColor,forgetAssignedCover} from './assigned-covers.mjs';
 import {mountBookCovers} from './book-covers.mjs';
 import {createOriginalCatalog} from './original-catalog-r49.mjs';
-import {readCatalog,mergeCatalog,catalogSnapshot,typeOf} from './library-catalog-r49.mjs';
+import {readCatalog,mergeCatalog,catalogSnapshot,typeOf,clearRemoteLibraryCache,PENDING_DRIVE_KEY} from './library-catalog-r49.mjs';
 import {mountPdfReader} from './pdf-library.mjs';
 import {createWindowInteraction} from './window-interaction.mjs';
 import * as baseMotion from "./flow-motion.mjs";
@@ -365,7 +365,7 @@ async function importBook(file,options){
 const driveIndex=(id,legacyId=null)=>driveBookIndex(books,remoteCatalog,id,legacyId);
 let updateUnifiedLibrary=()=>{}, updateDriveState=()=>{};
 let remoteCatalog=readCatalog(localStorage);
-const pendingKey='bookhaven-library-download-pending-r49';
+const pendingKey=PENDING_DRIVE_KEY;
 function readPending(){try{return pendingBookIds(JSON.parse(localStorage.getItem(pendingKey)||'[]'),books);}catch{return [];}}
 let pendingDownloads=new Set(readPending());
 function persistPending(){try{localStorage.setItem(pendingKey,JSON.stringify([...pendingDownloads]));}catch{}}
@@ -376,6 +376,7 @@ const driveLibrary=createOriginalCatalog({
   onImported:async(record,source)=>{pendingDownloads.delete(source.id);persistPending();await updateUnifiedLibrary(record,source);},
   onBatchComplete:()=>updateDriveState(),
   onCatalogComplete:entries=>{remoteCatalog=catalogSnapshot(localStorage,entries);},
+  onRemoteSessionCleared:()=>{remoteCatalog=[];pendingDownloads.clear();if(!clearRemoteLibraryCache(localStorage))msg('No se pudo eliminar la caché remota.');},
   onStateChange:()=>updateDriveState(),
 });
 let lastSource='drive';

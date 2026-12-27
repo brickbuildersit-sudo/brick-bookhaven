@@ -4,12 +4,12 @@ import {normalizeRemote,opaque,safeText,MAX_ENTRIES} from './library-catalog-r49
 const TOKEN=/^\/__native_drive\/[a-f0-9]{32}$/;
 const limits={pdf:64*1024**2,epub:25*1024**2,cbz:120*1024**2,cbr:120*1024**2,txt:1_000_000};
 const mimes={pdf:'application/pdf',epub:'application/epub+zip',cbz:'application/vnd.comicbook+zip',cbr:'application/vnd.comicbook-rar',txt:'text/plain'};
-export function createOriginalCatalog({importBook,alreadyImported,onImported,onStateChange,onCatalogComplete},host=window){
+export function createOriginalCatalog({importBook,alreadyImported,onImported,onStateChange,onCatalogComplete,onRemoteSessionCleared},host=window){
  const api=()=>host.BookhavenAndroid;
  const supportsV2=()=>typeof api()?.refreshOriginalLibraryV2==='function'&&typeof api()?.importOriginalBook==='function';
  let protocol=supportsV2()?2:1,wifiOnly=false,mobileAuthorized=false,boundWifi=false,networkPaused=false;
  let connected=false,phase='idle',catalogStatus='idle',message='',catalog=[],folders=[],pending=[],current=null,batch=null,last=null,requested=null,queue=[],paused=false,cancelled=false,scanToken=0;
- let activeRead=null,committing=false;
+ let activeRead=null,committing=false,lastGeneration=null;
  const seenFolders=new Set(),seenBooks=new Set(),seenPages=new Set();
  const progressState=()=>{const progress=batch||last||{};return {total:progress.total||0,done:progress.done||0,imported:progress.imported||0,duplicates:progress.duplicates||0,failed:progress.failed||0,cancelled:progress.cancelled||0,lastError:progress.lastError||''};};
  const state=()=>({connected,phase,busy:phase!=='idle'||!!batch,catalogCount:catalog.length,scannedFolders:folders.length,message,catalogStatus,version:protocol,...progressState(),currentTitle:requested?.title||'',paused,pauseRequested:paused,networkPaused,wifiOnly,pendingBytes:queue.reduce((n,b)=>n+b.size,0),remaining:queue.length,cancelRequested:cancelled});
@@ -173,22 +173,41 @@ export function createOriginalCatalog({importBook,alreadyImported,onImported,onS
  fail(data.message||'No se pudo descargar.');return;}
  if(!batch&&phase!=='idle')stopScan(safeText(data.message,220)||'No se pudo consultar Drive.',catalog.length?'partial':'error');return;
  }
- function handleNativeDisconnect(data){connected=false;if(batch){if(phase==='reading')return;cancelled=true;if(requested){batch.cancelled++;requested=null;}phase='idle';next();}else stopScan(safeText(data.message,220)||'Drive desconectado. Vuelve a conectar.','error');return;}
+ function clearRemoteSession(){
+  catalog=[];folders=[];pending=[];current=null;scanToken++;seenFolders.clear();seenBooks.clear();seenPages.clear();last=null;
+  try{onRemoteSessionCleared?.();}catch{}
+ }
+ function handleNativeDisconnect(data){
+  connected=false;clearRemoteSession();
+  if(!batch){stopScan(safeText(data.message,220)||'Drive desconectado. Vuelve a conectar.','error');return;}
+  cancelled=true;paused=false;
+  if(phase==='reading'){if(!committing)activeRead?.abort();emit();return;}
+  if(requested){batch.cancelled++;requested=null;}phase='idle';next();
+ }
+ function acceptsGeneration(data){
+  const generation=data.generation;
+  if(generation===undefined)return lastGeneration===null; // Legacy bridge without generation metadata.
+  if(!Number.isSafeInteger(generation)||generation<0||lastGeneration!==null&&generation<lastGeneration)return false;
+  lastGeneration=generation;return true;
+ }
  async function commitNativeImport(data){
  const book=requested;phase='reading';activeRead=new AbortController();committing=false;message='Guardando '+book.title+'…';emit();
  try{if(alreadyImported(book.id,book)){batch.duplicates++;}else{const file=await readOnce(data,book,activeRead.signal);if(cancelled)throw Error('Descarga cancelada.');committing=true;const rec=await importBook(file,book);if(!alreadyImported(book.id,book))throw Error('No se confirmó el archivo local.');if(rec?.duplicate)batch.duplicates++;else batch.imported++;try{await onImported?.(rec,book);}catch{}}batch.done++;}
  catch(error){if(cancelled&&!committing){batch.cancelled++;}else{batch.failed++;batch.done++;batch.lastError=safeText(error.message,220);}}
  finally{activeRead=null;committing=false;requested=null;phase='idle';emit();queueMicrotask(next);}
  }
+ function acceptCatalogPage(data){if(phase==='refreshing'&&current&&connected)handlePage(data);}
  function handleCatalogEvent(data,s){
+ if(s==='connecting'){if(phase==='connecting')clearRemoteSession();emit();return true;}
  if(s==='connected'){connected=true;if(phase==='connecting'&&supportsV2())beginScan();else emit();return true;}
  if(s==='catalog'){if(!supportsV2()&&['connecting','refreshing'].includes(phase))legacyCatalog(data);return true;}
  if(s==='catalogLegacy'&&data.legacyFallback===true&&phase==='refreshing'&&current?.folder===''){legacyCatalog(data);return true;}
- if(s==='catalogV2'){connected=true;handlePage(data);return true;}
+ if(s==='catalogV2'){acceptCatalogPage(data);return true;}
  return false;
  }
  host.addEventListener('bh-original-library',async event=>{
  const data=event.detail||{},s=data.state;
+ if(!acceptsGeneration(data))return;
  if(handleCatalogEvent(data,s))return;
  if(s==='error'){handleNativeError(data);return;}
  if(s==='disconnected'){handleNativeDisconnect(data);return;}

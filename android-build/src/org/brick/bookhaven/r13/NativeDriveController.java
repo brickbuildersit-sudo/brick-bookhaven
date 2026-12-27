@@ -85,7 +85,7 @@ final class NativeDriveController {
         if(!trusted.getAsBoolean())return;
         try{
             JSONObject data=fields==null?new JSONObject():fields;
-            data.put("state",state);data.put("message",message);
+            data.put("state",state);data.put("message",message);data.put("generation",driveGeneration);
             emit.accept("window.dispatchEvent(new CustomEvent('bh-original-library',{detail:"+data.toString()+"}))");
         }catch(Exception ignored){}
     }

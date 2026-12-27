@@ -66,3 +66,25 @@ test('cancel during native read aborts before local commit',async()=>{
  await wait();assert.equal(f.library.cancel(),true);await wait();await wait();
  assert.equal(aborted,true);assert.equal(f.owned.size,0);assert.equal(f.library.getState().cancelled,1);
 });
+
+test('confirmed disconnect clears remote cache and cancels A, stale generation cannot enter B; local records unchanged',async()=>{
+ const {clearRemoteLibraryCache,CATALOG_KEY,PENDING_DRIVE_KEY,catalogSnapshot}=await import('../../prototype/library-catalog-r49.mjs');
+ const localRaw=JSON.stringify({books:[{title:'Synthetic already downloaded local',textKey:'synthetic-local-key'}]});
+ const values=new Map([['bookhaven-lab-state',localRaw]]),storage={getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)};
+ const host=new EventTarget(),emit=detail=>host.dispatchEvent(new CustomEvent('bh-original-library',{detail}));let account='A',generation=0,imports=0;
+ const a={...source,id:'account-a',title:'Synthetic A'},b={...source,id:'account-b',title:'Synthetic B'};
+ host.BookhavenAndroid={connectOriginalLibraryV2(){const g=++generation;queueMicrotask(()=>{emit({state:'connecting',generation:g});emit({state:'connected',generation:g});});},refreshOriginalLibraryV2(folder){const g=++generation;queueMicrotask(()=>{if(account==='B')emit({state:'catalogV2',generation:2,folder:'',books:[a],folders:[],nextCursor:null});emit({state:'catalogV2',generation:g,folder,books:[account==='A'?a:b],folders:[],nextCursor:null});});},importOriginalBook(){},cancelOriginalLibraryV2(){},setOriginalWifiOnly(){},downloadNetworkState(){return 'wifi';},availableDownloadBytes(){return 10000;}};
+ const lib=createOriginalCatalog({alreadyImported:()=>false,importBook:async()=>{imports++;},onCatalogComplete:entries=>catalogSnapshot(storage,entries),onRemoteSessionCleared:()=>clearRemoteLibraryCache(storage)},host);
+ lib.startSync();await wait();await wait();assert.deepEqual(lib.getCatalog().map(x=>x.id),['account-a']);storage.setItem(PENDING_DRIVE_KEY,JSON.stringify(['account-a']));assert.equal(lib.download([a]),true);assert.equal(lib.getState().busy,true);
+ emit({state:'disconnected',generation:++generation});assert.equal(lib.getState().connected,false);assert.equal(lib.getState().busy,false);assert.equal(lib.getState().cancelled,1);assert.deepEqual(lib.getCatalog(),[]);assert.equal(storage.getItem(CATALOG_KEY),null);assert.equal(storage.getItem(PENDING_DRIVE_KEY),null);assert.equal(storage.getItem('bookhaven-lab-state'),localRaw);
+ emit({state:'importReady',generation:2,id:'account-a',format:'txt',url:'/__native_drive/'+'a'.repeat(32)});emit({state:'connected',generation:2});emit({state:'catalogV2',generation:2,folder:'',books:[a],folders:[]});assert.equal(lib.getState().connected,false);assert.deepEqual(lib.getCatalog(),[]);
+ account='B';lib.startSync();await wait();await wait();assert.deepEqual(lib.getCatalog().map(x=>x.id),['account-b']);assert.equal(JSON.parse(storage.getItem(CATALOG_KEY))[0].id,'account-b');assert.equal(imports,0);assert.equal(storage.getItem('bookhaven-lab-state'),localRaw);
+ emit({state:'disconnected'});assert.equal(lib.getState().connected,true,'unversioned event cannot downgrade negotiated generation');
+});
+
+test('disconnect aborts authorized in-flight source before metadata commit, preserves already owned media',async()=>{
+ const f=fixture({hold:true});f.library.startSync();await wait();let aborted=false;
+ f.host.fetch=async(_url,{signal})=>new Promise((_resolve,reject)=>signal.addEventListener('abort',()=>{aborted=true;reject(Error('aborted'));},{once:true}));
+ assert.equal(f.library.download([source]),true);f.emit({state:'importReady',id:source.id,format:'txt',url:'/__native_drive/'+'a'.repeat(32)});await wait();
+ f.emit({state:'disconnected'});await wait();await wait();assert.equal(aborted,true);assert.equal(f.owned.size,0);assert.equal(f.library.getState().connected,false);assert.equal(f.library.getState().busy,false);assert.deepEqual(f.library.getCatalog(),[]);
+});
