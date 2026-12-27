@@ -24,7 +24,7 @@ export function makeMockAuthority(fixtures=makeFixtures()){
  function row(record,f,page,reader={}){require(record.contentHash===f.hash&&record.format===f.kind,'Source fingerprint mismatch');return {record:clone(record),hash:f.hash,size:f.size,page,reader:clone(reader)};}
  function revision(rev){require(rev===state.revision&&state.mode==='ACTIVE','STALE_REVISION');if(failpoint==='quota'){failpoint=null;throw Error('QUOTA');}}
  function entry(id,inc){const v=state.books.find(x=>x.record.entryId===id&&x.record.incarnation===inc);require(v,'STALE_ENTRY');return v;}
- function write(op,fn){const next=clone(state);fn(next);state={...next,revision:next.revision+1};log.push({op,revision:state.revision});if(failpoint==='afterCommit'){failpoint=null;throw Error('ACK_LOST');}return get();}
+ function write(op,fn){const next=clone(state);fn(next);state={...next,revision:next.revision+(op==='libraryImport'?2:1)};log.push({op,revision:state.revision});if(failpoint==='afterCommit'){failpoint=null;throw Error('ACK_LOST');}return get();}
  function invoke(op,args,nav){
   if(op==='librarySnapshot')return get();
   if(op==='libraryFixture'){const f=fixtures.get(args[0]);require(f,'UNLISTED_FIXTURE');require(sourceTickets.size<8,'TICKET_LIMIT');const token=randomUUID();sourceTickets.set(token,{f,nav});return {token,hash:f.hash,size:f.size,kind:f.kind};}
@@ -49,7 +49,7 @@ export function makeMockAuthority(fixtures=makeFixtures()){
   try{return {id:r.id,nav:r.nav,ok:true,value:await invoke(r.op,r.args,r.nav)};}
   catch(error){return {id:r.id,nav:r.nav,ok:false,error:String(error.message)};}
  }
- function range(token,range,nav){const v=reads.get(token);reads.delete(token);require(v&&v.nav===nav&&range===`bytes=0-${v.f.size-1}`,'BAD_RANGE');return v.f;}
+ function range(token,range,nav){const v=reads.get(token);require(v&&v.nav===nav&&range==="bytes=0-"+(v.f.size-1),'BAD_RANGE');reads.delete(token);log.push({op:'range',hash:v.f.hash});return v.f;}
  return {request,range,fixtures,get,log,failNext:name=>{failpoint=name;},invoke,bytes};
 }
 export async function assertNegatives(){
@@ -61,7 +61,7 @@ export async function assertNegatives(){
  const rows=['legacy.txt','legacy.pdf'].map((name,i)=>{const f=m.fixtures.get(name);return {fixture:name,page:i?2:0,record:{entryId:i?randomUUID():id,incarnation:i?randomUUID():inc,[i?'pdfKey':'textKey']:i?randomUUID():media,format:f.kind,contentHash:f.hash,title:name}};});
  const shadow=m.invoke('libraryShadow',[rows],nav);assert.throws(()=>m.invoke('libraryActivate',['wrong'],nav),/MIGRATION/);m.invoke('libraryActivate',[shadow.digest],nav);
  const before=m.get();assert.throws(()=>m.invoke('libraryRead',[before.revision,id,randomUUID(),media],nav),/READ_ID/);
- const grant=m.invoke('libraryRead',[before.revision,id,inc,media],nav);assert.throws(()=>m.range(grant.token,`bytes=0-${grant.size-1}`,randomUUID()),/BAD_RANGE/);assert.throws(()=>m.range(grant.token,`bytes=0-${grant.size-1}`,nav),/BAD_RANGE/);
+ const grant=m.invoke('libraryRead',[before.revision,id,inc,media],nav);assert.throws(()=>m.range(grant.token,`bytes=0-${grant.size-1}`,randomUUID()),/BAD_RANGE/);assert.equal(m.range(grant.token,`bytes=0-${grant.size-1}`,nav).hash,rows[0].record.contentHash);
  const exact=m.invoke('libraryRead',[before.revision,id,inc,media],nav);assert.equal(m.range(exact.token,`bytes=0-${exact.size-1}`,nav).hash,rows[0].record.contentHash);
  assert.throws(()=>m.invoke('libraryProgress',[before.revision,id,randomUUID(),1,{}],nav),/STALE_ENTRY/);
  m.failNext('quota');assert.throws(()=>m.invoke('libraryProgress',[before.revision,id,inc,1,{}],nav),/QUOTA/);assert.deepEqual(m.get(),before);

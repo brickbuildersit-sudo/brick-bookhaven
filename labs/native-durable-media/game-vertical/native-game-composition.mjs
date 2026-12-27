@@ -30,12 +30,16 @@ async function rowsFromLegacy(storage){
  }
  return rows;
 }
+async function initialSnapshot(secure){
+ try{return await secure.call('librarySnapshot');}
+ catch(error){if(error.message!=='BRIDGE_TIMEOUT')throw error;return secure.call('librarySnapshot');}
+}
 async function activate(secure,storage){
- const boot=await secure.call('librarySnapshot');
+ const boot=await initialSnapshot(secure);
  if(boot.mode==='EMPTY'){
   await seedLegacy(storage);const raw=storage.getItem(SHELF_KEY),rows=await rowsFromLegacy(storage),shadow=await secure.call('libraryShadow',rows);
   assert(shadow.mode==='SHADOW'&&shadow.count===rows.length,'Shadow receipt mismatch');assert(storage.getItem(SHELF_KEY)===raw,'Legacy changed');
-  const active=await secure.call('libraryActivate',shadow.digest);assert(active.mode==='ACTIVE'&&active.books.every((r,i)=>r.record.entryId===rows[i].record.entryId&&r.record.incarnation===rows[i].record.incarnation&&r.hash===rows[i].record.contentHash&&r.page===rows[i].page),'Activation mismatch');
+  const active=await secure.call('libraryActivate',shadow.digest);assert(active.mode==='ACTIVE'&&active.books.length===rows.length&&active.books.every((r,i)=>r.record.entryId===rows[i].record.entryId&&r.record.incarnation===rows[i].record.incarnation&&r.hash===rows[i].record.contentHash&&r.page===rows[i].page),'Activation mismatch');
   storage.setItem(Witness,raw);
  }else assert(boot.mode==='ACTIVE'&&storage.getItem(Witness)&&storage.getItem(SHELF_KEY)===storage.getItem(Witness),'Legacy authority unavailable or changed');
  await rowsFromLegacy(storage);
@@ -45,7 +49,7 @@ export function nativeGameAuthority(){assert(authority,'No explicit native LAB a
 function notify(error){const p=document.getElementById('native-authority-state');if(p){p.hidden=false;p.textContent='Guardado no confirmado: '+String(error.message||error).slice(0,160);p.dataset.state='error';}}
 export async function startNativeGame(){
  assert(window.top===window&&window.location.origin==='https://appassets.androidplatform.net','Untrusted LAB origin');
- const secure=createSecureNative(window.BookhavenSecureNative,new URL(location.href).searchParams.get('nav'),{timeout:5000,maxPending:8});
+ let secure;try{secure=createSecureNative(window.BookhavenSecureNative,new URL(location.href).searchParams.get('nav'),{timeout:5000,maxPending:8});}catch(error){notify(error);document.documentElement.dataset.nativeAuthority='blocked';throw error;}
  try{
   await activate(secure,localStorage);authority=await createNativeGameAuthority({secure,storage:localStorage,notify,writeState:state=>{const p=document.getElementById("native-authority-state");if(p){p.hidden=false;p.dataset.state=state;p.textContent=state==="pending"?"Guardando…":"Guardado";}}});
   window.addEventListener('pagehide',()=>authority?.close(),{once:true});

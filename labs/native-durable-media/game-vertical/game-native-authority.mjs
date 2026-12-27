@@ -25,16 +25,16 @@ function settingsProjection(state){return Object.fromEntries(settingsKeys.filter
 function readSettings(storage){try{return JSON.parse(storage.getItem(SETTINGS)||'{}');}catch{return {};}}
 function checkedRow(row){
  const b=row?.record;require(b&&UUID.test(b.entryId)&&UUID.test(b.incarnation)&&UUID.test(mediaKey(b)),'Bad native identity');
- require(['txt','pdf'].includes(b.format)&&HASH.test(row.hash)&&b.contentHash===row.hash,'Bad native source');
+ require(['txt','pdf'].includes(b.format)&&HASH.test(row.hash)&&b.contentHash===row.hash&&(b.format==='pdf'?UUID.test(b.pdfKey)&&!b.textKey:UUID.test(b.textKey)&&!b.pdfKey),'Bad native source');
  require(integer(row.size,MAX)&&row.size>0&&integer(row.page,1200),'Bad native size/page');
- require(!row.reader||typeof row.reader==='object'&&!Array.isArray(row.reader),'Bad reader record');
+ require(row.reader&&typeof row.reader==='object'&&!Array.isArray(row.reader)&&Object.keys(row.reader).every(k=>['text','graphic'].includes(k)),'Bad reader record');
  require(new TextEncoder().encode(JSON.stringify(b)).length<=MAX_RECORD&&new TextEncoder().encode(JSON.stringify(row.reader||{})).length<=MAX_RECORD,'Bounded row exceeded');
  return row;
 }
 function checkedSnapshot(r){
- require(r?.mode==='ACTIVE'&&r.pending===0&&integer(r.revision)&&Array.isArray(r.books)&&r.books.length<=20,'Native authority unavailable');
+ require(r?.mode==='ACTIVE'&&r.pending===0&&integer(r.revision)&&Array.isArray(r.books)&&r.books.length<=4,'Native authority unavailable');
  require(new TextEncoder().encode(JSON.stringify(r)).length<=MAX_REPLY,'Bounded snapshot exceeded');
- const rows=r.books.map(checkedRow);require(new Set(rows.map(x=>x.record.entryId)).size===rows.length,'Duplicate native identity');
+ const rows=r.books.map(checkedRow);require(new Set(rows.map(x=>x.record.entryId)).size===rows.length&&new Set(rows.map(x=>mediaKey(x.record))).size===rows.length,'Duplicate native identity or media');
  return {...r,books:rows};
 }
 function projection(snapshot,settings){
@@ -47,6 +47,11 @@ function findRow(snapshot,b){const row=snapshot.books.find(x=>x.record.entryId==
 function collectionChange(old,b){const prior=record(old),next=record(b);delete prior.collectionPathOverride;delete next.collectionPathOverride;return same(prior,next);}
 function validateRecord(value){require(value&&typeof value==='object'&&!Array.isArray(value)&&new TextEncoder().encode(JSON.stringify(value)).length<=MAX_RECORD,'Reader record too large');return copy(value);}
 function checkedPath(path){require(Array.isArray(path)&&path.length<=16&&path.every(p=>p&&Object.keys(p).length===2&&typeof p.id==='string'&&p.id.length<=128&&typeof p.title==='string'&&p.title.length<=80),'Bad collection path');return copy(path);}
+async function boundedBody(response,size){
+ const reader=response.body?.getReader();require(reader,'Native stream unavailable');let bytes=0;const chunks=[];
+ try{while(true){const {value,done}=await reader.read();if(done)break;require(value.byteLength<=size-bytes,'Native range oversized');bytes+=value.byteLength;chunks.push(value);}require(bytes===size,'Native range truncated');return new Blob(chunks);}
+ finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+}
 function pageFor(state,b,index){return b.pdfKey?(state.pdfPositions[b.pdfKey]??1):(state.positions[index]??0);}
 
 export async function createNativeGameAuthority({secure,storage,locks=globalThis.navigator?.locks,fetcher=fetch,notify=()=>{},writeState=()=>{}}){
@@ -54,8 +59,8 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
  const coordinator=createMutationCoordinator(locks),prefs=createReaderStorage(storage);
  let snapshot=checkedSnapshot(await secure.call('librarySnapshot')),settings=readSettings(storage),blocked=null,staged=null,closed=false,pendingReader=0;
  function verifyOpen(){if(closed||blocked)throw blocked||Error('Native lab closed');}
- function adopt(r,minimum=snapshot.revision){const next=checkedSnapshot(r);require(next.revision>=minimum,'Stale native receipt');snapshot=next;return next;}
- async function command(op,args){verifyOpen();return adopt(await secure.call(op,snapshot.revision,...args),snapshot.revision+1);}
+ function adopt(r,expected){verifyOpen();const next=checkedSnapshot(r);require(next.revision===expected,'Unexpected native revision');snapshot=next;return next;}
+ async function command(op,args){verifyOpen();const revision=snapshot.revision;const next=await secure.call(op,revision,...args);return adopt(next,revision+(op==='libraryImport'?2:1));}
  function failClosed(error){blocked=error;notify(error);}
  const runMutation=action=>coordinator.run(token=>{verifyOpen();return action(token);});
  function storePreferences(state){
@@ -92,9 +97,9 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
   require(UUID.test(grant?.token)&&grant.size===row.size,'Bad native read ticket');
   const response=await fetcher('/__native_book/'+grant.token,{headers:{Range:`bytes=0-${row.size-1}`},cache:'no-store'});
   require(response.status===206&&response.headers.get('Content-Range')===`bytes 0-${row.size-1}/${row.size}`,'Native range missing');
-  const blob=await response.blob();require(blob.size===row.size,'Native range truncated');
+  const blob=await boundedBody(response,row.size);verifyOpen();
   const file=new File([blob],b.title+'.'+b.format,{type:b.format==='pdf'?'application/pdf':'text/plain'});
-  require(await contentFingerprint(file)===row.hash,'Native source hash mismatch');return file;
+  require(await contentFingerprint(file)===row.hash,'Native source hash mismatch');verifyOpen();return file;
  }
  const hydrator=createBookHydrator(async books=>{for(const b of books){const file=await loadFile(b);if(b.format==='pdf'){b.content='';continue;}const parsed=await readLocalBook(file);b.content=parsed.content;b.structure=parsed.structure;}return books;});
  const services={readLocalBook,storePdf:async(file,key)=>key,storeBookText:async(content,structure,key)=>key,persistPdfCoverPair:async()=>({warnings:['Cubiertas no habilitadas en este laboratorio.']}),importComic:async()=>fail('LAB TXT/PDF only'),importImageEpub:async()=>fail('LAB TXT/PDF only')};
@@ -102,11 +107,11 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
   const journal={begin:()=>({keys:{pdfKey:crypto.randomUUID(),textKey:crypto.randomUUID()}}),inspect:()=> 'unknown',retain:()=>{},finish:()=>true};
   const importer=createBookImporter({...options,services,journal,mutate:runMutation,onUncertainCommit:failClosed});
   return {recover:async()=>({recovered:0,blocked:!!blocked}),importBook:async(file,opts={})=>{
-   verifyOpen();require(!staged&&fixtureNames.has(file.name)&&!opts.source,'Only named offline synthetic fixtures');
+   verifyOpen();require(!staged&&fixtureNames.has(file.name)&&!opts.source&&file.size>0&&file.size<=MAX,'Only named bounded offline synthetic fixtures');staged={file,fixture:null};try{
    const digest=await contentFingerprint(file);require(digest,'Unsupported fixture size');
    const existing=snapshot.books.find(row=>row.hash===digest);if(existing)return {...existing.record,duplicate:true};
    const fixture=await secure.call('libraryFixture',file.name);require(UUID.test(fixture.token)&&fixture.hash===digest&&fixture.size===file.size,'Synthetic fixture hash mismatch');
-   staged={file,fixture};try{return await importer(file,opts);}finally{staged=null;}
+   verifyOpen();staged.fixture=fixture;return await importer(file,opts);}finally{staged=null;}
   }};
  }
  function saveReader(b,kind,value){

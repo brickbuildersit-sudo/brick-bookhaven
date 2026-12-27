@@ -16,6 +16,7 @@ export function stagedSource(root,name){
  if(name==='game.mjs'){
   let out=sub(s,"import {createLibraryRepository} from './library-repository.mjs';","import {nativeGameAuthority} from './native-game-composition.mjs';");
   out=sub(out,'const libraryRepository=await createLibraryRepository(localStorage);','const libraryRepository=nativeGameAuthority();');
+  out=sub(out,"import {loadBookStructure} from './book-content.mjs';","const loadBookStructure=async()=>{throw Error('Native LAB transcript unavailable');};");
   out=sub(out,'closePdf=mountPdfReader(b,current.pdfKey,{page:','closePdf=mountPdfReader(b,current.pdfKey,{loadFile:()=>libraryRepository.loadFile(current),page:');
   out=sub(out,"identity:bookIdentity,demo,media:{storeCover:storeCoverWithColor,forgetCover:forgetAssignedCover},", "identity:bookIdentity,demo,media:{storeCover:async()=>{throw Error('Cubierta no disponible en LAB');},forgetCover:async()=>false},");
   return out;
