@@ -12,7 +12,7 @@ import static lab.bookhaven.logical.LogicalRepository.*;
 /** Additive lab normalized relational authority. No media bytes stored in SQLite. */
 public final class NormalizedStateStore implements ListingStore,ReceiptStore,AutoCloseable {
     private final SQLiteDatabase db;
-    private final Fault fault;
+    private final Fault fault;private boolean removalsEnabled;
     @FunctionalInterface public interface Fault { void phase(String phase)throws IOException; }
     private NormalizedStateStore(SQLiteDatabase db,Fault fault){this.db=db;this.fault=fault;}
     public static NormalizedStateStore open(Path root,Fault fault)throws IOException{return open(root,fault,false);}
@@ -39,6 +39,15 @@ public final class NormalizedStateStore implements ListingStore,ReceiptStore,Aut
         });
     }
     // LAB profile only; bounded per-page semantic text, not original media bytes.
+    private static final String REMOVAL_DDL="CREATE TABLE removal_receipts(op_id TEXT PRIMARY KEY NOT NULL,entry_id TEXT NOT NULL REFERENCES entries(entry_id) ON DELETE RESTRICT,incarnation TEXT NOT NULL,before_revision INTEGER NOT NULL CHECK(before_revision>=0),after_revision INTEGER NOT NULL CHECK(after_revision=before_revision+1),digest TEXT NOT NULL CHECK(length(digest)=64),kind TEXT NOT NULL CHECK(kind='remove'))";
+    /** Additive explicit laboratory profile. Existing reader receipts/schema and all rows remain unchanged. */
+    public void enableRemovals()throws IOException{
+        db.beginTransaction();try{
+            String existing=null;try(Cursor c=db.rawQuery("SELECT sql FROM sqlite_master WHERE type='table' AND name='removal_receipts'",null)){if(c.moveToFirst())existing=c.getString(0);}
+            if(existing==null)db.execSQL(REMOVAL_DDL);else if(!REMOVAL_DDL.equals(existing))throw new IOException("Removal receipt schema mismatch");
+            db.setTransactionSuccessful();removalsEnabled=true;
+        }catch(RuntimeException failure){throw new IOException("Removal receipt schema",failure);}finally{db.endTransaction();}
+    }
     public void enableTranscript()throws IOException{
         try{db.execSQL("CREATE TABLE IF NOT EXISTS lab_transcript_pages(entry_id TEXT NOT NULL,incarnation TEXT NOT NULL,source_id TEXT NOT NULL,source_hash TEXT NOT NULL,page INTEGER NOT NULL CHECK(page BETWEEN 1 AND 2),document TEXT NOT NULL,metadata TEXT NOT NULL,digest TEXT NOT NULL,PRIMARY KEY(entry_id,incarnation,source_id,page))");}catch(RuntimeException e){throw new IOException("Transcript schema",e);}
     }
@@ -194,21 +203,26 @@ public final class NormalizedStateStore implements ListingStore,ReceiptStore,Aut
             replaceIndex("notes",b.id,reader.optJSONArray("notes"));replaceIndex("bookmarks",b.id,reader.optJSONArray("marks"));
         }catch(JSONException malformed){throw new IOException("Malformed reader record",malformed);}
     }
-    @Override public Receipt receipt(UUID op)throws IOException{
-        try(Cursor c=db.rawQuery("SELECT entry_id,incarnation,before_revision,after_revision,digest,kind FROM reader_receipts WHERE op_id=?",key(op))){
+    private Receipt receiptFrom(String table,UUID op)throws IOException{
+        if(!table.equals("reader_receipts")&&!table.equals("removal_receipts"))throw new IOException("Receipt table denied");
+        try(Cursor c=db.rawQuery("SELECT entry_id,incarnation,before_revision,after_revision,digest,kind FROM "+table+" WHERE op_id=?",key(op))){
             if(!c.moveToFirst())return null;
             Receipt r=new Receipt(op,UUID.fromString(c.getString(0)),UUID.fromString(c.getString(1)),c.getLong(2),c.getString(4),c.getString(5));
             if(r.after!=c.getLong(3))throw new IOException("Receipt corrupt");return r;
         }catch(RuntimeException failure){throw new IOException("Receipt unavailable",failure);}
     }
+    @Override public Receipt receipt(UUID op)throws IOException{
+        Receipt reader=receiptFrom("reader_receipts",op),removed=removalsEnabled?receiptFrom("removal_receipts",op):null;
+        if(reader!=null&&removed!=null)throw new IOException("Conflicting operation receipt");return reader!=null?reader:removed;
+    }
     private void writeReceipt(Receipt receipt,State next)throws IOException{
-        Book b=next.books.get(receipt.entry);
+        boolean remove="remove".equals(receipt.kind);if(remove&&!removalsEnabled)throw new IOException("Removal profile denied");String table=remove?"removal_receipts":"reader_receipts";if(receipt(receipt.op)!=null)throw new IOException("Operation receipt already exists");Book b=remove?next.retired.get(receipt.entry):next.books.get(receipt.entry);
         if(b==null||!b.incarnation.equals(receipt.incarnation)||receipt.after!=next.revision)throw new IOException("Receipt state mismatch");
-        try(Cursor c=db.rawQuery("SELECT count(*) FROM reader_receipts",null)){
+        try(Cursor c=db.rawQuery("SELECT count(*) FROM "+table,null)){
             if(!c.moveToFirst()||c.getLong(0)>=4096)throw new IOException("Lab receipt limit; retain evidence");
         }
         ContentValues v=new ContentValues();v.put("op_id",receipt.op.toString());v.put("entry_id",receipt.entry.toString());v.put("incarnation",receipt.incarnation.toString());
-        v.put("before_revision",receipt.before);v.put("after_revision",receipt.after);v.put("digest",receipt.digest);v.put("kind",receipt.kind);db.insertOrThrow("reader_receipts",null,v);
+        v.put("before_revision",receipt.before);v.put("after_revision",receipt.after);v.put("digest",receipt.digest);v.put("kind",receipt.kind);db.insertOrThrow(table,null,v);
     }
     @Override public void compareAndSet(long expected,State next)throws IOException{commit(expected,next,null);}
     @Override public void compareAndSetReceipt(long expected,State next,Receipt receipt)throws IOException{commit(expected,next,Objects.requireNonNull(receipt));}

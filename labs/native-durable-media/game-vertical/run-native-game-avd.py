@@ -18,6 +18,8 @@ p.add_argument("--legacy-kill",action="store_true",help="Exact lab23 three contr
 p.add_argument("--native-drive-existing-book",action="store_true",help="Exact QA25 existing committed source, skip vanished progress toast")
 p.add_argument("--resume-native-drive",action="store_true",help="Continue exact installed QA25 after harness-only failure")
 p.add_argument("--native-drive-kill",action="store_true",help="Exact QA26 interruption and direct native negatives")
+p.add_argument("--resume-native-removal",action="store_true",help="Continue QA27 after independently verified retirement receipt; do not remove again")
+p.add_argument("--native-removal",action="store_true",help="Same QA27 preserved combined library, native tombstone and cold check")
 p.add_argument("--combined-catalog-diagnostic",action="store_true",help="Same synthetic QA27 preserved DB after trace build, cold catalog test")
 p.add_argument("--resume-native-combined",action="store_true",help="Resume exact QA27 visible PDF page2 after physical arrow proof")
 p.add_argument("--native-combined",action="store_true",help="Same host legacy originals, derived migration, local SAF and Drive")
@@ -181,6 +183,31 @@ def open_drive():
         vacant=None if button else label("Añadir un libro en este espacio",seconds=3)
         if not button:tap(vacant or wait_label("Luna del librero"));button=wait_label("Importar desde Drive","Actualizar catálogo Drive")
     tap(button);wait_label("Catálogo Drive");tap(wait_label("Abrir colección Archivo QA",seconds=35));tap(wait_label("Abrir colección Lecturas QA"))
+def native_removal_flow():
+    assert a.native_combined and a.resume_native_combined and PACKAGE.endswith("27")
+    wait_label("NATIVE_GAME_READY",seconds=90);wait_label("NATIVE_LEGACY_NO_IDB 0")
+    if not a.resume_native_removal:
+        search("new PDF fixture",read=False);tap(wait_label("Quitar del librero"));wait_label("Restauración y limpieza",exact=False)
+        tap(wait_label("Quitar copia local"))
+        wait_label("4 libros descargados",seconds=45);report["retired_ui"]="PASS"
+        assert not label("Abrir ficha de new PDF fixture","Abrir librero: new PDF fixture",seconds=4);report["retired_absent_ui"]="PASS"
+    else:report["retired_ui"]="PRIOR_COPY_VERIFIED"
+    cold();wait_label("NATIVE_LEGACY_NO_IDB 0");search("TXT Drive QA")
+    text=label("Párrafo",exact=False,seconds=8)
+    if not text:
+        wait_label("Lectura");assert "786x1704" in adb("shell","wm","size");adb("shell","input","tap","350","320");text=wait_label("Párrafo",exact=False)
+    marker=label("Mis marcadores",seconds=3)
+    if not marker:tap(text);marker=wait_label("Mis marcadores")
+    tap(marker);wait_label("Párrafo",exact=False,button=True);report["unrelated_cold_marker"]="PASS";close_reader()
+    library();tap(wait_label("Elegir archivo QA"));system=("com.android.documentsui","com.google.android.documentsui")
+    item=find(("new.pdf",),seconds=20,packages=system)
+    if not item:
+        menu=find(("Show roots","Mostrar raíces","Abrir desde"),seconds=5,packages=system)
+        if menu:tap(menu)
+        root=find(("BookHaven QA Synthetic",),seconds=20,packages=system)
+        if root:tap(root)
+        item=find(("new.pdf",),seconds=20,packages=system)
+    tap(item);wait_label("1 error",exact=False,seconds=45);report["retired_reimport_denied"]="PASS"
 def combined_native_flow():
     assert a.legacy_derived and a.native_drive and a.saf and PACKAGE.endswith("27")
     if a.combined_catalog_diagnostic:
@@ -410,7 +437,8 @@ try:
                     report[phase]={"pid":pid,"kill":"PASS"}
             adb("shell","am","start","-W","-n",COMPONENT);wait_label("NATIVE_GAME_READY",seconds=120 if a.legacy_kill else 90);report["boot"]="PASS"
         else:report["boot"]="PASS";report["existing_exact_apk"]="PASS"
-        if a.native_combined: combined_native_flow()
+        if a.native_removal: native_removal_flow()
+        elif a.native_combined: combined_native_flow()
         elif a.native_drive: mixed_drive_flow()
         elif a.legacy_fresh_proof:
             assert a.legacy_derived and a.legacy_kill and PACKAGE.endswith("24")
@@ -492,7 +520,10 @@ finally:
     pathlib.Path(a.report).write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding="utf-8")
     print(json.dumps(report,ensure_ascii=False))
 required=["archive","manifest","signature"] if a.verify_only else ["archive","manifest","signature","boot","legacy_pdf","import_txt","import_pdf","marker","unfile","cold_pdf2","cold_marker"]
-if a.native_combined and not a.verify_only:
+if a.native_removal and not a.verify_only:
+    required=["archive","manifest","signature","boot","unrelated_cold_marker","retired_reimport_denied"]
+    if not a.resume_native_removal:required.extend(["retired_ui","retired_absent_ui"])
+elif a.native_combined and not a.verify_only:
     required=["archive","manifest","signature","boot","saf_pdf_page2","same_host_drive_import","same_host_drive_reader","same_host_drive_marker","cold_saf_pdf2","legacy_idb_reads_zero"]
     if a.combined_catalog_diagnostic:required.remove("saf_pdf_page2")
     elif not a.resume_native_combined:required.extend(["mixed_legacy_pdf2","saf_selected_pdf"])

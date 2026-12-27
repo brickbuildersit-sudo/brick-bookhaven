@@ -83,7 +83,7 @@ public final class LogicalRepository {
         public final String digest,kind;
         public Receipt(UUID op,UUID entry,UUID incarnation,long before,String digest,String kind){
             this.op=Objects.requireNonNull(op);this.entry=Objects.requireNonNull(entry);this.incarnation=Objects.requireNonNull(incarnation);
-            if(before<0||before>=9007199254740991L||!digest.matches("[0-9a-f]{64}")||!Arrays.asList("page","text","graphic").contains(kind))throw new IllegalArgumentException("Receipt bounds");
+            if(before<0||before>=9007199254740991L||!digest.matches("[0-9a-f]{64}")||!Arrays.asList("page","text","graphic","remove").contains(kind))throw new IllegalArgumentException("Receipt bounds");
             this.before=before;this.after=before+1;this.digest=digest;this.kind=kind;
         }
         boolean matches(Receipt other){return op.equals(other.op)&&entry.equals(other.entry)&&incarnation.equals(other.incarnation)&&before==other.before&&digest.equals(other.digest)&&kind.equals(other.kind);}
@@ -149,6 +149,17 @@ public final class LogicalRepository {
         Map<UUID,Book> books=new LinkedHashMap<>(s.books),retired=new LinkedHashMap<>(s.retired);books.remove(id);retired.put(id,book);
         save(s,new State(s.revision+1,s.mode,s.exportDigest,books,s.pending,retired)); // durable mark only, no file deletion
     }
+    /** Durable removal receipt. Retirement preserves identity, source refs and reader data.
+     * Physical collection is separately authorized only after an authoritative ref check. */
+    Receipt removeReceipt(Receipt requested)throws IOException{
+        require("remove".equals(requested.kind),"Removal receipt kind");
+        Receipt found=priorReceipt(requested);if(found!=null)return found;
+        State s=writable(requested.before);Book book=s.books.get(requested.entry);
+        require(s.pending.isEmpty()&&book!=null&&book.incarnation.equals(requested.incarnation),"Stale or busy removal");
+        Map<UUID,Book> books=new LinkedHashMap<>(s.books),retired=new LinkedHashMap<>(s.retired);books.remove(book.id);retired.put(book.id,book);
+        ((ReceiptStore)store).compareAndSetReceipt(s.revision,new State(s.revision+1,s.mode,s.exportDigest,books,s.pending,retired),requested);
+        return requested;
+    }
     void progress(long rev,UUID id,UUID incarnation,int page,String reader)throws IOException{
         State s=writable(rev);Book b=s.books.get(id);require(b!=null&&b.incarnation.equals(incarnation),"Stale book");
         Map<UUID,Book> books=new LinkedHashMap<>(s.books);books.put(id,b.progress(page,reader));
@@ -161,6 +172,7 @@ public final class LogicalRepository {
         return found;
     }
     Receipt progressReceipt(Receipt requested,int page,String reader)throws IOException{
+        require(Arrays.asList("page","text","graphic").contains(requested.kind),"Reader receipt kind");
         Receipt found=priorReceipt(requested);if(found!=null)return found;
         State s=writable(requested.before);Book b=s.books.get(requested.entry);
         require(b!=null&&b.incarnation.equals(requested.incarnation),"Stale book");

@@ -113,7 +113,15 @@ public final class LogicalRepositoryTest {
         check(resumed.progressReceipt(deltaReceipt,20,"{}").matches(deltaReceipt)&&db.read().books.get(a.id).page==20,"Exact retry deltaReceipt");
         Receipt collision=new Receipt(deltaOp,a.id,a.incarnation,prior,sha256(bytes("different delta")),"text");
         rejects(()->resumed.progressReceipt(collision,21,"{}"));check(db.read().revision==prior+1,"Collision mutated state");
-        System.out.println("PASS receipt rollback, lost ACK, exact retry and collision (in-memory store model)");
+        long removeRevision=db.read().revision;UUID removalOp=UUID.randomUUID();Receipt removal=new Receipt(removalOp,a.id,a.incarnation,removeRevision,sha256(bytes("remove-a")),"remove");
+        rejects(()->resumed.progressReceipt(removal,21,"{}"));
+        db.fault=true;rejects(()->resumed.removeReceipt(removal));db.fault=false;
+        check(db.receipt(removalOp)==null&&db.read().books.containsKey(a.id)&&blobs.verify(shared),"Removal rollback");
+        db.afterCommit=true;rejects(()->resumed.removeReceipt(removal));db.afterCommit=false;
+        check(resumed.removeReceipt(removal).matches(removal)&&db.read().revision==removeRevision+1,"Exact removal replay");
+        rejects(()->resumed.removeReceipt(new Receipt(removalOp,c.id,c.incarnation,removeRevision,sha256(bytes("other-remove")),"remove")));
+        check(db.read().retired.get(a.id).page==20&&db.read().retired.get(a.id).refs.get("source").id.equals(shared.id)&&blobs.verify(shared),"Retired source retained");
+        System.out.println("PASS receipt rollback, lost ACK, exact retry, removal/shared-reference retention and collision (in-memory store model)");
         System.out.println("PASS synthetic migration/typed commands: immutable metadata/hash parity, interrupted replay, explicit activation/failed CAS, shared refs, source token, commit receipt, CAS progress, remove mark, exact repair, origin/frame/replay and bounded revocable range.");
     }
 }
