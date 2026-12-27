@@ -1,27 +1,90 @@
 name: Public RAR-only WASM remediation laboratory
 on:
+  # A single explicitly integrated matrix entry point can trigger the last lab.
+  # No documentation, routine scripts, or unrelated commits trigger this job.
   push:
     branches: ['refactor/**']
-    # Documentation-only evidence never triggers another long build; workflow changes can be dispatched manually.
-    paths: ['labs/rar-only-wasm/*.sh', 'labs/rar-only-wasm/*.py', 'labs/rar-only-wasm/*.cjs']
+    paths: ['labs/rar-only-wasm/matrix-build.sh']
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: rar-only-public-matrix-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
-  lab:
+  build:
+    # Fail closed if visibility changes; never use billed private or larger runners.
+    if: ${{ github.repository == 'brickbuildersit-sudo/brick-bookhaven' && toJSON(github.event.repository.private) == 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        slot: [a, b]
     steps:
       - name: Start bounded laboratory window
         run: echo "RAR_LAB_STARTED_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Fail closed if capacity cannot support parallel fresh builds
+      - name: Prove standard runner capacity
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/rar-lab-evidence"
           bash labs/rar-only-wasm/parallel-build.sh --preflight | tee "$RUNNER_TEMP/rar-lab-evidence/preflight.txt"
+      - name: Fetch exact public source and image on this independent runner
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/rar-lab-input" "$RUNNER_TEMP/rar-lab-output"
+          curl --proto '=https' --proto-redir '=https' -fLsS --retry 1 --max-time 120 https://github.com/libarchive/libarchive/releases/download/v3.8.12/libarchive-3.8.12.tar.gz -o "$RUNNER_TEMP/rar-lab-input/libarchive.tar.gz"
+          echo "6f7a14d9988277aa115ef9b6c83a4aaae8e0ff0aa5861ed1e743dbd81f4d7454  $RUNNER_TEMP/rar-lab-input/libarchive.tar.gz" | sha256sum -c -
+          timeout 240 docker pull --platform linux/amd64 emscripten/emsdk@sha256:be96eff5810e42c632f3f8b795388a6b596e4fb21ec28b9e1fb1bc49bb3b1eef
+      - name: One isolated clean build on this VM
+        env:
+          SLOT: ${{ matrix.slot }}
+        run: |
+          bash labs/rar-only-wasm/matrix-build.sh "$SLOT" "$RUNNER_TEMP/rar-lab-input" "$RUNNER_TEMP/rar-lab-output" "$RUNNER_TEMP/rar-lab-evidence"
+          python3 labs/rar-only-wasm/matrix-manifest.py create "$SLOT" "$RUNNER_TEMP/rar-lab-output/result" "$RUNNER_TEMP/rar-lab-public"
+      - name: Preserve exact bounded public candidate immediately
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rar-only-public-lab-binary-${{ github.run_attempt }}-${{ matrix.slot }}
+          path: "${{ runner.temp }}/rar-lab-public"
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: rar-only-public-lab-evidence-${{ github.run_attempt }}-${{ matrix.slot }}
+          path: "${{ runner.temp }}/rar-lab-evidence/*"
+          if-no-files-found: warn
+          retention-days: 1
+  verify:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Download exact candidate A of this run and attempt
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: rar-only-public-lab-binary-${{ github.run_attempt }}-a
+          path: "${{ runner.temp }}/rar-lab-pair/a"
+      - name: Download exact candidate B of this run and attempt
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: rar-only-public-lab-binary-${{ github.run_attempt }}-b
+          path: "${{ runner.temp }}/rar-lab-pair/b"
+      - name: Require exact inventory, provenance, hashes and identical bytes
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/rar-lab-evidence"
+          python3 labs/rar-only-wasm/matrix-manifest.py verify-pair "$RUNNER_TEMP/rar-lab-pair/a" "$RUNNER_TEMP/rar-lab-pair/b" | tee "$RUNNER_TEMP/rar-lab-evidence/pair.txt"
+          cp "$RUNNER_TEMP/rar-lab-pair/a/manifest.json" "$RUNNER_TEMP/rar-lab-evidence/manifest-a.json"
+          cp "$RUNNER_TEMP/rar-lab-pair/b/manifest.json" "$RUNNER_TEMP/rar-lab-evidence/manifest-b.json"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24.24.0'
@@ -31,33 +94,17 @@ jobs:
           python-version: '3.12.12'
       - name: Install pinned public browser test dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Fetch exact public libarchive source and digest-pinned build image
+      - name: Fetch exact public fixture source and exercise actual browser WASM
+        shell: bash
         run: |
-          mkdir -p "$RUNNER_TEMP/rar-lab-input" "$RUNNER_TEMP/rar-lab-output" "$RUNNER_TEMP/rar-lab-evidence"
-          curl --proto '=https' --proto-redir '=https' -fLsS --retry 1 --max-time 180 https://github.com/libarchive/libarchive/releases/download/v3.8.12/libarchive-3.8.12.tar.gz -o "$RUNNER_TEMP/rar-lab-input/libarchive.tar.gz"
-          echo "6f7a14d9988277aa115ef9b6c83a4aaae8e0ff0aa5861ed1e743dbd81f4d7454  $RUNNER_TEMP/rar-lab-input/libarchive.tar.gz" | sha256sum -c -
-          timeout 240 docker pull --platform linux/amd64 emscripten/emsdk@sha256:be96eff5810e42c632f3f8b795388a6b596e4fb21ec28b9e1fb1bc49bb3b1eef
-          docker image inspect --format '{{json .RepoDigests}} {{.Architecture}}' emscripten/emsdk@sha256:be96eff5810e42c632f3f8b795388a6b596e4fb21ec28b9e1fb1bc49bb3b1eef | tee "$RUNNER_TEMP/rar-lab-evidence/image.txt"
-          grep -F 'sha256:be96eff5810e42c632f3f8b795388a6b596e4fb21ec28b9e1fb1bc49bb3b1eef' "$RUNNER_TEMP/rar-lab-evidence/image.txt"
-          grep -F 'amd64' "$RUNNER_TEMP/rar-lab-evidence/image.txt"
-      - name: Build two independent public candidates concurrently offline
-        run: |
-          bash labs/rar-only-wasm/parallel-build.sh "$RUNNER_TEMP/rar-lab-input" "$RUNNER_TEMP/rar-lab-output" "$RUNNER_TEMP/rar-lab-evidence" "$RUNNER_TEMP/rar-lab-binaries"
-      - name: Preserve reproducible public binaries before browser QA
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: rar-only-public-lab-binary-pair
-          path: "${{ runner.temp }}/rar-lab-binaries"
-          if-no-files-found: error
-          retention-days: 7
-      - name: Exercise actual browser WASM/worker from the lab without swapping runtime
-        run: |
-          python labs/rar-only-wasm/fixtures.py "$RUNNER_TEMP/rar-lab-input/libarchive.tar.gz" "$RUNNER_TEMP/rar-lab-output/fixtures.json"
-          node labs/rar-only-wasm/wasm-browser.cjs "$RUNNER_TEMP/rar-lab-output/run-a" "$RUNNER_TEMP/rar-lab-output/fixtures.json" "$RUNNER_TEMP/rar-lab-evidence/wasm-browser.json"
+          curl --proto '=https' --proto-redir '=https' -fLsS --retry 1 --max-time 90 https://github.com/libarchive/libarchive/releases/download/v3.8.12/libarchive-3.8.12.tar.gz -o "$RUNNER_TEMP/libarchive.tar.gz"
+          echo "6f7a14d9988277aa115ef9b6c83a4aaae8e0ff0aa5861ed1e743dbd81f4d7454  $RUNNER_TEMP/libarchive.tar.gz" | sha256sum -c -
+          python labs/rar-only-wasm/fixtures.py "$RUNNER_TEMP/libarchive.tar.gz" "$RUNNER_TEMP/fixtures.json"
+          node labs/rar-only-wasm/wasm-browser.cjs "$RUNNER_TEMP/rar-lab-pair/a" "$RUNNER_TEMP/fixtures.json" "$RUNNER_TEMP/rar-lab-evidence/wasm-browser.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: rar-only-public-lab-evidence
+          name: rar-only-public-lab-qa-${{ github.run_attempt }}
           path: "${{ runner.temp }}/rar-lab-evidence/*"
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: 1
