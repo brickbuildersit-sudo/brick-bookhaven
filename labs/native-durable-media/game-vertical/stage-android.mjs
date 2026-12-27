@@ -78,6 +78,11 @@ if(process.env.BOOKHAVEN_NATIVE_TRANSCRIPT==='1'){
  const prepared=join(prototype,'pdf-prepared-reader.mjs'),source=readFileSync(prepared,'utf8'),anchor="import {preparedPagePorts} from './graphic-document-platform.mjs';";
  if(source.split(anchor).length!==2)throw Error('Prepared reader preimage');writeFileSync(prepared,source.replace(anchor,"import {nativeGameAuthority} from './native-game-composition.mjs';\nconst preparedPagePorts=nativeGameAuthority().preparedPorts;"));
  const delta=join(out,'src/lab/bookhaven/logical/ReaderDelta.java'),d=readFileSync(delta,'utf8'),readerKind='"text".equals(kind)&&reflow||';if(d.split(readerKind).length!==2)throw Error('Transcript reader delta preimage');writeFileSync(delta,d.replace(readerKind,'"text".equals(kind)&&(reflow||"pdf".equals(format))||'));
+ if(process.env.BOOKHAVEN_NATIVE_TRANSCRIPT_KILL==='1'){
+  if(process.env.BOOKHAVEN_NATIVE_TRANSCRIPT_PROOF)throw Error('Separate transcript kill profile');
+  const port=join(out,'src/lab/bookhaven/logical/VerticalStoragePort.java'),source=readFileSync(port,'utf8'),anchor='return store.transcriptCommit(rev,entry,inc,media,hash,page,obj(a.get(6)),obj(a.get(7)));';
+  if(source.split(anchor).length!==2)throw Error('Transcript commit preimage');writeFileSync(port,source.replace(anchor,'JSONObject receipt=store.transcriptCommit(rev,entry,inc,media,hash,page,obj(a.get(6)),obj(a.get(7)));if(page==1){android.util.Log.i("BH_TRANSCRIPT_KILL","COMMITTED_PAGE1_BEFORE_ACK");android.os.Process.killProcess(android.os.Process.myPid());}return receipt;'));
+ }
  if(process.env.BOOKHAVEN_NATIVE_TRANSCRIPT_PROOF==='1'){
   const proof='native-transcript-proof.mjs';copyFileSync(join(lab,proof),join(prototype,proof));
   const composition=join(prototype,'native-game-composition.mjs'),source=readFileSync(composition,'utf8'),anchor='await activate(secure,localStorage);authority=';

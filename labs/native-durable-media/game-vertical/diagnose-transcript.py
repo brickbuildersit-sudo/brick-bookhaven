@@ -7,8 +7,9 @@ def checked(p):
     assert c.execute("pragma integrity_check").fetchall()==[("ok",)] and not c.execute("pragma foreign_key_check").fetchall()
     return c
 def sha(b):return hashlib.sha256(b).hexdigest()
-def diagnose(root):
-    original=root/"transcript20-logical.sqlite";vault=root/"transcript20-vault.sqlite"
+def diagnose(root,prefix="transcript20"):
+    assert prefix in ("transcript20","transcript21")
+    original=root/(prefix+"-logical.sqlite");vault=root/(prefix+"-vault.sqlite")
     with checked(original) as c:
         state=c.execute("select revision,mode from authority").fetchall();assert state==[(4,"ACTIVE")]
         entry,inc=c.execute("select entry_id,incarnation from entries where title='legacy PDF fixture' and phase='LIVE'").fetchone()
@@ -27,9 +28,9 @@ def diagnose(root):
     with checked(vault) as c:
         intents=c.execute("select format,size,sha256,phase from intents order by format").fetchall();assert len(intents)==2 and all(x[3]=="done" for x in intents) and ("pdf",955,SOURCE,"done") in intents
     out={"authority":state,"sourceHash":SOURCE,"sourceSize":size,"receipts":receipts,"sourcePage2":"PASS both readers","legacyTXTnoteMark":"PASS","integrity":"Both SQLite OK; no FK violations","logicalSha":sha(original.read_bytes()),"vaultSha":sha(vault.read_bytes())}
-    after=root/"transcript20-proof-logical.sqlite";after_vault=root/"transcript20-proof-vault.sqlite"
+    after=root/(prefix+"-proof-logical.sqlite");after_vault=root/(prefix+"-proof-vault.sqlite")
     if after.exists() and after_vault.exists():
         assert original.read_bytes()==after.read_bytes() and vault.read_bytes()==after_vault.read_bytes(),"Unexpected DB mutation during proof";out["byteIdenticalAfterNegativeReplayProof"]=True
     return out
 if __name__=="__main__":
-    p=argparse.ArgumentParser();p.add_argument("--synthetic-lab20-copy",type=pathlib.Path,required=True);print(json.dumps(diagnose(p.parse_args().synthetic_lab20_copy),indent=2))
+    p=argparse.ArgumentParser();p.add_argument("--synthetic-lab20-copy",type=pathlib.Path,required=True);p.add_argument("--prefix",choices=["transcript20","transcript21"],default="transcript20");a=p.parse_args();print(json.dumps(diagnose(a.synthetic_lab20_copy,a.prefix),indent=2))
