@@ -1,12 +1,5 @@
 [
   {
-    "file": "backend/drive-v2.mjs",
-    "function": "createDriveV2 > handle #1",
-    "line": 33,
-    "loc": 50,
-    "ccn": 63
-  },
-  {
     "file": "prototype/book-binding.mjs",
     "function": "validateBinding #1",
     "line": 14,
@@ -103,27 +96,6 @@
     "line": 328,
     "loc": 75,
     "ccn": 41
-  },
-  {
-    "file": "prototype/original-library.mjs",
-    "function": "createOriginalLibrary > getState #1",
-    "line": 12,
-    "loc": 7,
-    "ccn": 27
-  },
-  {
-    "file": "prototype/original-library.mjs",
-    "function": "createOriginalLibrary > readOnce #1",
-    "line": 100,
-    "loc": 17,
-    "ccn": 17
-  },
-  {
-    "file": "prototype/original-library.mjs",
-    "function": "createOriginalLibrary > addEventListener callback #1",
-    "line": 117,
-    "loc": 53,
-    "ccn": 43
   },
   {
     "file": "prototype/zip-preflight-r49.mjs",
