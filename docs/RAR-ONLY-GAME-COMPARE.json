@@ -1,0 +1,232 @@
+{
+  "source": "cb806d45c664388127056117502c160c4723c2e8",
+  "matrixSource": "f8eae384a1a1262e9735d81e5777732bce2709a4",
+  "matrixRun": 52054797099,
+  "legacyWasm": {
+    "sha256": "32a805935a2034b8c5be67eea61349c2861669b3a5ec803e710578bc660ada66",
+    "bytes": 789597
+  },
+  "candidateWasm": {
+    "sha256": "efda416e35a3238698188806879ea22fb9978d28bdd5d712804a34abb8272ab8",
+    "bytes": 659753
+  },
+  "rows": [
+    {
+      "title": "QA RAR4",
+      "contentHash": "ea39ef567139853449f2f9723beff8be452b04f0c9ed1e786e4753c9b3fc2a26",
+      "pages": [
+        {
+          "name": "pages/1.png",
+          "hash": "37eed28940b433845816a745f20a0145b5c98790c756412040a4a542059896cd",
+          "width": 100,
+          "height": 150
+        },
+        {
+          "name": "pages/2.png",
+          "hash": "209b2260737cdcae9ec5d2eceab778fce55c13c4892261d08416064286c44fbc",
+          "width": 100,
+          "height": 150
+        }
+      ],
+      "coverHash": "08c99441d44d490863c36216fb23bea0722d83f6acbb87f06ca36381a4f1ba45",
+      "size": 850,
+      "archiveSha": "ea39ef567139853449f2f9723beff8be452b04f0c9ed1e786e4753c9b3fc2a26",
+      "format": 4,
+      "reader": [
+        [
+          30,
+          100,
+          200,
+          255
+        ],
+        [
+          20,
+          60,
+          30,
+          255
+        ]
+      ],
+      "legacyMs": [
+        1322,
+        1360
+      ],
+      "candidateMs": [
+        1373,
+        1322
+      ],
+      "legacyMainJsHeapAfter": [
+        6079660,
+        4833544
+      ],
+      "candidateMainJsHeapAfter": [
+        4953404,
+        5490036
+      ]
+    },
+    {
+      "title": "QA RAR5",
+      "contentHash": "e27b86896cd781b2a045565b9f4ba03d9d77463171d967a9067277b974d5120d",
+      "pages": [
+        {
+          "name": "pages/1.png",
+          "hash": "a0b464ac6188175acc7841b89f0df413408d5728df869becda812dfe5af9c9e8",
+          "width": 100,
+          "height": 150
+        },
+        {
+          "name": "pages/2.png",
+          "hash": "ca706b820666084fafc3329eb7271c912f435d02789a2b4dfb86317498eb5521",
+          "width": 100,
+          "height": 150
+        }
+      ],
+      "coverHash": "6691fa3b6673fea03c0128b1f1faf49e418ad36f1687a87a939825ac6e4f072f",
+      "size": 816,
+      "archiveSha": "e27b86896cd781b2a045565b9f4ba03d9d77463171d967a9067277b974d5120d",
+      "format": 5,
+      "reader": [
+        [
+          100,
+          40,
+          10,
+          255
+        ],
+        [
+          70,
+          90,
+          20,
+          255
+        ]
+      ],
+      "legacyMs": [
+        177,
+        165
+      ],
+      "candidateMs": [
+        138,
+        168
+      ],
+      "legacyMainJsHeapAfter": [
+        5317196,
+        6491028
+      ],
+      "candidateMainJsHeapAfter": [
+        5937980,
+        6462212
+      ]
+    },
+    {
+      "title": "QA same title",
+      "contentHash": "sha256-chunks-v1:71304204:b5f4a567012f1a72fffdd0d900de288b51aeabc044dcacd36468c98fedfe272d",
+      "pages": [
+        {
+          "name": "pages/1.png",
+          "hash": "0213a5efac920503fdf169243a2b60993513f7fb707fee740d71689c49e63af9",
+          "width": 100,
+          "height": 150
+        },
+        {
+          "name": "pages/2.png",
+          "hash": "8b466f9aaa9b6b827ea77b6bcd5a066b651f5bbae33037040a77970bbf41f5cd",
+          "width": 100,
+          "height": 150
+        }
+      ],
+      "coverHash": "452569f0c3a633372e01a1e6a494184bd20f0ca816f898526ac196f35366db31",
+      "size": 71304204,
+      "archiveSha": "08b0ab66e6a0205ec5dfa03f722809e06ff2adf73ec2a86ebe528480143da922",
+      "format": 4,
+      "reader": [
+        [
+          201,
+          35,
+          80,
+          255
+        ],
+        [
+          90,
+          100,
+          80,
+          255
+        ]
+      ],
+      "legacyMs": [
+        848,
+        834
+      ],
+      "candidateMs": [
+        804,
+        814
+      ],
+      "legacyMainJsHeapAfter": [
+        5650424,
+        6146940
+      ],
+      "candidateMainJsHeapAfter": [
+        5599576,
+        4940212
+      ]
+    },
+    {
+      "title": "QA same title",
+      "contentHash": "sha256-chunks-v1:71304145:2040ebb93565d5e0295a2d13bbe484cfe5fcabeb5cf189b426f20419e4c7b61a",
+      "pages": [
+        {
+          "name": "pages/1.png",
+          "hash": "6562156ffc53fe73617b593f937fd238919a6dc49d22b7aab63309f2ed4d3834",
+          "width": 100,
+          "height": 150
+        },
+        {
+          "name": "pages/2.png",
+          "hash": "ba4e35529e67d984cb407d0621ea286f82df0130a41bee9a0e29d5e30654d4ba",
+          "width": 100,
+          "height": 150
+        }
+      ],
+      "coverHash": "ad37a960daea1a74e76bd00325cb3fdc40ed617df97d67cedd81d3c5ccc633e3",
+      "size": 71304145,
+      "archiveSha": "a47bca476d62f51cacf0ee6e237f93899f20e6c2cdc97ae71226a9eb2d6e3b5f",
+      "format": 5,
+      "reader": [
+        [
+          25,
+          111,
+          210,
+          255
+        ]
+      ],
+      "legacyMs": [
+        809,
+        794
+      ],
+      "candidateMs": [
+        809,
+        809
+      ],
+      "legacyMainJsHeapAfter": [
+        7488372,
+        6754832
+      ],
+      "candidateMainJsHeapAfter": [
+        5016064,
+        7418032
+      ]
+    }
+  ],
+  "negative": [
+    {
+      "hostile": "traversal",
+      "parserError": "Ruta o tamaño RAR inválido.",
+      "shelfUnchanged": true
+    },
+    {
+      "hostile": "duplicate",
+      "parserError": "Ruta o tamaño RAR inválido.",
+      "shelfUnchanged": true
+    }
+  ],
+  "coldPagePersistence": "PASS each mode and both orders",
+  "status": "PASS staged browser comparison; no runtime replacement",
+  "measurement": "Two passes, order legacy/candidate/candidate/legacy. Import wall time and main renderer JS heap snapshot only; no worker/WASM peak, PSS, Android or battery."
+}
