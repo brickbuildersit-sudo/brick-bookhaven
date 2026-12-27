@@ -18,7 +18,7 @@ La puntuación de ingeniería previa (main reevaluado 65,3 / corte 1 70,5 / cort
 | 11 Reproducibilidad | checkout y CI verificable, toolchain fijado, artefactos privados no incluidos | PASS |
 | 12 Paridad funcional de usuario | Mismos casos local/Drive/lectura/configuración/updates y negativos, Android real | PARTIAL |
 | 13 Paridad visual y accesibilidad | Capturas, geometría, transiciones, teclado/labels y dispositivo | PARTIAL |
-| 14 Rendimiento lector | p95 apertura/transición, PSS, batería/ANR en dispositivo acordado | NOT_RUN |
+| 14 Rendimiento lector | p95 apertura/transición, PSS, batería/ANR en dispositivo acordado | PARTIAL |
 | 15 Rendimiento formatos grandes | Streaming/páginas acotadas, carga/reinicio/memoria y OCR medido | PARTIAL |
 | 16 Skin escalable | Pack por manifiesto probado con segundo pack original y fallback | PASS |
 | 17 Seguridad aplicación | MASVS/DAST y puentes no autorizados, formatos hostiles, sesión aislada | PARTIAL |

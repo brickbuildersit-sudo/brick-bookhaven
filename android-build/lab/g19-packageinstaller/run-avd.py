@@ -3,12 +3,13 @@
 import argparse,hashlib,json,pathlib,re,subprocess,time,xml.etree.ElementTree as ET
 p=argparse.ArgumentParser()
 for arg in ['adb','serial','avd-name','apk','aapt2','sha256','report']:p.add_argument('--'+arg,required=True)
+p.add_argument('--adb-port',required=True,type=int)
 p.add_argument('--manual-system',action='store_true',help='Pause for reviewer to click actual system permission/installer UI.')
 a=p.parse_args()
 pkg='org.brick.bookhaven.updatelab';component=pkg+'/org.brick.bookhaven.r13.MainActivity'
 report={'package':pkg,'serial':a.serial,'avd':a.avd_name,'steps':{},'androidRuntime':'NOT_RUN'}
 def run(*args):
- return subprocess.check_output([a.adb,'-s',a.serial,*args],text=True,stderr=subprocess.STDOUT,timeout=45).strip()
+ return subprocess.check_output([a.adb,'-P',str(a.adb_port),'-s',a.serial,*args],text=True,stderr=subprocess.STDOUT,timeout=45).strip()
 def preflight():
  if hashlib.sha256(pathlib.Path(a.apk).read_bytes()).hexdigest()!=a.sha256.lower():raise RuntimeError('APK_SHA')
  info=subprocess.check_output([a.aapt2,'dump','badging',a.apk],text=True)
@@ -18,7 +19,7 @@ def preflight():
  if not a.serial.startswith('emulator-') or run('shell','getprop','ro.kernel.qemu')!='1':raise RuntimeError('NOT_EMULATOR')
  actual=run('emu','avd','name').splitlines()[0]
  if actual!=a.avd_name:raise RuntimeError('AVD_MISMATCH')
- if 'package:' in run('shell','pm','path',pkg):raise RuntimeError('PREEXISTING_LAB_NO_MUTATION')
+ if 'package:'+pkg in run('shell','pm','list','packages',pkg):raise RuntimeError('PREEXISTING_LAB_NO_MUTATION')
  report['api']=run('shell','getprop','ro.build.version.sdk')
  if report['api']!='35':raise RuntimeError('EXPECTED_API35')
 def version():
@@ -64,11 +65,11 @@ def system_permission():
  else:
   root,n=wait(['Allow from this source','Permitir desde esta fuente'])
   if find(root,['BookHaven Update Lab']) is None:raise RuntimeError('UNKNOWN_INSTALL_PERMISSION_APP')
-  switches=[x for x in root.iter('node') if 'Switch' in x.get('class','') and x.get('enabled')=='true']
+  switches=[x for x in root.iter('node') if x.get('checkable')=='true' and x.get('enabled')=='true' and x.get('package')=='com.android.settings']
   if len(switches)==1 and switches[0].get('checked')=='false':tap(switches[0])
   elif len(switches)!=1:tap(n) # matching exact system-labelled row and exact lab app, not unrelated settings
   root,_=wait(['Allow from this source','Permitir desde esta fuente'])
-  if not any(x.get('checked')=='true' and 'Switch' in x.get('class','') for x in root.iter('node')):raise RuntimeError('INSTALL_PERMISSION_NOT_CONFIRMED')
+  if not any(x.get('checked')=='true' and x.get('checkable')=='true' and x.get('package')=='com.android.settings' for x in root.iter('node')):raise RuntimeError('INSTALL_PERMISSION_NOT_CONFIRMED')
   run('shell','input','keyevent','BACK')
  state('STATE:ready')
  click('Install verified update')

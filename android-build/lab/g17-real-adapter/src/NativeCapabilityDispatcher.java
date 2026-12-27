@@ -97,11 +97,24 @@ final class NativeCapabilityDispatcher {
     private static String nonempty(JSONArray a,int i,int max){String s=str(a,i,max);if(s.isEmpty())throw new IllegalArgumentException("empty");return s;}
     private static String pattern(JSONArray a,int i,String regex,int max){String s=str(a,i,max);if(!s.matches(regex))throw new IllegalArgumentException("pattern");return s;}
     private JSONObject snapshot()throws JSONException{
-        return new JSONObject().put("readingPositions",legacy.readingPositions())
-           .put("speechReady",legacy.speechReady()).put("availableVoices",legacy.availableVoices())
-           .put("voices",speech.voices()).put("roomMusicState",legacy.roomMusicState())
-           .put("updateStatus",updates.status()).put("downloadNetworkState",legacy.downloadNetworkState())
-           .put("availableDownloadBytes",legacy.availableDownloadBytes());
+        JSONObject result=new JSONObject();
+        putSnapshot(result,"readingPositions",legacy::readingPositions);
+        putSnapshot(result,"speechReady",legacy::speechReady);
+        putSnapshot(result,"availableVoices",legacy::availableVoices);
+        putSnapshot(result,"voices",speech::voices);
+        putSnapshot(result,"roomMusicState",legacy::roomMusicState);
+        putSnapshot(result,"updateStatus",updates::status);
+        putSnapshot(result,"downloadNetworkState",legacy::downloadNetworkState);
+        putSnapshot(result,"availableDownloadBytes",legacy::availableDownloadBytes);
+        return result;
+    }
+    private static void putSnapshot(JSONObject target,String field,java.util.function.Supplier<?> source)throws JSONException{
+        try{target.put(field,source.get());}
+        catch(RuntimeException|JSONException failure){
+            // Fixed internal field name + exception class only. No state, message, token or stack.
+            android.util.Log.i("BH_G17_REAL","SNAPSHOT_FAILED_"+field+"_"+failure.getClass().getSimpleName());
+            throw failure;
+        }
     }
     private JSONObject save(JSONArray a)throws JSONException{
         arity(a,6);

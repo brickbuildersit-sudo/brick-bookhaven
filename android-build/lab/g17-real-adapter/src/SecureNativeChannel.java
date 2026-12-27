@@ -49,7 +49,10 @@ final class SecureNativeChannel {
             &&(origin.getPath()==null||origin.getPath().isEmpty()||"/".equals(origin.getPath()));
     }
     private void receive(WebView view,WebMessageCompat message,Uri origin,boolean mainFrame,JavaScriptReplyProxy reply){
-        if(!active()||view!=owner||!mainFrame||!exactOrigin(origin)){log("DENY_CALLER");return;}
+        if(!active()){log("DENY_INACTIVE");return;}
+        if(view!=owner){log("DENY_VIEW");return;}
+        if(!mainFrame){log("DENY_FRAME");return;}
+        if(!exactOrigin(origin)){log("DENY_ORIGIN");return;}
         if(!admission.raw(System.nanoTime()))return; // avoid log/response amplification under raw-port pressure
         try{
             if(message.getType()!=WebMessageCompat.TYPE_STRING){log("DENY_TYPE");return;}
@@ -71,7 +74,7 @@ final class SecureNativeChannel {
         }catch(Exception failure){log("DENY_SCHEMA_OR_DISPATCH");}
     }
     void event(String name,Object detail){
-        if(!active()||eventProxy==null||!SecureEventSchema.valid(name,detail,"org.brick.bookhaven.labsecure4".equals(owner.getContext().getPackageName()))||eventSequence>=9007199254740991L)return;
+        if(!active()||eventProxy==null||!SecureEventSchema.valid(name,detail,"org.brick.bookhaven.labsecure6".equals(owner.getContext().getPackageName()))||eventSequence>=9007199254740991L)return;
         try{
             String raw=new JSONObject().put("nav",nonce).put("event",name).put("sequence",++eventSequence)
                 .put("detail",detail==null?JSONObject.NULL:detail).toString();

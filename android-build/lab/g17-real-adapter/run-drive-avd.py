@@ -4,7 +4,7 @@ import argparse,hashlib,json,pathlib,re,subprocess,time,xml.etree.ElementTree as
 p=argparse.ArgumentParser()
 for name in ['adb','serial','avd-name','apk','report','aapt2','sha256']:p.add_argument('--'+name,required=True)
 p.add_argument('--adb-port',required=True,type=int)
-a=p.parse_args();pkg='org.brick.bookhaven.labsecure4';component=pkg+'/org.brick.bookhaven.r13.MainActivity'
+a=p.parse_args();pkg='org.brick.bookhaven.labsecure6';component=pkg+'/org.brick.bookhaven.r13.MainActivity'
 def run(*args):return subprocess.check_output([a.adb,'-P',str(a.adb_port),'-s',a.serial,*args],text=True,stderr=subprocess.STDOUT,timeout=40).strip()
 if hashlib.sha256(pathlib.Path(a.apk).read_bytes()).hexdigest()!=a.sha256.lower():raise SystemExit('APK digest mismatch')
 if subprocess.check_output([a.aapt2,'dump','permissions',a.apk],text=True).strip()!='package: '+pkg:raise SystemExit('Unexpected package or permissions')
@@ -12,7 +12,7 @@ if not a.serial.startswith('emulator-') or run('shell','getprop','ro.kernel.qemu
 if run('emu','avd','name').splitlines()[0]!=a.avd_name:raise SystemExit('Wrong named AVD')
 if 'package:'+pkg in run('shell','pm','list','packages',pkg):raise SystemExit('Refusing existing lab data')
 report={'package':pkg,'avd':a.avd_name,'api':run('shell','getprop','ro.build.version.sdk'),'steps':{},'runtime':'NOT_RUN'}
-dump='/sdcard/g12-labsecure4.xml'
+dump='/sdcard/g12-labsecure6.xml'
 def find(labels,seconds=35,exact=False,kind=None,optional=False):
  deadline=time.monotonic()+seconds
  while time.monotonic()<deadline:
@@ -47,7 +47,7 @@ def step(name,action):
 installed=False
 try:
  run('install',a.apk);installed=True;report['runtime']='RUN';run('shell','am','start','-n',component)
- step('game_secure_bootstrap',lambda:find(['Sala de la Luna'],45))
+ step('game_secure_bootstrap',lambda:find(['SECURE_GAME_READY'],45,exact=True))
  step('open_actual_catalog',openDrive)
  def bad_login():
   type_key('wrong-synthetic-key');find(['clave no fue aceptada','No se pudo'])
@@ -60,7 +60,9 @@ try:
   find(['1 guardado(s) sin conexión'],60)
  step('selected_native_download_and_import',download)
  def read():
-  click('Buscar en la biblioteca');item=find(['Buscar un libro'],kind='EditText');tap(item);run('shell','input','text','G12%sComic%ssintetico')
+  book=find(['Abrir ficha de G12 Comic sintetico'],seconds=5,optional=True,exact=True)
+  if not book:
+   click('Buscar en la biblioteca');item=find([],kind='EditText');tap(item);run('shell','input','text','G12%sComic%ssintetico');run('shell','input','keyevent','BACK')
   handles=find(['Abrir librero por los tiradores'],seconds=4,optional=True,exact=True)
   if handles:tap(handles)
   click('Abrir ficha de G12 Comic sintetico');click('Leer');find(['Página 1 / 2']);click('Página siguiente');find(['Página 2 / 2'])

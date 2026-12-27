@@ -47,9 +47,10 @@ cp "$out/undexed.apk" "$out/unsigned.apk"
 keytool -genkeypair -storetype PKCS12 -keystore "$out/disposable.p12" -alias test-only -storepass synthetic-lab-only -keypass synthetic-lab-only -dname "CN=Disposable G17 Real Controller Lab" -keyalg RSA -keysize 2048 -validity 10 >/dev/null 2>&1
 "$BUILD_TOOLS/apksigner" sign --ks "$out/disposable.p12" --ks-pass pass:synthetic-lab-only --out "$out/G17-Real-Controller-Lab.apk" "$out/aligned.apk"
 "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$out/G17-Real-Controller-Lab.apk"
+python3 "$root/verify-apk-zip.py" "$out/G17-Real-Controller-Lab.apk"
 permissions=$("$BUILD_TOOLS/aapt2" dump permissions "$out/G17-Real-Controller-Lab.apk")
-expected="org.brick.bookhaven.labsecure";if [ "${LAB_GAME:-0}" = 1 ]; then expected="org.brick.bookhaven.labsecure3";fi
-if [ "${LAB_DRIVE:-0}" = 1 ]; then expected="org.brick.bookhaven.labsecure4";fi
+expected="org.brick.bookhaven.labsecure";if [ "${LAB_GAME:-0}" = 1 ]; then expected="org.brick.bookhaven.labsecure5";fi
+if [ "${LAB_DRIVE:-0}" = 1 ]; then expected="org.brick.bookhaven.labsecure6";fi
 test "$permissions" = "package: $expected" || { echo "Lab APK identity/permissions mismatch";exit 3; }
 printf "%s\n" "$permissions"
 sha256sum "$out/G17-Real-Controller-Lab.apk"

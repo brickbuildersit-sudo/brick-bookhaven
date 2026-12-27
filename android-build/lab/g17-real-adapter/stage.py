@@ -29,7 +29,7 @@ replace('return isLocal(location)&&isPageRoute(location.getPath());','return tru
 replace('if(view!=null){view.onResume();view.evaluateJavascript','if(view!=null){view.onResume();if(trustedBridgeCall())view.evaluateJavascript')
 replace('@Override protected void onDestroy(){destroyed=true;','@Override protected void onDestroy(){destroyed=true;if(secure!=null)secure.close();')
 if 'addJavascriptInterface(' in s:raise SystemExit('legacy registration remains')
-main.write_text(s)
+main.write_text(s,newline='\n')
 here=pathlib.Path(__file__).resolve().parent
 subprocess.run([sys.executable,str(here/"typed-stage.py"),str(dest)],check=True)
 for f in (here/'src').glob('*.java'):shutil.copy2(f,dest/f.name)

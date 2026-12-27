@@ -26,7 +26,7 @@ def cut(s,start,end,replacement):
 patch('NativeDriveController.java',[
  ('this.activity=activity;this.trusted=trusted;this.bridgeTrusted=bridgeTrusted;this.emit=emit;',
   '''this.activity=activity;this.trusted=trusted;this.bridgeTrusted=bridgeTrusted;this.emit=emit;
-        if(!"org.brick.bookhaven.labsecure4".equals(activity.getPackageName()))throw new IllegalStateException("FIXTURE_PACKAGE");
+        if(!"org.brick.bookhaven.labsecure6".equals(activity.getPackageName()))throw new IllegalStateException("FIXTURE_PACKAGE");
         try(InputStream in=activity.getAssets().open("fixtures/g12.cbz");java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
             OriginalDriveClient.copyBounded(in,out,2*1024*1024);originalDrive=new FixtureDriveTransport(out.toByteArray()).client();
         }catch(IOException failure){throw new IllegalStateException("FIXTURE_UNAVAILABLE",failure);}'''),
@@ -68,4 +68,4 @@ if s.count(a)!=1:raise SystemExit('One-use token anchor')
 s=s.replace(a,'final int started=generation.getAsInt();if(isDestroyed.getAsBoolean())return error(404,"Not Found");\n        '+a+'\n        if(file!=null&&(generation.getAsInt()!=started||isDestroyed.getAsBoolean())){file.delete();return error(404,"Not Found");}')
 p.write_text(s)
 # MainActivity exact source already checked by stage.py. Gate fixture permissions by exact package.
-patch('MainActivity.java',[('new UpdateBridge(()->trustedBridgeCall()?updates:null),false));','new UpdateBridge(()->trustedBridgeCall()?updates:null),"org.brick.bookhaven.labsecure4".equals(getPackageName())));')])
+patch('MainActivity.java',[('new UpdateBridge(()->trustedBridgeCall()?updates:null),false));','new UpdateBridge(()->trustedBridgeCall()?updates:null),"org.brick.bookhaven.labsecure6".equals(getPackageName())));')])

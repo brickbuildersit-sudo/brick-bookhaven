@@ -38,13 +38,23 @@ export async function bootstrapSecureGame(host=window,load=()=>import('./game.mj
     });
     await load();if(closed)throw Error('SECURE_BOOTSTRAP_CLOSED');
     await effects();if(closed)throw Error('SECURE_BOOTSTRAP_CLOSED');
-    return {network,space};
+    return {network,space,close};
   }catch(error){close();throw error;}
 }
 if(typeof window!=='undefined'&&window.document){
   const main=document.querySelector('main.app'),status=document.getElementById('secure-lab-status');
-  bootstrapSecureGame().then(()=>{
-    main.hidden=false;main.inert=false;status.textContent='SECURE_GAME_READY';status.hidden=true;document.documentElement.dataset.secureGame='ready';
+  bootstrapSecureGame().then(async({close})=>{
+    main.hidden=false;main.inert=false;
+    // A genuine running game frame, never the pre-existing static title.
+    for(let i=0;i<100;i++){
+      if(window.bookhavenQA?.ready===true&&window.bookhavenQA.snapshot().frames>1){
+        status.textContent='SECURE_GAME_READY';status.hidden=false;
+        status.style.cssText='position:fixed;left:4px;bottom:4px;z-index:2147483647;font-size:12px;pointer-events:none;color:white;background:#17100e;padding:2px';
+        document.documentElement.dataset.secureGame='ready';return;
+      }
+      await delay(50);
+    }
+    close();throw Error('SECURE_GAME_FRAME_UNAVAILABLE');
   }).catch(()=>{
     main.hidden=true;main.inert=true;status.hidden=false;status.textContent='SECURE_GAME_BLOCKED';document.documentElement.dataset.secureGame='blocked';
   });

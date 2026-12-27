@@ -58,7 +58,10 @@
         "docs/REFACTOR-P0E2-OWNED-MEDIA-GC.md",
         "docs/REFACTOR-P0F1-RECOVERY-GUARDS.md",
         "docs/REFACTOR-P0F2-ATOMIC-RECEIPT.md",
-        "docs/REFACTOR-P0F3-INTEGRITY-CLOSURE.md"
+        "docs/REFACTOR-P0F3-INTEGRITY-CLOSURE.md",
+        "docs/REFACTOR-G05-G15-ANDROID-DURABILITY.md",
+        "docs/REFACTOR-API35-FOLLOWUP.md",
+        "labs/native-durable-media/vertical/README.md"
       ]
     },
     {
@@ -140,7 +143,9 @@
       "evidence": [
         "docs/REFACTOR-P1-CONTRACTS.md",
         "docs/REFACTOR-P1C-ANDROID-LAB.md",
-        "docs/REFACTOR-ANDROID-LAB-FOLLOWUP.md"
+        "docs/REFACTOR-ANDROID-LAB-FOLLOWUP.md",
+        "docs/REFACTOR-API35-FOLLOWUP.md",
+        "docs/REFACTOR-G05-G15-ANDROID-DURABILITY.md"
       ]
     },
     {
@@ -150,16 +155,18 @@
       "status": "PARTIAL",
       "evidence": [
         "docs/REFACTOR-P1-CONTRACTS.md",
-        "docs/REFACTOR-P1C-ANDROID-LAB.md"
+        "docs/REFACTOR-P1C-ANDROID-LAB.md",
+        "docs/REFACTOR-G13-KEYBOARD-TOUCH.md"
       ]
     },
     {
       "id": "14",
       "name": "Rendimiento lector",
       "required": "p95 apertura/transición, PSS, batería/ANR en dispositivo acordado",
-      "status": "NOT_RUN",
+      "status": "PARTIAL",
       "evidence": [
-        "docs/REFACTOR-P1C-ANDROID-LAB.md"
+        "docs/REFACTOR-P1C-ANDROID-LAB.md",
+        "docs/REFACTOR-G14-ANDROID-BENCHMARK.md"
       ]
     },
     {
@@ -169,7 +176,9 @@
       "status": "PARTIAL",
       "evidence": [
         "docs/REFACTOR-P234-LABS.md",
-        "docs/REFACTOR-ANDROID-LAB-FOLLOWUP.md"
+        "docs/REFACTOR-ANDROID-LAB-FOLLOWUP.md",
+        "docs/REFACTOR-G05-G15-ANDROID-DURABILITY.md",
+        "docs/REFACTOR-API35-FOLLOWUP.md"
       ]
     },
     {
@@ -191,7 +200,9 @@
       "status": "PARTIAL",
       "evidence": [
         "docs/REFACTOR-P1-CONTRACTS.md",
-        "docs/REFACTOR-P1B-BOUNDARIES.md"
+        "docs/REFACTOR-P1B-BOUNDARIES.md",
+        "docs/REFACTOR-API35-FOLLOWUP.md",
+        "android-build/lab/g17-real-adapter/README.md"
       ]
     },
     {
@@ -201,7 +212,8 @@
       "status": "PARTIAL",
       "evidence": [
         "docs/REFACTOR-P234-LABS.md",
-        "docs/BUILD-SUPPLY-CHAIN-LAB.md"
+        "docs/BUILD-SUPPLY-CHAIN-LAB.md",
+        "docs/REFACTOR-API35-FOLLOWUP.md"
       ]
     },
     {
@@ -211,7 +223,8 @@
       "status": "PARTIAL",
       "evidence": [
         "docs/REFACTOR-P1C-ANDROID-LAB.md",
-        "docs/REFACTOR-ANDROID-LAB-FOLLOWUP.md"
+        "docs/REFACTOR-ANDROID-LAB-FOLLOWUP.md",
+        "docs/REFACTOR-API35-FOLLOWUP.md"
       ]
     },
     {

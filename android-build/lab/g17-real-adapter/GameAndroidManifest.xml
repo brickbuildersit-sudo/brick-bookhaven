@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.brick.bookhaven.labsecure3">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.brick.bookhaven.labsecure5">
  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
  <queries><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent></queries>
  <application android:label="BookHaven Secure Game Lab" android:allowBackup="false" android:fullBackupContent="false" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.NoActionBar">

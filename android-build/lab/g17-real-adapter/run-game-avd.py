@@ -3,7 +3,7 @@
 import argparse,hashlib,json,pathlib,re,subprocess,time,xml.etree.ElementTree as ET
 p=argparse.ArgumentParser()
 for name in ['adb','serial','apk','report','aapt2','sha256']:p.add_argument('--'+name,required=True)
-p.add_argument('--adb-port',required=True,type=int);p.add_argument('--avd-name',required=True);p.add_argument('--package',choices=['org.brick.bookhaven.labsecure2','org.brick.bookhaven.labsecure3'],required=True)
+p.add_argument('--adb-port',required=True,type=int);p.add_argument('--avd-name',required=True);p.add_argument('--package',choices=['org.brick.bookhaven.labsecure2','org.brick.bookhaven.labsecure5'],required=True)
 a=p.parse_args();package=a.package;component=package+'/org.brick.bookhaven.r13.MainActivity'
 def run(*args,check=True):
  return subprocess.run([a.adb,'-P',str(a.adb_port),'-s',a.serial,*args],check=check,capture_output=True,text=True,timeout=30).stdout.strip()
@@ -28,7 +28,9 @@ def find(labels,seconds=45,exact=False):
    for node in ET.fromstring(raw).iter('node'):
     if any((label.lower() in (node.get('text','').lower(),node.get('content-desc','').lower())) if exact else label.lower() in (node.get('text','')+' '+node.get('content-desc','')).lower() for label in labels):
      bounds=re.findall(r'\d+',node.get('bounds',''))
-     if len(bounds)==4:return tuple(map(int,bounds))
+     if len(bounds)==4:
+      box=tuple(map(int,bounds))
+      if box[2]>box[0] and box[3]>box[1]:return box
   except (subprocess.CalledProcessError,subprocess.TimeoutExpired,ET.ParseError):pass
  return None
 def tap(box):
@@ -38,7 +40,8 @@ installed=False
 try:
  run('install',a.apk);installed=True
  run('shell','am','start','-n',component)
- boot=find(['Sala de la Luna'],45);report['boot']='PASS' if boot else 'FAIL'
+ boot=find(['SECURE_GAME_READY'],45,exact=True);report['boot']='PASS' if boot else 'FAIL'
+ if not boot and find(['SECURE_GAME_BLOCKED'],seconds=3,exact=True):report['boot_reason']='SECURE_GAME_BLOCKED'
  if boot:
   tap(find(['Biblioteca'],exact=True))
   report['library']='PASS' if find(['Librero local','Seleccionar archivo de libro','Colecciones']) else 'FAIL'

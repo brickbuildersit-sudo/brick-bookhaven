@@ -49,7 +49,7 @@ p.write_text(s)
 # The disposable lab cannot materialize an unbounded native position map. Do not
 # silently truncate: 513th row or SQLite failure rejects the command explicitly.
 p,s=read('ReadingPositionStore.java','641c823e242bf97e544870ecee2af28d4328d57e')
-s=replace(s,'null, null, null, null, null)) {','null, null, null, null, "513")) {')
+s=replace(s,'null, null, null, null, null)) {','null, null, null, null, null, "513")) {')
 s=replace(s,'                while (rows.moveToNext()) {','                int count=0;while (rows.moveToNext()) {\n                    if(++count>512)throw new IllegalStateException("LAB_POSITION_LIMIT");')
 s=replace(s,'            } catch (Exception ignored) { }\n            return result.toString();','            } catch (Exception failure) {throw new IllegalStateException("LAB_POSITION_SNAPSHOT_UNAVAILABLE",failure);}\n            return result.toString();')
 p.write_text(s)
