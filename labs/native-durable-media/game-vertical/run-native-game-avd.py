@@ -7,7 +7,9 @@ p=argparse.ArgumentParser()
 for k in ("apk","sha256","aapt2","apksigner","signer-sha256","report"):p.add_argument("--"+k,required=True)
 p.add_argument("--verify-only",action="store_true")
 p.add_argument("--adb");p.add_argument("--adb-port",type=int);p.add_argument("--serial");p.add_argument("--avd-name")
+p.add_argument("--package-name",choices=["org.brick.bookhaven.nativegamelab","org.brick.bookhaven.nativegamelab2","org.brick.bookhaven.nativegamelab3"],default=PACKAGE)
 a=p.parse_args()
+PACKAGE=a.package_name;COMPONENT=PACKAGE+"/org.brick.bookhaven.r13.NativeGameLabActivity"
 report={"package":PACKAGE,"apk_sha256":a.sha256.lower(),"source_checkpoint":"66adc5630e9bfc4135b9dc353aa27a30ca246896","archive":"NOT_RUN","manifest":"NOT_RUN","signature":"NOT_RUN","boot":"NOT_RUN","legacy_pdf":"NOT_RUN","import_txt":"NOT_RUN","import_pdf":"NOT_RUN","marker":"NOT_RUN","note":"NOT_RUN","unfile":"NOT_RUN","cold_pdf2":"NOT_RUN","cold_marker":"NOT_RUN","cold_note":"NOT_RUN"}
 def run_cmd(args,check=True):return subprocess.run(args,check=check,capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=45)
 def verify_zip(path):
@@ -15,6 +17,8 @@ def verify_zip(path):
         entries=z.infolist();names=[x.filename for x in entries]
         assert len(names)==len(set(names)), "Duplicate central ZIP entries"
         assert z.testzip() is None, "ZIP CRC"
+        assert "assets/prototype/vendor/page-flip/page-flip.mjs" in names,"Static PageFlip dependency missing"
+        assert hashlib.sha256(z.read("assets/prototype/vendor/page-flip/page-flip.mjs")).hexdigest()=="6e05b18ba5f8f11b83001de22bf6ebe5835d8eb2872e573a8d4c6ad9f3ee511f","PageFlip dependency hash mismatch"
         fixtures={n for n in names if n.startswith("assets/fixtures/") and not n.endswith("/")}
         assert fixtures=={"assets/fixtures/legacy.txt","assets/fixtures/legacy.pdf","assets/fixtures/new.txt","assets/fixtures/new.pdf"}, "Unexpected fixture"
         ranges=[]
@@ -60,6 +64,7 @@ def find(labels,seconds=30,exact=True,button=False):
             if "dumped to" not in adb("shell","uiautomator","dump",dump):continue
             xml=adb("shell","cat",dump)
             for n in ET.fromstring(xml).iter("node"):
+                if n.get("package")!=PACKAGE:continue
                 if button and "Button" not in n.get("class",""):continue
                 values=(n.get("text",""),n.get("content-desc",""))
                 if not any(label==v if exact else label in v for label in labels for v in values):continue
@@ -77,10 +82,22 @@ def wait_label(*names,exact=True,seconds=30,button=False):
     if not box:raise RuntimeError("Missing expected UI label: "+"/".join(names))
     return box
 def library():
-    if not label("TXT sintético",seconds=2):tap(wait_label("Biblioteca"))
+    if not label("TXT sintético",seconds=2):
+        room=label("Interactuar con Librero",seconds=3)
+        if room:tap(room);tap(wait_label("Abrir biblioteca"))
+        else:tap(wait_label("Biblioteca"))
     wait_label("TXT sintético")
 def search(title,read=True):
     library()
+    direct=label("Abrir ficha de "+title,seconds=3)
+    if not direct:
+        entry=label("Abrir librero: "+title,seconds=3)
+        if entry:tap(entry);direct=label("Abrir ficha de "+title,seconds=10)
+    if direct:
+        tap(direct)
+        wait_label("Fuera del estante: "+title)
+        if read:tap(wait_label("Leer"))
+        return
     field=label("Buscar un libro",seconds=2)
     if not field:tap(wait_label("Buscar en la biblioteca"));field=wait_label("Buscar un libro")
     tap(field);adb("shell","input","keyevent","KEYCODE_MOVE_END")
@@ -98,9 +115,11 @@ def wait_checked(name,seconds=20):
     while time.monotonic()<deadline:
         time.sleep(.7)
         try:
-            dump="/sdcard/bh-nativegame-66adc.xml";adb("shell","uiautomator","dump",dump)
+            dump="/sdcard/bh-nativegame-66adc.xml";fresh=adb("shell","uiautomator","dump",dump)
+            if "dumped to" not in fresh:continue
             for node in ET.fromstring(adb("shell","cat",dump)).iter("node"):
-                if node.get("checked")=="true" and (name in (node.get("text"),node.get("content-desc")) or any(name in (child.get("text"),child.get("content-desc")) for child in node.iter("node"))):
+                if node.get("package")==PACKAGE and node.get("class")=="android.widget.RadioButton" and name in (node.get("text"),node.get("content-desc")) and (node.get("checked")=="true" or node.get("enabled")=="false"):
+                    # Existing organizer disables exactly the current collection; Android omits aria-checked on this disabled radio.
                     bounds=tuple(map(int,re.findall(r"\d+",node.get("bounds",""))))
                     if len(bounds)==4 and bounds[2]>bounds[0] and bounds[3]>bounds[1]:return
         except (subprocess.CalledProcessError,subprocess.TimeoutExpired,ET.ParseError):pass
@@ -131,13 +150,15 @@ try:
         if note:
             tap(note);adb("shell","input","text","NotaQA");tap(wait_label("Guardar nota"));wait_label("Guardado");report["note"]="PASS"
         close_reader()
-        search("new",read=False);tap(wait_label("Mover a colección"));tap(wait_label("Nueva colección"));tap(wait_label("Nombre de nueva colección"));adb("shell","input","text","QA");tap(wait_label("Mover libro"))
-        search("new",read=False);tap(wait_label("Mover a colección"));wait_checked("QA");tap(wait_label("Sin colección"));tap(wait_label("Mover libro"));
-        search("new",read=False);tap(wait_label("Mover a colección"));wait_checked("Sin colección");report["unfile"]="PASS";tap(wait_label("Cerrar"))
+        search("new",read=False);tap(wait_label("Mover a colección"));tap(wait_label("Nueva colección"));adb("shell","input","text","QA");adb("shell","input","keyevent","BACK");wait_label("QA");tap(wait_label("Mover libro"))
+        tap(wait_label("Abrir colección QA"));search("new",read=False);tap(wait_label("Mover a colección"));wait_checked("QA");tap(wait_label("Sin colección"));tap(wait_label("Mover libro"));
+        tap(wait_label("Volver a colección anterior"));group=label("Abrir colección Sin colección",seconds=4)
+        if group:tap(group)
+        search("new",read=False);tap(wait_label("Mover a colección"));wait_checked("Sin colección");report["unfile"]="PASS";tap(wait_label("Cancelar"))
         library();tap(wait_label("PDF sintético"));wait_label("Fuente entregada al importador")
         search("new PDF fixture");ready_page(1);report["import_pdf"]="PASS";tap(wait_label("Página siguiente"));ready_page(2)
         cold();search("new PDF fixture");ready_page(2);report["cold_pdf2"]="PASS";close_reader()
-        search("new");tap(wait_label("Párrafo",exact=False));tap(wait_label("Mis marcadores"))
+        search("new");tap(wait_label("Lectura"));tap(wait_label("Mis marcadores"))
         wait_label("Párrafo",exact=False,button=True);report["cold_marker"]="PASS"
         if report["note"]=="PASS":wait_label("NotaQA",exact=False,button=True);report["cold_note"]="PASS"
 except Exception as e:report["error"]=type(e).__name__+": "+str(e)[:200]

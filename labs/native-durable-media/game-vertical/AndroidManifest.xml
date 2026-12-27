@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.brick.bookhaven.nativegamelab" android:versionCode="1" android:versionName="0.1-lab">
  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
- <application android:label="BookHaven Synthetic Native Game Lab" android:allowBackup="false" android:debuggable="false" android:usesCleartextTraffic="false">
+ <application android:label="BookHaven Synthetic Native Game Lab" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false" android:debuggable="false" android:usesCleartextTraffic="false">
   <activity android:name="org.brick.bookhaven.r13.NativeGameLabActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
  </application>
 </manifest>

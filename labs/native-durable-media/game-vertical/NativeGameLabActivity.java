@@ -7,6 +7,10 @@ import android.graphics.Bitmap;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.widget.TextView;
+import android.widget.FrameLayout;
+import android.view.WindowInsets;
+import android.os.Build;
+import android.graphics.Insets;
 import java.io.*;
 import java.nio.file.Path;
 import java.util.*;
@@ -34,7 +38,18 @@ public final class NativeGameLabActivity extends Activity {
                 @Override public void onReceivedSslError(WebView v,SslErrorHandler h,SslError e){h.cancel();}
             });
             if(!channel.install(false))throw new IOException("Secure transport unavailable");
-            setContentView(web);web.loadUrl(channel.url());
+            // Exact retail inset strategy: target35 enforces edge-to-edge; keep all controls tappable.
+            if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
+            FrameLayout frame=new FrameLayout(this);frame.setBackgroundColor(0xff17100e);
+            frame.setOnApplyWindowInsetsListener((container,insets)->{
+                if(Build.VERSION.SDK_INT>=30){
+                    Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+                    Insets keyboard=insets.getInsets(WindowInsets.Type.ime());
+                    container.setPadding(bars.left,bars.top,bars.right,Math.max(bars.bottom,keyboard.bottom));
+                }else container.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());
+                return insets;
+            });
+            frame.addView(web,new FrameLayout.LayoutParams(-1,-1));setContentView(frame);frame.requestApplyInsets();web.loadUrl(channel.url());
         }catch(Exception e){if(channel!=null)channel.close();else if(port!=null)port.close();android.util.Log.e("BH_VERTICAL","FAIL native setup",e);TextView t=new TextView(this);t.setText("LAB failed closed");setContentView(t);}
     }
     private WebResourceResponse resource(WebResourceRequest r){

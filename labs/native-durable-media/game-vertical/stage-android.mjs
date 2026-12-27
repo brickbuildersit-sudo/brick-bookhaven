@@ -20,6 +20,9 @@ for(const [name,sha] of [['pdf.min.mjs','522ad2c83bc8a0010e7f0cc60d0892b77c8d2bf
  if(createHash('sha256').update(readFileSync(join(vendor,name))).digest('hex')!==sha)throw Error('PDF vendor preimage '+name);
 }
 cpSync(vendor,join(prototype,'vendor/pdfjs'),{recursive:true});
+const pageFlip=join(vendor,'../page-flip/page-flip.mjs');
+if(createHash('sha256').update(readFileSync(pageFlip)).digest('hex')!=='6e05b18ba5f8f11b83001de22bf6ebe5835d8eb2872e573a8d4c6ad9f3ee511f')throw Error('PageFlip vendor preimage');
+mkdirSync(join(prototype,'vendor/page-flip'),{recursive:true});copyFileSync(pageFlip,join(prototype,'vendor/page-flip/page-flip.mjs'));
 mkdirSync(join(assets,'fixtures'),{recursive:true});for(const f of makeFixtures().values())writeFileSync(join(assets,'fixtures',f.name),f.bytes);
 for(const dir of ['src/lab/bookhaven','logical/src/lab/bookhaven/logical','logical/normalized/src/lab/bookhaven/logical','logical/derived/src/lab/bookhaven/logical','vertical/src/lab/bookhaven/logical']){
  const dest=join(out,'src/lab/bookhaven',dir.endsWith('/logical')?'logical':'');mkdirSync(dest,{recursive:true});
