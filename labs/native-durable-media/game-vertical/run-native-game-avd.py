@@ -19,6 +19,7 @@ p.add_argument("--native-drive-existing-book",action="store_true",help="Exact QA
 p.add_argument("--resume-native-drive",action="store_true",help="Continue exact installed QA25 after harness-only failure")
 p.add_argument("--native-drive-kill",action="store_true",help="Exact QA26 interruption and direct native negatives")
 p.add_argument("--resume-native-removal",action="store_true",help="Continue QA27 after independently verified retirement receipt; do not remove again")
+p.add_argument("--native-restore-marker",action="store_true",help="Resume exact QA27 after reader success; unrelated marker and duplicate restoration")
 p.add_argument("--native-restore-cold",action="store_true",help="Exact restored QA27: render original PDF page2 twice after pending process death")
 p.add_argument("--native-gc-kill",action="store_true",help="Exact QA27 retired PDF: stop after gc-unlinked process death")
 p.add_argument("--native-gc-resume",action="store_true",help="Exact QA27: resume same prepared GC and replay")
@@ -193,6 +194,9 @@ def native_restore_cold():
     assert "done libraryResumeRestore" in trace,"Native restore recovery not acknowledged"
     search("new PDF fixture");ready_page(2);report["restored_page2"]="PASS";close_reader()
     cold();wait_label("NATIVE_LEGACY_NO_IDB 0");search("new PDF fixture");ready_page(2);report["restored_cold_page2"]="PASS";close_reader()
+    native_restore_marker()
+def native_restore_marker():
+    cold();wait_label("NATIVE_LEGACY_NO_IDB 0")
     search("TXT Drive QA")
     text=label("Párrafo",exact=False,seconds=8)
     if not text:
@@ -200,6 +204,17 @@ def native_restore_cold():
     marker=label("Mis marcadores",seconds=3)
     if not marker:tap(text);marker=wait_label("Mis marcadores")
     tap(marker);wait_label("Párrafo",exact=False,button=True);report["unrelated_cold_marker"]="PASS";close_reader()
+def native_restore_duplicate():
+    cold();wait_label("NATIVE_LEGACY_NO_IDB 0")
+    tap(wait_label("Restaurar PDF QA"));system=("com.android.documentsui","com.google.android.documentsui")
+    item=find(("new.pdf",),seconds=20,packages=system)
+    if not item:
+        menu=find(("Show roots","Mostrar raíces","Abrir desde"),seconds=5,packages=system)
+        if menu:tap(menu)
+        root=find(("BookHaven QA Synthetic",),seconds=20,packages=system)
+        if root:tap(root)
+        item=find(("new.pdf",),seconds=20,packages=system)
+    tap(item);wait_label("RESTORE QA BLOCKED",seconds=45);report["duplicate_restore_denied"]="PASS"
 def native_gc_flow():
     assert a.native_combined and a.resume_native_combined and PACKAGE.endswith("27") and a.native_gc_kill!=a.native_gc_resume
     wait_label("NATIVE_GAME_READY",seconds=90);wait_label("NATIVE_LEGACY_NO_IDB 0")
@@ -470,7 +485,8 @@ try:
                     report[phase]={"pid":pid,"kill":"PASS"}
             adb("shell","am","start","-W","-n",COMPONENT);wait_label("NATIVE_GAME_READY",seconds=120 if a.legacy_kill else 90);report["boot"]="PASS"
         else:report["boot"]="PASS";report["existing_exact_apk"]="PASS"
-        if a.native_restore_cold: native_restore_cold()
+        if a.native_restore_marker: native_restore_marker();native_restore_duplicate()
+        elif a.native_restore_cold: native_restore_cold()
         elif a.native_gc_kill or a.native_gc_resume: native_gc_flow()
         elif a.native_removal: native_removal_flow()
         elif a.native_combined: combined_native_flow()
@@ -555,7 +571,9 @@ finally:
     pathlib.Path(a.report).write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding="utf-8")
     print(json.dumps(report,ensure_ascii=False))
 required=["archive","manifest","signature"] if a.verify_only else ["archive","manifest","signature","boot","legacy_pdf","import_txt","import_pdf","marker","unfile","cold_pdf2","cold_marker"]
-if a.native_restore_cold and not a.verify_only:
+if a.native_restore_marker and not a.verify_only:
+    required=["archive","manifest","signature","boot","unrelated_cold_marker","duplicate_restore_denied"]
+elif a.native_restore_cold and not a.verify_only:
     required=["archive","manifest","signature","boot","restored_page2","restored_cold_page2","unrelated_cold_marker"]
 elif (a.native_gc_kill or a.native_gc_resume) and not a.verify_only:
     required=["archive","manifest","signature","boot"]+(["gc_unlinked_kill"] if a.native_gc_kill else ["gc_resumed","gc_replayed"])
