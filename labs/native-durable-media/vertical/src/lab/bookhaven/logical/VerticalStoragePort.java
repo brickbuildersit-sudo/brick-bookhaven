@@ -118,8 +118,13 @@ public final class VerticalStoragePort implements AutoCloseable {
     private JSONObject shadow(JSONArray rows)throws IOException,JSONException{
         require(rows.length()<=MAX_BOOKS,"Catalog bound");List<Book> books=new ArrayList<>();Map<UUID,Fixture> sources=new LinkedHashMap<>();
         for(int n=0;n<rows.length();n++){
-            JSONObject r=obj(rows.get(n));require(r.length()==3,"Shadow schema");
+            JSONObject r=obj(rows.get(n));require(r.length()==3||r.length()==4,"Shadow schema");
             Fixture f=inspect(text(r.get("fixture"),16));Book book=book(obj(r.get("record")),f,(int)whole(r.get("page"),1200));
+                        if(r.has("reader")){
+                JSONObject reader=obj(r.get("reader"));require(reader.length()<=1,"Unsupported fixture reader kinds");
+                String kind=book.format.equals("pdf")?"graphic":"text";
+                if(reader.length()>0){require(reader.has(kind),"Wrong fixture reader kind");book=book.progress(book.page,ReaderDelta.merge("{}",book.format,book.page,kind,reader.get(kind)));}
+            }
             books.add(book);Fixture previous=sources.put(book.refs.get("source").id,f);require(previous==null||previous.hash.equals(f.hash),"Conflicting source");
         }
         LegacyExport export=new LegacyExport(books);repo.prepareShadow(export);
