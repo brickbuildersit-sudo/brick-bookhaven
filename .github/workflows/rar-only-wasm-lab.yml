@@ -1,0 +1,58 @@
+name: Public RAR-only WASM remediation laboratory
+on:
+  push:
+    branches: ['refactor/**']
+    paths: ['labs/rar-only-wasm/**', '.github/workflows/rar-only-wasm-lab.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  lab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.24.0'
+          cache: npm
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.12'
+      - name: Install pinned public browser test dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Fetch exact public libarchive source and digest-pinned build image
+        run: |
+          mkdir -p "$RUNNER_TEMP/rar-lab-input" "$RUNNER_TEMP/rar-lab-output" "$RUNNER_TEMP/rar-lab-evidence"
+          curl --proto '=https' --proto-redir '=https' -fLsS --retry 1 --max-time 180 https://github.com/libarchive/libarchive/releases/download/v3.8.12/libarchive-3.8.12.tar.gz -o "$RUNNER_TEMP/rar-lab-input/libarchive.tar.gz"
+          echo "6f7a14d9988277aa115ef9b6c83a4aaae8e0ff0aa5861ed1e743dbd81f4d7454  $RUNNER_TEMP/rar-lab-input/libarchive.tar.gz" | sha256sum -c -
+          timeout 240 docker pull --platform linux/amd64 emscripten/emsdk@sha256:be96eff5810e42c632f3f8b795388a6b596e4fb21ec28b9e1fb1bc49bb3b1eef
+          docker image inspect --format '{{json .RepoDigests}} {{.Architecture}}' emscripten/emsdk@sha256:be96eff5810e42c632f3f8b795388a6b596e4fb21ec28b9e1fb1bc49bb3b1eef | tee "$RUNNER_TEMP/rar-lab-evidence/image.txt"
+          grep -F 'sha256:be96eff5810e42c632f3f8b795388a6b596e4fb21ec28b9e1fb1bc49bb3b1eef' "$RUNNER_TEMP/rar-lab-evidence/image.txt"
+          grep -F 'amd64' "$RUNNER_TEMP/rar-lab-evidence/image.txt"
+      - name: Build two public unsigned RAR-only WASM candidates offline
+        run: |
+          for run in a b; do
+            timeout 420 docker run --rm --platform linux/amd64 --network none --cpus 2 --memory 4g --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" -e HOME=/tmp \
+              -v "$RUNNER_TEMP/rar-lab-input:/inputs:ro" \
+              -v "$GITHUB_WORKSPACE/labs/rar-only-wasm/build-rar-only-wasm.sh:/build.sh:ro" \
+              -v "$RUNNER_TEMP/rar-lab-output:/out" \
+              emscripten/emsdk@sha256:be96eff5810e42c632f3f8b795388a6b596e4fb21ec28b9e1fb1bc49bb3b1eef \
+              bash /build.sh /inputs/libarchive.tar.gz "/out/run-$run"
+          done
+          cmp "$RUNNER_TEMP/rar-lab-output/run-a/bsdtar-core.wasm" "$RUNNER_TEMP/rar-lab-output/run-b/bsdtar-core.wasm"
+          cmp "$RUNNER_TEMP/rar-lab-output/run-a/bsdtar-core.js" "$RUNNER_TEMP/rar-lab-output/run-b/bsdtar-core.js"
+          cp "$RUNNER_TEMP/rar-lab-output/run-a/sha256.txt" "$RUNNER_TEMP/rar-lab-output/run-a/codec-flags.txt" "$RUNNER_TEMP/rar-lab-output/run-a/toolchain.txt" "$RUNNER_TEMP/rar-lab-evidence/"
+      - name: Exercise actual browser WASM/worker from the lab without swapping runtime
+        run: |
+          python labs/rar-only-wasm/fixtures.py "$RUNNER_TEMP/rar-lab-input/libarchive.tar.gz" "$RUNNER_TEMP/rar-lab-output/fixtures.json"
+          node labs/rar-only-wasm/wasm-browser.cjs "$RUNNER_TEMP/rar-lab-output/run-a" "$RUNNER_TEMP/rar-lab-output/fixtures.json" "$RUNNER_TEMP/rar-lab-evidence/wasm-browser.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: rar-only-public-lab-evidence
+          path: "${{ runner.temp }}/rar-lab-evidence/*"
+          if-no-files-found: warn
+          retention-days: 7

@@ -1,0 +1,164 @@
+# G18 native dependency remediation laboratory
+Candidate under review: 85178e9f2ce6aac48c317c7b7806cb07948f2a1b.
+No production edits, runtime replacement, release, push, or private files.
+
+## A. RAR-only compile without bzip2 or zlib
+
+Recommended: retain the same libarchive source version 3.8.12 (commit
+68acf70c1fb6e490e45bbd0c29590945c29a069d) while excluding the external
+compression backends. RAR and RAR5 source routines use __archive_crc32;
+existing decoder code is internally implemented. This is a source
+hypothesis until native and WASM fixtures prove compatibility.
+
+Exact upstream published recipe: https://github.com/ttomohisa/wasm-zoo/blob/041f5fc1d0a6a78a5d1c589983aa0416c6a19584/builders/libarchive/scripts/build-full.sh
+Docker build: https://github.com/ttomohisa/wasm-zoo/blob/041f5fc1d0a6a78a5d1c589983aa0416c6a19584/builders/libarchive/docker/Dockerfile
+Emscripten6.0.6, commit ce75e06884093bcefb86a6b8fd56a5d62a4cc245.
+Distributor provenance declares Docker image
+emscripten/emsdk@sha256:be96eff5810e42c632f3f8b795388a6b596e4fb21ec28b9e1fb1bc49bb3b1eef.
+Verify platform/manifest and digest before use; this is a declared digest,
+not an independent image pull/verification. Official source release:
+https://github.com/libarchive/libarchive/releases/download/v3.8.12/libarchive-3.8.12.tar.gz
+9,412,264 bytes, release asset SHA256
+6f7a14d9988277aa115ef9b6c83a4aaae8e0ff0aa5861ed1e743dbd81f4d7454.
+Original recipe uses embuilder zlib+Bzip2 and -sUSE_ZLIB=1 -sUSE_BZIP2=1,
+explicit ENABLE_ZLIB/BZip2 ON. Both can be removed from proposed profile.
+CBZ/EPUB use fflate separately.
+
+The attached build-rar-only-wasm.sh is a proposed derivative lab recipe.
+It verifies exact source archive, keeps factory createLibarchiveCore,
+MEMFS + FS/callMain, memory ceiling and worker API; removes ports,
+disables other dependencies, compiles only bsdtar and records hashes.
+Do not retain browser-full manifests for the rebuilt artifact.
+
+Execution on prepared Docker CI job (manual, public inputs only):
+1. Pull declared pinned image linux/amd64, inspect digest and toolchain
+versions. If CMake/Ninja absent, fail BLOCKED; original Dockerfile installs
+via apt. Create digest-pinned derived build image with exact reviewed
+package versions/hashes, not floating apt. Obtain approval for CI jobs
+that may consume storage/CPU or upload artifacts.
+2. Fetch source outside container, verify SHA. Run rootless isolated
+container, --network none --cpus 2 --memory 4g, timeout; read-only mount
+archive/script, mount output parent writable. Example after verifying
+image includes required tools:
+
+    docker run --rm --platform linux/amd64 --network none --cpus 2 --memory 4g \
+      -v "$PWD/libarchive-3.8.12.tar.gz:/inputs/libarchive.tar.gz:ro" \
+      -v "$PWD/build-rar-only-wasm.sh:/inputs/build.sh:ro" \
+      -v "$PWD/output-parent:/out" \
+      emscripten/emsdk@sha256:be96eff5810e42c632f3f8b795388a6b596e4fb21ec28b9e1fb1bc49bb3b1eef \
+      bash /inputs/build.sh /inputs/libarchive.tar.gz /out/run-a
+
+3. Repeat run-b, compare exact JS/WASM hashes. Audit linker map and
+compile commands/config/symbols; ensure no bzip2/zlib ports, not merely
+CMake flag. Rebuild static worker using exact candidate factory JS plus
+existing separator/wrapper; do not swap only WASM and retain old glue.
+Assert MAX_WASM cap2MiB; verify FS/callMain and no remote requests. New
+manifest/SBOM reflects actual RAR-only profile and retained licenses.
+4. Before adoption, strengthen all JS/native route and worker checks to
+complete RAR4 signature 52 61 72 21 1A 07 00 or RAR5 52 61 72 21 1A 07 01 00.
+Existing four byte prefix inadequate. Reject short/wrong signature,
+extension, mismatched format before invoking WASM. A second stronger
+option is explicit C wrapper using archive_read_support_format_rar +
+archive_read_support_format_rar5 and archive_read_support_filter_none
+rather than generic CLI auto-format/filter.
+5. Reproduce public fixtures from exact source commit; existing
+tests/r49/fetch-rar5-fixtures.py has pinned checksums. Test RAR4 stored
+and compressed, RAR5 stored/compressed/solid, Unicode, JPEG/PNG +
+ComicInfo, expected payloads SHA, no disk extraction. Negative links,
+encryption, traversal, duplicate/aliased names, wrong format, bounds,
+cancellation, no unauthorized network; CBZ/EPUB unaffected. Measure
+time/memory and actual Android host behavior before adoption.
+6. If no-codec build breaks supported RAR, rebuild with reviewed pinned
+zlib1.4 and bzip2>=1.0.8 rather than default Emscripten ports. No compatible
+updated binary currently established. Carry exact linked license notices.
+
+## B. OCR retain PNG/JPEG input, remove unused native codecs
+
+Keep v6.0.1 worker protocol and local model data.
+Tesseract.js-core6.0.0 official gitHead
+8135c61fadee753821cb6a9916e17e1309a6bbf7, fork Tesseract5.3.0 commit
+5a21eebeacd77dd181eec17317de7e3a20b7b9fb. Exact scripts:
+https://github.com/naptha/tesseract.js-core/blob/8135c61fadee753821cb6a9916e17e1309a6bbf7/build.sh
+https://github.com/naptha/tesseract.js-core/blob/8135c61fadee753821cb6a9916e17e1309a6bbf7/build-with-docker.sh
+The original script uses emscripten/emsdk:3.1.38, not a digest. Resolve
+and verify digest before building; capture exact package versions. Source
+build-scripts/var.sh sets BUILD_WASM=1 BUILD_SINGLE=0 and host CPU count;
+cap jobs=2. Preserve normal LSTM SIMD and non-SIMD core .wasm(.js) pairs.
+Core7.0.0 changes only Tesseract gitlink, leaves all eight native codec
+gitlinks unchanged; upgrading npm major alone does not close G18.
+
+Smallest compatible candidate: don't compile GIF/TIFF/WebP and disable
+their find_package paths. Official Leptonica CMakeLists.txt at pinned
+4af068b... supports LIBWEBP_SUPPORT=OFF, OPENJPEG_SUPPORT=OFF and disables
+package discovery via CMAKE_DISABLE_FIND_PACKAGE_GIF=TRUE /
+CMAKE_DISABLE_FIND_PACKAGE_TIFF=TRUE. Remove GIF/TIFF/WebP stale static
+include/archive references in build-leptonica.sh and build.sh. Tesseract
+fork CMakeLists supports DISABLE_TIFF=ON, DISABLE_ARCHIVE=ON,
+DISABLE_CURL=ON, BUILD_TRAINING_TOOLS=OFF, GRAPHICS_DISABLED=ON.
+Cross-compile package lookup to pinned prefix only; reject host libraries.
+Preserve Tesseract fork custom API (e.g. SetImageFile behavior), worker
+messages load/loadLanguage/initialize/setParameters/recognize, output TSV.
+Keep PNG/JPEG and zlib for exact current Canvas fallback. Pin reviewed
+compatible patched source versions for libpng, zlib1.4, JPEG, Leptonica,
+and reassess openlibm/Tesseract. Do not assume latest versions are
+compatible or safe without advisory review, rebuild and tests.
+Potential alternative print-only PNG path with bounded downsampling,
+avoids JPEG, but changes fallback quality and latency; not approved.
+
+Repeat independent builds of both LSTM core variants, compare expected
+hashes and export/linker maps, record SBOM + licenses incl IJG README,
+openlibm mixed notices, all npm source-map constituents. Preserve fixed
+spa/eng model bytes and licenses. User-generated bytes never go direct
+to codec: currently app renders PDF to owned Canvas (cap3.8M pixels,
+2600 edge), produces PNG or JPEG. Add tests proving worker receives only
+generated raster, reject raw TIFF/WebP/GIF, bad worker action, external
+URL, too-large, forged direct input, wrong MIME/magic. Ensure cancels on
+model load/render and resumes at correct page. Test synthetic bilingual
+OCR accents, columns, folios, blank pages, TSV layout/coordinates,
+confidence, page count, progress, pause/resume, memory/time, zero network;
+native physical Android both SIMD and nonSIMD runtime required. No
+disabling existing OCR feature without explicit approval.
+
+## Status
+
+WASM build BLOCKED / NOT_RUN in inspected Dot cloud: emcc, Docker,
+CMake, Ninja, Clang absent. No multiGB SDK installation. The standalone
+recipe is syntax-checked only, no CI run. Native host test, if successful,
+demonstrates the official libarchive source version without codec libraries,
+not WASM/app/Android equivalence. G18 remains PARTIAL, no dependency
+upgrade or security waiver.
+
+## Observed native compatibility (not WASM)
+
+Source tarball SHA verified as stated above. GCC Debian 14.2.0 and make -j2.
+Build command from extracted source:
+
+    ./configure --enable-shared --disable-static --disable-bsdcat --disable-bsdcpio --disable-bsdunzip --disable-xattr --disable-acl --without-zlib --without-bz2lib --without-libb2 --without-iconv --without-lz4 --without-zstd --without-lzma --without-cng --without-openssl --without-md --without-xml2 --without-xmllite --without-bsdxml --without-expat
+    timeout 240 make -j2 libarchive.la bsdtar
+
+config.h: HAVE_BZLIB_H/HAVE_LIBBZ2/HAVE_LIBZ/HAVE_ZLIB_H undefined.
+ldd .libs/libarchive.so: only libc.so.6 and dynamic loader, no codec libraries.
+Shared library SHA256
+487e62f25833310aeb8024cd4b85add547b4f11d6caa95c66e0d7361c356955f;
+bsdtar SHA256
+3a60df8a10b611c7365cbad5112c5f6be5a974e799b54b2e6c7736c38c874ee7.
+No native artifact is intended for delivery or installation.
+
+Run attached native-rar-lab.py against exact extracted source and shared
+library. It calls libarchive with explicit RAR/RAR5/filter-none, avoids
+disk extraction and confirms 6 positive archives: RAR4 stored and
+compressed (upstream mixed-symlink fixtures decoded in compatibility
+mode only; unsafe links rejected independently), RAR5 stored, compressed,
+multiple, and solid. 11 negative cases passed for links/encryption, fake
+RAR prefix, wrapped gzip/bzip2, ZIP, and count/total/entry bounds (bounds
+lowered deliberately, no bomb supplied). Expected RAR5 bytes compared to
+upstream fixture formula; exact hashes of positive outputs recorded.
+Native compatibility supports removal hypothesis, but actual WASM
+build/toolchain, worker FS/callMain, full RAR-only acceptance and Android
+still NOT_RUN. No claim of CVE remediation or G18 closure.
+
+## Experimental CI integration and baseline calibration
+
+Exact transferred public research artifacts verified: proposed build recipe ba087fb564fada516d9420313e8dad32c39b1ef46d5615b9a6274808c9728a28 (then added explicit link-command evidence and rejection), native fixture tool 07abd3077a24911f9742f35405a364982348b25591d91dd7e1c34c3a970939bb, plan e4d0c1fd150560494ce38fd648fc68c5015ce2d15e2b8fd8fe42d269c6ffa639. Downloaded exact source tarball SHA256 verified. Actual Chromium harness uses existing BookHaven `readRarEntries` + dedicated worker suffix (candidate factory prepended in test route), actual CBR import/IndexedDB decode: existing publicly restored binary calibrated 6 positive exact payload SHA (synthetic RAR4, CBR two PNG pages, four upstream RAR5), 10 negative rejection fixtures (links, encrypted, path traversal, duplicate, malformed, gzip/bzip2/ZIP wrapper), zero external requests and page errors. Existing binary size 789597 bytes. Runtime `bsdtar --version`: `bsdtar 3.8.12 - libarchive 3.8.12 zlib/1.3.2 bz2lib/1.0.6 libb2/bundled`. The runtime version marker conflicts with some nested provenance zlib1.2.12 source evidence; neither alone certifies exact complete linkage or removes the bzip2 risk. Candidate requires no zlib/bz2lib/libb2 version marker, no external port linkage command, and exact repeat build hashes. This calibration does NOT validate a rebuilt WASM.
+
+A path-filtered public-only CI lab job is added: pinned image digest inspected after pull, exact official archive hash, no network during two bounded builds, no private credentials/sources/assets mounted, only synthetic public evidence hashes/config/version/results uploaded for 7 days. A missing tool or failed image/recipe fails the lab; no fallback unsafe unpinned tool installation, no product build or runtime substitution. G18 remains PARTIAL even if candidate passes until comprehensive licenses, provenance, Android behavior, supported complete formats and OCR codec remediation are verified. Existing malformed archive guard still only checks four-byte magic; complete RAR4/5 signature hardening separately required before adoption.
