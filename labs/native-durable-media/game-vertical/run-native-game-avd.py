@@ -9,11 +9,12 @@ p.add_argument("--verify-only",action="store_true")
 p.add_argument("--import-kill",action="store_true")
 p.add_argument("--import-fault",action="store_true",help="Exact lab13 I/O and SQLite quota")
 p.add_argument("--saf",action="store_true",help="Exact synthetic system chooser")
+p.add_argument("--cover",action="store_true",help="Exact original-page derived cover lab19")
 p.add_argument("--cbr",action="store_true",help="Exact synthetic RAR4/5 original CBR lab18")
 p.add_argument("--cbz",action="store_true",help="Exact synthetic original CBZ lab17")
 p.add_argument("--epub",action="store_true",help="Exact reflow synthetic EPUB lab16")
 p.add_argument("--adb");p.add_argument("--adb-port",type=int);p.add_argument("--serial");p.add_argument("--avd-name")
-p.add_argument("--package-name",choices=["org.brick.bookhaven.nativegamelab","org.brick.bookhaven.nativegamelab2","org.brick.bookhaven.nativegamelab3","org.brick.bookhaven.nativegamelab4","org.brick.bookhaven.nativegamelab5","org.brick.bookhaven.nativegamelab6","org.brick.bookhaven.nativegamelab7","org.brick.bookhaven.nativegamelab8","org.brick.bookhaven.nativegamelab9","org.brick.bookhaven.nativegamelab10","org.brick.bookhaven.nativegamelab11","org.brick.bookhaven.nativegamelab12","org.brick.bookhaven.nativegamelab13","org.brick.bookhaven.nativegamelab14","org.brick.bookhaven.nativegamelab15","org.brick.bookhaven.nativegamelab16","org.brick.bookhaven.nativegamelab17","org.brick.bookhaven.nativegamelab18"],default=PACKAGE)
+p.add_argument("--package-name",choices=["org.brick.bookhaven.nativegamelab","org.brick.bookhaven.nativegamelab2","org.brick.bookhaven.nativegamelab3","org.brick.bookhaven.nativegamelab4","org.brick.bookhaven.nativegamelab5","org.brick.bookhaven.nativegamelab6","org.brick.bookhaven.nativegamelab7","org.brick.bookhaven.nativegamelab8","org.brick.bookhaven.nativegamelab9","org.brick.bookhaven.nativegamelab10","org.brick.bookhaven.nativegamelab11","org.brick.bookhaven.nativegamelab12","org.brick.bookhaven.nativegamelab13","org.brick.bookhaven.nativegamelab14","org.brick.bookhaven.nativegamelab15","org.brick.bookhaven.nativegamelab16","org.brick.bookhaven.nativegamelab17","org.brick.bookhaven.nativegamelab18","org.brick.bookhaven.nativegamelab19"],default=PACKAGE)
 a=p.parse_args()
 PACKAGE=a.package_name;COMPONENT=PACKAGE+"/org.brick.bookhaven.r13.NativeGameLabActivity"
 report={"package":PACKAGE,"apk_sha256":a.sha256.lower(),"source_checkpoint":"66adc5630e9bfc4135b9dc353aa27a30ca246896","archive":"NOT_RUN","manifest":"NOT_RUN","signature":"NOT_RUN","boot":"NOT_RUN","legacy_pdf":"NOT_RUN","import_txt":"NOT_RUN","import_pdf":"NOT_RUN","marker":"NOT_RUN","note":"NOT_RUN","unfile":"NOT_RUN","cold_pdf2":"NOT_RUN","cold_marker":"NOT_RUN","cold_note":"NOT_RUN"}
@@ -144,6 +145,15 @@ def ready_page(n):
     wait_label(f"{n} / 2",exact=False)
     # Require positive bounds from rendered accessible page, not a preloaded header.
     wait_label("Página "+str(n),exact=True)
+def cover_pixels():
+    # The artwork is deliberately aria-hidden in this preview; verify pixels, not absent alt text.
+    import runpy
+    check=runpy.run_path(str(pathlib.Path(__file__).with_name('cover-pixel-proof.py')))["check"]
+    for _ in range(3):
+        raw=subprocess.run([a.adb,"-P",str(a.adb_port),"-s",a.serial,"exec-out","screencap","-p"],check=True,capture_output=True,timeout=30).stdout
+        try:return check(raw)
+        except AssertionError:time.sleep(1)
+    raise RuntimeError("Original cover pixels absent")
 def cold():
     adb("shell","am","force-stop",PACKAGE)
     assert not adb("shell","pidof",PACKAGE,check=False),"Process did not exit"
@@ -155,7 +165,7 @@ def kill_import(fixture,phase,next_count):
     if a.saf:
         tap(wait_label("Elegir archivo QA"))
         system=("com.android.documentsui","com.google.android.documentsui")
-        name="small4.cbr" if phase=="COMMITTED_CBR4" else "small5.cbr" if phase=="COMMITTED_CBR5" else "new.cbz" if phase=="COMMITTED_CBZ" else "new.epub" if phase=="COMMITTED_EPUB" else "new.txt" if phase in ("PREPARED_TXT","PARTIAL_IO_TXT") else "new.pdf"
+        name="small4.cbr" if phase=="COMMITTED_CBR4" else "small5.cbr" if phase=="COMMITTED_CBR5" else "new.cbz" if phase in ("COMMITTED_CBZ","SOURCE_BEFORE_COVER") else "new.epub" if phase=="COMMITTED_EPUB" else "new.txt" if phase in ("PREPARED_TXT","PARTIAL_IO_TXT") else "new.pdf"
         item=find((name,),seconds=15,packages=system)
         if not item:
             menu=find(("Show roots","Mostrar raíces","Abrir desde"),seconds=4,packages=system)
@@ -184,9 +194,16 @@ def kill_import(fixture,phase,next_count):
     report[phase]["cold"]="PASS"
 
 def import_kill_flow():
-    assert PACKAGE in ("org.brick.bookhaven.nativegamelab8","org.brick.bookhaven.nativegamelab9","org.brick.bookhaven.nativegamelab10","org.brick.bookhaven.nativegamelab11","org.brick.bookhaven.nativegamelab12","org.brick.bookhaven.nativegamelab13","org.brick.bookhaven.nativegamelab16","org.brick.bookhaven.nativegamelab17","org.brick.bookhaven.nativegamelab18")
-    assert a.saf==(PACKAGE.endswith(("10","11","12","13","16","17","18"))),"Exact SAF profile"
+    assert PACKAGE in ("org.brick.bookhaven.nativegamelab8","org.brick.bookhaven.nativegamelab9","org.brick.bookhaven.nativegamelab10","org.brick.bookhaven.nativegamelab11","org.brick.bookhaven.nativegamelab12","org.brick.bookhaven.nativegamelab13","org.brick.bookhaven.nativegamelab16","org.brick.bookhaven.nativegamelab17","org.brick.bookhaven.nativegamelab18","org.brick.bookhaven.nativegamelab19")
+    assert a.saf==(PACKAGE.endswith(("10","11","12","13","16","17","18","19"))),"Exact SAF profile"
     wait_label("NATIVE_IMPORT_RECOVERY_2",seconds=90)
+    if a.cover:
+        assert a.cbz and PACKAGE.endswith("19") and a.saf and a.import_kill
+        kill_import("CBZ sintético con portada","SOURCE_BEFORE_COVER",3)
+        search("new",read=False);report["cover_pixels_first"]=cover_pixels();report["derived_cover_visible"]="PASS"
+        tap(wait_label("Leer"));ready_page(1);report["derived_source_reader"]="PASS"
+        tap(wait_label("Página siguiente"));ready_page(2);cold();search("new",read=False);report["cover_pixels_cold"]=cover_pixels();report["derived_cover_cold"]="PASS"
+        tap(wait_label("Leer"));ready_page(2);report["derived_reader_cold"]="PASS";return
     if a.cbr:
         assert PACKAGE.endswith("18") and a.saf and a.import_kill and not a.import_fault
         kill_import("RAR4 sintético","COMMITTED_CBR4",3)
@@ -240,6 +257,7 @@ def import_kill_flow():
 if a.import_kill:report["source_checkpoint"]="34017d24d6c086aef5b41fd2f976809dcd9cb949" if PACKAGE.endswith("8") else (("e2b85963b6a07e56f81120d144e7676ca027cd3e + native selected-source capability" if PACKAGE.endswith("12") else "b59838b8d6776a47bf5145f25f4ee8ad4e2b0c17 + synthetic SAF cut") if a.saf else "2ec6ff19710a593e0b29e963b49b61e8eaf797ec + native pending recovery cut")
 if a.cbr:report["source_checkpoint"]="7821424c9adfe12f05f8c654dc9f57509c90604d + native original CBR4/5 and EOF fix"
 if a.cbz:report["source_checkpoint"]="637974dc6cbc9062be52c92da57036843cc4ec9b + native original CBZ"
+if a.cover:report["source_checkpoint"]="43c623066052a7b33eb0ad64f6231bb54ab4d283 + native exact derived cover"
 if a.epub:report["source_checkpoint"]="c1e75758386aac292a13e7820cc21576e6e12721 + native original reflow EPUB"
 if a.import_fault:report["source_checkpoint"]="3aff6552c642b95ce3e56791d465623bfc43c2de + native I/O and SQLite quota fault profile"
 installed=False
@@ -279,7 +297,10 @@ finally:
     pathlib.Path(a.report).write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding="utf-8")
     print(json.dumps(report,ensure_ascii=False))
 required=["archive","manifest","signature"] if a.verify_only else ["archive","manifest","signature","boot","legacy_pdf","import_txt","import_pdf","marker","unfile","cold_pdf2","cold_marker"]
-if a.cbr and not a.verify_only:
+if a.cover and not a.verify_only:
+    required=["archive","manifest","signature","boot","derived_cover_visible","derived_source_reader","derived_cover_cold","derived_reader_cold"]
+    if report.get("SOURCE_BEFORE_COVER",{}).get("cold")!="PASS":raise SystemExit(1)
+elif a.cbr and not a.verify_only:
     required=["archive","manifest","signature","boot","cbr4_reader","cbr5_reader","cbr4_cold","cbr5_cold"]
     if any(report.get(phase,{}).get("cold")!="PASS" for phase in ("COMMITTED_CBR4","COMMITTED_CBR5")):raise SystemExit(1)
 elif a.cbz and not a.verify_only:

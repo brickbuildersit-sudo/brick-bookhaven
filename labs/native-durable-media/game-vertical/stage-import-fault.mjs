@@ -11,13 +11,14 @@ export function stageImportFault(source){
     private void labMediaFault(String phase)throws IOException{
         if(labIoArmed&&"chunk".equals(phase)){labIoArmed=false;android.util.Log.i("BH_IMPORT_FAULT","PARTIAL_IO_TXT");throw new IOException("Synthetic partial-write I/O fault");}
     }`);
- s=sub(s,'try{if(!blobs.verify(ref))repo.ingest(rev+1,op,ref.id,token);repo.commit(rev+1,op);}',`try{
+ s=sub(s,'try{if(!blobs.verify(ref))repo.ingest(rev+1,op,ref.id,token);ingestDerived(rev+1,op,b,f,token);repo.commit(rev+1,op);}',`try{
             labIoArmed=!resume&&"new.txt".equals(f.name);
             if(!blobs.verify(ref))repo.ingest(rev+1,op,ref.id,token);
+            ingestDerived(rev+1,op,b,f,token);
             if(!resume&&"new.pdf".equals(f.name))NormalizedStateStore.LAB_QUOTA.set(true);
             repo.commit(rev+1,op);
         }`);
- return sub(s,'finally{authorizedFixture=null;authorizedOperation=authorizedMedia=authorizedToken=null;}','finally{labIoArmed=false;NormalizedStateStore.LAB_QUOTA.set(false);authorizedFixture=null;authorizedOperation=authorizedMedia=authorizedToken=null;}');
+ return sub(s,'finally{authorizedFixture=null;authorizedCover=null;authorizedOperation=authorizedMedia=authorizedToken=null;}','finally{labIoArmed=false;NormalizedStateStore.LAB_QUOTA.set(false);authorizedFixture=null;authorizedCover=null;authorizedOperation=authorizedMedia=authorizedToken=null;}');
 }
 export function stageQuotaStore(source){
  source=source.replaceAll('\r\n','\n');

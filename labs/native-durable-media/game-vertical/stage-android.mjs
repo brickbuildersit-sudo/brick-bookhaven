@@ -72,6 +72,20 @@ for(const dir of ['src/lab/bookhaven','logical/src/lab/bookhaven/logical','logic
  const dest=join(out,'src/lab/bookhaven',dir.endsWith('/logical')?'logical':'');mkdirSync(dest,{recursive:true});
  for(const name of readdirSync(join(base,dir)))if(name.endsWith('.java'))copyFileSync(join(base,dir,name),join(dest,name));
 }
+if(process.env.BOOKHAVEN_NATIVE_COVER==='1'){
+ if(!process.env.BOOKHAVEN_NATIVE_CBZ||process.env.BOOKHAVEN_NATIVE_CBR||process.env.BOOKHAVEN_NATIVE_IMPORT_KILL!=='1')throw Error('Exact derived cover CBZ profile');
+ const port=join(out,'src/lab/bookhaven/logical/VerticalStoragePort.java'),p=readFileSync(port,'utf8');if(p.split('DERIVED_COVER=false').length!==2)throw Error('Native cover preimage');writeFileSync(port,p.replace('DERIVED_COVER=false','DERIVED_COVER=true'));
+ const authority=join(prototype,'game-native-authority.mjs'),a=readFileSync(authority,'utf8');if(a.split('DERIVED_COVER=false').length!==2)throw Error('JS cover preimage');writeFileSync(authority,a.replace('DERIVED_COVER=false','DERIVED_COVER=true'));
+ const covers=readFileSync(join(root,'prototype/book-covers.mjs'),'utf8').replaceAll('\r\n','\n');if(createHash('sha1').update('blob '+Buffer.byteLength(covers)+'\0').update(covers).digest('hex')!=='18a57d83679d26713e857f472039b19fbdf44dd9')throw Error('Cover renderer preimage');
+ writeFileSync(join(prototype,'book-covers.mjs'),covers.replace("import {getAssignedCover,storeValidatedCover,forgetAssignedCover} from './assigned-covers.mjs';","import {nativeGameAuthority} from './native-game-composition.mjs';\nconst getAssignedCover=key=>nativeGameAuthority().getCover(key),storeValidatedCover=async()=>{throw Error('LAB direct cover writes denied');},forgetAssignedCover=async()=>false;").replace("import { getStoredPdf } from './pdf-library.mjs';","const getStoredPdf=async()=>null; // No IDB cover fallback in this profile"));
+ if(process.env.BOOKHAVEN_NATIVE_COVER_TRACE==='1'){
+  let traced=readFileSync(authority,'utf8');const start='const task=rangeTail.then(async()=>{verifyOpen();',finish='});rangeTail=task.catch(()=>{});return task;';
+  if(traced.split(start).length!==2||traced.split(finish).length!==2)throw Error('Cover diagnostic preimage');
+  traced=traced.replace(start,"const task=rangeTail.then(async()=>{console.info('BH_COVER_TRACE start '+mime);verifyOpen();").replace(finish,"});rangeTail=task.then(()=>{console.info('BH_COVER_TRACE verified '+mime);},error=>{console.warn('BH_COVER_TRACE fail '+mime+' '+String(error?.message||error).slice(0,120));});return task;");
+  writeFileSync(authority,traced);
+ }
+ writeFileSync(join(out,'synthetic-cover-enabled'),'1');
+}
 if(process.env.BOOKHAVEN_NATIVE_IMPORT_KILL==='1'){
  const file=join(out,'src/lab/bookhaven/logical/VerticalStoragePort.java');writeFileSync(file,stageImportKill(readFileSync(file,'utf8')));
 }
@@ -117,6 +131,18 @@ if(process.env.BOOKHAVEN_NATIVE_SAF==='1'){
   if(hostSource.split(anchor).length!==2)throw Error('Worker CSP preimage');
   // Only the exact classic worker response needs WASM compilation, never the app document.
   writeFileSync(host,hostSource.replace(anchor,`script-src 'self'"+(path.equals("/prototype/rar-worker-r49.js")?" 'wasm-unsafe-eval'":"")+"; worker-src`));
+ }
+ if(process.env.BOOKHAVEN_NATIVE_COVER_TRACE==='1'){
+  const channelFile=join(target,'SecureNativeChannel.java'),channelSource=readFileSync(channelFile,'utf8');
+  const receiveAnchor='lastId=id;eventProxy=reply;',replyAnchor='admission.leave();';
+  if(channelSource.split(receiveAnchor).length!==2||channelSource.split(replyAnchor).length!==2)throw Error('Bridge trace preimage');
+  writeFileSync(channelFile,channelSource.replace(receiveAnchor,receiveAnchor+'Log.i("BH_BRIDGE_TRACE","received "+op+" id="+id);').replace(replyAnchor,replyAnchor+'Log.i("BH_BRIDGE_TRACE","reply id="+id+" ok="+success);'));
+  const ownerFile=join(target,'GameStorageOwner.java'),ownerSource=readFileSync(ownerFile,'utf8'),call='Object value=port.invoke(op,args);';
+  if(ownerSource.split(call).length!==2)throw Error('Queue trace preimage');writeFileSync(ownerFile,ownerSource.replace(call,'android.util.Log.i("BH_BRIDGE_TRACE","invoke "+op);'+call+'android.util.Log.i("BH_BRIDGE_TRACE","done "+op);'));
+  const transport=join(prototype,'secure-native.mjs'),transportSource=readFileSync(transport,'utf8');
+  writeFileSync(transport,transportSource.replace('const id=++sequence,request=JSON.stringify({nav,id,op,args});','const id=++sequence,request=JSON.stringify({nav,id,op,args});console.info("BH_BRIDGE_TRACE send "+op+" id="+id);').replace("finish(reply.id,reply.ok?'resolve':'reject'","console.info('BH_BRIDGE_TRACE received id='+reply.id+' ok='+reply.ok);finish(reply.id,reply.ok?'resolve':'reject'"));
+  const hostSource=readFileSync(host,'utf8'),anchor='}catch(Exception e){return denied();}';if(hostSource.split(anchor).length!==2)throw Error('Range diagnostic host preimage');
+  writeFileSync(host,hostSource.replace(anchor,'}catch(Exception e){if(path.startsWith("/__native_")){Throwable c=e;for(int i=0;c!=null&&i<3;i++,c=c.getCause())android.util.Log.i("BH_RANGE_TRACE",c.getClass().getSimpleName()+":"+c.getMessage());}return denied();}'));
  }
  copyFileSync(join(lab,'android-saf-chooser.mjs'),join(prototype,'android-fixture-chooser.mjs'));
  writeFileSync(join(out,'synthetic-saf-enabled'),'1');

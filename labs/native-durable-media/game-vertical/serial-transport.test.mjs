@@ -1,5 +1,6 @@
+import test from "node:test";
 import assert from 'node:assert/strict';
-import {serialStorageTransport} from './serial-storage-transport.mjs';
+import {serialStorageTransport,readGrantWithRetry} from './serial-storage-transport.mjs';
 const started=[],waiting=[];
 let active=0,peak=0,closed=0;
 const channel={call(op){started.push(op);active++;peak=Math.max(active,peak);return new Promise(resolve=>waiting.push(()=>{active--;resolve(op);}));},close(){closed++;}};
@@ -12,3 +13,15 @@ await assert.rejects(transport.call('overflow'),/busy/);await new Promise(resolv
 transport.close();waiting.shift()();const outcomes=await settled;assert(outcomes.every(x=>x.status==='rejected'));assert.deepEqual(started,['a','b','hold-0']);assert.equal(closed,1);
 await assert.rejects(transport.call('after'),/closed/);
 console.log('PASS serialized storage commands, bounded queue, no late result adoption after close, no queued dispatch after retirement');
+
+test('exact read-only grant retries once on timeout, never other failure or stale owner',async()=>{
+ const args=[7,'entry','inc','ref'],calls=[];let attempts=0;
+ const secure={call:async(...a)=>{calls.push(a);if(++attempts===1)throw Error('BRIDGE_TIMEOUT');return {token:'new'};}};
+ assert.deepEqual(await readGrantWithRetry(secure,args,()=>true,async()=>{}),{token:'new'});
+ assert.deepEqual(calls,[['libraryRead',...args],['libraryRead',...args]]);
+ for(const message of ['STORAGE_OPERATION_FAILED','BRIDGE_BUSY','BRIDGE_CLOSED','BRIDGE_TIMEOUT']){
+  let n=0;await assert.rejects(readGrantWithRetry({call:async()=>{n++;throw Error(message);}},args,()=>message!=='BRIDGE_TIMEOUT',async()=>{}));assert.equal(n,1);
+ }
+ let active=true,n=0;await assert.rejects(readGrantWithRetry({call:async()=>{n++;throw Error('BRIDGE_TIMEOUT');}},args,()=>active,async()=>{active=false;}),/Stale/);assert.equal(n,1);
+ n=0;await assert.rejects(readGrantWithRetry({call:async()=>{n++;throw Error('BRIDGE_TIMEOUT');}},args,()=>true,async()=>{}),/BRIDGE_TIMEOUT/);assert.equal(n,2);
+});

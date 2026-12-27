@@ -1,0 +1,327 @@
+{
+  "initialBuild": {
+    "package": "org.brick.bookhaven.nativegamelab19",
+    "sha256": "edb817735ba27a2fd080db12d8f54663475af01af1f57c23635d0cf024dc6970",
+    "bytes": 4279809,
+    "signerSha256": "c38114b223f6a7ea4ff3ae2b21dea09284d82d71c5860824561dbac0b4f43baf",
+    "sdk": "35",
+    "permissions": [],
+    "compile": "PASS",
+    "runtime": "NOT_RUN"
+  },
+  "sourceBeforeCoverKill": {
+    "package": "org.brick.bookhaven.nativegamelab19",
+    "apk_sha256": "edb817735ba27a2fd080db12d8f54663475af01af1f57c23635d0cf024dc6970",
+    "source_checkpoint": "43c623066052a7b33eb0ad64f6231bb54ab4d283 + native exact derived cover",
+    "archive": "PASS",
+    "manifest": "PASS",
+    "signature": "PASS",
+    "boot": "PASS",
+    "legacy_pdf": "NOT_RUN",
+    "import_txt": "NOT_RUN",
+    "import_pdf": "NOT_RUN",
+    "marker": "NOT_RUN",
+    "note": "NOT_RUN",
+    "unfile": "NOT_RUN",
+    "cold_pdf2": "NOT_RUN",
+    "cold_marker": "NOT_RUN",
+    "cold_note": "NOT_RUN",
+    "zip_entries": 396,
+    "fixtures": [
+      "assets/fixtures/legacy.pdf",
+      "assets/fixtures/legacy.txt",
+      "assets/fixtures/new.cbz",
+      "assets/fixtures/new.pdf",
+      "assets/fixtures/new.txt"
+    ],
+    "SOURCE_BEFORE_COVER_SAF": "USER_SELECTED",
+    "SOURCE_BEFORE_COVER": {
+      "pid": 1776,
+      "boundary": "OBSERVED",
+      "stop": "PASS",
+      "cold": "PASS"
+    },
+    "error": "RuntimeError: Missing expected UI label: Portada integrada del EPUB",
+    "cleanup": "Package and synthetic data retained; no uninstall or emulator shutdown by runner"
+  },
+  "firstResume": {
+    "package": "org.brick.bookhaven.nativegamelab19",
+    "apk_sha256": "edb817735ba27a2fd080db12d8f54663475af01af1f57c23635d0cf024dc6970",
+    "source_checkpoint": "66adc5630e9bfc4135b9dc353aa27a30ca246896",
+    "archive": "PASS",
+    "manifest": "PASS",
+    "signature": "PASS",
+    "boot": "NOT_RUN",
+    "legacy_pdf": "NOT_RUN",
+    "import_txt": "NOT_RUN",
+    "import_pdf": "NOT_RUN",
+    "marker": "NOT_RUN",
+    "note": "NOT_RUN",
+    "unfile": "NOT_RUN",
+    "cold_pdf2": "NOT_RUN",
+    "cold_marker": "NOT_RUN",
+    "cold_note": "NOT_RUN",
+    "zip_entries": 396,
+    "fixtures": [
+      "assets/fixtures/legacy.pdf",
+      "assets/fixtures/legacy.txt",
+      "assets/fixtures/new.cbz",
+      "assets/fixtures/new.pdf",
+      "assets/fixtures/new.txt"
+    ],
+    "cover_pixels_first": {
+      "blue": 30559,
+      "gold": 19638,
+      "sha256": "6d8fbb571f6a28d33cf9e0eaf17463b838675ec45f8ba512d5caf3979a67af36",
+      "roi": [
+        300,
+        1020,
+        482,
+        1310
+      ]
+    },
+    "derived_cover_visible": "PASS",
+    "derived_source_reader": "PASS",
+    "error": "RuntimeError: Original cover pixels absent"
+  },
+  "visualNegative": {
+    "coldBlankCoverSha": "e16afa7e38536335a1b9fd18ddc11f7477423078a7b72caac2f794977e900504",
+    "coldReaderFailureSha": "1182e6180d898505cf6b40c4865b5b4a3882eebef4c6e1d25a8b41c233114111",
+    "observed": "Second cold source and derived byte proof PASS and DB intact, actual visible cover blank and original reader failed; reselect also blank."
+  },
+  "diagnostic": {
+    "authority": [
+      [
+        5,
+        "ACTIVE"
+      ]
+    ],
+    "entry": "86a750ec-95d0-4a66-8818-19669c0bc04a",
+    "incarnation": "fab97278-0889-44d4-ad9f-f459dbb20408",
+    "refs": [
+      [
+        "coverFront",
+        "d0e9cada-112c-45be-bd9f-d83cc1ec4565",
+        "933678b10b7964e1771ef4ba9964846c8ac3ee07485b1865784935ce32c53c6a",
+        "image/png",
+        57153
+      ],
+      [
+        "source",
+        "78f435e9-d954-4d04-9b8b-17ede0aa1b4e",
+        "1f150aaaf14152b846943346239b1dc0304db2bfd0da4bbc81fbbc1204f7d2c1",
+        "cbz",
+        114490
+      ]
+    ],
+    "reader": {
+      "graphic": {
+        "index": 1,
+        "mode": "ltr",
+        "double": false,
+        "brightness": 1,
+        "margin": false
+      }
+    },
+    "receipts": [
+      [
+        "86a750ec-95d0-4a66-8818-19669c0bc04a",
+        "fab97278-0889-44d4-ad9f-f459dbb20408",
+        4,
+        5,
+        "graphic"
+      ]
+    ],
+    "vaultIntents": [
+      [
+        "cbz",
+        114490,
+        "1f150aaaf14152b846943346239b1dc0304db2bfd0da4bbc81fbbc1204f7d2c1",
+        "done"
+      ],
+      [
+        "image/png",
+        57153,
+        "933678b10b7964e1771ef4ba9964846c8ac3ee07485b1865784935ce32c53c6a",
+        "done"
+      ],
+      [
+        "pdf",
+        955,
+        "70f874f2dcc7e1a5fa6056186686e5d7625cda9a688a0cd25058d170728457d1",
+        "done"
+      ],
+      [
+        "txt",
+        78,
+        "4aa54505e01c9b03b2f3b2e428b457a46d0bc1569bf89b887bdb6bfeb2577268",
+        "done"
+      ]
+    ],
+    "oldNoteMarkAndPdf2": "PASS",
+    "byteIdenticalAfterRetry": true,
+    "sqliteHashes": [
+      "a2053970701b9c4b07fc244096ddcb66d671f14e063f7e25959a0abad7ab8fa2",
+      "ce69c59f0c33df2c02672e0a09513fb26ff338bf0a999ac74e6a0d209c2a11c5"
+    ],
+    "integrity": "Both OK; no FK violations"
+  },
+  "trace1": {
+    "apkSha": "d6c083778c707b7c765a4b4aff77df88118899746aa21dd095ef19694a728618",
+    "sameSigner": true,
+    "readOnlyFailure": "BH_COVER_TRACE fail image/png BRIDGE_TIMEOUT PID3696; first room cover verified before later preview failed.",
+    "runner": {
+      "package": "org.brick.bookhaven.nativegamelab19",
+      "apk_sha256": "d6c083778c707b7c765a4b4aff77df88118899746aa21dd095ef19694a728618",
+      "source_checkpoint": "66adc5630e9bfc4135b9dc353aa27a30ca246896",
+      "archive": "PASS",
+      "manifest": "PASS",
+      "signature": "PASS",
+      "boot": "NOT_RUN",
+      "legacy_pdf": "NOT_RUN",
+      "import_txt": "NOT_RUN",
+      "import_pdf": "NOT_RUN",
+      "marker": "NOT_RUN",
+      "note": "NOT_RUN",
+      "unfile": "NOT_RUN",
+      "cold_pdf2": "NOT_RUN",
+      "cold_marker": "NOT_RUN",
+      "cold_note": "NOT_RUN",
+      "zip_entries": 396,
+      "fixtures": [
+        "assets/fixtures/legacy.pdf",
+        "assets/fixtures/legacy.txt",
+        "assets/fixtures/new.cbz",
+        "assets/fixtures/new.pdf",
+        "assets/fixtures/new.txt"
+      ],
+      "error": "RuntimeError: Original cover pixels absent"
+    }
+  },
+  "trace2": {
+    "apkSha": "235f2263c3954759270842fb2b0f1ae3f1911e6c1080846a7f3749769fb42f6c",
+    "sameSigner": true,
+    "observed": "native id10 receive+invoke+done+reply sub100ms, WebView delivered at +2.674s and +5.007s in different cold runs; actual 2 cold visual+reader PASS without retry (intermittent).",
+    "repeat": {
+      "package": "org.brick.bookhaven.nativegamelab19",
+      "apk_sha256": "235f2263c3954759270842fb2b0f1ae3f1911e6c1080846a7f3749769fb42f6c",
+      "source_checkpoint": "66adc5630e9bfc4135b9dc353aa27a30ca246896",
+      "archive": "PASS",
+      "manifest": "PASS",
+      "signature": "PASS",
+      "boot": "NOT_RUN",
+      "legacy_pdf": "NOT_RUN",
+      "import_txt": "NOT_RUN",
+      "import_pdf": "NOT_RUN",
+      "marker": "NOT_RUN",
+      "note": "NOT_RUN",
+      "unfile": "NOT_RUN",
+      "cold_pdf2": "NOT_RUN",
+      "cold_marker": "NOT_RUN",
+      "cold_note": "NOT_RUN",
+      "zip_entries": 396,
+      "fixtures": [
+        "assets/fixtures/legacy.pdf",
+        "assets/fixtures/legacy.txt",
+        "assets/fixtures/new.cbz",
+        "assets/fixtures/new.pdf",
+        "assets/fixtures/new.txt"
+      ],
+      "cover_pixels_first": {
+        "blue": 30559,
+        "gold": 19638,
+        "sha256": "727e6afe36f428db276916f76890fa738a4fbb57e4b4e0750e076cd2ada7f44f",
+        "roi": [
+          300,
+          1020,
+          482,
+          1310
+        ]
+      },
+      "derived_cover_visible": "PASS",
+      "derived_source_reader": "PASS",
+      "cover_pixels_cold": {
+        "blue": 30559,
+        "gold": 19638,
+        "sha256": "814e0de6f1972865446cc5fcfb2ce4104d82433d21c3f260cccd3761f857469b",
+        "roi": [
+          300,
+          1020,
+          482,
+          1310
+        ]
+      },
+      "derived_cover_cold": "PASS",
+      "derived_reader_cold": "PASS"
+    }
+  },
+  "retry": {
+    "apkSha": "afafdd34da9352d57398dfdc9befa162cfadbfba3a4f22d27cf04fb0cad554b1",
+    "sameSigner": true,
+    "unit": "PASS exactly once read grant only on timeout; no stale, deny, busy, closed, double retry; exact args",
+    "actualTimeoutRetryObserved": false,
+    "actualRepeat": {
+      "package": "org.brick.bookhaven.nativegamelab19",
+      "apk_sha256": "afafdd34da9352d57398dfdc9befa162cfadbfba3a4f22d27cf04fb0cad554b1",
+      "source_checkpoint": "66adc5630e9bfc4135b9dc353aa27a30ca246896",
+      "archive": "PASS",
+      "manifest": "PASS",
+      "signature": "PASS",
+      "boot": "NOT_RUN",
+      "legacy_pdf": "NOT_RUN",
+      "import_txt": "NOT_RUN",
+      "import_pdf": "NOT_RUN",
+      "marker": "NOT_RUN",
+      "note": "NOT_RUN",
+      "unfile": "NOT_RUN",
+      "cold_pdf2": "NOT_RUN",
+      "cold_marker": "NOT_RUN",
+      "cold_note": "NOT_RUN",
+      "zip_entries": 396,
+      "fixtures": [
+        "assets/fixtures/legacy.pdf",
+        "assets/fixtures/legacy.txt",
+        "assets/fixtures/new.cbz",
+        "assets/fixtures/new.pdf",
+        "assets/fixtures/new.txt"
+      ],
+      "cover_pixels_first": {
+        "blue": 30559,
+        "gold": 19638,
+        "sha256": "b4551d82de471a898f648b2ef56e57e8e9f0d23c6414c6fa67deb4dd4cdbbade",
+        "roi": [
+          300,
+          1020,
+          482,
+          1310
+        ]
+      },
+      "derived_cover_visible": "PASS",
+      "derived_source_reader": "PASS",
+      "cover_pixels_cold": {
+        "blue": 30559,
+        "gold": 19638,
+        "sha256": "362e0164af58abc77c47688964211380b0c906bc5a345925498b12811e6b4f5d",
+        "roi": [
+          300,
+          1020,
+          482,
+          1310
+        ]
+      },
+      "derived_cover_cold": "PASS",
+      "derived_reader_cold": "PASS"
+    },
+    "residual": "Callback transit still ~4.9s in corrected actual cold run; do not infer scheduling root cause resolved."
+  },
+  "sourceGate": {
+    "exitCode": 0,
+    "sha256": "42a4ce12394a4ded7f809e8e036e5971063d56e7385c645b7b459bc3a430dee5",
+    "tests": 332
+  },
+  "browserMockRegression": {
+    "exitCode": 0,
+    "sha256": "0d3029b1ebb0b2e52e92869fe1f42074757b642e8d3c44a328cadd62651cc6f2"
+  },
+  "scope": "Actual small synthetic CBZ derived cover original page1 only; no manual covers, normalized JPEG parity, transcript, general migrations or large format, no main/production."
+}

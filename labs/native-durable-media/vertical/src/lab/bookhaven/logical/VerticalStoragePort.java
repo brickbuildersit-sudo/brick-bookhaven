@@ -11,6 +11,7 @@ import static lab.bookhaven.logical.LogicalRepository.*;
 
 /** Explicit synthetic-only fixture source. Native storage is actual normalized repo+vault. */
 public final class VerticalStoragePort implements AutoCloseable {
+    private static final boolean DERIVED_COVER=false;
     private static final int MAX_BOOKS=4,MAX_BYTES=4*1024*1024,MAX_RECORD=8192;
     private static final long MAX_REVISION=9007199254740991L;
     public interface Source { InputStream open(String name)throws IOException; }
@@ -18,7 +19,7 @@ public final class VerticalStoragePort implements AutoCloseable {
     private final Source source;private final Selection selection;private final SelectedSourceBroker picker;private long selectedRevision=-1; private final AndroidCatalog vault;private final NormalizedStateStore store;private final LogicalRepository repo;
     private final NativeBlobPort blobs;private final Session session;private final String phase;
     private final SourceTickets<Fixture> tickets=new SourceTickets<>();private final SourceTickets<Preview> previews=new SourceTickets<>();private volatile boolean revoked;
-    private UUID authorizedOperation,authorizedMedia,authorizedToken;private Fixture authorizedFixture;
+    private UUID authorizedOperation,authorizedMedia,authorizedToken;private Fixture authorizedFixture;private byte[] authorizedCover;
     private static final class Fixture{
         final String name,kind,hash;final int size;
         Fixture(String name,String kind,String hash,int size){this.name=name;this.kind=kind;this.hash=hash;this.size=size;}
@@ -34,7 +35,8 @@ public final class VerticalStoragePort implements AutoCloseable {
         this.source=source;this.selection=selection;this.picker=picker;this.phase=phase;session=new Session(nonce);
         vault=AndroidCatalog.open(root,true);store=NormalizedStateStore.open(root,p->{});blobs=new NativeBlobPort(root,vault,new StrictDerivedPolicy(),p->{},()->revoked);
         repo=new LogicalRepository(store,blobs,(token,operation,media)->{
-            if(!operation.equals(authorizedOperation)||!media.equals(authorizedMedia)||!token.equals(authorizedToken)||authorizedFixture==null||revoked)throw new IOException("Unauthorized source");
+            if(!operation.equals(authorizedOperation)||!media.equals(authorizedMedia)||!token.equals(authorizedToken)||(authorizedFixture==null&&authorizedCover==null)||revoked)throw new IOException("Unauthorized source");
+            if(authorizedCover!=null){byte[] page=authorizedCover;authorizedCover=null;return ()->new ByteArrayInputStream(page);}
             Fixture fixture=authorizedFixture;authorizedFixture=null;return ()->open(fixture);
         });
     }
@@ -79,7 +81,7 @@ public final class VerticalStoragePort implements AutoCloseable {
         JSONArray rows=new JSONArray();
         if(s.mode==Mode.ACTIVE)for(Book b:s.books.values()){
             require(s.books.size()<=MAX_BOOKS,"Lab bound");
-            Ref ref=b.refs.get("source");require(blobs.verify(ref),"Missing referenced bytes");
+            Ref ref=b.refs.get("source");require(blobs.verify(ref),"Missing referenced bytes");for(Ref derived:b.refs.values())if(derived!=ref)require(blobs.verify(derived),"Missing derived bytes");
             JSONObject record=projectedRecord(b);
             JSONObject reader=new JSONObject(b.readerRecord);
             text(record.toString(),MAX_RECORD);text(reader.toString(),MAX_RECORD);
@@ -88,7 +90,7 @@ public final class VerticalStoragePort implements AutoCloseable {
         return new JSONObject().put("mode",s.mode.name()).put("revision",s.revision).put("digest",s.exportDigest==null?JSONObject.NULL:s.exportDigest).put("pending",s.pending.size()).put("books",rows).put("phase",phase);
     }
     private static void strictMetadata(JSONObject record,Fixture f)throws IOException,JSONException{
-        keys(record,"title","format","metadata","warnings","contentHash","entryId","incarnation","identityVersion","pdfKey","textKey","comicKey","hasStructure","collectionPathOverride","legacyReaderIdentity");
+        keys(record,"title","format","metadata","warnings","contentHash","entryId","incarnation","identityVersion","pdfKey","textKey","comicKey","hasStructure","collectionPathOverride","legacyReaderIdentity","coverFront","coverFrontColor","coverFrontKind","coverFrontHash","coverFrontSize","coverFrontSourceHash","coverFrontSourcePage");
         require(whole(record.get("identityVersion"),1)==1,"Identity version");
         String expected="cbr".equals(f.kind)?("small4.cbr".equals(f.name)?"QA RAR4":"QA RAR5"):"epub".equals(f.kind)?"QA EPUB reflow":f.name.substring(0,f.name.lastIndexOf('.'))+("pdf".equals(f.kind)?" PDF fixture":"");
         require(expected.equals(text(record.get("title"),200)),"Fixture title mismatch");
@@ -106,19 +108,33 @@ public final class VerticalStoragePort implements AutoCloseable {
         if(record.has("hasStructure"))require(record.get("hasStructure") instanceof Boolean,"Structure flag");
     }
     private static void distinctBook(Set<UUID> ids,Set<String> contents,Book book)throws IOException{
-        Ref source=book.refs.get("source");require(ids.add(book.id)&&ids.add(book.incarnation)&&ids.add(source.id)&&contents.add(source.sha),"Duplicate fixture identity/content");
+        Ref source=book.refs.get("source");require(ids.add(book.id)&&ids.add(book.incarnation)&&contents.add(source.sha),"Duplicate fixture identity/content");for(Ref ref:book.refs.values())require(ids.add(ref.id),"Duplicate fixture media identity");
     }
     private Book book(JSONObject record,Fixture fixture,int page)throws IOException,JSONException {
         if(strictGame())strictMetadata(record,fixture);
         text(record.toString(),MAX_RECORD);require(fixture.kind.equals("pdf")?page>=1&&page<=2:(fixture.kind.equals("cbz")||fixture.kind.equals("cbr"))?page==0:page<=1200,"Source page bound");
-        require((!record.has("content")||"".equals(record.opt("content")))&&(!record.has("structure")||record.isNull("structure"))&&!record.has("coverFront")&&!record.has("coverBack"),"Unsupported legacy refs");
+        require((!record.has("content")||"".equals(record.opt("content")))&&(!record.has("structure")||record.isNull("structure"))&&!record.has("coverBack"),"Unsupported legacy refs");
         UUID id=uuid(record.get("entryId")),inc=uuid(record.get("incarnation"));
         String kind=text(record.get("format"),4);require(fixture.kind.equals(kind)&&fixture.hash.equals(record.optString("contentHash")),"Source hash/kind mismatch");
         String key=kind.equals("pdf")?"pdfKey":(kind.equals("cbz")||kind.equals("cbr"))?"comicKey":"textKey";for(String other:new String[]{"pdfKey","comicKey","textKey"})if(!other.equals(key))require(!record.has(other),"Multiple sources");
         Ref ref=new Ref(uuid(record.get(key)),fixture.hash,kind,fixture.size);
         List<String> aliases=new ArrayList<>();if(record.has("legacyReaderIdentity")){String alias=text(record.get("legacyReaderIdentity"),512);if(strictGame())require(alias.equals(fixture.hash)||alias.equals(ref.id.toString()),"Unsupported fixture alias");aliases.add(alias);}
         JSONArray path=record.optJSONArray("collectionPathOverride");require(!record.has("collectionPathOverride")||path!=null,"Collection path");List<String> collections=path==null?Collections.emptyList():collectionPath(path);
-        return new Book(id,inc,text(record.get("title"),200),kind,aliases,collections,page,"{}",record.toString(),Collections.singletonMap("source",ref));
+        Map<String,Ref> refs=new LinkedHashMap<>();refs.put("source",ref);Ref cover=coverRef(record,fixture);if(cover!=null){require(!cover.id.equals(ref.id)&&!cover.id.equals(id)&&!cover.id.equals(inc),"Cover identity collision");refs.put("coverFront",cover);}
+        return new Book(id,inc,text(record.get("title"),200),kind,aliases,collections,page,"{}",record.toString(),refs);
+    }
+    private Ref coverRef(JSONObject record,Fixture f)throws IOException,JSONException{
+        boolean present=record.has("coverFront");for(String field:new String[]{"coverFrontColor","coverFrontKind","coverFrontHash","coverFrontSize","coverFrontSourceHash","coverFrontSourcePage"})require(record.has(field)==present,"Incomplete cover descriptor");
+        if(!present)return null;
+        require(DERIVED_COVER&&"new.cbz".equals(f.name)&&LabCoverSource.SOURCE_HASH.equals(f.hash)&&f.size==LabCoverSource.SOURCE_SIZE,"Cover profile denied");
+        require("embedded".equals(text(record.get("coverFrontKind"),16))&&text(record.get("coverFrontColor"),7).matches("#[0-9a-fA-F]{6}")&&f.hash.equals(record.get("coverFrontSourceHash"))&&whole(record.get("coverFrontSourcePage"),1)==1,"Cover derivation witness");
+        require(LabCoverSource.COVER_HASH.equals(record.get("coverFrontHash"))&&whole(record.get("coverFrontSize"),LabCoverSource.COVER_SIZE)==LabCoverSource.COVER_SIZE,"Cover page hash/size");
+        return new Ref(uuid(record.get("coverFront")),LabCoverSource.COVER_HASH,"image/png",LabCoverSource.COVER_SIZE);
+    }
+    private void ingestDerived(long revision,UUID operation,Book book,Fixture f,UUID token)throws IOException{
+        Ref cover=book.refs.get("coverFront");if(cover==null||blobs.verify(cover))return;
+        try(InputStream supplied=open(f)){authorizedCover=LabCoverSource.read(supplied,f.hash,f.size);}
+        authorizedFixture=null;authorizedMedia=cover.id;repo.ingest(revision,operation,cover.id,token);
     }
     private static List<String> collectionPath(JSONArray path)throws IOException,JSONException{
         require(path.length()<=16,"Collection path bound");List<String> items=new ArrayList<>();Set<String> ids=new HashSet<>();
@@ -159,7 +175,7 @@ public final class VerticalStoragePort implements AutoCloseable {
         require(a.length()==3||a.length()==4,"Read arity");long rev=whole(a.get(0),MAX_REVISION-2);UUID entry=uuid(a.get(1)),media=uuid(a.get(a.length()-1));State current=store.read();Book b=current.books.get(entry);
         require(current.mode==Mode.ACTIVE&&current.revision==rev&&current.pending.isEmpty()&&b!=null,"Stale read");
         if(a.length()==4)require(b.incarnation.equals(uuid(a.get(2))),"Stale read incarnation");
-        Ref ref=b.refs.get("source");require(ref.id.equals(media),"Source-only read");UUID token=repo.readCapability(rev,entry,media,session);return new JSONObject().put("token",token.toString()).put("size",ref.size);
+        Ref ref=b.refs.get("source");if(!ref.id.equals(media)){ref=b.refs.get("coverFront");require(DERIVED_COVER&&ref!=null&&ref.id.equals(media),"Unlisted derived read");}UUID token=repo.readCapability(rev,entry,media,session);return new JSONObject().put("token",token.toString()).put("size",ref.size);
     }
     private JSONObject shadow(JSONArray rows)throws IOException,JSONException{
         require(strictGame()?rows.length()==2:rows.length()<=MAX_BOOKS,"Catalog bound");List<Book> books=new ArrayList<>();Map<UUID,Fixture> sources=new LinkedHashMap<>();
@@ -230,8 +246,8 @@ public final class VerticalStoragePort implements AutoCloseable {
             repo.begin(rev,op,b);
         }
         authorizedOperation=op;authorizedMedia=ref.id;authorizedToken=token;authorizedFixture=f;
-        try{if(!blobs.verify(ref))repo.ingest(rev+1,op,ref.id,token);repo.commit(rev+1,op);}
-        finally{authorizedFixture=null;authorizedOperation=authorizedMedia=authorizedToken=null;}
+        try{if(!blobs.verify(ref))repo.ingest(rev+1,op,ref.id,token);ingestDerived(rev+1,op,b,f,token);repo.commit(rev+1,op);}
+        finally{authorizedFixture=null;authorizedCover=null;authorizedOperation=authorizedMedia=authorizedToken=null;}
         return snapshot();
     }
     private JSONObject pollSelection(JSONArray a)throws IOException,JSONException{
