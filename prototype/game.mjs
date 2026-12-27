@@ -8,7 +8,8 @@ import {createLibraryImportWorkflow} from './library-import-workflow.mjs';
 import {createLibraryManagement} from './library-management.mjs';
 import {createLibraryNavigation} from './library-navigation.mjs';
 import {mountLibraryScreen} from './library-screen.mjs';
-import {createRoomBootstrap} from './room-bootstrap.mjs';
+import {prepareRoomPack,packMotion,packSettingsProjection} from './room-pack-runtime.mjs';
+import {bundledPackDescriptors} from './pack-release.mjs';
 import {createRoomAudioDirector} from './room-audio-director.mjs';
 import {createLibraryUseCases} from './library-use-cases.mjs';
 import {storedReader} from './book-formats.mjs';
@@ -33,24 +34,28 @@ import {mountReaderV2,readAnchor,bookIdentity} from './reader-v2.mjs';
 import {mountComicReader} from './comic-reader.mjs';
 import {mountPreparedPdfReader} from './pdf-prepared-reader.mjs';
 import {documentFromText} from './reader-document.mjs';
-import {activePackItems} from './pack-catalog.mjs';
 import {buildPackMarket} from './pack-market.mjs';
 import {storeCoverWithColor,forgetAssignedCover} from './assigned-covers.mjs';
 import {mountBookCovers} from './book-covers.mjs';
 import {createOriginalCatalog} from './original-catalog-r49.mjs';
 import {readCatalog,mergeCatalog,catalogSnapshot,typeOf} from './library-catalog-r49.mjs';
 import {mountPdfReader} from './pdf-library.mjs';
-import {ROOM_LAYOUT} from './scene-layout.mjs';
 import {createWindowInteraction} from './window-interaction.mjs';
-import {hasClip,clipInfo,clipDuration,pinClips,preloadClip,preloadClips,isClipReady,drawFlowClip,motionStatus,hitFlowClip} from "./flow-motion.mjs";
+import * as baseMotion from "./flow-motion.mjs";
 import {depthForCat} from "./scene-world.mjs";
 const $=id=>document.getElementById(id);
-let outfitId=readOutfit(localStorage);setRobe(outfitId);
 const cv=$('scene'), c=cv.getContext('2d'), W=480,H=570;
+const roomPack=await prepareRoomPack(c,localStorage,await bundledPackDescriptors());
+const ROOM_LAYOUT=roomPack.layout;
+const {hasClip,clipInfo,clipDuration,pinClips,preloadClip,preloadClips,isClipReady,drawFlowClip,motionStatus,hitFlowClip}=packMotion(roomPack.alternate,baseMotion);
+let outfitId=roomPack.outfit??readOutfit(localStorage);setRobe(outfitId);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const libraryRepository=await createLibraryRepository(localStorage);
 const seed=libraryRepository.initial;
-const config={motion:seed.motion??true,fire:seed.fire??true,window:seed.window??true,windowOpen:seed.windowOpen===true&&(seed.window??true),chair:seed.chair??true,telescope:seed.telescope??true,decorItems:readDecoration(seed.decorItems)};
+const baseConfig={motion:seed.motion??true,fire:seed.fire??true,window:seed.window??true,windowOpen:seed.windowOpen===true&&(seed.window??true),chair:seed.chair??true,telescope:seed.telescope??true,decorItems:readDecoration(seed.decorItems)};
+const alternateConfig=seed.packSettings?.[roomPack.activeId];
+const config=roomPack.alternate?{...roomPack.defaults,...Object.fromEntries(['motion','fire','window','chair','telescope','windowOpen'].filter(k=>typeof alternateConfig?.[k]==='boolean').map(k=>[k,alternateConfig[k]])),decorItems:readDecoration(Object.fromEntries(Object.entries(alternateConfig?.decorItems||{}).filter(([key])=>roomPack.items().decoration.some(item=>item.id===key))))}:baseConfig;
+const packState=()=>packSettingsProjection(roomPack,baseConfig,config,seed.packSettings);
 const demo={title:'El búho de la luna',content:'Una luz parpadeaba en lo alto de la torre. Massiel cerró los ojos un instante y oyó el viento acariciar los vitrales. Mushu se acomodó a su lado, tan tranquilo como si el tiempo hubiese decidido quedarse allí.\n\nUn búho cruzó el cielo y dejó caer una pluma dorada. Ella sonrió: quizá una nueva historia comenzaba esa noche.\n\nLa pluma dibujó un camino de luz hasta la biblioteca. Tras el cristal, el castillo descansaba. Mushu levantó la cabeza y siguió la luz con los ojos. Massiel volvió a abrir el libro; algunas aventuras empiezan sin salir de casa.'};
 let books=seed.books?.length?seed.books:[demo],bookIndex=clamp(seed.bookIndex||0,0,books.length-1),page=seed.page||0,bookmarks=seed.bookmarks||{},chispas=seed.chispas||0;
 await libraryRepository.hydrateBook(books[bookIndex]);
@@ -61,12 +66,12 @@ let readerReturnLibrary=false,libraryNavEpoch=0,libraryCamera=null;
 let persistenceWarning=false;
 function save(){
  positions[bookIndex]=page;
- return libraryRepository.persistProjection(()=>({...config,books,bookIndex,page,positions,pdfPositions,bookmarks,chispas,removedProgress})).then(()=>true).catch(error=>{
+ return libraryRepository.persistProjection(()=>({...packState(),books,bookIndex,page,positions,pdfPositions,bookmarks,chispas,removedProgress})).then(()=>true).catch(error=>{
   if(!persistenceWarning){persistenceWarning=true;msg(error.message||'No se pudieron guardar los cambios.');}
   return false;
  });
 }
-const {art,sprite,shade,spriteHit,casementRenderer,roomLibrary,houseWallRenderer,loaded}=await createRoomBootstrap(c);
+const {art,sprite,shade,spriteHit,casementRenderer,roomLibrary,houseWallRenderer,loaded}=roomPack.boot;
 let decorEditor=null,decorRuntime=null;
 let t=0,last=0,magicStart=-100,steamBoostUntil=-1;
 const ENV_KEYS=[];
@@ -117,7 +122,7 @@ function contextCanPage(){
 }
 function viewLandscape(fromTelescope=false){
  if(fromTelescope&&!config.telescope||!fromTelescope&&!config.window)return false;
- const body=sheet(fromTelescope?'Observatorio':'Paisaje de la ventana');const image=el('img');image.src='../assets/backgrounds/exterior.png';image.alt='Castillo y paisaje nocturno';image.style.cssText='width:100%;border-radius:8px;object-fit:contain';
+ const body=sheet(fromTelescope?'Observatorio':'Paisaje de la ventana');const image=el('img');image.src=roomPack.assetUrl('backgrounds/exterior');image.alt='Castillo y paisaje nocturno';image.style.cssText='width:100%;border-radius:8px;object-fit:contain';
  body.append(image,el('p',fromTelescope?'Vista del paisaje desde la sala. La animación de Massiel utilizando el telescopio sigue pendiente.':'Vista del paisaje nocturno de la sala.','muted'));
  button('Volver a la sala',()=>{$('sheet').hidden=true;},body);event('context:landscape',{source:fromTelescope?'telescope':'window'});return true;
 }
@@ -127,8 +132,8 @@ const roomActions=createRoomActions({layout:ROOM_LAYOUT,getConfig:()=>config,get
  read:()=>openReader(),audio:()=>openReader(true),wardrobe:()=>$('character').click(),
  page:()=>{if(contextCanPage()){page++;chispas++;save();meta();turnPage();}},
  toggleFire:()=>{config.fire=!config.fire;save();event('context:fire',{enabled:config.fire});msg(config.fire?'El fuego ilumina la sala.':'La chimenea descansa.');},
- catInfo:()=>{const b=sheet('Mushu');const i=el('img');i.src='../assets/mushu/sit_front.png';i.alt='Mushu';i.style.cssText='width:100%;max-height:230px;object-fit:contain';b.append(i,el('p','Mushu · '+$('catstatus').textContent));button('Volver a la sala',()=>{$('sheet').hidden=true;},b);},
- constellations:()=>{const b=sheet('Constelaciones');const i=el('img');i.src='../assets/backgrounds/exterior.png';i.alt='El cielo nocturno';i.style.cssText='width:100%;border-radius:9px';b.append(i,el('p','Orión · La Osa Mayor · Casiopea. Busca las formas en el cielo de la noche.','muted'));}
+ catInfo:()=>{const b=sheet('Mushu');const i=el('img');i.src=roomPack.assetUrl('mushu/sit_front');i.alt='Mushu';i.style.cssText='width:100%;max-height:230px;object-fit:contain';b.append(i,el('p','Mushu · '+$('catstatus').textContent));button('Volver a la sala',()=>{$('sheet').hidden=true;},b);},
+ constellations:()=>{const b=sheet('Constelaciones');const i=el('img');i.src=roomPack.assetUrl('backgrounds/exterior');i.alt='El cielo nocturno';i.style.cssText='width:100%;border-radius:9px';b.append(i,el('p','Orión · La Osa Mayor · Casiopea. Busca las formas en el cielo de la noche.','muted'));}
 }});
 const {contextSpec,contextObjects}=roomActions;
 function refreshSceneContext(ts){
@@ -317,13 +322,13 @@ function openPdf(){
 }
 function story(){
   const b=sheet('Cuento desplegable'),stage=el('div',null,'story-diorama'),img=el('img');
-  img.src='../assets/effects/owl_folded.png';img.alt='El búho de la luna';stage.append(img);
+  img.src=roomPack.assetUrl('effects/owl_folded');img.alt='El búho de la luna';stage.append(img);
   const tools=el('div',null,'panel-actions');
   b.append(el('p','El búho guarda un secreto en sus alas.','story-note'),stage,tools);
   let opened=false;
   const toggle=button('Desplegar',()=>{
     opened=!opened;stage.dataset.open=String(opened);toggle.textContent=opened?'Plegar':'Desplegar';
-    toggle.setAttribute('aria-expanded',String(opened));img.src='../assets/effects/owl_'+(opened?'open':'folded')+'.png';
+    toggle.setAttribute('aria-expanded',String(opened));img.src=roomPack.assetUrl('effects/owl_'+(opened?'open':'folded'));
   },tools);
   toggle.setAttribute('aria-expanded','false');
   img.onclick=()=>toggle.click();
@@ -340,7 +345,7 @@ async function useBook(index,audio=false){
   if(bookIndex!==index){positions[bookIndex]=page;bookIndex=index;page=positions[index]??0;}
   save();meta();openReader(audio);
 }
-const getLibraryState=()=>({...config,books,bookIndex,page,positions,pdfPositions,bookmarks,chispas,removedProgress});
+const getLibraryState=()=>({...packState(),books,bookIndex,page,positions,pdfPositions,bookmarks,chispas,removedProgress});
 function applyLibraryState(next){
  ({books,bookIndex,page,removedProgress}=next);
  replaceIndexMap(positions,next.positions);replaceIndexMap(bookmarks,next.bookmarks);replaceIndexMap(pdfPositions,next.pdfPositions);
@@ -404,7 +409,7 @@ $('library').onclick=async()=>{
  }
  if(epoch===libraryNavEpoch&&$('sheet').hidden)showLibrary();
 };
-function themeItems(){let storage;try{storage=window.localStorage;}catch{}return activePackItems(storage);}
+function themeItems(){return roomPack.items();}
 const reducedMotion=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
 decorRuntime=createDecorRuntime({config,art,save,notify:msg,event,getTime:()=>t,getActors:()=>({massiel:MASSIEL_ANCHOR,mushu:actor.snapshot().cat}),getReading:()=>({title:books[bookIndex].title,position:'Página '+(page+1)}),onLibrary:()=>$('library').click(),onWardrobe:()=>$('character').click(),onRead:()=>openReader(),sheet,isReduced:reducedMotion});
 decorEditor=createDecorEditor({app:document.querySelector('.app'),world:cv.closest('.world'),config,
@@ -418,7 +423,7 @@ $('decorate').onclick=()=>{if(decorEditor.active){decorEditor.close();$('room').
 window.addEventListener('keydown',e=>{if(e.key==='Escape'&&decorEditor.active){decorEditor.close();$('room').click();}});
 $('character').onclick=()=>{
  const b=sheet('Vestuario de Massiel'),{wardrobe}=themeItems();event('wardrobe:open');
- mountWardrobe(b,{wardrobe,activeId:readOutfit(localStorage,wardrobe),onEquip:async id=>{
+ mountWardrobe(b,{wardrobe,activeId:roomPack.outfit??readOutfit(localStorage,wardrobe),onEquip:async id=>{
    if(isActorBusy())return {ok:false,reason:'action-in-progress'};
    if(!await preloadClip('massiel/read',id))return {ok:false,reason:'missing-animation'};
    if(isActorBusy())return {ok:false,reason:'action-in-progress'};
@@ -427,7 +432,7 @@ $('character').onclick=()=>{
    return result;
  }});
 };
-$('shop').onclick=()=>sheet('Mercado de packs').append(buildPackMarket(()=>$('room').click()));
+$('shop').onclick=()=>sheet('Mercado de packs').append(buildPackMarket(()=>$('room').click(),{release:roomPack.options,select:id=>{const result=roomPack.select(id);if(result.ok&&!result.unchanged)location.reload();return result;}}));
 const openUpdates=()=>mountUpdatePanel(sheet('Actualizaciones'));
 initUpdates(openUpdates);
 $('settings').onclick=()=>{

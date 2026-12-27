@@ -94,6 +94,7 @@ run('Text reader session: fixed source and speech events',process.execPath,['and
 run('Graphical reader session: actual local image pages',process.execPath,['android-build/tests/graphic-reader-session-browser.cjs']);
 run('Original pack runtime lab (no production registration)',process.execPath,['android-build/tests/pack-runtime-lab-browser.cjs']);
 run('Original pack engine manifest and fallback (synthetic actual renderer)',process.execPath,['android-build/tests/pack-engine-manifest-lab.cjs']);
+run('Original pack selection at actual game entry (synthetic release)',process.execPath,['android-build/tests/pack-game-entry-browser.cjs']);
 const nativeDir=mkdtempSync(join(tmpdir(),'bookhaven-java-'));
 try{
  const nativeFiles=['android-build/src/org/brick/bookhaven/r13/WebAssetPolicy.java','android-build/tests/WebAssetPolicyTest.java'];
