@@ -84,6 +84,22 @@ if(process.env.BOOKHAVEN_NATIVE_SAF==='1'){
  copyFileSync(join(lab,'android-saf-chooser.mjs'),join(prototype,'android-fixture-chooser.mjs'));
  writeFileSync(join(out,'synthetic-saf-enabled'),'1');
 }
+if(process.env.BOOKHAVEN_NATIVE_MULTIWRITER==='1'){
+ if(process.env.BOOKHAVEN_NATIVE_IMPORT_KILL==='1'||process.env.BOOKHAVEN_NATIVE_IMPORT_FAULT==='1'||process.env.BOOKHAVEN_NATIVE_SAF==='1')throw Error('Separate multiwriter profile');
+ for(const name of ['MultiwriterProtocol.java','MultiwriterService.java','MultiwriterController.java'])copyFileSync(join(lab,name),join(out,'src/lab/bookhaven/logical',name));
+ writeFileSync(join(target,'NativeGameLabActivity.java'),`package org.brick.bookhaven.r13;
+import android.app.Activity;
+import android.os.Bundle;
+import android.widget.TextView;
+public final class NativeGameLabActivity extends Activity {
+ private static final String PACKAGE="org.brick.bookhaven.nativegamelab";
+ @Override public void onCreate(Bundle state){super.onCreate(state);TextView label=new TextView(this);label.setText("MULTIWRITER_RUNNING");setContentView(label);
+ if(!PACKAGE.equals(getPackageName())){label.setText("MULTIWRITER_FAILED_PACKAGE");return;}
+ new Thread(()->{String result;try{result=new lab.bookhaven.logical.MultiwriterController(this).run();}catch(Exception failure){result="FAIL "+failure.getClass().getSimpleName()+" "+failure.getMessage();}
+ final String value=result;android.util.Log.i("BH_MULTIWRITER","FINAL "+value);runOnUiThread(()->label.setText("MULTIWRITER_"+value));},"synthetic-multiwriter-coordinator").start();}
+}`);
+ writeFileSync(join(out,'synthetic-multiwriter-enabled'),'1');
+}
 console.log('PASS staged actual game + native SQLite source (not runtime)');
 
 mkdirSync(join(assets,'motion-assets'),{recursive:true});writeFileSync(join(assets,'motion-assets/flow-manifest.json'),'{"schema":1,"clips":{}}');

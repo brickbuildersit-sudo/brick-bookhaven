@@ -1,0 +1,255 @@
+{
+  "sourceBase": "6ec983870a92c0d402863c8e88272aef355ef1b6",
+  "failedInitial": {
+    "package": "org.brick.bookhaven.nativegamelab14",
+    "apk_sha256": "8a0805fc68972051f63f4a8046e44afcce4ed66f68e17d8efc71b04fbee78905",
+    "runtime": "NOT_RUN",
+    "cold": "NOT_RUN",
+    "archive": {
+      "package": "org.brick.bookhaven.nativegamelab14",
+      "apk_sha256": "8a0805fc68972051f63f4a8046e44afcce4ed66f68e17d8efc71b04fbee78905",
+      "source_checkpoint": "66adc5630e9bfc4135b9dc353aa27a30ca246896",
+      "archive": "PASS",
+      "manifest": "PASS",
+      "signature": "PASS",
+      "boot": "NOT_RUN",
+      "legacy_pdf": "NOT_RUN",
+      "import_txt": "NOT_RUN",
+      "import_pdf": "NOT_RUN",
+      "marker": "NOT_RUN",
+      "note": "NOT_RUN",
+      "unfile": "NOT_RUN",
+      "cold_pdf2": "NOT_RUN",
+      "cold_marker": "NOT_RUN",
+      "cold_note": "NOT_RUN",
+      "zip_entries": 392,
+      "fixtures": [
+        "assets/fixtures/legacy.pdf",
+        "assets/fixtures/legacy.txt",
+        "assets/fixtures/new.pdf",
+        "assets/fixtures/new.txt"
+      ]
+    },
+    "coordinator_pid": 1767,
+    "error": "RuntimeError:  IOException Lab requires private real directory"
+  },
+  "correctedRuntime": {
+    "package": "org.brick.bookhaven.nativegamelab15",
+    "apk_sha256": "97276f40599c45cf9ac2b20c399cb5660731edff6ad00388b3002239c3fce58a",
+    "runtime": "PASS",
+    "cold": "PASS",
+    "archive": {
+      "package": "org.brick.bookhaven.nativegamelab15",
+      "apk_sha256": "97276f40599c45cf9ac2b20c399cb5660731edff6ad00388b3002239c3fce58a",
+      "source_checkpoint": "66adc5630e9bfc4135b9dc353aa27a30ca246896",
+      "archive": "PASS",
+      "manifest": "PASS",
+      "signature": "PASS",
+      "boot": "NOT_RUN",
+      "legacy_pdf": "NOT_RUN",
+      "import_txt": "NOT_RUN",
+      "import_pdf": "NOT_RUN",
+      "marker": "NOT_RUN",
+      "note": "NOT_RUN",
+      "unfile": "NOT_RUN",
+      "cold_pdf2": "NOT_RUN",
+      "cold_marker": "NOT_RUN",
+      "cold_note": "NOT_RUN",
+      "zip_entries": 392,
+      "fixtures": [
+        "assets/fixtures/legacy.pdf",
+        "assets/fixtures/legacy.txt",
+        "assets/fixtures/new.pdf",
+        "assets/fixtures/new.txt"
+      ]
+    },
+    "coordinator_pid": 1827,
+    "rounds": [
+      {
+        "round": 1,
+        "pidA": 1849,
+        "pidB": 1850,
+        "initialA": "PASS",
+        "initialB": "DENIED"
+      },
+      {
+        "round": 2,
+        "pidA": 1849,
+        "pidB": 1850,
+        "initialA": "DENIED",
+        "initialB": "PASS"
+      },
+      {
+        "round": 3,
+        "pidA": 1849,
+        "pidB": 1850,
+        "initialA": "DENIED",
+        "initialB": "PASS"
+      },
+      {
+        "round": 4,
+        "pidA": 1849,
+        "pidB": 1850,
+        "initialA": "PASS",
+        "initialB": "DENIED"
+      }
+    ],
+    "cold_pid": 1913
+  },
+  "correctedSignerSha256": "8dceb83d39af3313099facc5544dccb18486dca34a690ed229061194c5209d5e",
+  "diagnostic": {
+    "logicalSha256": "d458fcb7c88eceebd9ef8ebefb54e811633059ce31f9686c6f9fc82b270553ec",
+    "vaultSha256": "55a3fa3e5548488890c1edc07eee4eaf4e81fedb0d3fca064045370c0584ccf3",
+    "integrity": "both OK; no FK violations",
+    "authority": [
+      [
+        8,
+        "ACTIVE"
+      ]
+    ],
+    "entries": [
+      [
+        "competing A",
+        "LIVE",
+        0
+      ],
+      [
+        "shared A",
+        "RETIRED",
+        32
+      ],
+      [
+        "shared B",
+        "LIVE",
+        3
+      ]
+    ],
+    "refs": [
+      [
+        "competing A",
+        "88a6b525-4871-3745-a77f-700eda4c5b91",
+        "b0f736ce15f9730cf1b29fac5d1bbb64794b077192d2714cd58aff5b8c5fe648",
+        43
+      ],
+      [
+        "shared A",
+        "ef915440-556d-326d-bc76-7b461e559d5a",
+        "5e7692d2e3eb7381baed408b22c412a37578d86ec956851f7441578cb2e48a4f",
+        43
+      ],
+      [
+        "shared B",
+        "ef915440-556d-326d-bc76-7b461e559d5a",
+        "5e7692d2e3eb7381baed408b22c412a37578d86ec956851f7441578cb2e48a4f",
+        43
+      ]
+    ],
+    "receipts": [
+      [
+        2,
+        3,
+        "page",
+        1
+      ],
+      [
+        3,
+        4,
+        "page",
+        1
+      ],
+      [
+        4,
+        5,
+        "page",
+        1
+      ]
+    ],
+    "notes": 1,
+    "marks": 1,
+    "intents": [
+      [
+        "done",
+        "5e7692d2e3eb7381baed408b22c412a37578d86ec956851f7441578cb2e48a4f",
+        "txt",
+        43,
+        1
+      ],
+      [
+        "done",
+        "b0f736ce15f9730cf1b29fac5d1bbb64794b077192d2714cd58aff5b8c5fe648",
+        "txt",
+        43,
+        1
+      ]
+    ],
+    "mediaSizes": [
+      43,
+      43
+    ],
+    "rounds": [
+      [
+        {
+          "role": "A",
+          "pid": 1849,
+          "initial": "PASS",
+          "observedRevision": 3
+        },
+        {
+          "role": "B",
+          "pid": 1850,
+          "initial": "DENIED",
+          "error": "Stale/inactive catalog",
+          "observedRevision": 3
+        }
+      ],
+      [
+        {
+          "role": "A",
+          "pid": 1849,
+          "initial": "DENIED",
+          "error": "Stale/inactive catalog",
+          "replay": "PASS",
+          "observedRevision": 4
+        },
+        {
+          "role": "B",
+          "pid": 1850,
+          "initial": "PASS",
+          "replay": "PASS",
+          "observedRevision": 4
+        }
+      ],
+      [
+        {
+          "role": "A",
+          "pid": 1849,
+          "initial": "DENIED",
+          "error": "Operation ID collision",
+          "observedRevision": 5
+        },
+        {
+          "role": "B",
+          "pid": 1850,
+          "initial": "PASS",
+          "observedRevision": 5
+        }
+      ],
+      [
+        {
+          "role": "A",
+          "pid": 1849,
+          "initial": "PASS",
+          "observedRevision": 7
+        },
+        {
+          "role": "B",
+          "pid": 1850,
+          "initial": "DENIED",
+          "error": "Stale/inactive catalog",
+          "observedRevision": 6
+        }
+      ]
+    ]
+  },
+  "scope": "Actual separate Android OS processes sharing same synthetic native store, not integrated product UI or physical devices"
+}
