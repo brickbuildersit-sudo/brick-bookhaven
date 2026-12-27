@@ -137,7 +137,7 @@ export function mountReaderV2(target,book,doc,options={}){
  const rebuildNarrator=narrator.rebuild;
  rebuildNarrator();if(initialAnchor)session.save();if(autoplay&&audio&&!unavailableSource)queueMicrotask(()=>{if(!dead)startPlayback();});if(unavailableSource)setChrome(true);
  const releaseGestures=mountTextReaderGestures({body,host,page,fixedSource,getCurl:()=>curl,startCurl,turn,magicAdvance,toggleChrome:()=>setChrome(!chrome),
-  onSelection:value=>{selected=value;setPane('note');},dismissHint:readingHint.dismiss,getSelection:()=>window.getSelection(),createRange:()=>document.createRange()});
+  onSelection:value=>{selected=value;if(pane!=='note')setPane('note');},dismissHint:readingHint.dismiss,getSelection:()=>window.getSelection(),createRange:()=>document.createRange()});
  const transport=e=>{switch(e.detail){case 'pause':case 'stop':narrator?.pause();break;case 'play':startPlayback();break;case 'previous':audioStep(-1);break;case 'next':audioStep(1);break;}};
  const wav=e=>setStatus(e.detail?.message||'');const unsubscribeMedia=media.subscribe(transport,wav);
  const resize=new ResizeObserver(()=>{if(!dead)render();});resize.observe(body);apply();requestAnimationFrame(()=>{render();if(fixedSource&&initialAnchor&&(initialAnchor.block!==blocks[0]?.id||initialAnchor.offset>0))scrollAnchor(initialAnchor);});

@@ -3,8 +3,6 @@ import {mkdirSync,readFileSync,writeFileSync,copyFileSync,cpSync,readdirSync} fr
 import {resolve,join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {stagedSource} from './stage.mjs';
-import {stageNativeTouchGestures,stageNativeNoteReader,stageNativeNotePanes} from './stage-native-touch.mjs';
-import {stageNativeTouchTrace} from './stage-native-touch-trace.mjs';
 import {makeFixtures} from './mock-native-authority.mjs';
 const [root,vendor,out]=process.argv.slice(2).map(x=>resolve(x));
 const lab=join(root,'labs/native-durable-media/game-vertical'),base=join(root,'labs/native-durable-media');
@@ -15,10 +13,8 @@ for(const filename of readdirSync(join(root,'prototype'))){
  const staged=stagedSource(root,filename);if(staged!==null)writeFileSync(join(prototype,filename),staged);else copyFileSync(join(root,'prototype',filename),join(prototype,filename));
 }
 for(const filename of ['native-game-bootstrap.mjs','native-game-composition.mjs','game-native-authority.mjs','android-fixture-chooser.mjs','serial-storage-transport.mjs'])copyFileSync(join(lab,filename),join(prototype,filename));
-if(process.env.BOOKHAVEN_NATIVE_TOUCH_NOTES==='1'){
- const gestures=join(prototype,'text-reader-gestures.mjs');const source=readFileSync(gestures,'utf8').replaceAll('\r\n','\n'); writeFileSync(gestures,process.env.BOOKHAVEN_NATIVE_TOUCH_TRACE==="1"?stageNativeTouchTrace(source):stageNativeTouchGestures(source));
- if(process.env.BOOKHAVEN_NATIVE_TOUCH_TRACE!=='1')for(const [name,transform] of [['reader-v2.mjs',stageNativeNoteReader],['reader-panes.mjs',stageNativeNotePanes]]){const file=join(prototype,name);writeFileSync(file,transform(readFileSync(file,'utf8')));}
-}
+// Touch fix now belongs to candidate source; diagnostic trace is historical only.
+if(process.env.BOOKHAVEN_NATIVE_TOUCH_TRACE==='1')throw Error('Replay diagnostic trace at 3446c3e');
 if(process.env.BOOKHAVEN_NATIVE_PROOF==='1'){
  const name='native-android-proof.mjs';copyFileSync(join(lab,name),join(prototype,name));
  const composition=join(prototype,'native-game-composition.mjs');let source=readFileSync(composition,'utf8');const anchor='await activate(secure,localStorage);authority=';

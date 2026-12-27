@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {stageNativeTouchGestures} from './stage-native-touch.mjs';
 const source=readFileSync(new URL('../../../prototype/text-reader-gestures.mjs',import.meta.url),'utf8').replaceAll('\r\n','\n');
-const {mountTextReaderGestures}=await import('data:text/javascript;base64,'+Buffer.from(stageNativeTouchGestures(source)).toString('base64'));
+const {mountTextReaderGestures}=await import('data:text/javascript;base64,'+Buffer.from(source.includes("scheduleTouchSelection")?source:stageNativeTouchGestures(source)).toString('base64'));
 const wait=()=>new Promise(resolve=>setTimeout(resolve,190));
 function rig(){
  const events=[],body=new EventTarget(),host=new EventTarget(),doc=new EventTarget();body.ownerDocument=doc;
