@@ -1,0 +1,174 @@
+package lab.bookhaven.logical;
+import android.content.ContentValues;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+import org.json.*;
+import lab.bookhaven.MediaLab;
+import static lab.bookhaven.logical.LogicalRepository.*;
+
+/** Additive lab normalized relational authority. No media bytes stored in SQLite. */
+public final class NormalizedStateStore implements ListingStore,AutoCloseable {
+    private final SQLiteDatabase db;
+    private final Fault fault;
+    @FunctionalInterface public interface Fault { void phase(String phase)throws IOException; }
+    private NormalizedStateStore(SQLiteDatabase db,Fault fault){this.db=db;this.fault=fault;}
+    public static NormalizedStateStore open(Path root,Fault fault)throws IOException{
+        return MediaLab.locked(root,()->{
+            Path path=root.resolve("logical-normalized-lab.sqlite");
+            boolean exists=Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS);
+            if(!exists&&Files.exists(path,LinkOption.NOFOLLOW_LINKS))throw new IOException("Invalid authority path");
+            if(!exists&&Files.isDirectory(root.resolve("media"),LinkOption.NOFOLLOW_LINKS))try(DirectoryStream<Path> ds=Files.newDirectoryStream(root.resolve("media"))){if(ds.iterator().hasNext())throw new IOException("Missing logical authority");}
+            SQLiteDatabase db=SQLiteDatabase.openOrCreateDatabase(path.toFile(),null);
+            try{
+                db.setForeignKeyConstraintsEnabled(true);
+                try(Cursor c=db.rawQuery("PRAGMA journal_mode=DELETE",null)){if(!c.moveToFirst()||!"delete".equalsIgnoreCase(c.getString(0)))throw new IOException("Journal unsupported");}
+                db.execSQL("PRAGMA synchronous=FULL");
+                try(Cursor c=db.rawQuery("PRAGMA synchronous",null)){if(!c.moveToFirst()||c.getInt(0)!=2)throw new IOException("FULL unsupported");}
+                if(!exists){db.beginTransaction();try{for(String sql:NormalizedSchema.DDL)db.execSQL(sql);db.execSQL("INSERT INTO authority VALUES(1,0,'EMPTY',NULL)");db.setVersion(1);db.setTransactionSuccessful();}finally{db.endTransaction();}}
+                if(db.getVersion()!=1)throw new IOException("Schema mismatch");
+                try(Cursor c=db.rawQuery("PRAGMA quick_check",null)){if(!c.moveToFirst()||!"ok".equals(c.getString(0)))throw new IOException("SQLite integrity failure");}
+                try(Cursor c=db.rawQuery("PRAGMA foreign_key_check",null)){if(c.moveToFirst())throw new IOException("Foreign key failure");}
+                NormalizedStateStore store=new NormalizedStateStore(db,fault);store.header();return store;
+            }catch(IOException|RuntimeException failure){db.close();throw new IOException("Logical authority unavailable",failure);}
+        });
+    }
+    private static final class Header {long rev;Mode mode;String digest;}
+    private Header header()throws IOException{
+        try(Cursor c=db.rawQuery("SELECT revision,mode,export_digest FROM authority WHERE singleton=1",null)){
+            if(!c.moveToFirst())throw new IOException("Missing authority");Header h=new Header();h.rev=c.getLong(0);h.mode=Mode.valueOf(c.getString(1));h.digest=c.isNull(2)?null:c.getString(2);return h;
+        }
+    }
+    private static String[] key(UUID id){return new String[]{id.toString()};}
+    private List<String> strings(String table,UUID id){
+        List<String> values=new ArrayList<>();try(Cursor c=db.rawQuery("SELECT value FROM "+table+" WHERE entry_id=? ORDER BY ordinal",key(id))){while(c.moveToNext())values.add(c.getString(0));}return values;
+    }
+    private Map<String,Ref> refs(UUID id){
+        Map<String,Ref> refs=new TreeMap<>();try(Cursor c=db.rawQuery("SELECT r.slot,m.media_id,m.sha256,m.kind,m.size FROM refs r JOIN media m ON m.media_id=r.media_id WHERE r.entry_id=?",key(id))){
+            while(c.moveToNext())refs.put(c.getString(0),new Ref(UUID.fromString(c.getString(1)),c.getString(2),c.getString(3),c.getLong(4)));
+        }return refs;
+    }
+    private Book row(Cursor c)throws IOException{
+        UUID id=UUID.fromString(c.getString(0));return new Book(id,UUID.fromString(c.getString(1)),c.getString(2),c.getString(3),strings("aliases",id),strings("collections",id),c.getInt(5),c.getString(6),c.getString(4),refs(id));
+    }
+    private static final String ENTRY_SELECT="SELECT e.entry_id,e.incarnation,e.title,e.format,e.metadata,p.page,p.reader_record,e.phase,e.operation_id,e.position FROM entries e JOIN progress p ON p.entry_id=e.entry_id";
+    private State readLocked()throws IOException{
+        Header h=header();Map<UUID,Book> books=new LinkedHashMap<>(),pending=new LinkedHashMap<>(),retired=new LinkedHashMap<>();
+        try(Cursor c=db.rawQuery(ENTRY_SELECT+" ORDER BY e.phase,e.position",null)){
+            while(c.moveToNext()){
+                Book b=row(c);String phase=c.getString(7);
+                Map<UUID,Book> target=phase.equals("LIVE")?books:phase.equals("PENDING")?pending:retired;
+                UUID k=phase.equals("PENDING")?UUID.fromString(c.getString(8)):b.id;
+                if(c.getInt(9)!=target.size()||target.put(k,b)!=null)throw new IOException("Invalid order/identity");
+                if(books.size()+retired.size()>MAX_BOOKS||pending.size()>MAX_PENDING)throw new IOException("Catalog limit");
+            }
+        }
+        try(Cursor c=db.rawQuery("SELECT count(*) FROM entries",null)){if(!c.moveToFirst()||c.getInt(0)!=books.size()+pending.size()+retired.size())throw new IOException("Missing progress row");}
+        verifyMigration(h);
+        return new State(h.rev,h.mode,h.digest,books,pending,retired);
+    }
+    private void verifyMigration(Header h)throws IOException{
+        try(Cursor c=db.rawQuery("SELECT digest,phase,started_revision,activated_revision FROM migration_intent WHERE singleton=1",null)){
+            if(h.mode==Mode.EMPTY){if(c.moveToFirst())throw new IOException("Unexpected migration");return;}
+            if(!c.moveToFirst()||!Objects.equals(h.digest,c.getString(0))||!h.mode.name().equals(c.getString(1))||c.getLong(2)>h.rev)throw new IOException("Migration receipt mismatch");
+            if(h.mode==Mode.ACTIVE&&(c.isNull(3)||c.getLong(3)>h.rev))throw new IOException("Missing activation receipt");
+        }
+    }
+    @Override public State read()throws IOException{
+        db.beginTransactionNonExclusive();try{State s=readLocked();db.setTransactionSuccessful();return s;}catch(RuntimeException failure){throw new IOException("Logical read failed",failure);}finally{db.endTransaction();}
+    }
+    @Override public Listing listPage(long revision,int offset)throws IOException{
+        db.beginTransactionNonExclusive();
+        try{
+            Header h=header();if(h.mode!=Mode.ACTIVE||(revision!=-1&&h.rev!=revision))throw new IOException("Stale/inactive catalog");
+            verifyMigration(h);if(offset<0||offset>MAX_BOOKS)throw new IOException("Offset bounds");
+            int count;try(Cursor c=db.rawQuery("SELECT count(*) FROM entries WHERE phase='LIVE'",null)){c.moveToFirst();count=c.getInt(0);}
+            if(offset>count)throw new IOException("Offset bounds");
+            List<Summary> result=new ArrayList<>();
+            try(Cursor c=db.rawQuery("SELECT e.entry_id,e.incarnation,e.title,e.format,p.page FROM entries e JOIN progress p ON p.entry_id=e.entry_id WHERE e.phase='LIVE' ORDER BY e.position LIMIT 5 OFFSET ?",new String[]{Integer.toString(offset)})){
+                while(c.moveToNext())result.add(new Summary(UUID.fromString(c.getString(0)),UUID.fromString(c.getString(1)),c.getString(2),c.getString(3),c.getInt(4)));
+            }
+            if(result.size()!=Math.min(5,count-offset))throw new IOException("Missing progress row");
+            db.setTransactionSuccessful();return new Listing(h.rev,offset+result.size()==count?-1:offset+result.size(),result);
+        }catch(RuntimeException failure){throw new IOException("Listing failed",failure);}finally{db.endTransaction();}
+    }
+    private static final class Row {
+        final Book book;final String phase;final UUID operation;final int position;
+        Row(Book b,String p,UUID op,int n){book=b;phase=p;operation=op;position=n;}
+    }
+    private static Map<UUID,Row> rows(State s){
+        Map<UUID,Row> rows=new LinkedHashMap<>();int i=0;
+        for(Book b:s.books.values())rows.put(b.id,new Row(b,"LIVE",null,i++));i=0;
+        for(Map.Entry<UUID,Book> p:s.pending.entrySet())rows.put(p.getValue().id,new Row(p.getValue(),"PENDING",p.getKey(),i++));i=0;
+        for(Book b:s.retired.values())rows.put(b.id,new Row(b,"RETIRED",null,i++));return rows;
+    }
+    private static boolean equal(Row a,Row b)throws IOException{
+        if(a==null||!a.phase.equals(b.phase)||!Objects.equals(a.operation,b.operation)||a.position!=b.position)return false;
+        return Codec.digestBooks(Collections.singletonMap(a.book.id,a.book)).equals(Codec.digestBooks(Collections.singletonMap(b.book.id,b.book)));
+    }
+    private static void transition(State old,State next)throws IOException{
+        if(next.revision!=old.revision+1)throw new IOException("Revision mismatch");
+        if(old.mode==Mode.EMPTY&&next.mode==Mode.SHADOW)return;
+        if(old.mode==Mode.SHADOW&&next.mode==Mode.ACTIVE&&Objects.equals(old.exportDigest,next.exportDigest)&&Codec.digestBooks(old.books).equals(Codec.digestBooks(next.books)))return;
+        if(old.mode==Mode.ACTIVE&&next.mode==Mode.ACTIVE&&Objects.equals(old.exportDigest,next.exportDigest))return;
+        throw new IOException("Denied authority transition");
+    }
+    private void migration(State before,State next)throws IOException{
+        if(before.mode==Mode.EMPTY){ContentValues v=new ContentValues();v.put("singleton",1);v.put("digest",next.exportDigest);v.put("phase","SHADOW");v.put("started_revision",next.revision);db.insertOrThrow("migration_intent",null,v);}
+        else if(before.mode==Mode.SHADOW){ContentValues v=new ContentValues();v.put("phase","ACTIVE");v.put("activated_revision",next.revision);if(db.update("migration_intent",v,"singleton=1 AND phase='SHADOW' AND digest=?",new String[]{next.exportDigest})!=1)throw new IOException("Missing shadow receipt");}
+    }
+    private void immutableMedia(Ref r)throws IOException{
+        try(Cursor c=db.rawQuery("SELECT sha256,kind,size FROM media WHERE media_id=?",key(r.id))){
+            if(c.moveToFirst()){if(!r.sha.equals(c.getString(0))||!r.kind.equals(c.getString(1))||r.size!=c.getLong(2))throw new IOException("Conflicting media identity");return;}
+        }
+        ContentValues v=new ContentValues();v.put("media_id",r.id.toString());v.put("sha256",r.sha);v.put("kind",r.kind);v.put("size",r.size);db.insertOrThrow("media",null,v);
+    }
+    private void replaceStrings(String table,UUID id,List<String> list){
+        db.delete(table,"entry_id=?",key(id));int i=0;for(String value:list){ContentValues v=new ContentValues();v.put("entry_id",id.toString());v.put("ordinal",i++);v.put("value",value);db.insertOrThrow(table,null,v);}
+    }
+    private void replaceIndex(String table,UUID id,JSONArray values)throws IOException{
+        db.delete(table,"entry_id=?",key(id));if(values==null)return;if(values.length()>4096)throw new IOException("Reading record index limit");
+        for(int i=0;i<values.length();i++){ContentValues v=new ContentValues();v.put("entry_id",id.toString());v.put("ordinal",i);v.put("value_json",new JSONArray().put(values.opt(i)).toString());db.insertOrThrow(table,null,v);}
+    }
+    private void writeRow(Row r)throws IOException{
+        Book b=r.book;ContentValues v=new ContentValues();v.put("entry_id",b.id.toString());v.put("incarnation",b.incarnation.toString());v.put("title",b.title);v.put("format",b.format);v.put("metadata",b.legacyMetadata);v.put("phase",r.phase);v.put("position",r.position);
+        if(r.operation==null)v.putNull("operation_id");else v.put("operation_id",r.operation.toString());
+        if(db.update("entries",v,"entry_id=?",key(b.id))==0)db.insertOrThrow("entries",null,v);
+        replaceStrings("aliases",b.id,b.aliases);replaceStrings("collections",b.id,b.collections);
+        db.delete("refs","entry_id=?",key(b.id));
+        for(Map.Entry<String,Ref> ref:b.refs.entrySet()){immutableMedia(ref.getValue());ContentValues link=new ContentValues();link.put("entry_id",b.id.toString());link.put("slot",ref.getKey());link.put("media_id",ref.getValue().id.toString());db.insertOrThrow("refs",null,link);}
+        ContentValues prog=new ContentValues();prog.put("entry_id",b.id.toString());prog.put("page",b.page);prog.put("reader_record",b.readerRecord);
+        if(db.update("progress",prog,"entry_id=?",key(b.id))==0)db.insertOrThrow("progress",null,prog);
+        try{
+            JSONObject reader=b.readerRecord.isEmpty()?new JSONObject():new JSONObject(b.readerRecord);
+            // Keep the original reader string exactly; indices are derived only.
+            if(reader.has("notes")&&!(reader.opt("notes") instanceof JSONArray)||reader.has("marks")&&!(reader.opt("marks") instanceof JSONArray))throw new IOException("Malformed reader indices");
+            replaceIndex("notes",b.id,reader.optJSONArray("notes"));replaceIndex("bookmarks",b.id,reader.optJSONArray("marks"));
+        }catch(JSONException malformed){throw new IOException("Malformed reader record",malformed);}
+    }
+    @Override public void compareAndSet(long expected,State next)throws IOException{
+        db.beginTransaction();
+        try{
+            State old=readLocked();if(old.revision!=expected)throw new IOException("Stale revision");transition(old,next);
+            Map<UUID,Row> previous=rows(old),incoming=rows(next);
+            if(!incoming.keySet().containsAll(previous.keySet()))throw new IOException("Retired identity cannot disappear");
+            for(Map.Entry<UUID,Row> e:previous.entrySet()){
+                Row before=e.getValue(),after=incoming.get(e.getKey());
+                if(!before.book.incarnation.equals(after.book.incarnation))throw new IOException("Incarnation cannot be replaced");
+                boolean allowed=before.phase.equals(after.phase)||before.phase.equals("PENDING")&&after.phase.equals("LIVE")||before.phase.equals("LIVE")&&after.phase.equals("RETIRED");
+                if(!allowed||before.phase.equals("RETIRED")&&!equal(before,after))throw new IOException("Invalid retirement transition");
+            }
+
+            for(Row r:incoming.values())if(!equal(previous.get(r.book.id),r))writeRow(r);
+            fault.phase("rows-before-authority");
+            migration(old,next);
+            ContentValues h=new ContentValues();h.put("revision",next.revision);h.put("mode",next.mode.name());h.put("export_digest",next.exportDigest);
+            if(db.update("authority",h,"singleton=1 AND revision=?",new String[]{Long.toString(expected)})!=1)throw new IOException("CAS failed");
+            fault.phase("authority-before-commit");db.setTransactionSuccessful();
+        }catch(RuntimeException failure){throw new IOException("Logical transaction failed",failure);}finally{db.endTransaction();}
+        fault.phase("after-commit");
+    }
+    @Override public void close(){db.close();}
+}

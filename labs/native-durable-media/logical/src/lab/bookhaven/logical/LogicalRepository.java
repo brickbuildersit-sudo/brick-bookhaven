@@ -1,0 +1,233 @@
+package lab.bookhaven.logical;
+
+import lab.bookhaven.MediaLab;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.*;
+
+/** Lab-only logical authority. Only admitted native callers may obtain a Session. */
+public final class LogicalRepository {
+    public static final String ORIGIN="https://appassets.androidplatform.net";
+    public static final int MAX_BOOKS=5000, MAX_PENDING=32, MAX_RANGE=4*1024*1024;
+    private static final Set<String> SLOTS=new HashSet<>(Arrays.asList("source","coverFront","coverBack","text","transcript","comicPages","notes"));
+    private static final Set<String> FORMATS=new HashSet<>(Arrays.asList("pdf","epub","cbz","cbr","txt"));
+    public enum Mode { EMPTY, SHADOW, ACTIVE }
+    public static final class Ref {
+        public final UUID id;public final String sha,kind;public final long size;
+        public Ref(UUID id,String sha,String kind,long size){
+            this.id=Objects.requireNonNull(id);this.sha=Objects.requireNonNull(sha);this.kind=Objects.requireNonNull(kind);this.size=size;
+            if(!sha.matches("[0-9a-f]{64}")||size<1||size>ProfileLimits.maxBytes(kind)||!(FORMATS.contains(kind)||Arrays.asList("image/png","image/jpeg","application/json").contains(kind)))throw new IllegalArgumentException("Invalid media ref");
+        }
+        @Override public boolean equals(Object o){if(!(o instanceof Ref))return false;Ref r=(Ref)o;return id.equals(r.id)&&sha.equals(r.sha)&&kind.equals(r.kind)&&size==r.size;}
+        @Override public int hashCode(){return Objects.hash(id,sha,kind,size);}
+    }
+    public static final class Book {
+        public final UUID id,incarnation;public final String title,format,legacyMetadata,readerRecord;public final int page;
+        public final List<String> aliases,collections;public final Map<String,Ref> refs;
+        public Book(UUID id,UUID incarnation,String title,String format,List<String> aliases,List<String> collections,int page,String readerRecord,String legacyMetadata,Map<String,Ref> refs){
+            this.id=Objects.requireNonNull(id);this.incarnation=Objects.requireNonNull(incarnation);this.title=bounded(title,200);this.format=format;
+            if(!FORMATS.contains(format)||page<0)throw new IllegalArgumentException("Invalid book");
+            this.aliases=boundedList(aliases,32,512);this.collections=boundedList(collections,16,512);this.page=page;
+            this.readerRecord=bounded(readerRecord,32768);this.legacyMetadata=bounded(legacyMetadata,32768);
+            if(refs==null||!refs.containsKey("source")||refs.size()>SLOTS.size()||!SLOTS.containsAll(refs.keySet())||refs.containsValue(null))throw new IllegalArgumentException("Incomplete refs");
+            this.refs=Collections.unmodifiableMap(new TreeMap<>(refs));
+            if(!format.equals(this.refs.get("source").kind))throw new IllegalArgumentException("Format mismatch");
+            for(Map.Entry<String,Ref> slot:this.refs.entrySet()){
+                String key=slot.getKey(),kind=slot.getValue().kind;
+                if(key.startsWith("cover")&&!Arrays.asList("image/png","image/jpeg").contains(kind))throw new IllegalArgumentException("Cover profile");
+                if(key.equals("notes")&&!kind.equals("application/json"))throw new IllegalArgumentException("Notes profile");
+            }
+
+        }
+        Book progress(int p,String record){return new Book(id,incarnation,title,format,aliases,collections,p,record,legacyMetadata,refs);}
+    }
+    private static String bounded(String s,int bytes){if(s==null||s.getBytes(StandardCharsets.UTF_8).length>bytes)throw new IllegalArgumentException("Bound exceeded");return s;}
+    private static List<String> boundedList(List<String> list,int max,int bytes){
+        if(list==null||list.size()>max)throw new IllegalArgumentException("Bound exceeded");List<String> out=new ArrayList<>();
+        for(String item:list)out.add(bounded(item,bytes));return Collections.unmodifiableList(out);
+    }
+    public static final class State {
+        public final long revision;public final Mode mode;public final String exportDigest;
+        public final Map<UUID,Book> books,pending,retired;
+        public State(long revision,Mode mode,String exportDigest,Map<UUID,Book> books,Map<UUID,Book> pending){this(revision,mode,exportDigest,books,pending,Collections.emptyMap());}
+        public State(long revision,Mode mode,String exportDigest,Map<UUID,Book> books,Map<UUID,Book> pending,Map<UUID,Book> retired){
+            if(revision<0||revision==Long.MAX_VALUE||books.size()+retired.size()>MAX_BOOKS||pending.size()>MAX_PENDING)throw new IllegalArgumentException("Catalog limit");
+            this.revision=revision;this.mode=Objects.requireNonNull(mode);this.exportDigest=exportDigest;
+            this.books=Collections.unmodifiableMap(new LinkedHashMap<>(books));this.pending=Collections.unmodifiableMap(new LinkedHashMap<>(pending));this.retired=Collections.unmodifiableMap(new LinkedHashMap<>(retired));
+            if(mode==Mode.EMPTY&&(!books.isEmpty()||!pending.isEmpty()||!retired.isEmpty()||exportDigest!=null))throw new IllegalArgumentException("Invalid empty catalog");
+            if(mode==Mode.SHADOW&&(!pending.isEmpty()||!retired.isEmpty()||exportDigest==null))throw new IllegalArgumentException("Invalid shadow catalog");
+            if(exportDigest!=null&&!exportDigest.matches("[0-9a-f]{64}"))throw new IllegalArgumentException("Invalid export digest");
+            for(Map.Entry<UUID,Book> b:books.entrySet())if(!b.getKey().equals(b.getValue().id))throw new IllegalArgumentException("Wrong book key");
+            Set<UUID> ids=new HashSet<>(books.keySet());for(Book b:pending.values())if(!ids.add(b.id))throw new IllegalArgumentException("Duplicate entry");
+            for(Map.Entry<UUID,Book> b:retired.entrySet())if(!b.getKey().equals(b.getValue().id)||!ids.add(b.getKey()))throw new IllegalArgumentException("Duplicate retired entry");
+            List<Book> all=new ArrayList<>(books.values());all.addAll(retired.values());allRefs(all,pending.values());
+        }
+        public static State empty(){return new State(0,Mode.EMPTY,null,Collections.emptyMap(),Collections.emptyMap());}
+        State next(Mode m,String digest,Map<UUID,Book> b,Map<UUID,Book> p){return new State(revision+1,m,digest,b,p,retired);}
+    }
+    /** CAS must be one SQLite transaction and return only after durable completion. */
+    public interface Store { State read()throws IOException;void compareAndSet(long expected,State next)throws IOException; }
+    public interface ListingStore extends Store { Listing listPage(long revision,int offset)throws IOException; }
+    public interface Blobs {
+        boolean verify(Ref ref)throws IOException;
+        void ingest(Ref ref,MediaLab.Source source)throws IOException;
+        void repair(Ref ref,MediaLab.Source source)throws IOException;
+        InputStream range(Ref ref,long start,long length)throws IOException;
+    }
+    /** Native resolver only: bound to operation/media; never accepts path/URI from renderer. */
+    public interface Sources { MediaLab.Source consume(UUID token,UUID operation,UUID media)throws IOException; }
+    public static final class LegacyExport {
+        public final Map<UUID,Book> books;public final String digest;
+        // Exact synthetic legacy metadata/reader record bytes live in Book, not renderer serialization.
+        public LegacyExport(List<Book> items)throws IOException{
+            Map<UUID,Book> map=new LinkedHashMap<>();for(Book b:items)if(map.put(b.id,b)!=null)throw new IOException("Ambiguous entry identity");
+            State validated=new State(0,Mode.SHADOW,repeatZeroHash(),map,Collections.emptyMap());this.books=validated.books;
+            this.digest=Codec.digestBooks(books);
+        }
+        private static String repeatZeroHash(){return String.join("",Collections.nCopies(64,"0"));}
+    }
+    private final Store store; private final Blobs blobs; private final Sources sources;
+    public LogicalRepository(Store store,Blobs blobs,Sources sources){this.store=store;this.blobs=blobs;this.sources=sources;}
+    private static Map<UUID,Ref> allRefs(Collection<Book> a,Collection<Book> b){
+        Map<UUID,Ref> out=new LinkedHashMap<>();
+        for(Collection<Book> group:Arrays.asList(a,b))for(Book book:group)for(Ref ref:book.refs.values()){
+            Ref previous=out.put(ref.id,ref);if(previous!=null&&!previous.equals(ref))throw new IllegalArgumentException("Conflicting media identity");
+        }
+        return out;
+    }
+    private static void require(boolean v,String message)throws IOException{if(!v)throw new IOException(message);}
+    private void health(State s)throws IOException{for(Ref ref:allRefs(s.books.values(),Collections.emptyList()).values())require(blobs.verify(ref),"Read-only: missing source");}
+    private State checked(long expected)throws IOException{State s=store.read();require(s.mode==Mode.ACTIVE&&s.revision==expected,"Stale/inactive catalog");return s;}
+    private State writable(long expected)throws IOException{State s=checked(expected);health(s);return s;}
+    private void save(State before,State after)throws IOException{store.compareAndSet(before.revision,after);}
+
+    /** First durable step only. Source bytes never appear in this request. */
+    void begin(long rev,UUID operation,Book book)throws IOException{
+        State s=writable(rev);require(!s.pending.containsKey(operation),"Operation already exists");
+        List<Book> all=new ArrayList<>(s.books.values());all.addAll(s.retired.values());Map<UUID,Ref> reserved=allRefs(all,s.pending.values());
+        for(Ref ref:book.refs.values())require(!reserved.containsKey(ref.id),"Media already reserved; explicit alias required");
+        Map<UUID,Book> p=new LinkedHashMap<>(s.pending);p.put(operation,book);
+        save(s,s.next(s.mode,s.exportDigest,s.books,p));
+    }
+    void ingest(long rev,UUID operation,UUID media,UUID token)throws IOException{
+        State s=writable(rev);Book b=s.pending.get(operation);require(b!=null,"Missing intent");
+        Ref ref=findRef(b,media);require(ref!=null,"Media outside intent");
+        blobs.ingest(ref,sources.consume(token,operation,media));require(blobs.verify(ref),"No verified media receipt");
+    }
+    Book commit(long rev,UUID operation)throws IOException{
+        State s=writable(rev);Book b=s.pending.get(operation);require(b!=null,"Missing intent");
+        for(Ref ref:b.refs.values())require(blobs.verify(ref),"Missing staged media");
+        Map<UUID,Book> books=new LinkedHashMap<>(s.books),p=new LinkedHashMap<>(s.pending);books.put(b.id,b);p.remove(operation);
+        save(s,s.next(s.mode,s.exportDigest,books,p));return b;
+    }
+    void remove(long rev,UUID id,UUID incarnation)throws IOException{
+        State s=writable(rev);Book book=s.books.get(id);require(book!=null&&book.incarnation.equals(incarnation),"Stale book");
+        Map<UUID,Book> books=new LinkedHashMap<>(s.books),retired=new LinkedHashMap<>(s.retired);books.remove(id);retired.put(id,book);
+        save(s,new State(s.revision+1,s.mode,s.exportDigest,books,s.pending,retired)); // durable mark only, no file deletion
+    }
+    void progress(long rev,UUID id,UUID incarnation,int page,String reader)throws IOException{
+        State s=writable(rev);Book b=s.books.get(id);require(b!=null&&b.incarnation.equals(incarnation),"Stale book");
+        Map<UUID,Book> books=new LinkedHashMap<>(s.books);books.put(id,b.progress(page,reader));
+        save(s,s.next(s.mode,s.exportDigest,books,s.pending));
+    }
+    void repair(long rev,UUID entry,UUID media,UUID token)throws IOException{
+        State s=checked(rev);Book b=s.books.get(entry);require(b!=null,"Missing record");Ref ref=findRef(b,media);require(ref!=null&&!blobs.verify(ref),"No damaged reference");
+        blobs.repair(ref,sources.consume(token,entry,media));require(blobs.verify(ref),"Repair not verified");
+        // Existing metadata, page, aliases and incarnation are untouched. Native media generation changes.
+    }
+    private static Ref findRef(Book b,UUID media){for(Ref r:b.refs.values())if(r.id.equals(media))return r;return null;}
+
+    /** Explicit authenticated/native migration control only, not a renderer command. */
+    public void prepareShadow(LegacyExport export)throws IOException{
+        State s=store.read();
+        if(s.mode==Mode.SHADOW){require(export.digest.equals(s.exportDigest),"Different/ambiguous export");return;}
+        require(s.mode==Mode.EMPTY&&s.books.isEmpty(),"Native authority already exists");
+        save(s,s.next(Mode.SHADOW,export.digest,export.books,Collections.emptyMap()));
+    }
+    public void copyShadow(String digest,UUID media,MediaLab.Source source)throws IOException{
+        State s=store.read();require(s.mode==Mode.SHADOW&&digest.equals(s.exportDigest),"Shadow mismatch");
+        Ref ref=allRefs(s.books.values(),Collections.emptyList()).get(media);require(ref!=null,"Unlisted media");
+        if(!blobs.verify(ref)){blobs.ingest(ref,source);require(blobs.verify(ref),"Hash mismatch");}
+    }
+    /** Call only after separate owner approval; old authority untouched. */
+    public void activate(String approvedDigest,boolean approval)throws IOException{
+        State s=store.read();require(s.mode==Mode.SHADOW&&approval&&approvedDigest.equals(s.exportDigest),"Explicit activation required");
+        require(approvedDigest.equals(Codec.digestBooks(s.books)),"Metadata parity failed");health(s);
+        save(s,s.next(Mode.ACTIVE,s.exportDigest,s.books,s.pending));
+    }
+    public static final class Summary {
+        public final UUID id,incarnation;public final String title,format;public final int page;
+        Summary(Book b){this(b.id,b.incarnation,b.title,b.format,b.page);}
+        Summary(UUID id,UUID incarnation,String title,String format,int page){this.id=id;this.incarnation=incarnation;this.title=title;this.format=format;this.page=page;}
+    }
+    public static final class Listing {
+        public final long revision;public final int nextOffset;public final List<Summary> books;
+        Listing(long rev,int next,List<Summary> books){revision=rev;nextOffset=next;this.books=Collections.unmodifiableList(books);}
+    }
+    Listing list(long revision,int offset)throws IOException{
+        if(store instanceof ListingStore)return ((ListingStore)store).listPage(revision,offset);
+        State s=store.read();require(s.mode==Mode.ACTIVE&&(revision==-1||s.revision==revision),"Stale/inactive catalog");
+        require(offset>=0&&offset<=s.books.size(),"Invalid offset");List<Book> records=new ArrayList<>(s.books.values());List<Summary> rows=new ArrayList<>();
+        for(int i=offset;i<Math.min(offset+5,records.size());i++)rows.add(new Summary(records.get(i)));
+        int next=offset+rows.size();return new Listing(s.revision,next==records.size()?-1:next,rows);
+    }
+    /** Main-frame admission evidence must originate from real WebKit callback, not parsed request fields. */
+    public static final class Session {
+        private final String navigation;private boolean active=true;private final Set<String> seen=new HashSet<>();
+        private final Map<UUID,Ref> reads=new LinkedHashMap<>();
+        public Session(String navigation){if(navigation==null||!navigation.matches("[a-f0-9-]{36}"))throw new IllegalArgumentException();this.navigation=navigation;}
+        public synchronized void admit(boolean feature,boolean owned,boolean mainFrame,String origin,String nativeNavigation,String requestId,int bytes)throws IOException{
+            require(active&&feature&&owned&&mainFrame&&ORIGIN.equals(origin)&&navigation.equals(nativeNavigation),"Denied transport");
+            require(requestId!=null&&requestId.matches("[A-Za-z0-9_-]{1,32}")&&bytes>=1&&bytes<=8192&&seen.size()<128&&seen.add(requestId),"Denied request");
+        }
+        synchronized void grant(UUID token,Ref ref)throws IOException{require(active&&reads.size()<16,"Read capability limit");reads.put(token,ref);}
+        synchronized Ref take(UUID token){return active?reads.remove(token):null;}
+        public synchronized void revoke(){active=false;seen.clear();reads.clear();}
+        synchronized boolean active(){return active;}
+    }
+    /** Exact local origin and UUID capability: no direct FS path or arbitrary URL. One bounded request. */
+    UUID readCapability(long rev,UUID entry,UUID media,Session session)throws IOException{
+        State s=checked(rev);Book book=s.books.get(entry);require(book!=null,"No entry");Ref ref=findRef(book,media);require(ref!=null&&blobs.verify(ref),"No verified media");
+        UUID token=UUID.randomUUID();session.grant(token,ref);return token;
+    }
+    private RangeResponse grantRange(Session session,String method,String url,boolean mainFrame,long start,long length)throws IOException{
+        require(!mainFrame&&"GET".equals(method)&&url!=null&&url.matches("https://appassets\\.androidplatform\\.net/__native_book/[a-f0-9-]{36}"),"Invalid request route");
+        UUID token;try{token=UUID.fromString(url.substring(url.lastIndexOf('/')+1));}catch(IllegalArgumentException e){throw new IOException("Invalid token",e);}
+        Ref ref=session.take(token);require(ref!=null,"Expired capability");
+        require(start>=0&&length>0&&length<=MAX_RANGE&&start<=ref.size-length,"Invalid range");
+        // Recheck logical reference; no API to delete physical generations yet.
+        State s=store.read();require(s.mode==Mode.ACTIVE&&allRefs(s.books.values(),Collections.emptyList()).containsValue(ref)&&blobs.verify(ref),"Reference revoked or missing");
+        InputStream body=new FilterInputStream(blobs.range(ref,start,length)) {
+            long remaining=length;
+            private void check()throws IOException{if(!session.active())throw new IOException("Revoked route");}
+            @Override public int read()throws IOException{check();if(remaining==0)return -1;int value=super.read();if(value<0)throw new EOFException("Incomplete range");remaining--;return value;}
+            @Override public int read(byte[] b,int off,int len)throws IOException{check();if(len==0)return 0;if(remaining==0)return -1;int n=super.read(b,off,(int)Math.min(remaining,len));if(n<0)throw new EOFException("Incomplete range");remaining-=n;return n;}
+            @Override public long skip(long n)throws IOException{check();long skipped=super.skip(Math.min(remaining,Math.max(0,n)));remaining-=skipped;return skipped;}
+        };
+        return new RangeResponse(ref,start,length,body);
+    }
+    public static final class RangeResponse {
+        public final int status=206;public final String mime;public final Map<String,String> headers;public final InputStream body;
+        RangeResponse(Ref ref,long start,long length,InputStream body){
+            this.body=body;this.mime=mimeFor(ref.kind);
+            Map<String,String> h=new LinkedHashMap<>();h.put("Cache-Control","no-store");h.put("X-Content-Type-Options","nosniff");
+            h.put("Accept-Ranges","bytes");h.put("Content-Length",Long.toString(length));h.put("Content-Range","bytes "+start+"-"+(start+length-1)+"/"+ref.size);
+            headers=Collections.unmodifiableMap(h);
+        }
+    }
+    private static String mimeFor(String kind){
+        switch(kind){case "pdf":return "application/pdf";case "epub":return "application/epub+zip";case "cbz":return "application/vnd.comicbook+zip";case "cbr":return "application/vnd.comicbook-rar";case "txt":return "text/plain";default:return kind;}
+    }
+    /** OfflineRequestRouter-compatible response DTO. Strict one explicit inclusive range. */
+    public RangeResponse respondRange(Session session,String method,String url,boolean mainFrame,String header)throws IOException{
+        require(header!=null&&header.matches("bytes=[0-9]{1,10}-[0-9]{1,10}"),"Invalid Range");
+        int dash=header.indexOf('-');long start=Long.parseLong(header.substring(6,dash)),end=Long.parseLong(header.substring(dash+1));
+        require(end>=start,"Invalid Range");return grantRange(session,method,url,mainFrame,start,end-start+1);
+    }
+    InputStream range(Session session,String method,String url,boolean mainFrame,long start,long length)throws IOException{return grantRange(session,method,url,mainFrame,start,length).body;}
+    static String sha256(byte[] bytes)throws IOException{
+        try{StringBuilder s=new StringBuilder();for(byte b:MessageDigest.getInstance("SHA-256").digest(bytes))s.append(String.format(Locale.ROOT,"%02x",b&255));return s.toString();}
+        catch(java.security.NoSuchAlgorithmException impossible){throw new IOException(impossible);}
+    }
+}

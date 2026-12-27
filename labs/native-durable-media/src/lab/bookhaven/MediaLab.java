@@ -58,11 +58,20 @@ public final class MediaLab {
     private final DirectorySync sync;
     private final Fault fault;
     private final SpaceProbe space;
+    public interface ProfilePolicy {
+        long limit(String kind);
+        void validate(Intent intent, Path file) throws IOException;
+    }
+    private final ProfilePolicy profiles;
 
     public MediaLab(Path root, Catalog db, DirectorySync sync, Fault fault) throws IOException {
         this(root, db, sync, fault, dir -> Files.getFileStore(dir).getUsableSpace());
     }
     public MediaLab(Path root, Catalog db, DirectorySync sync, Fault fault, SpaceProbe space) throws IOException {
+        this(root,db,sync,fault,space,null);
+    }
+    public MediaLab(Path root,Catalog db,DirectorySync sync,Fault fault,SpaceProbe space,ProfilePolicy profiles)throws IOException {
+        this.profiles=profiles;
         this.root = directory(root);
         this.media = directory(this.root.resolve("media"));
         this.db = Objects.requireNonNull(db); this.sync = Objects.requireNonNull(sync);
@@ -89,14 +98,14 @@ public final class MediaLab {
     private Path staged(Intent i) { return media.resolve(i.generation + ".stage"); }
     private Path immutable(Intent i) { return immutable(i.generation); }
     private Path immutable(UUID generation) { return media.resolve(generation + ".bin"); }
-    private static void validate(String hash, String format, long size) throws IOException {
+    private void validate(String hash, String format, long size) throws IOException {
         long cap;
         switch (format) {
             case "pdf": cap = 64 * MIB; break;
             case "epub": cap = 25 * MIB; break;
             case "cbz": case "cbr": cap = 120 * MIB; break;
             case "txt": cap = 1_000_000; break;
-            default: throw new IOException("Unsupported format");
+            default: cap=profiles==null?0:profiles.limit(format); break;
         }
         if (size < 1 || size > cap || hash == null || !hash.matches("[0-9a-f]{64}"))
             throw new IOException("Invalid size or SHA-256");
@@ -194,6 +203,7 @@ public final class MediaLab {
     }
     private void publish(Intent i) throws IOException {
         if (!valid(staged(i), i.size, i.hash)) throw new IOException("Staged bytes invalid");
+        if(profiles!=null&&profiles.limit(i.format)>0)profiles.validate(i,staged(i));
         if (Files.exists(immutable(i), NOFOLLOW_LINKS)) throw new IOException("Immutable generation collision");
         // Target absent inside exclusive lock; no normal rename or copy fallback.
         Files.move(staged(i), immutable(i), StandardCopyOption.ATOMIC_MOVE);
@@ -218,6 +228,7 @@ public final class MediaLab {
                         if (Files.exists(staged(i), NOFOLLOW_LINKS) || !valid(finalFile, i.size, i.hash)) {
                             result.put(i.generation, "quarantined-ambiguous"); continue;
                         }
+                        if(profiles!=null&&profiles.limit(i.format)>0)profiles.validate(i,finalFile);
                         // A kill before directory sync is recoverable only if bytes still verify.
                         sync.force(media);
                     } else if (valid(staged(i), i.size, i.hash)) {

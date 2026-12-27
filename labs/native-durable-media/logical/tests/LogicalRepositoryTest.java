@@ -1,0 +1,89 @@
+package lab.bookhaven.logical;
+import java.io.*;
+import java.util.*;
+import java.nio.charset.StandardCharsets;
+import lab.bookhaven.MediaLab;
+import static lab.bookhaven.logical.LogicalRepository.*;
+
+public final class LogicalRepositoryTest {
+    static void check(boolean x,String m){if(!x)throw new AssertionError(m);}
+    interface Call{void call()throws Exception;}
+    static void rejects(Call c)throws Exception{boolean rejected=false;try{c.call();}catch(IOException|IllegalArgumentException e){rejected=true;}check(rejected,"Expected rejection");}
+    static final class StoreFixture implements Store{
+        byte[] bytes;boolean fault;
+        StoreFixture()throws IOException{bytes=Codec.encode(State.empty());}
+        public synchronized State read()throws IOException{return Codec.decode(bytes);}
+        public synchronized void compareAndSet(long rev,State next)throws IOException{if(fault||read().revision!=rev)throw new IOException("CAS refused");bytes=Codec.encode(next);}
+    }
+    static final class BlobFixture implements Blobs{
+        final Map<UUID,byte[]> data=new HashMap<>();
+        public boolean verify(Ref r)throws IOException{byte[] b=data.get(r.id);return b!=null&&b.length==r.size&&sha256(b).equals(r.sha);}
+        public void ingest(Ref r,MediaLab.Source s)throws IOException{
+            byte[] b;try(InputStream in=s.open()){ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buf=new byte[16];int n;while((n=in.read(buf))!=-1){out.write(buf,0,n);if(out.size()>r.size)throw new IOException("Bound");}b=out.toByteArray();}
+            if(b.length!=r.size||!sha256(b).equals(r.sha))throw new IOException("Bad bytes");
+            if(data.containsKey(r.id)&&!verify(r))throw new IOException("Repair required");data.put(r.id,b);
+        }
+        public void repair(Ref r,MediaLab.Source s)throws IOException{ingest(r,s);}
+        public InputStream range(Ref r,long start,long length)throws IOException{if(!verify(r))throw new IOException("Missing");return new ByteArrayInputStream(data.get(r.id),(int)start,(int)length);}
+    }
+    static final class Broker implements Sources{
+        final Map<UUID,Object[]> issued=new HashMap<>();
+        UUID issue(UUID op,UUID media,byte[] bytes){UUID token=UUID.randomUUID();issued.put(token,new Object[]{op,media,bytes});return token;}
+        public MediaLab.Source consume(UUID token,UUID op,UUID media)throws IOException{Object[] grant=issued.remove(token);if(grant==null||!op.equals(grant[0])||!media.equals(grant[1]))throw new IOException("Invalid source token");return ()->new ByteArrayInputStream((byte[])grant[2]);}
+    }
+    static byte[] bytes(String s){return s.getBytes(StandardCharsets.UTF_8);}
+    static Ref ref(String kind,byte[] b)throws IOException{return new Ref(UUID.randomUUID(),sha256(b),kind,b.length);}
+    static Book book(String title,Ref source,Ref cover,int page){
+        Map<String,Ref> refs=new HashMap<>();refs.put("source",source);if(cover!=null)refs.put("coverFront",cover);
+        return new Book(UUID.randomUUID(),UUID.randomUUID(),title,source.kind,Arrays.asList("Drive-A","Drive-Legacy"),Arrays.asList("Comics","Volume"),page,"{\"anchor\":\"b7\",\"notes\":[\"Note original\"],\"marks\":[17]}","{\"collectionPathOverride\":[\"A\"],\"progressIdentity\":\"old\"}",refs);
+    }
+    static final String NAV=UUID.randomUUID().toString();
+    static int serial=0;
+    static CommandFacade.Admission ok(){return new CommandFacade.Admission(true,true,true,ORIGIN,NAV,NAV,"r"+(++serial),500);}
+    public static void main(String[] args)throws Exception{
+        StoreFixture db=new StoreFixture();BlobFixture blobs=new BlobFixture();Broker broker=new Broker();
+        byte[] original=bytes("synthetic source original"),cover=bytes("synthetic image bytes"),different=bytes("new source");
+        Ref shared=ref("pdf",original),image=ref("image/png",cover);
+        Book a=book("A",shared,image,17),b=book("B",shared,null,3);
+        LegacyExport export=new LegacyExport(Arrays.asList(a,b));byte[] immutable=Codec.encodeBooks(export.books);
+        LogicalRepository repo=new LogicalRepository(db,blobs,broker);
+        repo.prepareShadow(export);rejects(()->repo.list(-1,0));rejects(()->repo.activate(export.digest,true));
+        rejects(()->repo.copyShadow(export.digest,shared.id,()->new ByteArrayInputStream(different)));
+        repo.copyShadow(export.digest,shared.id,()->new ByteArrayInputStream(original));
+        final LogicalRepository resumed=new LogicalRepository(db,blobs,broker);
+        resumed.prepareShadow(export);rejects(()->resumed.prepareShadow(new LegacyExport(Arrays.asList(a))));
+        resumed.copyShadow(export.digest,shared.id,()->{throw new IOException("Already verified: must not open");});
+        rejects(()->resumed.activate(export.digest,true));
+        resumed.copyShadow(export.digest,image.id,()->new ByteArrayInputStream(cover));
+        rejects(()->resumed.activate(export.digest,false));db.fault=true;rejects(()->resumed.activate(export.digest,true));db.fault=false;
+        check(db.read().mode==Mode.SHADOW,"Activation acknowledged on failed CAS");
+        resumed.activate(export.digest,true);check(Arrays.equals(immutable,Codec.encodeBooks(db.read().books)),"Identity/alias/progress/notes/collections/cover parity");
+        Session session=new Session(NAV);Map<UUID,Object[]> drafts=new HashMap<>();CommandFacade api=new CommandFacade(resumed,session,(op,token)->{Object[] d=drafts.remove(token);if(d==null||!op.equals(d[0]))throw new IOException("Wrong draft");return (Book)d[1];});
+        rejects(()->api.list(new CommandFacade.Admission(true,true,false,ORIGIN,NAV,NAV,"child",500),-1,0));
+        rejects(()->api.list(new CommandFacade.Admission(true,true,true,"https://wrong.invalid",NAV,NAV,"wrong",500),-1,0));
+        rejects(()->api.list(new CommandFacade.Admission(true,true,true,ORIGIN,NAV,"stale","stale",500),-1,0));
+        CommandFacade.Admission repeat=ok();Listing list=api.list(repeat,-1,0);check(list.books.size()==2&&list.books.get(0).page==17,"Snapshot");rejects(()->api.list(repeat,-1,0));
+        long rev=db.read().revision;UUID cap=api.readCapability(ok(),rev,a.id,shared.id);
+        String uri=ORIGIN+"/__native_book/"+cap;
+        rejects(()->resumed.range(session,"GET",uri+"?x=1",false,0,3));rejects(()->resumed.range(session,"GET",uri,true,0,3));
+        rejects(()->resumed.respondRange(session,"GET",uri,false,"bytes=1-4,5-9"));RangeResponse response=resumed.respondRange(session,"GET",uri,false,"bytes=1-4");check(response.status==206&&response.mime.equals("application/pdf")&&response.headers.get("Content-Range").equals("bytes 1-4/"+original.length),"Range headers");try(InputStream stream=response.body){check(Arrays.equals(stream.readAllBytes(),Arrays.copyOfRange(original,1,5)),"Range");}
+        rejects(()->resumed.range(session,"GET",uri,false,1,4));
+        UUID op=UUID.randomUUID();Ref newRef=ref("txt",different);Book c=book("C",newRef,null,0);
+        UUID draft=UUID.randomUUID();drafts.put(draft,new Object[]{op,c});rejects(()->api.begin(ok(),rev,op,UUID.randomUUID()));api.begin(ok(),rev,op,draft);long staged=db.read().revision;
+        rejects(()->api.commit(ok(),staged,op));rejects(()->api.ingest(ok(),staged,op,newRef.id,UUID.randomUUID()));
+        api.ingest(ok(),staged,op,newRef.id,broker.issue(op,newRef.id,different));db.fault=true;
+        rejects(()->api.commit(ok(),staged,op));check(db.read().books.size()==2&&db.read().pending.size()==1,"Optimistic ack");db.fault=false;
+        CommandFacade.CommitReceipt receipt=api.commit(ok(),staged,op);long committed=db.read().revision;check(db.read().books.size()==3&&receipt.entry.equals(c.id)&&receipt.revision==committed,"Committed");
+        rejects(()->api.progress(ok(),staged,a.id,a.incarnation,19,"note"));api.progress(ok(),committed,a.id,a.incarnation,19,"{\"notes\":[\"original\"]}");
+        long changed=db.read().revision;api.remove(ok(),changed,b.id,b.incarnation);
+        check(db.read().retired.containsKey(b.id)&&blobs.verify(shared),"Shared/retired source loss");
+        blobs.data.remove(shared.id);long missing=db.read().revision;
+        rejects(()->api.progress(ok(),missing,a.id,a.incarnation,0,"bad"));
+        rejects(()->api.repair(ok(),missing,a.id,shared.id,broker.issue(a.id,shared.id,different)));
+        api.repair(ok(),missing,a.id,shared.id,broker.issue(a.id,shared.id,original));
+        check(db.read().books.get(a.id).page==19&&blobs.verify(shared),"Repair metadata drift");
+        UUID finalCap=api.readCapability(ok(),missing,a.id,shared.id);InputStream open=resumed.range(session,"GET",ORIGIN+"/__native_book/"+finalCap,false,0,4);session.revoke();rejects(()->open.read());open.close();
+        rejects(()->api.list(ok(),-1,0));
+        System.out.println("PASS synthetic migration/typed commands: immutable metadata/hash parity, interrupted replay, explicit activation/failed CAS, shared refs, source token, commit receipt, CAS progress, remove mark, exact repair, origin/frame/replay and bounded revocable range.");
+    }
+}
