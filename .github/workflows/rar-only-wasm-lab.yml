@@ -10,11 +10,18 @@ permissions:
 jobs:
   lab:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
+      - name: Start bounded laboratory window
+        run: echo "RAR_LAB_STARTED_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Fail closed if capacity cannot support parallel fresh builds
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/rar-lab-evidence"
+          bash labs/rar-only-wasm/parallel-build.sh --preflight | tee "$RUNNER_TEMP/rar-lab-evidence/preflight.txt"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24.24.0'
@@ -33,19 +40,16 @@ jobs:
           docker image inspect --format '{{json .RepoDigests}} {{.Architecture}}' emscripten/emsdk@sha256:be96eff5810e42c632f3f8b795388a6b596e4fb21ec28b9e1fb1bc49bb3b1eef | tee "$RUNNER_TEMP/rar-lab-evidence/image.txt"
           grep -F 'sha256:be96eff5810e42c632f3f8b795388a6b596e4fb21ec28b9e1fb1bc49bb3b1eef' "$RUNNER_TEMP/rar-lab-evidence/image.txt"
           grep -F 'amd64' "$RUNNER_TEMP/rar-lab-evidence/image.txt"
-      - name: Build two public unsigned RAR-only WASM candidates offline
+      - name: Build two independent public candidates concurrently offline
         run: |
-          for run in a b; do
-            timeout 420 docker run --rm --platform linux/amd64 --network none --cpus 2 --memory 4g --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" -e HOME=/tmp \
-              -v "$RUNNER_TEMP/rar-lab-input:/inputs:ro" \
-              -v "$GITHUB_WORKSPACE/labs/rar-only-wasm/build-rar-only-wasm.sh:/build.sh:ro" \
-              -v "$RUNNER_TEMP/rar-lab-output:/out" \
-              emscripten/emsdk@sha256:be96eff5810e42c632f3f8b795388a6b596e4fb21ec28b9e1fb1bc49bb3b1eef \
-              bash /build.sh /inputs/libarchive.tar.gz "/out/run-$run"
-          done
-          cmp "$RUNNER_TEMP/rar-lab-output/run-a/bsdtar-core.wasm" "$RUNNER_TEMP/rar-lab-output/run-b/bsdtar-core.wasm"
-          cmp "$RUNNER_TEMP/rar-lab-output/run-a/bsdtar-core.js" "$RUNNER_TEMP/rar-lab-output/run-b/bsdtar-core.js"
-          cp "$RUNNER_TEMP/rar-lab-output/run-a/sha256.txt" "$RUNNER_TEMP/rar-lab-output/run-a/codec-flags.txt" "$RUNNER_TEMP/rar-lab-output/run-a/toolchain.txt" "$RUNNER_TEMP/rar-lab-evidence/"
+          bash labs/rar-only-wasm/parallel-build.sh "$RUNNER_TEMP/rar-lab-input" "$RUNNER_TEMP/rar-lab-output" "$RUNNER_TEMP/rar-lab-evidence" "$RUNNER_TEMP/rar-lab-binaries"
+      - name: Preserve reproducible public binaries before browser QA
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rar-only-public-lab-binary-pair
+          path: "${{ runner.temp }}/rar-lab-binaries"
+          if-no-files-found: error
+          retention-days: 7
       - name: Exercise actual browser WASM/worker from the lab without swapping runtime
         run: |
           python labs/rar-only-wasm/fixtures.py "$RUNNER_TEMP/rar-lab-input/libarchive.tar.gz" "$RUNNER_TEMP/rar-lab-output/fixtures.json"
