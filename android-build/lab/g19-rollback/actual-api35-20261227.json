@@ -1,0 +1,17 @@
+{
+  "package": "org.brick.bookhaven.updatelabrollback",
+  "archive": "PASS",
+  "signature": "PASS",
+  "manifest": "PASS",
+  "steps": {
+    "auto_return_4962": "NOT_OBSERVED",
+    "update_4962": "PASS",
+    "auto_return_4963": "NOT_OBSERVED",
+    "update_4963": "PASS",
+    "marker_preserved_after_rollback": "PASS"
+  },
+  "androidRuntime": "PASS",
+  "exactRollbackDex": "PASS",
+  "nestedChainExact": "PASS",
+  "marker": "G19_MARKER_429a3c7c-fe67-4c05-a4f6-d0e5c6098c22"
+}
