@@ -220,11 +220,12 @@
       "id": "19",
       "name": "Actualización Android",
       "required": "Construcción, instalación/actualización de laboratorio firmada, rollback con datos sintéticos",
-      "status": "PARTIAL",
+      "status": "PASS",
       "evidence": [
         "docs/REFACTOR-P1C-ANDROID-LAB.md",
         "docs/REFACTOR-ANDROID-LAB-FOLLOWUP.md",
-        "docs/REFACTOR-API35-FOLLOWUP.md"
+        "docs/REFACTOR-API35-FOLLOWUP.md",
+        "docs/REFACTOR-G19-ACTUAL-ROLLBACK.md"
       ]
     },
     {

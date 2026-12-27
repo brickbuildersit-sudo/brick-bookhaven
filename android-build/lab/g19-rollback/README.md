@@ -1,4 +1,4 @@
-# G19 independent rollback chain (source-only, build and runtime NOT_RUN)
+# G19 independent rollback chain (build and actual API35 runtime verified)
 This distinct package `org.brick.bookhaven.updatelabrollback` never alters prior updatelab v1/v2. Requires prior verified G19 PackageInstaller lab patch libfile_0871c68122288191b8afefe9304bfd57 SHA 57efd97fa1d335f5434091910445c45be1fdeeb7ca4b0a4df388b24ba31b75f7 applied to isolated checkout. Build script uses its exact pinned source verified stage (7 native blobs, actual PackageInstaller and private result path, offline guard), creates new disposable signer for all three builds. v1 code 4961 implementation A; v2 code 4962 implementation B; rollback-compatible v3 code 4963 exact same A classes.dex as v1. Same/lower version code would be correctly refused. Build nested v3 then v2 embeds v3 then v1 embeds v2; verification asserts exact nested bytes+manifest hash,size,version,signer, packages/permissions and A dex equality/reject B. No production, old updater changes, credentials, real files or network.
 
 Build with exact checkout and already verified SDK:

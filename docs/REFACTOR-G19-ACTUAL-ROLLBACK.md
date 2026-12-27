@@ -1,0 +1,7 @@
+# G19 — actualización y rollback Android, cierre literal del criterio
+
+Revisión independiente del corte `3bbc6c6c72fad1bcc05a19f349139c79bd2404ae` autorizada por coordinador del proyecto. Criterio inalterado: construcción, instalación/actualización de laboratorio firmada, rollback con datos sintéticos. PASS únicamente ese alcance; no certificación de producción.
+
+Evidencia exacta: [cadena y procedimiento](../android-build/lab/g19-rollback/README.md), [reporte real API35](../android-build/lab/g19-rollback/actual-api35-20261227.json), SHA256 c975cb12fac3406d38896d4be4e9a4e7d1b8175e173b7bf4158efea06a679dd8. A/B/A DEX v1=v3, B distinto. Emulador privado qemu API35: v1 instalado limpio, dos instalaciones posteriores a través del flujo real PackageInstaller del controlador existente, permisos de fuente limitados a lab, aviso opcional rechazado, versión PM 4962 y después 4963, misma preferencia marcador sintético verificada tras ambos. No downgrade de versionCode, no borrado, no desinstalación ni actualización mediante adb -r. Auto return NOT_OBSERVED en los dos pasos; relanzamiento explícito funciona. Pruebas negativas previas en [API35 follow-up](REFACTOR-API35-FOLLOWUP.md). El mecanismo remoto, firma de distribución, notificación real del dispositivo y conservación de datos reales siguen fuera de este cierre.
+
+Métrica binaria ahora 65/100, promoción bloqueada. Main R50.5, Worker, datos de usuarios y claves oficiales intactos.

@@ -23,7 +23,7 @@ La puntuación de ingeniería previa (main reevaluado 65,3 / corte 1 70,5 / cort
 | 16 Skin escalable | Pack por manifiesto probado con segundo pack original y fallback | PASS |
 | 17 Seguridad aplicación | MASVS/DAST y puentes no autorizados, formatos hostiles, sesión aislada | PARTIAL |
 | 18 Supply chain | SBOM, dependencias runtime/vendorizadas, CVE/licencias y reproducibilidad | PARTIAL |
-| 19 Actualización Android | Construcción, instalación/actualización de laboratorio firmada, rollback con datos sintéticos | PARTIAL |
+| 19 Actualización Android | Construcción, instalación/actualización de laboratorio firmada, rollback con datos sintéticos | PASS |
 | 20 Independencia de producción | main, worker, usuario, credenciales y APK oficial intactos; alcance verificado | PASS |
 
 No hay certificación automática por 0 hallazgos. Para evolucionar un criterio deberá actualizarse la evidencia y registrar commit/fixture/resultado. Los criterios 02 y 03 necesitan además pruebas físicas para la puerta de promoción final (criterios 05/19). Los roles de ingeniería, QA, seguridad y UX se ejercen con skills de proyecto y evidencias reproducibles, sin aprobar su propio trabajo. No trabajar multiusuario antes de cumplir la puerta y contar con aprobación expresa.
@@ -45,3 +45,5 @@ G11: checkout y CI sintéticos reproducibles con toolchain explícita, dos build
 G10: criterio 10 PASS literal, revisión independiente y verificación exacta de f543fd90, CCN>15 JS=0 Java=0, ESLint sin errores, 14 contratos strict checkJS, CI completa. **55/100**; los gates de persistencia y runtime siguen pendientes, no habilita promoción. REFACTOR-G10-CLOSURE.md y REFACTOR-P0G-STORAGE-LOSS.md.
 
 G16: criterio 16 PASS literal (manifest, segundo pack original y fallback), revisión independiente de 84b149e y CI 52032291594. **60/100**, ocho criterios pendientes; no certifica un pack comercial completo ni habilita promoción. REFACTOR-G16-GAME-ENTRY.md.
+
+G19: criterio 19 PASS literal (revisión independiente sobre 3bbc6c6c72fad1bcc05a19f349139c79bd2404ae): cadena firmada sintética A 4961 → B 4962 → A 4963, dos actualizaciones mediante PackageInstaller Android API35, marcador conservado, retorno automático NOT_OBSERVED en ambas e inicio explícito funciona. **65/100**; mantienen PARTIAL 05, 12, 13, 14, 15, 17, 18. No certifica producción ni habilita promoción. Ver REFACTOR-G19-ACTUAL-ROLLBACK.md.
