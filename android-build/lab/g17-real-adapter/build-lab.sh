@@ -10,7 +10,9 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 test ! -e "$LAB_OUT" || { echo 'LAB_OUT must not exist';exit 2; }
 mkdir -p "$LAB_OUT";out=$(CDPATH= cd -- "$LAB_OUT" && pwd)
 mkdir -p "$out/deps" "$out/jars" "$out/res" "$out/gen" "$out/classes" "$out/dex"
+manifest="$root/AndroidManifest.xml"
 python3 "$root/stage.py" "$SOURCE_ROOT" "$out"
+if [ "${LAB_GAME:-0}" = 1 ]; then manifest="$root/GameAndroidManifest.xml"; python3 "$root/stage-game.py" "$SOURCE_ROOT" "$out" "$out/src/org/brick/bookhaven/r13"; fi
 # Reuse the independently pinned official dependency closure, never latest.
 deps="$root/../g17-webkit"
 if [ -n "${DEPS_CACHE:-}" ]; then cp "$DEPS_CACHE"/*.aar "$DEPS_CACHE"/*.jar "$DEPS_CACHE"/*.pom "$out/deps/";fi
@@ -20,7 +22,7 @@ for a in "$out"/deps/*.aar; do
  mkdir -p "$out/res/$name";unzip -qo "$a" 'res/*' -d "$out/res/$name" || true
  if [ -d "$out/res/$name/res" ]; then "$BUILD_TOOLS/aapt2" compile --dir "$out/res/$name/res" -o "$out/$name.flat.zip"; fi
 done
-"$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest "$root/AndroidManifest.xml" -A "$out/assets" --java "$out/gen" --extra-packages androidx.core --auto-add-overlay -o "$out/undexed.apk" "$out"/*.flat.zip
+"$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest "$manifest" -A "$out/assets" --java "$out/gen" --extra-packages androidx.core --auto-add-overlay -o "$out/undexed.apk" "$out"/*.flat.zip
 classpath="$ANDROID_JAR:$(find "$out/jars" -name '*.jar' -printf '%p:')$(find "$out/deps" -maxdepth 1 -name '*.jar' -printf '%p:')"
 java -jar "$ECJ_JAR" -8 -proc:none -nowarn -cp "$classpath" -d "$out/classes" $(find "$out/src" "$out/gen" -name '*.java' -print)
 (cd "$out/classes";zip -qr "$out/lab-code.jar" .)
@@ -40,5 +42,8 @@ cp "$out/undexed.apk" "$out/unsigned.apk"
 keytool -genkeypair -storetype PKCS12 -keystore "$out/disposable.p12" -alias test-only -storepass synthetic-lab-only -keypass synthetic-lab-only -dname "CN=Disposable G17 Real Controller Lab" -keyalg RSA -keysize 2048 -validity 10 >/dev/null 2>&1
 "$BUILD_TOOLS/apksigner" sign --ks "$out/disposable.p12" --ks-pass pass:synthetic-lab-only --out "$out/G17-Real-Controller-Lab.apk" "$out/aligned.apk"
 "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$out/G17-Real-Controller-Lab.apk"
-"$BUILD_TOOLS/aapt2" dump permissions "$out/G17-Real-Controller-Lab.apk"
+permissions=$("$BUILD_TOOLS/aapt2" dump permissions "$out/G17-Real-Controller-Lab.apk")
+expected="org.brick.bookhaven.labsecure";if [ "${LAB_GAME:-0}" = 1 ]; then expected="org.brick.bookhaven.labsecure3";fi
+test "$permissions" = "package: $expected" || { echo "Lab APK identity/permissions mismatch";exit 3; }
+printf "%s\n" "$permissions"
 sha256sum "$out/G17-Real-Controller-Lab.apk"

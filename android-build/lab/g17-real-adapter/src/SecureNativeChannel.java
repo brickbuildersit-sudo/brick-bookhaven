@@ -18,7 +18,9 @@ final class SecureNativeChannel {
     private final String nonce=UUID.randomUUID().toString();
     private final String url=ORIGIN+"/prototype/index.html?nav="+nonce;
     private boolean installed,started,active,closed;
-    private long lastId;
+    private long lastId,eventSequence;
+    private final SecureAdmission admission=new SecureAdmission();
+    private JavaScriptReplyProxy eventProxy;
     SecureNativeChannel(WebView view,NativeCapabilityDispatcher actions){owner=view;dispatcher=actions;}
     String url(){return url;}
     boolean install(boolean forceUnsupported){
@@ -37,7 +39,7 @@ final class SecureNativeChannel {
     void finished(String actual){active=installed&&started&&!closed&&url.equals(actual);}
     boolean active(){return active&&!closed;}
     void close(){
-        active=false;closed=true;
+        active=false;closed=true;eventProxy=null;admission.close();
         if(installed){try{WebViewCompat.removeWebMessageListener(owner,OBJECT);}catch(RuntimeException ignored){}installed=false;}
     }
     private static boolean exactOrigin(Uri origin){
@@ -48,20 +50,34 @@ final class SecureNativeChannel {
     }
     private void receive(WebView view,WebMessageCompat message,Uri origin,boolean mainFrame,JavaScriptReplyProxy reply){
         if(!active()||view!=owner||!mainFrame||!exactOrigin(origin)){log("DENY_CALLER");return;}
+        if(!admission.raw(System.nanoTime()))return; // avoid log/response amplification under raw-port pressure
         try{
             if(message.getType()!=WebMessageCompat.TYPE_STRING){log("DENY_TYPE");return;}
-            String raw=message.getData();if(raw==null||raw.getBytes(StandardCharsets.UTF_8).length>32768){log("DENY_SIZE");return;}
+            String raw=message.getData();if(!SecureAdmission.rawLength(raw)||raw.getBytes(StandardCharsets.UTF_8).length>32768){log("DENY_SIZE");return;}
             JSONObject request=new JSONObject(raw);
             Object idValue=request.opt("id"),token=request.opt("nav"),op=request.opt("op"),args=request.opt("args");
             if(request.length()!=4||!(idValue instanceof Number)||!(token instanceof String)||!(op instanceof String)||!(args instanceof JSONArray)){log("DENY_SCHEMA");return;}
             long id=((Number)idValue).longValue();
             if(((Number)idValue).doubleValue()!=id||id<=lastId||id>9007199254740991L||!nonce.equals(token)){log("DENY_GENERATION_OR_REPLAY");return;}
-            lastId=id;
-            Object value;
-            try{value=dispatcher.invoke((String)op,(JSONArray)args);}
-            catch(IllegalArgumentException bad){respond(reply,id,false,"DENIED");log("DENY_OPERATION");return;}
-            if(active())respond(reply,id,true,value);
+            lastId=id;eventProxy=reply;
+            if(!admission.enter((String)op,System.nanoTime())){respond(reply,id,false,"BRIDGE_BUSY");return;}
+            try{
+                Object value=dispatcher.invoke((String)op,(JSONArray)args);
+                if(active())respond(reply,id,true,value);
+            }catch(IllegalArgumentException bad){respond(reply,id,false,"DENIED");log("DENY_OPERATION");}
+             catch(NativeCapabilityDispatcher.LabBlocked restricted){respond(reply,id,false,"LAB_CAPABILITY_DISABLED");log("DENY_LAB_POLICY");}
+             catch(RuntimeException|JSONException failure){respond(reply,id,false,"NATIVE_OPERATION_FAILED");log("DENY_OPERATION_FAILED");}
+            finally{admission.leave();}
         }catch(Exception failure){log("DENY_SCHEMA_OR_DISPATCH");}
+    }
+    void event(String name,Object detail){
+        if(!active()||eventProxy==null||!SecureEventSchema.valid(name,detail)||eventSequence>=9007199254740991L)return;
+        try{
+            String raw=new JSONObject().put("nav",nonce).put("event",name).put("sequence",++eventSequence)
+                .put("detail",detail==null?JSONObject.NULL:detail).toString();
+            if(raw.getBytes(StandardCharsets.UTF_8).length>524288){log("DROP_OVERSIZED_EVENT");return;}
+            eventProxy.postMessage(raw);
+        }catch(RuntimeException|JSONException denied){log("DROP_EVENT");}
     }
     private void respond(JavaScriptReplyProxy reply,long id,boolean ok,Object value)throws JSONException{
         if(!active())return;

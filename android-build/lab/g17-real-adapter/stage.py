@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generate an isolated lab-only MainActivity from pinned byte-identical source."""
-import hashlib,pathlib,shutil,sys
+import hashlib,pathlib,shutil,sys,subprocess
 src,out=map(pathlib.Path,sys.argv[1:])
 relative='android-build/src/org/brick/bookhaven/r13'
 base=src/relative
@@ -31,5 +31,6 @@ replace('@Override protected void onDestroy(){destroyed=true;','@Override protec
 if 'addJavascriptInterface(' in s:raise SystemExit('legacy registration remains')
 main.write_text(s)
 here=pathlib.Path(__file__).resolve().parent
+subprocess.run([sys.executable,str(here/"typed-stage.py"),str(dest)],check=True)
 for f in (here/'src').glob('*.java'):shutil.copy2(f,dest/f.name)
 shutil.copytree(here/'assets',out/'assets',dirs_exist_ok=True)
