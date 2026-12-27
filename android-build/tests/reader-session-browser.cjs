@@ -5,7 +5,7 @@ const {readFileSync}=require('node:fs'),{resolve}=require('node:path'),assert=re
 (async()=>{
  const browser=await chromium.launch({executablePath:await portable.executablePath(),args:portable.args});
  try{
-  const origin='https://reader-session-lab.invalid',page=await browser.newPage({viewport:{width:393,height:852},reducedMotion:'reduce'}),errors=[];
+  const origin='https://reader-session-lab.invalid',page=await browser.newPage({viewport:{width:393,height:852},hasTouch:true,reducedMotion:'reduce'}),errors=[];
   page.on('pageerror',e=>errors.push(String(e)));
   await page.route('**/*',r=>{
    const u=new URL(r.request().url());
@@ -74,8 +74,29 @@ const {readFileSync}=require('node:fs'),{resolve}=require('node:path'),assert=re
   await reader.locator('.rv2-block').first().waitFor();
   assert.match(await reader.locator('.rv2-foot').innerText(),/1 \/ 2/);
   assert.match(await reader.locator('.rv2-text').innerText(),/Independent original QA page 1/);
-  const area=await reader.locator('.rv2-text').boundingBox();
-  await page.mouse.move(area.x+area.width*.85,area.y+100);await page.mouse.down();await page.mouse.move(area.x+area.width*.12,area.y+100,{steps:10});await page.mouse.up();
+  // Desktop selection and mobile swipe are different gestures: fonts vary by host.
+  const wordPoint=await reader.locator('.rv2-block').first().evaluate(block=>{
+   const walker=document.createTreeWalker(block,NodeFilter.SHOW_TEXT);
+   let node;while((node=walker.nextNode())&&!node.textContent.trim()){}
+   const range=document.createRange();range.setStart(node,0);range.setEnd(node,Math.min(5,node.length));
+   const rect=range.getClientRects()[0];return {x:rect.x+rect.width/2,y:rect.y+rect.height/2};
+  });
+  await page.mouse.dblclick(wordPoint.x,wordPoint.y);
+  await page.waitForFunction(()=>getSelection().toString().trim().length>0);
+  assert.match(await reader.locator('.rv2-foot').innerText(),/1 \/ 2/);
+  await page.evaluate(()=>getSelection().removeAllRanges());
+  const closeNote=reader.getByRole('button',{name:'Ocultar panel'});
+  if(await closeNote.isVisible())await closeNote.click();
+  // Real Chromium touch input on blank paper, not dispatched DOM events.
+  const area=await reader.locator('.rv2-text').boundingBox(),lastBlock=await reader.locator('.rv2-block').last().boundingBox();
+  const blankTop=lastBlock.y+lastBlock.height+12,blankBottom=area.y+area.height-12;
+  assert.ok(blankBottom-blankTop>20,'Fixture requires a genuine blank-paper swipe region');
+  const gestureY=(blankTop+blankBottom)/2,from=area.x+area.width*.85,to=area.x+area.width*.12;
+  const cdp=await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:from,y:gestureY}]});
+  for(let i=1;i<=10;i++)await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:from+(to-from)*i/10,y:gestureY}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await cdp.detach();
   await page.waitForFunction(()=>document.querySelector('.rv2-foot')?.textContent.includes('2 / 2'));
   assert.match(await reader.locator('.rv2-text').innerText(),/Independent original QA page 2/);
   await reader.getByRole('button',{name:'Ver página original del PDF'}).click();assert.equal(await page.evaluate(()=>original),2);

@@ -1,6 +1,6 @@
 import {spawnSync} from 'node:child_process';
 import {readdirSync,existsSync,mkdtempSync,rmSync} from 'node:fs';
-import {join} from 'node:path';
+import {join,delimiter} from 'node:path';
 import {tmpdir} from 'node:os';
 import assert from 'node:assert/strict';
 const cwd=process.cwd();
@@ -38,7 +38,7 @@ for(const [filePath,source] of [['prototype/library-screen.mjs','localStorage.se
 }
 console.log('Architecture: direct IO/domain DOM and UI persistent entity access rejected');
 run('JSDoc contract type checks',process.execPath,['node_modules/typescript/bin/tsc','--allowJs','--checkJs','--noEmit','--strict','--target','ES2022','--module','NodeNext','prototype/library-use-cases.mjs','prototype/library-download-use-case.mjs','prototype/library-import-workflow.mjs','prototype/library-management.mjs','prototype/reader-document.mjs','prototype/reader-pagination.mjs','prototype/reader-session.mjs','prototype/graphic-reader-session.mjs','prototype/graphic-document-session.mjs','prototype/prepared-page-session.mjs','prototype/reader-narration-controller.mjs','prototype/source-page-turn.mjs','prototype/actor-layer-compositor.mjs','prototype/room-audio-director.mjs']);
-const graph=JSON.parse(run('Architecture graph',join(cwd,'node_modules/.bin/depcruise'),['--no-config','--output-type','json','--include-only','^(prototype|christmas|backend)/','--do-not-follow','prototype/vendor','prototype','christmas','backend'],{capture:true}));
+const graph=JSON.parse(run('Architecture graph',process.execPath,['node_modules/dependency-cruiser/bin/dependency-cruiser.mjs','--no-config','--output-type','json','--include-only','^(prototype|christmas|backend)/','--do-not-follow','prototype/vendor','prototype','christmas','backend'],{capture:true}));
 const modules=graph.modules??[];
 assert.ok(modules.length>50,'Unexpectedly incomplete dependency graph');
 for(const m of modules){for(const d of m.dependencies||[]){
@@ -108,10 +108,10 @@ try{
  if(existsSync(ecj)&&existsSync(sdk)){
   const sources=walk('android-build/src').filter(file=>file.endsWith('.java'));
   run('Compile Android bridge contracts (ECJ SDK35)', 'java',['-jar',ecj,'-8','-proc:none','-nowarn','-classpath',sdk,'-d',nativeDir,...sources,'android-build/tests/UpdateBridgeTest.java','android-build/tests/NativeReadingBridgeTest.java','android-build/tests/PreviewRangeTest.java','android-build/tests/G17NativeBoundaryTest.java']);
-  run('Native update bridge denied-page API', 'java',['-ea','-cp',nativeDir+':'+sdk,'org.brick.bookhaven.r13.UpdateBridgeTest']);
-  run('Native preview range budget', 'java',['-ea','-cp',nativeDir+':'+sdk,'org.brick.bookhaven.r13.PreviewRangeTest']);
-  run('Native reading bridge denied-page API', 'java',['-ea','-cp',nativeDir+':'+sdk,'org.brick.bookhaven.r13.NativeReadingBridgeTest']);
-  run('Native synthetic negative boundaries', 'java',['-ea','-cp',nativeDir+':'+sdk,'org.brick.bookhaven.r13.G17NativeBoundaryTest']);
+  run('Native update bridge denied-page API', 'java',['-ea','-cp',nativeDir+delimiter+sdk,'org.brick.bookhaven.r13.UpdateBridgeTest']);
+  run('Native preview range budget', 'java',['-ea','-cp',nativeDir+delimiter+sdk,'org.brick.bookhaven.r13.PreviewRangeTest']);
+  run('Native reading bridge denied-page API', 'java',['-ea','-cp',nativeDir+delimiter+sdk,'org.brick.bookhaven.r13.NativeReadingBridgeTest']);
+  run('Native synthetic negative boundaries', 'java',['-ea','-cp',nativeDir+delimiter+sdk,'org.brick.bookhaven.r13.G17NativeBoundaryTest']);
  }else console.log('NOT_RUN: update bridge native compilation, Android SDK35/ECJ not available');
 }finally{rmSync(nativeDir,{recursive:true,force:true});}
 console.log('NOT_RUN: physical Android, native update installation, private visual assets, real Drive, performance and penetration testing.');

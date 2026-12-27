@@ -2,7 +2,8 @@ name: Public RAR-only WASM remediation laboratory
 on:
   push:
     branches: ['refactor/**']
-    paths: ['labs/rar-only-wasm/**', '.github/workflows/rar-only-wasm-lab.yml']
+    # Documentation-only evidence never triggers another long build; workflow changes can be dispatched manually.
+    paths: ['labs/rar-only-wasm/*.sh', 'labs/rar-only-wasm/*.py', 'labs/rar-only-wasm/*.cjs']
   workflow_dispatch:
 permissions:
   contents: read
