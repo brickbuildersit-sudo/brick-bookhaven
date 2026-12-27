@@ -225,6 +225,24 @@ if(process.env.BOOKHAVEN_NATIVE_COMBINED_WRITERS==='1'){
  writeFileSync(host,source.replace(anchor,anchor+`if("qa27-contention-v1".equals(getIntent().getStringExtra("command"))){TextView label=new TextView(this);label.setText("COMBINED_WRITER_RUNNING");setContentView(label);new Thread(()->{String result;try{result=lab.bookhaven.logical.CombinedWriter.run(this);}catch(Exception e){result="FAIL "+e.getClass().getSimpleName()+" "+e.getMessage();}String finalResult=result;android.util.Log.i("BH_COMBINED_WRITER","FINAL "+result);runOnUiThread(()->label.setText("COMBINED_WRITER_"+finalResult));},"combined-writer-controller").start();return;}`));
  writeFileSync(join(out,'synthetic-combined-writers-enabled'),'1');
 }
+if(process.env.BOOKHAVEN_NATIVE_COMBINED_QUOTA==='1'){
+ if(process.env.BOOKHAVEN_NATIVE_COMBINED!=='1'||process.env.BOOKHAVEN_NATIVE_REPAIR!=='1')throw Error('Exact combined profile required');
+ copyFileSync(join(lab,'CombinedQuota.java'),join(out,'src/lab/bookhaven/logical/CombinedQuota.java'));
+ const host=join(target,'NativeGameLabActivity.java'),source=readFileSync(host,'utf8'),anchor='if(!PACKAGE.equals(getPackageName())){setContentView(new TextView(this));return;}';
+ if(source.split(anchor).length!==2)throw Error('Combined quota host preimage');
+ writeFileSync(host,source.replace(anchor,anchor+`if("qa27-quota-v1".equals(getIntent().getStringExtra("command"))){TextView label=new TextView(this);label.setText("COMBINED_QUOTA_RUNNING");setContentView(label);new Thread(()->{String result;try{result=lab.bookhaven.logical.CombinedQuota.run(this);}catch(Exception e){result="FAIL "+e.getClass().getSimpleName()+" "+e.getMessage();}String finalResult=result;android.util.Log.i("BH_COMBINED_QUOTA","FINAL "+result);runOnUiThread(()->label.setText("COMBINED_QUOTA_"+finalResult));},"combined-quota-controller").start();return;}`));
+ const store=join(out,'src/lab/bookhaven/logical/NormalizedStateStore.java');let sql=readFileSync(store,'utf8');
+ for(const [a,b] of [
+ ['private final SQLiteDatabase db;','public static final java.util.concurrent.atomic.AtomicBoolean QA_QUOTA=new java.util.concurrent.atomic.AtomicBoolean();private final SQLiteDatabase db;'],
+ ['private void commit(long expected,State next,Receipt receipt,RestoreRecord restore)throws IOException{\n        db.beginTransaction();',`private void commit(long expected,State next,Receipt receipt,RestoreRecord restore)throws IOException{
+        boolean quota=QA_QUOTA.getAndSet(false);long previousMax=quota?db.getMaximumSize():0;
+        if(quota){long pages;try(Cursor c=db.rawQuery("PRAGMA page_count",null)){if(!c.moveToFirst())throw new IOException("Quota probe");pages=c.getLong(0);}long bytes=pages*db.getPageSize();if(bytes<=0)throw new IOException("Quota size");db.setMaximumSize(bytes);}
+        db.beginTransaction();`],
+ ['fault.phase("authority-before-commit");db.setTransactionSuccessful();',`fault.phase("authority-before-commit");if(quota){db.execSQL("CREATE TABLE qa_quota_probe(bytes BLOB)");db.execSQL("INSERT INTO qa_quota_probe VALUES(zeroblob(1048576))");throw new IOException("Quota unexpectedly fit");}db.setTransactionSuccessful();`],
+ ['}catch(RuntimeException failure){throw new IOException("Logical transaction failed",failure);}finally{db.endTransaction();}',`}catch(RuntimeException failure){if(quota&&failure instanceof android.database.sqlite.SQLiteFullException)android.util.Log.i("BH_COMBINED_QUOTA","SQLITE_FULL");throw new IOException("Logical transaction failed",failure);}finally{try{db.endTransaction();}finally{if(quota)db.setMaximumSize(previousMax);}}`]
+ ]){if(sql.split(a).length!==2)throw Error('Combined quota SQL preimage '+a.slice(0,50));sql=sql.replace(a,b);}
+ writeFileSync(store,sql);writeFileSync(join(out,'synthetic-combined-quota-enabled'),'1');
+}
 console.log('PASS staged actual game + native SQLite source (not runtime)');
 
 mkdirSync(join(assets,'motion-assets'),{recursive:true});writeFileSync(join(assets,'motion-assets/flow-manifest.json'),'{"schema":1,"clips":{}}');

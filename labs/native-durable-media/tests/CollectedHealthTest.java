@@ -24,7 +24,24 @@ public final class CollectedHealthTest {
         try{task.run();throw new AssertionError("Unexpected success");}catch(IOException failure){if(!failure.getMessage().contains(expected))throw failure;}
     }
     private static void check(boolean ok){if(!ok)throw new AssertionError();}
+    private static void interruptedRepair()throws Exception{
+        for(String phase:Arrays.asList("chunk","renamed")){
+            Path dir=Files.createTempDirectory("bh-repair-replay-");Port port=new Port();UUID entry=UUID.randomUUID(),prior=UUID.randomUUID();
+            port.entries.put(entry,new MediaLab.Entry(entry,prior,hash(),"txt",DATA.length,2));
+            MediaLab.Source source=()->new ByteArrayInputStream(DATA);
+            MediaLab fault=new MediaLab(dir,port,p->{},p->{if(phase.equals(p))throw new IOException("Injected "+p);});
+            deny(()->fault.repair(entry,source,()->false),"Injected");
+            MediaLab.Intent pending=port.pending().get(0);
+            MediaLab reopened=new MediaLab(dir,port,p->{},p->{});
+            deny(()->reopened.repair(entry,()->new ByteArrayInputStream(new byte[]{9,9,9,9}),()->false),"Repair source mismatch");
+            check(port.pending().size()==1&&port.entry(entry).generation.equals(prior));
+            MediaLab.Entry done=reopened.repair(entry,source,()->false);
+            check(done.generation.equals(pending.generation)&&port.pending().isEmpty()&&reopened.audit().get(entry));
+        }
+        System.out.println("PASS exact repair replay, prior generation witness and wrong-source denial");
+    }
     public static void main(String[] args)throws Exception{
+        interruptedRepair();
         Path dir=Files.createTempDirectory("bh-collected-health-");Port port=new Port();UUID old=UUID.randomUUID(),gen=UUID.randomUUID(),fresh=UUID.randomUUID();
         port.entries.put(old,new MediaLab.Entry(old,gen,hash(),"txt",DATA.length,2));
         String digest=hash();MediaLab engine=new MediaLab(dir,port,p->{},p->{});MediaLab.Source source=()->new ByteArrayInputStream(DATA);

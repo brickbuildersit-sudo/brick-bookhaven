@@ -166,8 +166,32 @@ public final class MediaLab {
         return locked(root, () -> {
             Entry old = db.entry(entry);
             if (old == null || db.intentionallyCollected(old) || readable(old)) throw new IOException("No missing generation to repair");
+            Intent pending=matchingRepair(old);
+            if(pending!=null){
+                verifyRepairSource(old,source,cancelled);
+                String outcome=recoverOne(pending);
+                if("committed".equals(outcome)){fault.hit("committed");return db.entry(entry);}
+                if(!"quarantined-incomplete".equals(outcome))throw new IOException("Ambiguous pending repair: "+outcome);
+                // The exact, incomplete generation remains on disk as evidence. Only its intent is abandoned.
+                db.abandon(pending);
+            }
             return stage(new Intent(UUID.randomUUID(), entry, old.generation, old.hash, old.format, old.size), source, cancelled);
         });
+    }
+    private Intent matchingRepair(Entry old)throws IOException{
+        Intent match=null;
+        for(Intent i:db.pending())if(i.entry.equals(old.id)){
+            if(match!=null||!old.generation.equals(i.prior)||!old.hash.equals(i.hash)||!old.format.equals(i.format)||old.size!=i.size)throw new IOException("Ambiguous pending repair");
+            match=i;
+        }
+        return match;
+    }
+    private static void verifyRepairSource(Entry old,Source source,BooleanSupplier cancelled)throws IOException{
+        MessageDigest md=digest();long count=0;byte[] buffer=new byte[BUFFER];
+        try(InputStream input=source.open()){
+            int n;while((n=input.read(buffer))!=-1){checkCancelled(cancelled);if(n==0||n>old.size-count)throw new IOException("Repair source bounds");count+=n;md.update(buffer,0,n);}
+        }
+        checkCancelled(cancelled);if(count!=old.size||!old.hash.equals(hex(md.digest())))throw new IOException("Repair source mismatch");
     }
     private static final class Cancelled extends IOException {
         private static final long serialVersionUID=1L;
@@ -220,37 +244,27 @@ public final class MediaLab {
     public Map<UUID, String> recover() throws IOException {
         return locked(root, () -> {
             Map<UUID, String> result = new LinkedHashMap<>();
-            for (Intent i : db.pending()) {
-                try {
-                    validate(i.hash, i.format, i.size);
-                    Entry current = db.entry(i.entry);
-                    if (i.prior == null ? current != null :
-                            current == null || !i.prior.equals(current.generation)) {
-                        result.put(i.generation, "quarantined-conflict"); continue;
-                    }
-                    if (i.prior == null) requireHealthy();
-                    Path finalFile = immutable(i);
-                    if (Files.exists(finalFile, NOFOLLOW_LINKS)) {
-                        if (Files.exists(staged(i), NOFOLLOW_LINKS) || !valid(finalFile, i.size, i.hash)) {
-                            result.put(i.generation, "quarantined-ambiguous"); continue;
-                        }
-                        if(profiles!=null&&profiles.limit(i.format)>0)profiles.validate(i,finalFile);
-                        // A kill before directory sync is recoverable only if bytes still verify.
-                        sync.force(media);
-                    } else if (valid(staged(i), i.size, i.hash)) {
-                        // Re-sync full staged data before promoting an interrupted stream.
-                        try (FileChannel fd = FileChannel.open(staged(i), WRITE, NOFOLLOW_LINKS)) { fd.force(true); }
-                        publish(i);
-                    } else {
-                        result.put(i.generation, "quarantined-incomplete"); continue;
-                    }
-                    db.complete(i); result.put(i.generation, "committed");
-                } catch (IOException | RuntimeException failure) {
-                    result.put(i.generation, "quarantined-error");
-                }
-            }
+            for(Intent i:db.pending())try{result.put(i.generation,recoverOne(i));}
+            catch(IOException|RuntimeException failure){result.put(i.generation,"quarantined-error");}
             return result;
         });
+    }
+    /** Caller already holds owner.lock; no cross-entry recovery during explicit repair. */
+    private String recoverOne(Intent i)throws IOException{
+        validate(i.hash,i.format,i.size);
+        Entry current=db.entry(i.entry);
+        if(i.prior==null?current!=null:current==null||!i.prior.equals(current.generation))return "quarantined-conflict";
+        if(i.prior==null)requireHealthy();
+        Path finalFile=immutable(i);
+        if(Files.exists(finalFile,NOFOLLOW_LINKS)){
+            if(Files.exists(staged(i),NOFOLLOW_LINKS)||!valid(finalFile,i.size,i.hash))return "quarantined-ambiguous";
+            if(profiles!=null&&profiles.limit(i.format)>0)profiles.validate(i,finalFile);
+            sync.force(media);
+        }else if(valid(staged(i),i.size,i.hash)){
+            try(FileChannel fd=FileChannel.open(staged(i),WRITE,NOFOLLOW_LINKS)){fd.force(true);}
+            publish(i);
+        }else return "quarantined-incomplete";
+        db.complete(i);return "committed";
     }
     /** Desktop lab filesystem adapter. Android uses Os.fsync on directory fd. */
     public static void forceDirectory(Path p) throws IOException {

@@ -72,5 +72,31 @@ export async function startNativeGame(){`],
  ['await activate(secure,localStorage);','await explicitlyRepair(secure);await activate(secure,localStorage);'],
  ['document.body.append(restore);','document.body.append(restore);const damage=document.createElement("button");damage.textContent="Simular fallo PDF QA";damage.style.cssText="position:fixed;top:119px;left:4px;z-index:99999;font-size:12px;background:white;color:black;padding:4px";damage.onclick=async()=>{damage.disabled=true;try{damage.textContent=await authority.simulateRepairFault()?"REPAIR QA FAULT READY":"REPAIR QA BLOCKED";}catch(error){damage.textContent="REPAIR QA BLOCKED";}finally{damage.disabled=false;}};document.body.append(damage);']
  ]);
+ if(process.env.BOOKHAVEN_NATIVE_REPAIR_INTERRUPTION==='1'){
+  patch(join(logical,'VerticalStoragePort.java'),[
+   ['p->{},()->revoked,true);',`this::repairFault,()->revoked,true);`],
+   ['private UUID repairRequest;',`private boolean exactRepairArmed;private UUID repairRequest;`],
+   ['try{repo.repairExact(s.revision,b.id,b.incarnation,ref.id,token);',`try{exactRepairArmed=true;repo.repairExact(s.revision,b.id,b.incarnation,ref.id,token);`],
+   [`finally{authorizedFixture=null;authorizedOperation=authorizedMedia=authorizedToken=null;}
+    }
+    private Book uniqueRetiredOriginal(`,`finally{exactRepairArmed=false;authorizedFixture=null;authorizedOperation=authorizedMedia=authorizedToken=null;}
+    }
+    private Book uniqueRetiredOriginal(`],
+   ['    private Book restoredRepairTarget(',`    private void repairFault(String phase)throws IOException{
+        if(!exactRepairArmed||!Arrays.asList("chunk","renamed","committed").contains(phase))return;
+        try{Files.createFile(restorationRoot.resolve("repair-interrupt-"+phase));}catch(java.nio.file.FileAlreadyExistsException already){return;}
+        android.util.Log.i("BH_REPAIR_KILL",phase);
+        if("chunk".equals(phase))throw new IOException("Injected partial repair I/O");
+        android.os.Process.killProcess(android.os.Process.myPid());
+    }
+    private Book restoredRepairTarget(`],
+   ['private InputStream open(Fixture f)throws IOException{if(f.remote){require(f.downloaded!=null,"Remote download missing");return new ByteArrayInputStream(f.downloaded);}return source.open(f.name);}',`private InputStream open(Fixture f)throws IOException{
+        if(f.remote){require(f.downloaded!=null,"Remote download missing");return new ByteArrayInputStream(f.downloaded);}
+        InputStream input=source.open(f.name);if(!exactRepairArmed)return input;
+        return new FilterInputStream(input){@Override public int read(byte[] b,int off,int n)throws IOException{return super.read(b,off,Math.min(n,128));}};
+    }`]
+  ]);
+  writeFileSync(join(out,'synthetic-native-repair-interruption-enabled'),'1');
+ }
  writeFileSync(join(out,'synthetic-native-repair-enabled'),'1');
 }

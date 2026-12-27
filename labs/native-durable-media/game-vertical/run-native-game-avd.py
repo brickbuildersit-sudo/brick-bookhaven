@@ -22,6 +22,7 @@ p.add_argument("--resume-native-removal",action="store_true",help="Continue QA27
 p.add_argument("--native-repair-damage",action="store_true",help="Exact QA27 explicit reversible synthetic generation fault")
 p.add_argument("--native-repair-recover",action="store_true",help="Exact damaged QA27 cold blocked, cancel and explicit SAF repair")
 p.add_argument("--native-repair-cold",action="store_true",help="Actual QA27 repaired PDF cold page2 and guard")
+p.add_argument("--native-repair-phase",choices=["chunk","renamed","committed"],help="Exact QA27 partial I/O or repair process kill")
 p.add_argument("--native-restore-marker",action="store_true",help="Resume exact QA27 after reader success; unrelated marker and duplicate restoration")
 p.add_argument("--native-restore-cold",action="store_true",help="Exact restored QA27: render original PDF page2 twice after pending process death")
 p.add_argument("--native-gc-kill",action="store_true",help="Exact QA27 retired PDF: stop after gc-unlinked process death")
@@ -209,6 +210,29 @@ def native_repair_recover():
         item=find(("new.pdf",),seconds=20,packages=system)
     tap(item);wait_label("NATIVE_GAME_READY",seconds=90);wait_label("NATIVE_LEGACY_NO_IDB 0")
     report["repair_exact_source"]="PASS"
+def native_repair_phase():
+    assert a.native_combined and a.resume_native_combined and PACKAGE.endswith("27")
+    pid=adb("shell","pidof",PACKAGE);assert pid.isdecimal()
+    button=wait_label("Reparar PDF QA",seconds=90);assert not label("NATIVE_GAME_READY",seconds=3)
+    tap(button);system=("com.android.documentsui","com.google.android.documentsui")
+    item=find(("new.pdf",),seconds=20,packages=system)
+    if not item:
+        menu=find(("Show roots","Mostrar raices","Abrir desde"),seconds=5,packages=system)
+        if menu:tap(menu)
+        root=find(("BookHaven QA Synthetic",),seconds=20,packages=system)
+        if root:tap(root)
+        item=find(("new.pdf",),seconds=20,packages=system)
+    tap(item)
+    if a.native_repair_phase=="chunk":
+        wait_label("REPAIR QA BLOCKED",seconds=30)
+        assert pid==adb("shell","pidof",PACKAGE)
+        assert not label("NATIVE_GAME_READY",seconds=3)
+    else:
+        deadline=time.monotonic()+45
+        while time.monotonic()<deadline and adb("shell","pidof",PACKAGE,check=False):time.sleep(.5)
+        assert not adb("shell","pidof",PACKAGE,check=False),"Repair process did not die"
+    assert a.native_repair_phase in adb("logcat","-d","--pid="+pid,"-s","BH_REPAIR_KILL"),"Exact repair phase absent"
+    report["repair_phase"]="PASS";report["observed_phase"]=a.native_repair_phase;report["phase_pid"]=int(pid)
 def native_repair_cold():
     assert a.native_combined and a.resume_native_combined and PACKAGE.endswith("27")
     wait_label("NATIVE_GAME_READY",seconds=90);wait_label("NATIVE_LEGACY_NO_IDB 0")
@@ -514,6 +538,7 @@ try:
         else:report["boot"]="PASS";report["existing_exact_apk"]="PASS"
         if a.native_repair_damage: native_repair_damage()
         elif a.native_repair_recover: native_repair_recover()
+        elif a.native_repair_phase: native_repair_phase()
         elif a.native_repair_cold: native_repair_cold()
         elif a.native_restore_marker: native_restore_marker();native_restore_duplicate()
         elif a.native_restore_cold: native_restore_cold()
@@ -605,6 +630,8 @@ if a.native_repair_damage and not a.verify_only:
     required=["archive","manifest","signature","boot","repair_quarantine"]
 elif a.native_repair_recover and not a.verify_only:
     required=["archive","manifest","signature","boot","missing_boot_blocked","cancel_blocked","repair_exact_source"]
+elif a.native_repair_phase and not a.verify_only:
+      required=["archive","manifest","signature","boot","repair_phase"]
 elif a.native_repair_cold and not a.verify_only:
     required=["archive","manifest","signature","boot","repaired_cold_page2"]
 elif a.native_restore_marker and not a.verify_only:
