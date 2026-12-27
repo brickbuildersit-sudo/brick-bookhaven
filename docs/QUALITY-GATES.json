@@ -176,10 +176,12 @@
       "id": "16",
       "name": "Skin escalable",
       "required": "Pack por manifiesto probado con segundo pack original y fallback",
-      "status": "PARTIAL",
+      "status": "PASS",
       "evidence": [
         "docs/REFACTOR-P234-LABS.md",
-        "docs/REFACTOR-P1B-BOUNDARIES.md"
+        "docs/REFACTOR-P1B-BOUNDARIES.md",
+        "docs/REFACTOR-G16-GAME-ENTRY.md",
+        "docs/REFACTOR-G16-ENGINE-INTEGRATION.md"
       ]
     },
     {

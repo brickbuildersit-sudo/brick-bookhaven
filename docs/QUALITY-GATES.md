@@ -20,7 +20,7 @@ La puntuación de ingeniería previa (main reevaluado 65,3 / corte 1 70,5 / cort
 | 13 Paridad visual y accesibilidad | Capturas, geometría, transiciones, teclado/labels y dispositivo | PARTIAL |
 | 14 Rendimiento lector | p95 apertura/transición, PSS, batería/ANR en dispositivo acordado | NOT_RUN |
 | 15 Rendimiento formatos grandes | Streaming/páginas acotadas, carga/reinicio/memoria y OCR medido | PARTIAL |
-| 16 Skin escalable | Pack por manifiesto probado con segundo pack original y fallback | PARTIAL |
+| 16 Skin escalable | Pack por manifiesto probado con segundo pack original y fallback | PASS |
 | 17 Seguridad aplicación | MASVS/DAST y puentes no autorizados, formatos hostiles, sesión aislada | PARTIAL |
 | 18 Supply chain | SBOM, dependencias runtime/vendorizadas, CVE/licencias y reproducibilidad | PARTIAL |
 | 19 Actualización Android | Construcción, instalación/actualización de laboratorio firmada, rollback con datos sintéticos | PARTIAL |
@@ -43,3 +43,5 @@ P0f.3: criterio 04 PASS por revisión independiente y corrección verificada del
 G11: checkout y CI sintéticos reproducibles con toolchain explícita, dos builds idénticos y evidencias públicas realmente subidas; 11 PASS, **50/100**. G18 PARTIAL (CVE, versiones enlazadas y paquete oficial). No certifica reproducibilidad de APK privada ni habilita promoción.
 
 G10: criterio 10 PASS literal, revisión independiente y verificación exacta de f543fd90, CCN>15 JS=0 Java=0, ESLint sin errores, 14 contratos strict checkJS, CI completa. **55/100**; los gates de persistencia y runtime siguen pendientes, no habilita promoción. REFACTOR-G10-CLOSURE.md y REFACTOR-P0G-STORAGE-LOSS.md.
+
+G16: criterio 16 PASS literal (manifest, segundo pack original y fallback), revisión independiente de 84b149e y CI 52032291594. **60/100**, ocho criterios pendientes; no certifica un pack comercial completo ni habilita promoción. REFACTOR-G16-GAME-ENTRY.md.
