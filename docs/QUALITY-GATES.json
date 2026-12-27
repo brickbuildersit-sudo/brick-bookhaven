@@ -112,12 +112,13 @@
       "id": "10",
       "name": "Legibilidad",
       "required": "ESLint sin errores, no funciones >15 CCN sin excepción documentada; checkJS contratos",
-      "status": "PARTIAL",
+      "status": "PASS",
       "evidence": [
         "docs/REFACTOR-P1-CONTRACTS.md",
         "docs/REFACTOR-P1C-READER.md",
         "docs/REFACTOR-P1L-COMPLEXITY.md",
-        "docs/REFACTOR-P1M-COMPLEXITY.md"
+        "docs/REFACTOR-P1M-COMPLEXITY.md",
+        "docs/REFACTOR-G10-CLOSURE.md"
       ]
     },
     {

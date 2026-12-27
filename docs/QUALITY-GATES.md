@@ -14,7 +14,7 @@ La puntuación de ingeniería previa (main reevaluado 65,3 / corte 1 70,5 / cort
 | 07 Arquitectura lectores | Render/estado/narración/control UI separados, tests de comportamiento | PARTIAL |
 | 08 Arquitectura sala | ActorDirector y render/acciones independientes, paridad recorridos | PARTIAL |
 | 09 Arquitectura nativa | Bridges pequeños/host cohesivo; permisos y rutas revisadas | PARTIAL |
-| 10 Legibilidad | ESLint sin errores, no funciones >15 CCN sin excepción documentada; checkJS contratos | PARTIAL |
+| 10 Legibilidad | ESLint sin errores, no funciones >15 CCN sin excepción documentada; checkJS contratos | PASS |
 | 11 Reproducibilidad | checkout y CI verificable, toolchain fijado, artefactos privados no incluidos | PASS |
 | 12 Paridad funcional de usuario | Mismos casos local/Drive/lectura/configuración/updates y negativos, Android real | PARTIAL |
 | 13 Paridad visual y accesibilidad | Capturas, geometría, transiciones, teclado/labels y dispositivo | PARTIAL |
@@ -41,3 +41,5 @@ P1f-a/b: 07 PARTIAL, 25/100 sin cambios. Controladores de estado textual/gráfic
 P0f.3: criterio 04 PASS por revisión independiente y corrección verificada del recibo de cubierta. **45/100** (01,02,03,04,06,07,08,09,20); 05 continúa PARTIAL. Ver REFACTOR-P0F3-INTEGRITY-CLOSURE.md. Promoción/multiusuario bloqueados.
 
 G11: checkout y CI sintéticos reproducibles con toolchain explícita, dos builds idénticos y evidencias públicas realmente subidas; 11 PASS, **50/100**. G18 PARTIAL (CVE, versiones enlazadas y paquete oficial). No certifica reproducibilidad de APK privada ni habilita promoción.
+
+G10: criterio 10 PASS literal, revisión independiente y verificación exacta de f543fd90, CCN>15 JS=0 Java=0, ESLint sin errores, 14 contratos strict checkJS, CI completa. **55/100**; los gates de persistencia y runtime siguen pendientes, no habilita promoción. REFACTOR-G10-CLOSURE.md y REFACTOR-P0G-STORAGE-LOSS.md.
