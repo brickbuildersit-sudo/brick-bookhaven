@@ -217,6 +217,14 @@ public final class NativeGameLabActivity extends Activity {
  writeFileSync(join(out,'synthetic-multiwriter-enabled'),'1');
 }
 if(process.env.BOOKHAVEN_NATIVE_DRIVE==='1'){if(process.env.BOOKHAVEN_NATIVE_LEGACY_DERIVED!=='1'||(process.env.BOOKHAVEN_NATIVE_SAF&&process.env.BOOKHAVEN_NATIVE_COMBINED!=='1')||process.env.BOOKHAVEN_NATIVE_LEGACY_KILL)throw Error('Separate mixed Drive profile');stageNativeDrive(root,out);if(process.env.BOOKHAVEN_NATIVE_COMBINED==='1')stageCombinedNative(out);}
+if(process.env.BOOKHAVEN_NATIVE_COMBINED_WRITERS==='1'){
+ if(process.env.BOOKHAVEN_NATIVE_COMBINED!=='1'||process.env.BOOKHAVEN_NATIVE_REPAIR!=='1')throw Error('Exact combined QA repair profile required');
+ copyFileSync(join(lab,'CombinedWriter.java'),join(out,'src/lab/bookhaven/logical/CombinedWriter.java'));
+ const host=join(target,'NativeGameLabActivity.java'),source=readFileSync(host,'utf8'),anchor='if(!PACKAGE.equals(getPackageName())){setContentView(new TextView(this));return;}';
+ if(source.split(anchor).length!==2)throw Error('Combined writer host preimage');
+ writeFileSync(host,source.replace(anchor,anchor+`if("qa27-contention-v1".equals(getIntent().getStringExtra("command"))){TextView label=new TextView(this);label.setText("COMBINED_WRITER_RUNNING");setContentView(label);new Thread(()->{String result;try{result=lab.bookhaven.logical.CombinedWriter.run(this);}catch(Exception e){result="FAIL "+e.getClass().getSimpleName()+" "+e.getMessage();}String finalResult=result;android.util.Log.i("BH_COMBINED_WRITER","FINAL "+result);runOnUiThread(()->label.setText("COMBINED_WRITER_"+finalResult));},"combined-writer-controller").start();return;}`));
+ writeFileSync(join(out,'synthetic-combined-writers-enabled'),'1');
+}
 console.log('PASS staged actual game + native SQLite source (not runtime)');
 
 mkdirSync(join(assets,'motion-assets'),{recursive:true});writeFileSync(join(assets,'motion-assets/flow-manifest.json'),'{"schema":1,"clips":{}}');

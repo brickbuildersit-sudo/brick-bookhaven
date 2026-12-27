@@ -49,6 +49,10 @@ if (stage/'synthetic-multiwriter-enabled').exists():
  assert manifest.count('</application>')==1
  services=''.join(' <service android:name="lab.bookhaven.logical.MultiwriterService$Writer'+role+'" android:exported="false" android:process=":writer'+role+'"/>' for role in ('A','B'))
  manifest=manifest.replace('</application>',services+'\n </application>')
+if (stage/'synthetic-combined-writers-enabled').exists():
+ assert a.package=='org.brick.bookhaven.nativegamelab27' and manifest.count('</application>')==1
+ services=''.join(' <service android:name="lab.bookhaven.logical.CombinedWriter$Writer'+role+'" android:exported="false" android:process=":combinedWriter'+role+'"/>' for role in ('A','B'))
+ manifest=manifest.replace('</application>',services+'\n </application>')
 (stage/'AndroidManifest.xml').write_text(manifest.replace('package="org.brick.bookhaven.nativegamelab"','package="'+a.package+'"'),encoding='utf8')
 activity=stage/'src/org/brick/bookhaven/r13/NativeGameLabActivity.java'
 text=activity.read_text(encoding='utf8');anchor='PACKAGE="org.brick.bookhaven.nativegamelab"'
