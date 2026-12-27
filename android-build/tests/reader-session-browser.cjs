@@ -5,7 +5,7 @@ const {readFileSync}=require('node:fs'),{resolve}=require('node:path'),assert=re
 (async()=>{
  const browser=await chromium.launch({executablePath:await portable.executablePath(),args:portable.args});
  try{
-  const origin='https://reader-session-lab.invalid',page=await browser.newPage({viewport:{width:393,height:852},hasTouch:true,reducedMotion:'reduce'}),errors=[];
+  const origin='https://reader-session-lab.invalid',page=await browser.newPage({viewport:{width:393,height:852},reducedMotion:'reduce'}),errors=[];
   page.on('pageerror',e=>errors.push(String(e)));
   await page.route('**/*',r=>{
    const u=new URL(r.request().url());
@@ -75,13 +75,15 @@ const {readFileSync}=require('node:fs'),{resolve}=require('node:path'),assert=re
   assert.match(await reader.locator('.rv2-foot').innerText(),/1 \/ 2/);
   assert.match(await reader.locator('.rv2-text').innerText(),/Independent original QA page 1/);
   // Desktop selection and mobile swipe are different gestures: fonts vary by host.
-  const wordPoint=await reader.locator('.rv2-block').first().evaluate(block=>{
+  const textRect=await reader.locator('.rv2-block').first().evaluate(block=>{
    const walker=document.createTreeWalker(block,NodeFilter.SHOW_TEXT);
    let node;while((node=walker.nextNode())&&!node.textContent.trim()){}
-   const range=document.createRange();range.setStart(node,0);range.setEnd(node,Math.min(5,node.length));
-   const rect=range.getClientRects()[0];return {x:rect.x+rect.width/2,y:rect.y+rect.height/2};
+   const range=document.createRange();range.setStart(node,0);range.setEnd(node,node.length);
+   const rect=range.getClientRects()[0];return {from:rect.left+1,to:rect.right-1,y:rect.y+rect.height/2};
   });
-  await page.mouse.dblclick(wordPoint.x,wordPoint.y);
+  assert.ok(textRect.to-textRect.from>20);
+  await page.mouse.move(textRect.from,textRect.y);await page.mouse.down();
+  await page.mouse.move(textRect.to,textRect.y,{steps:12});await page.mouse.up();
   await page.waitForFunction(()=>getSelection().toString().trim().length>0);
   assert.match(await reader.locator('.rv2-foot').innerText(),/1 \/ 2/);
   await page.evaluate(()=>getSelection().removeAllRanges());
@@ -93,6 +95,7 @@ const {readFileSync}=require('node:fs'),{resolve}=require('node:path'),assert=re
   assert.ok(blankBottom-blankTop>20,'Fixture requires a genuine blank-paper swipe region');
   const gestureY=(blankTop+blankBottom)/2,from=area.x+area.width*.85,to=area.x+area.width*.12;
   const cdp=await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:from,y:gestureY}]});
   for(let i=1;i<=10;i++)await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:from+(to-from)*i/10,y:gestureY}]});
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
