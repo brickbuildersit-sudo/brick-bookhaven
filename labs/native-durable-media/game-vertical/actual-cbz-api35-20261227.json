@@ -1,0 +1,129 @@
+{
+  "package": "org.brick.bookhaven.nativegamelab17",
+  "apk_sha256": "f5fbf8c04820d4c1f7bb4c5a275cf431920d924c7692b9acdacf445500768d93",
+  "source_checkpoint": "637974dc6cbc9062be52c92da57036843cc4ec9b + native original CBZ",
+  "archive": "PASS",
+  "manifest": "PASS",
+  "signature": "PASS",
+  "boot": "PASS",
+  "legacy_pdf": "NOT_RUN",
+  "import_txt": "NOT_RUN",
+  "import_pdf": "NOT_RUN",
+  "marker": "NOT_RUN",
+  "note": "NOT_RUN",
+  "unfile": "NOT_RUN",
+  "cold_pdf2": "NOT_RUN",
+  "cold_marker": "NOT_RUN",
+  "cold_note": "NOT_RUN",
+  "zip_entries": 396,
+  "fixtures": [
+    "assets/fixtures/legacy.pdf",
+    "assets/fixtures/legacy.txt",
+    "assets/fixtures/new.cbz",
+    "assets/fixtures/new.pdf",
+    "assets/fixtures/new.txt"
+  ],
+  "COMMITTED_CBZ_SAF": "USER_SELECTED",
+  "COMMITTED_CBZ": {
+    "pid": 1789,
+    "boundary": "OBSERVED",
+    "stop": "PASS",
+    "cold": "PASS"
+  },
+  "cbz_recovered_reader": "PASS",
+  "cbz_page2": "PASS",
+  "cbz_cold_page2": "PASS",
+  "cleanup": "Package and synthetic data retained; no uninstall or emulator shutdown by runner",
+  "diagnostic": {
+    "authority": [
+      [
+        5,
+        "ACTIVE"
+      ]
+    ],
+    "entries": [
+      [
+        "legacy",
+        "txt",
+        78,
+        "4aa54505e01c9b03b2f3b2e428b457a46d0bc1569bf89b887bdb6bfeb2577268",
+        "8cd0a4a9-089f-4fe2-b389-1c6ea03f7ccc",
+        "d09b270a-1f78-46f4-9cd2-4428ad755fb6",
+        "LIVE",
+        0
+      ],
+      [
+        "legacy PDF fixture",
+        "pdf",
+        955,
+        "70f874f2dcc7e1a5fa6056186686e5d7625cda9a688a0cd25058d170728457d1",
+        "a743553e-7a63-4459-8961-1f96908cba12",
+        "376f708f-3934-46f5-a6c5-4d950f3dba19",
+        "LIVE",
+        2
+      ],
+      [
+        "new",
+        "cbz",
+        114490,
+        "1f150aaaf14152b846943346239b1dc0304db2bfd0da4bbc81fbbc1204f7d2c1",
+        "815e36c8-8834-4787-a265-a05df7264eb5",
+        "d40275c1-7538-4c3e-8fd7-3c02b6f37f64",
+        "LIVE",
+        0
+      ]
+    ],
+    "comicGraphic": {
+      "index": 1,
+      "mode": "ltr",
+      "double": false,
+      "brightness": 1,
+      "margin": false
+    },
+    "receipts": [
+      [
+        "815e36c8-8834-4787-a265-a05df7264eb5",
+        "d40275c1-7538-4c3e-8fd7-3c02b6f37f64",
+        4,
+        5,
+        "graphic"
+      ]
+    ],
+    "vaultIntents": [
+      [
+        "cbz",
+        114490,
+        "1f150aaaf14152b846943346239b1dc0304db2bfd0da4bbc81fbbc1204f7d2c1",
+        "done"
+      ],
+      [
+        "pdf",
+        955,
+        "70f874f2dcc7e1a5fa6056186686e5d7625cda9a688a0cd25058d170728457d1",
+        "done"
+      ],
+      [
+        "txt",
+        78,
+        "4aa54505e01c9b03b2f3b2e428b457a46d0bc1569bf89b887bdb6bfeb2577268",
+        "done"
+      ]
+    ],
+    "integrity": "both OK; no foreign-key violations",
+    "sqliteHashes": [
+      "1104badd67339323def5e08131446c840d7aecb9897e9cb6a5c800a0b4cd7e57",
+      "503318b69044cc5c269ff9b66dfa8c5188b218e46eaedf36e6acd2f8075a43fe"
+    ]
+  },
+  "screenshot": {
+    "sha256": "511ff75420a9c7b2f363940e525ab826a9666adee3e235314e439843062aa957",
+    "observed": "Actual purple and gold abstract page2/2 rendered after cold restart"
+  },
+  "sourceGate": {
+    "exitCode": 0,
+    "sha256": "923693d3875b32f9a99819a7ac3b347a5c12da73153497e6785be39122b131f7"
+  },
+  "observedWarning": "InputStreamUtil available() ClosedChannelException after stream closure; actual range proof and reader succeeded. GameStorageOwner LeasedRange closes at remaining==0 but inherits FilterInputStream.available, which can delegate to already closed channel. Proposed narrow fix with EOF/closed availability contract and regression; not yet implemented/tested in exact lab17.",
+  "fixtureGenerator": "android-build/lab/g17-real-adapter/fixture-cbz.py; local pinned Python/zlib bytes exact; other zlib versions may differ. Stage rejects wrong hash or size.",
+  "scope": "Synthetic complete case, no production; 2 bounded pages in memory, no emitted derived cover or persistent decoded page; not streaming large comics or CBR."
+}

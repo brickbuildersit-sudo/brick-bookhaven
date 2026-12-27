@@ -52,9 +52,9 @@ final class ReaderDelta {
         if(next.has("magic")&&!next.isNull("magic")){JSONObject m=object(next.get("magic"));keys(m,"page","index");require(!m.isNull("page"),"Invalid magic anchor");anchor(m.get("page"));whole(m.get("index"),1000000);}
         if(next.has("languageOverride")&&!next.isNull("languageOverride"))require(text(next.get("languageOverride"),35).matches("[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}"),"Language tag");
     }
-    private static void graphicRecord(JSONObject value,int page)throws IOException,JSONException{
+    private static void graphicRecord(JSONObject value,int page,boolean comic)throws IOException,JSONException{
         keys(value,"index","mode","double","brightness","margin","graphic");
-        require(whole(value.get("index"),1)==page-1,"Graphic page mismatch");
+        long index=whole(value.get("index"),1);require(comic?page==0:index==page-1,"Graphic page mismatch");
         require(Arrays.asList("ltr","rtl","vertical").contains(text(value.get("mode"),8)),"Graphic mode");
         for(String k:new String[]{"double","margin","graphic"})if(value.has(k))require(value.get(k) instanceof Boolean,"Graphic boolean");
         Object raw=value.get("brightness");require(raw instanceof Number,"Brightness type");
@@ -62,11 +62,11 @@ final class ReaderDelta {
     }
     static String merge(String prior,String format,int page,String kind,Object delta)throws IOException,JSONException{
         JSONObject reader=new JSONObject(prior);keys(reader,"text","graphic");
-        boolean reflow="txt".equals(format)||"epub".equals(format);require(reflow?page>=0&&page<=1200:"pdf".equals(format)&&page>=1&&page<=2,"Page bound");
+        boolean reflow="txt".equals(format)||"epub".equals(format),comic="cbz".equals(format);require(reflow?page>=0&&page<=1200:comic?page==0:"pdf".equals(format)&&page>=1&&page<=2,"Page bound");
         if("page".equals(kind)){require(delta==JSONObject.NULL,"Page delta must be null");return prior;}
-        require("text".equals(kind)&&reflow||"graphic".equals(kind)&&"pdf".equals(format),"Reader kind/source mismatch");
+        require("text".equals(kind)&&reflow||"graphic".equals(kind)&&("pdf".equals(format)||comic),"Reader kind/source mismatch");
         JSONObject value=object(delta);
-        if("text".equals(kind))textRecord(reader.has("text")?object(reader.get("text")):new JSONObject(),value);else graphicRecord(value,page);
+        if("text".equals(kind))textRecord(reader.has("text")?object(reader.get("text")):new JSONObject(),value);else graphicRecord(value,page,comic);
         reader.put(kind,value);return text(reader.toString(),MAX_BYTES);
     }
     static String canonical(Object v)throws JSONException,IOException{return canonical(v,0); }

@@ -9,9 +9,10 @@ p.add_argument("--verify-only",action="store_true")
 p.add_argument("--import-kill",action="store_true")
 p.add_argument("--import-fault",action="store_true",help="Exact lab13 I/O and SQLite quota")
 p.add_argument("--saf",action="store_true",help="Exact synthetic system chooser")
+p.add_argument("--cbz",action="store_true",help="Exact synthetic original CBZ lab17")
 p.add_argument("--epub",action="store_true",help="Exact reflow synthetic EPUB lab16")
 p.add_argument("--adb");p.add_argument("--adb-port",type=int);p.add_argument("--serial");p.add_argument("--avd-name")
-p.add_argument("--package-name",choices=["org.brick.bookhaven.nativegamelab","org.brick.bookhaven.nativegamelab2","org.brick.bookhaven.nativegamelab3","org.brick.bookhaven.nativegamelab4","org.brick.bookhaven.nativegamelab5","org.brick.bookhaven.nativegamelab6","org.brick.bookhaven.nativegamelab7","org.brick.bookhaven.nativegamelab8","org.brick.bookhaven.nativegamelab9","org.brick.bookhaven.nativegamelab10","org.brick.bookhaven.nativegamelab11","org.brick.bookhaven.nativegamelab12","org.brick.bookhaven.nativegamelab13","org.brick.bookhaven.nativegamelab14","org.brick.bookhaven.nativegamelab15","org.brick.bookhaven.nativegamelab16"],default=PACKAGE)
+p.add_argument("--package-name",choices=["org.brick.bookhaven.nativegamelab","org.brick.bookhaven.nativegamelab2","org.brick.bookhaven.nativegamelab3","org.brick.bookhaven.nativegamelab4","org.brick.bookhaven.nativegamelab5","org.brick.bookhaven.nativegamelab6","org.brick.bookhaven.nativegamelab7","org.brick.bookhaven.nativegamelab8","org.brick.bookhaven.nativegamelab9","org.brick.bookhaven.nativegamelab10","org.brick.bookhaven.nativegamelab11","org.brick.bookhaven.nativegamelab12","org.brick.bookhaven.nativegamelab13","org.brick.bookhaven.nativegamelab14","org.brick.bookhaven.nativegamelab15","org.brick.bookhaven.nativegamelab16","org.brick.bookhaven.nativegamelab17"],default=PACKAGE)
 a=p.parse_args()
 PACKAGE=a.package_name;COMPONENT=PACKAGE+"/org.brick.bookhaven.r13.NativeGameLabActivity"
 report={"package":PACKAGE,"apk_sha256":a.sha256.lower(),"source_checkpoint":"66adc5630e9bfc4135b9dc353aa27a30ca246896","archive":"NOT_RUN","manifest":"NOT_RUN","signature":"NOT_RUN","boot":"NOT_RUN","legacy_pdf":"NOT_RUN","import_txt":"NOT_RUN","import_pdf":"NOT_RUN","marker":"NOT_RUN","note":"NOT_RUN","unfile":"NOT_RUN","cold_pdf2":"NOT_RUN","cold_marker":"NOT_RUN","cold_note":"NOT_RUN"}
@@ -26,6 +27,7 @@ def verify_zip(path):
         fixtures={n for n in names if n.startswith("assets/fixtures/") and not n.endswith("/")}
         expected={"assets/fixtures/legacy.txt","assets/fixtures/legacy.pdf","assets/fixtures/new.txt","assets/fixtures/new.pdf"}
         if a.epub:expected.add("assets/fixtures/new.epub")
+        if a.cbz:expected.add("assets/fixtures/new.cbz")
         assert fixtures==expected, "Unexpected fixture"
         ranges=[]
         for e in entries:
@@ -146,7 +148,7 @@ def kill_import(fixture,phase,next_count):
     if a.saf:
         tap(wait_label("Elegir archivo QA"))
         system=("com.android.documentsui","com.google.android.documentsui")
-        name="new.epub" if phase=="COMMITTED_EPUB" else "new.txt" if phase in ("PREPARED_TXT","PARTIAL_IO_TXT") else "new.pdf"
+        name="new.cbz" if phase=="COMMITTED_CBZ" else "new.epub" if phase=="COMMITTED_EPUB" else "new.txt" if phase in ("PREPARED_TXT","PARTIAL_IO_TXT") else "new.pdf"
         item=find((name,),seconds=15,packages=system)
         if not item:
             menu=find(("Show roots","Mostrar raíces","Abrir desde"),seconds=4,packages=system)
@@ -175,9 +177,15 @@ def kill_import(fixture,phase,next_count):
     report[phase]["cold"]="PASS"
 
 def import_kill_flow():
-    assert PACKAGE in ("org.brick.bookhaven.nativegamelab8","org.brick.bookhaven.nativegamelab9","org.brick.bookhaven.nativegamelab10","org.brick.bookhaven.nativegamelab11","org.brick.bookhaven.nativegamelab12","org.brick.bookhaven.nativegamelab13","org.brick.bookhaven.nativegamelab16")
-    assert a.saf==(PACKAGE.endswith(("10","11","12","13","16"))),"Exact SAF profile"
+    assert PACKAGE in ("org.brick.bookhaven.nativegamelab8","org.brick.bookhaven.nativegamelab9","org.brick.bookhaven.nativegamelab10","org.brick.bookhaven.nativegamelab11","org.brick.bookhaven.nativegamelab12","org.brick.bookhaven.nativegamelab13","org.brick.bookhaven.nativegamelab16","org.brick.bookhaven.nativegamelab17")
+    assert a.saf==(PACKAGE.endswith(("10","11","12","13","16","17"))),"Exact SAF profile"
     wait_label("NATIVE_IMPORT_RECOVERY_2",seconds=90)
+    if a.cbz:
+        assert PACKAGE.endswith("17") and a.saf and a.import_kill and not a.import_fault
+        kill_import("CBZ sintético","COMMITTED_CBZ",3)
+        search("new");ready_page(1);report["cbz_recovered_reader"]="PASS"
+        tap(wait_label("Página siguiente"));ready_page(2);report["cbz_page2"]="PASS"
+        cold();search("new");ready_page(2);report["cbz_cold_page2"]="PASS";return
     if a.epub:
         assert PACKAGE.endswith("16") and a.saf and a.import_kill and not a.import_fault
         kill_import("EPUB sintético","COMMITTED_EPUB",3)
@@ -216,6 +224,7 @@ def import_kill_flow():
     report["recovered_reader"]="PASS"
 
 if a.import_kill:report["source_checkpoint"]="34017d24d6c086aef5b41fd2f976809dcd9cb949" if PACKAGE.endswith("8") else (("e2b85963b6a07e56f81120d144e7676ca027cd3e + native selected-source capability" if PACKAGE.endswith("12") else "b59838b8d6776a47bf5145f25f4ee8ad4e2b0c17 + synthetic SAF cut") if a.saf else "2ec6ff19710a593e0b29e963b49b61e8eaf797ec + native pending recovery cut")
+if a.cbz:report["source_checkpoint"]="637974dc6cbc9062be52c92da57036843cc4ec9b + native original CBZ"
 if a.epub:report["source_checkpoint"]="c1e75758386aac292a13e7820cc21576e6e12721 + native original reflow EPUB"
 if a.import_fault:report["source_checkpoint"]="3aff6552c642b95ce3e56791d465623bfc43c2de + native I/O and SQLite quota fault profile"
 installed=False
@@ -255,7 +264,10 @@ finally:
     pathlib.Path(a.report).write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding="utf-8")
     print(json.dumps(report,ensure_ascii=False))
 required=["archive","manifest","signature"] if a.verify_only else ["archive","manifest","signature","boot","legacy_pdf","import_txt","import_pdf","marker","unfile","cold_pdf2","cold_marker"]
-if a.epub and not a.verify_only:
+if a.cbz and not a.verify_only:
+    required=["archive","manifest","signature","boot","cbz_recovered_reader","cbz_page2","cbz_cold_page2"]
+    if report.get("COMMITTED_CBZ",{}).get("cold")!="PASS":raise SystemExit(1)
+elif a.epub and not a.verify_only:
     required=["archive","manifest","signature","boot","epub_recovered_reader","epub_marker","epub_cold_marker"]
     if report.get("COMMITTED_EPUB",{}).get("cold")!="PASS":raise SystemExit(1)
     if report.get("epub_note")=="PASS":required.append("epub_cold_note")

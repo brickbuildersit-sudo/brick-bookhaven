@@ -44,14 +44,17 @@ function classifyComicArchive(bytes,filename){
  if((/\.cbz$/i.test(filename)&&!isZip)||(/\.cbr$/i.test(filename)&&!isRar))throw Error('La extensión no coincide con el formato real.');
  return isRar;
 }
-export async function importComic(file,reservedKey){
+export async function decodeComic(file){
  if(!file.size||file.size>maximum)throw Error('Cómic vacío o mayor a 120 MiB.');
  const bytes=new Uint8Array(await file.arrayBuffer());
  const isRar=classifyComicArchive(bytes,file.name);
  const files=await (isRar?rar(bytes):zip(bytes));const comicMetadata=readComicMetadata(files);const names=orderComicPages(files.keys());if(!names.length||names.length>1000)throw Error('No hay páginas compatibles o hay demasiadas.');
  const pages=await decodeComicPages(files,names);
- const key=await storeComicPages(pages,reservedKey);
- return {title:comicMetadata.title||file.name.replace(/\.[^.]+$/,''),format:isRar?'cbr':'cbz',content:'',comicKey:key,metadata:{...comicMetadata,pages:pages.length,author:comicMetadata.writer||'',direction:/yesandrighttoleft/i.test(comicMetadata.manga||'')?'rtl':'ltr'},embeddedCover:pages[0].blob,warnings:[]};
+ return {pages,record:{title:comicMetadata.title||file.name.replace(/\.[^.]+$/,''),format:isRar?'cbr':'cbz',content:'',metadata:{...comicMetadata,pages:pages.length,author:comicMetadata.writer||'',direction:/yesandrighttoleft/i.test(comicMetadata.manga||'')?'rtl':'ltr'},embeddedCover:pages[0].blob,warnings:[]}};
+}
+
+export async function importComic(file,reservedKey){
+ const {pages,record}=await decodeComic(file);return {...record,comicKey:await storeComicPages(pages,reservedKey)};
 }
 
 export async function storeComicPages(pages,key=crypto.randomUUID()){if(!/^[a-f0-9-]{36}$/i.test(key))throw Error('Identificador inválido.');await io('readwrite',s=>s.add(pages,key));return key;}
