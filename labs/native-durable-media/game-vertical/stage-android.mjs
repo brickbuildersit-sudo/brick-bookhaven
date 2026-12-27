@@ -3,6 +3,7 @@ import {mkdirSync,readFileSync,writeFileSync,copyFileSync,cpSync,readdirSync} fr
 import {resolve,join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {stagedSource} from './stage.mjs';
+import {stageImportKill} from './stage-import-kill.mjs';
 import {makeFixtures} from './mock-native-authority.mjs';
 const [root,vendor,out]=process.argv.slice(2).map(x=>resolve(x));
 const lab=join(root,'labs/native-durable-media/game-vertical'),base=join(root,'labs/native-durable-media');
@@ -21,6 +22,12 @@ if(process.env.BOOKHAVEN_NATIVE_PROOF==='1'){
  if(source.split(anchor).length!==2)throw Error('Proof anchor');
  source=source.replace(anchor,"await activate(secure,localStorage);await (await import('./native-android-proof.mjs')).runNativeAndroidProof(secure);authority=");writeFileSync(composition,source);
 }
+if(process.env.BOOKHAVEN_NATIVE_IMPORT_KILL==='1'){
+ const name='native-import-recovery-proof.mjs';copyFileSync(join(lab,name),join(prototype,name));
+ const composition=join(prototype,'native-game-composition.mjs');let source=readFileSync(composition,'utf8');const anchor="window.addEventListener('pagehide',()=>authority?.close(),{once:true});";
+ if(source.split(anchor).length!==2)throw Error('Recovery proof anchor');
+ source=source.replace(anchor,anchor+"\n  await (await import('./native-import-recovery-proof.mjs')).verifyRecoveredNativeImport(secure);");writeFileSync(composition,source);
+}
 writeFileSync(join(prototype,'native-game-bootstrap.mjs'),"import {startNativeGame} from './native-game-composition.mjs';\nimport {installChooser} from './android-fixture-chooser.mjs';\nstartNativeGame().then(installChooser).catch(()=>{});\n");
 const g17=join(root,'android-build/lab/g17-real-adapter');
 copyFileSync(join(g17,'assets/prototype/secure-native.mjs'),join(prototype,'secure-native.mjs'));
@@ -35,6 +42,9 @@ mkdirSync(join(assets,'fixtures'),{recursive:true});for(const f of makeFixtures(
 for(const dir of ['src/lab/bookhaven','logical/src/lab/bookhaven/logical','logical/normalized/src/lab/bookhaven/logical','logical/derived/src/lab/bookhaven/logical','vertical/src/lab/bookhaven/logical']){
  const dest=join(out,'src/lab/bookhaven',dir.endsWith('/logical')?'logical':'');mkdirSync(dest,{recursive:true});
  for(const name of readdirSync(join(base,dir)))if(name.endsWith('.java'))copyFileSync(join(base,dir,name),join(dest,name));
+}
+if(process.env.BOOKHAVEN_NATIVE_IMPORT_KILL==='1'){
+ const file=join(out,'src/lab/bookhaven/logical/VerticalStoragePort.java');writeFileSync(file,stageImportKill(readFileSync(file,'utf8')));
 }
 const admissionPath=join(g17,'src/SecureAdmission.java'),admission=readFileSync(admissionPath,'utf8').replaceAll('\r\n','\n');
 const admissionAnchor='if(isReading(operation)&&!reading.take(now))return false;';

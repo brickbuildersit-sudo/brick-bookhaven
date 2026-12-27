@@ -6,8 +6,9 @@ COMPONENT=PACKAGE+"/org.brick.bookhaven.r13.NativeGameLabActivity"
 p=argparse.ArgumentParser()
 for k in ("apk","sha256","aapt2","apksigner","signer-sha256","report"):p.add_argument("--"+k,required=True)
 p.add_argument("--verify-only",action="store_true")
+p.add_argument("--import-kill",action="store_true")
 p.add_argument("--adb");p.add_argument("--adb-port",type=int);p.add_argument("--serial");p.add_argument("--avd-name")
-p.add_argument("--package-name",choices=["org.brick.bookhaven.nativegamelab","org.brick.bookhaven.nativegamelab2","org.brick.bookhaven.nativegamelab3","org.brick.bookhaven.nativegamelab4","org.brick.bookhaven.nativegamelab5","org.brick.bookhaven.nativegamelab6","org.brick.bookhaven.nativegamelab7"],default=PACKAGE)
+p.add_argument("--package-name",choices=["org.brick.bookhaven.nativegamelab","org.brick.bookhaven.nativegamelab2","org.brick.bookhaven.nativegamelab3","org.brick.bookhaven.nativegamelab4","org.brick.bookhaven.nativegamelab5","org.brick.bookhaven.nativegamelab6","org.brick.bookhaven.nativegamelab7","org.brick.bookhaven.nativegamelab8"],default=PACKAGE)
 a=p.parse_args()
 PACKAGE=a.package_name;COMPONENT=PACKAGE+"/org.brick.bookhaven.r13.NativeGameLabActivity"
 report={"package":PACKAGE,"apk_sha256":a.sha256.lower(),"source_checkpoint":"66adc5630e9bfc4135b9dc353aa27a30ca246896","archive":"NOT_RUN","manifest":"NOT_RUN","signature":"NOT_RUN","boot":"NOT_RUN","legacy_pdf":"NOT_RUN","import_txt":"NOT_RUN","import_pdf":"NOT_RUN","marker":"NOT_RUN","note":"NOT_RUN","unfile":"NOT_RUN","cold_pdf2":"NOT_RUN","cold_marker":"NOT_RUN","cold_note":"NOT_RUN"}
@@ -132,6 +133,35 @@ def cold():
     adb("shell","am","force-stop",PACKAGE)
     assert not adb("shell","pidof",PACKAGE,check=False),"Process did not exit"
     adb("shell","am","start","-W","-n",COMPONENT);wait_label("NATIVE_GAME_READY",seconds=90)
+def kill_import(fixture,phase,next_count):
+    library()
+    pid=adb("shell","pidof",PACKAGE)
+    assert pid.isdecimal()
+    tap(wait_label(fixture))
+    deadline=time.monotonic()+40
+    while time.monotonic()<deadline:
+        if "READY_"+phase in adb("logcat","-d","--pid="+pid,"-s","BH_IMPORT_KILL"):break
+        time.sleep(.3)
+    else:raise RuntimeError("No exact native kill boundary: "+phase)
+    assert adb("shell","pidof",PACKAGE)==pid
+    report[phase]={"pid":int(pid),"boundary":"OBSERVED","stop":"NOT_RUN","cold":"NOT_RUN"}
+    adb("shell","am","force-stop",PACKAGE)
+    assert not adb("shell","pidof",PACKAGE,check=False)
+    report[phase]["stop"]="PASS"
+    adb("shell","am","start","-W","-n",COMPONENT)
+    wait_label("NATIVE_IMPORT_RECOVERY_"+str(next_count),seconds=90)
+    wait_label("NATIVE_GAME_READY",seconds=90)
+    report[phase]["cold"]="PASS"
+
+def import_kill_flow():
+    assert PACKAGE=="org.brick.bookhaven.nativegamelab8"
+    wait_label("NATIVE_IMPORT_RECOVERY_2",seconds=90)
+    kill_import("TXT sintético","PREPARED_TXT",3)
+    kill_import("PDF sintético","COMMITTED_PDF",4)
+    search("new PDF fixture");ready_page(1)
+    report["recovered_reader"]="PASS"
+
+if a.import_kill:report["source_checkpoint"]="34017d24d6c086aef5b41fd2f976809dcd9cb949"
 installed=False
 try:
     verify_apk()
@@ -139,33 +169,38 @@ try:
         preflight()
         assert "Success" in adb("install",a.apk);installed=True
         adb("shell","am","start","-W","-n",COMPONENT);wait_label("NATIVE_GAME_READY",seconds=90);report["boot"]="PASS"
-        search("legacy PDF fixture");ready_page(2);report["legacy_pdf"]="PASS";close_reader()
-        library();tap(wait_label("TXT sintético"));wait_label("Fuente entregada al importador")
-        search("new");text=wait_label("Párrafo",exact=False);report["import_txt"]="PASS"
-        tap(text);tap(wait_label("Mis marcadores"));tap(wait_label("Guardar marcador aquí"));wait_label("Guardado");report["marker"]="PASS"
-        tap(wait_label("Ocultar panel"))
-        # Once-only optional Android text-selection proof. Never claim note if the platform does not expose it.
-        x,y,z,w=text;adb("shell","input","swipe",str(x+5),str((y+w)//2),str(x+5),str((y+w)//2),"800")
-        note=label("Nota personal",seconds=5)
-        if note:
-            tap(note);adb("shell","input","text","NotaQA");tap(wait_label("Guardar nota"));wait_label("Guardado");report["note"]="PASS"
-        close_reader()
-        search("new",read=False);tap(wait_label("Mover a colección"));tap(wait_label("Nueva colección"));adb("shell","input","text","QA");adb("shell","input","keyevent","BACK");wait_label("QA");tap(wait_label("Mover libro"))
-        tap(wait_label("Abrir colección QA"));search("new",read=False);tap(wait_label("Mover a colección"));wait_checked("QA");tap(wait_label("Sin colección"));tap(wait_label("Mover libro"));
-        tap(wait_label("Volver a colección anterior"));group=label("Abrir colección Sin colección",seconds=4)
-        if group:tap(group)
-        search("new",read=False);tap(wait_label("Mover a colección"));wait_checked("Sin colección");report["unfile"]="PASS";tap(wait_label("Cancelar"))
-        library();tap(wait_label("PDF sintético"));wait_label("Fuente entregada al importador")
-        search("new PDF fixture");ready_page(1);report["import_pdf"]="PASS";tap(wait_label("Página siguiente"));ready_page(2)
-        cold();search("new PDF fixture");ready_page(2);report["cold_pdf2"]="PASS";close_reader()
-        search("new");tap(wait_label("Lectura"));tap(wait_label("Mis marcadores"))
-        wait_label("Párrafo",exact=False,button=True);report["cold_marker"]="PASS"
-        if report["note"]=="PASS":wait_label("NotaQA",exact=False,button=True);report["cold_note"]="PASS"
+        if a.import_kill:import_kill_flow()
+        else:
+            search("legacy PDF fixture");ready_page(2);report["legacy_pdf"]="PASS";close_reader()
+            library();tap(wait_label("TXT sintético"));wait_label("Fuente entregada al importador")
+            search("new");text=wait_label("Párrafo",exact=False);report["import_txt"]="PASS"
+            tap(text);tap(wait_label("Mis marcadores"));tap(wait_label("Guardar marcador aquí"));wait_label("Guardado");report["marker"]="PASS"
+            tap(wait_label("Ocultar panel"))
+            # Once-only optional Android text-selection proof. Never claim note if the platform does not expose it.
+            x,y,z,w=text;adb("shell","input","swipe",str(x+5),str((y+w)//2),str(x+5),str((y+w)//2),"800")
+            note=label("Nota personal",seconds=5)
+            if note:
+                tap(note);adb("shell","input","text","NotaQA");tap(wait_label("Guardar nota"));wait_label("Guardado");report["note"]="PASS"
+            close_reader()
+            search("new",read=False);tap(wait_label("Mover a colección"));tap(wait_label("Nueva colección"));adb("shell","input","text","QA");adb("shell","input","keyevent","BACK");wait_label("QA");tap(wait_label("Mover libro"))
+            tap(wait_label("Abrir colección QA"));search("new",read=False);tap(wait_label("Mover a colección"));wait_checked("QA");tap(wait_label("Sin colección"));tap(wait_label("Mover libro"));
+            tap(wait_label("Volver a colección anterior"));group=label("Abrir colección Sin colección",seconds=4)
+            if group:tap(group)
+            search("new",read=False);tap(wait_label("Mover a colección"));wait_checked("Sin colección");report["unfile"]="PASS";tap(wait_label("Cancelar"))
+            library();tap(wait_label("PDF sintético"));wait_label("Fuente entregada al importador")
+            search("new PDF fixture");ready_page(1);report["import_pdf"]="PASS";tap(wait_label("Página siguiente"));ready_page(2)
+            cold();search("new PDF fixture");ready_page(2);report["cold_pdf2"]="PASS";close_reader()
+            search("new");tap(wait_label("Lectura"));tap(wait_label("Mis marcadores"))
+            wait_label("Párrafo",exact=False,button=True);report["cold_marker"]="PASS"
+            if report["note"]=="PASS":wait_label("NotaQA",exact=False,button=True);report["cold_note"]="PASS"
 except Exception as e:report["error"]=type(e).__name__+": "+str(e)[:200]
 finally:
     if installed:report["cleanup"]="Package and synthetic data retained; no uninstall or emulator shutdown by runner"
     pathlib.Path(a.report).write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding="utf-8")
     print(json.dumps(report,ensure_ascii=False))
 required=["archive","manifest","signature"] if a.verify_only else ["archive","manifest","signature","boot","legacy_pdf","import_txt","import_pdf","marker","unfile","cold_pdf2","cold_marker"]
+if a.import_kill and not a.verify_only:
+    required=["archive","manifest","signature","boot","recovered_reader"]
+    if any(report.get(phase,{}).get("cold")!="PASS" for phase in ("PREPARED_TXT","COMMITTED_PDF")):raise SystemExit(1)
 if not a.verify_only and report["note"]=="PASS":required.append("cold_note")
 if any(report[k]!="PASS" for k in required):raise SystemExit(1)

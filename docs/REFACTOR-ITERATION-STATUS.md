@@ -1,4 +1,6 @@
-# BookHaven engineering quality audit: isolated iteration closure
+# BookHaven engineering quality audit: historical isolated iteration closure
+
+**Historical checkpoint:** this report records the earlier 60/100 state, not current status. The canonical gate register now records **65/100**, including G19 literal PASS at synthetic Android A→B→A (`3bbc6c6c72fad1bcc05a19f349139c79bd2404ae`; gate update `c1a95bb6ca35584b91cbd84c504543588e05816d`). Both automatic returns NOT_OBSERVED; explicit launch fallback PASS. Seven gates remain partial (05,12,13,14,15,17,18). No production certification.
 
 Scope authorized: experimental refactor only, no production promotion, worker deployment, updates to official APK, real users/books/Drive/keys or multiuser. Baseline `main` verified remotely 4d84849711d51963e719a6e50d749e483e4dec2f (unchanged). Predecessor `31b1b6a4af181c18240114e6caf96051fe15cf8b`, final cut includes only lab source repair, runners and quality evidence. Source and synthetic CI predecessor SUCCESS 52046503843 / 52046503842; previous 8dc29c3 source 52045646740 synthetic 52045646616; ceb30b2 source 52046325545 synthetic 52046325540 all success. Final exact commit CI is separately reported after publication. Canonical score **60/100**, 12 PASS five points each and eight PARTIAL (zero), promotion and multiuser blocked. Do not compare binary gate points numerically to prior historical engineering 65.3/72.1.
 
