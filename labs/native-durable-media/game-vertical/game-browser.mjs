@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import {makeMockAuthority,assertNegatives} from './mock-native-authority.mjs';
 import {stagedSource} from './stage.mjs';
 const root=resolve('.'),lab=resolve(root,'labs/native-durable-media/game-vertical'),vendor=resolve(process.env.BOOKHAVEN_PUBLIC_VENDOR||'prototype/vendor');
-const origin='https://appassets.androidplatform.net';
+const origin='https://appassets.androidplatform.net',chooser=process.env.BOOKHAVEN_LAB_FIXTURE_CHOOSER==='1';
 const mock=makeMockAuthority();await assertNegatives();
 const contentType={'.mjs':'text/javascript','.js':'text/javascript','.json':'application/json','.html':'text/html','.css':'text/css','.wasm':'application/wasm','.pdf':'application/pdf','.txt':'text/plain','.svg':'image/svg+xml'};
 function asset(url){const scenery=url.includes('backgrounds/')||url.includes('room-clean-candidate'),cabinet=url.includes('/cabinet/');const w=scenery?1448:cabinet?900:200,h=scenery?1086:cabinet?1300:240;return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="#784a38"/></svg>`;}
@@ -28,8 +28,9 @@ try{
   if(!/^\/prototype\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_.-]+$/.test(u.pathname))return r.fulfill({status:404});
   const name=u.pathname.slice('/prototype/'.length),overlay=stagedSource(root,name);
   if(overlay!==null)return r.fulfill({contentType:contentType[extname(name)],body:overlay});
+  if(chooser&&name==='native-game-bootstrap.mjs')return r.fulfill({contentType:'text/javascript',body:"import {startNativeGame} from './native-game-composition.mjs';import {installChooser} from './android-fixture-chooser.mjs';startNativeGame().then(installChooser).catch(()=>{});"});
   let f=resolve(root,'prototype',name);
-  if(['game-native-authority.mjs','native-game-composition.mjs','native-game-bootstrap.mjs'].includes(name))f=resolve(lab,name);
+  if(['game-native-authority.mjs','native-game-composition.mjs','native-game-bootstrap.mjs','android-fixture-chooser.mjs'].includes(name))f=resolve(lab,name);
   else if(name==='secure-native.mjs')f=resolve(root,'android-build/lab/g17-real-adapter/assets/prototype/secure-native.mjs');
   else if(name.startsWith('vendor/pdfjs/'))f=resolve(vendor,name.slice('vendor/'.length));
   if(!existsSync(f))return r.fulfill({status:404});
@@ -38,7 +39,7 @@ try{
  async function boot(){await page.goto(origin+'/prototype/index.html?nav='+randomUUID());await page.waitForFunction(()=>document.documentElement.dataset.nativeAuthority==='ready'||document.documentElement.dataset.nativeAuthority==='blocked',{timeout:60000});const state=await page.locator('html').getAttribute('data-native-authority');if(state!=='ready')throw Error(await page.locator('#native-authority-state').innerText());await page.waitForFunction(()=>window.bookhavenQA?.ready&&window.bookhavenQA.snapshot().frames>1,{timeout:20000});}
  async function waitNative(predicate){for(let n=0;n<80;n++){if(predicate(mock.get()))return;await new Promise(r=>setTimeout(r,250));}throw Error('Native state timeout '+JSON.stringify({revision:mock.get().revision,books:mock.get().books.map(x=>({title:x.record.title,page:x.page,reader:x.reader})),status:await page.locator('#native-authority-state').innerText(),readerStatus:await page.locator('.cr2-status').count()?await page.locator('.cr2-status').innerText():null}));}
  async function library(){if(!await page.locator('#local-book-input').count())await page.locator('#library').click();await page.locator('#local-book-input').waitFor({state:'attached'});}
- async function importFile(name,expected){const f=mock.fixtures.get(name);await page.locator('#local-book-input').setInputFiles({name,mimeType:f.kind==='pdf'?'application/pdf':'text/plain',buffer:f.bytes});await waitNative(s=>s.books.length===expected);await page.waitForTimeout(800);}
+ async function importFile(name,expected){const f=mock.fixtures.get(name);if(chooser)await page.getByRole('button',{name:f.kind==='pdf'?'PDF sintético':'TXT sintético',exact:true}).click();else await page.locator('#local-book-input').setInputFiles({name,mimeType:f.kind==='pdf'?'application/pdf':'text/plain',buffer:f.bytes});await waitNative(s=>s.books.length===expected);await page.waitForTimeout(800);}
  async function searchBook(title,read=true){const search=page.getByRole('button',{name:'Buscar en la biblioteca',exact:true});const field=page.getByRole('searchbox',{name:'Buscar un libro'});if(!await field.isVisible())await search.click();await field.fill(title);await page.waitForTimeout(500);const handles=page.getByRole('button',{name:'Abrir librero por los tiradores',exact:true});if(await handles.count()&&await handles.isVisible())await handles.click({force:true});await page.getByRole('button',{name:`Abrir ficha de ${title}`,exact:true}).click({force:true,timeout:12000});if(read)await page.getByRole('button',{name:'Leer',exact:true}).click({force:true});}
  async function readyPDF(n){await page.waitForFunction(i=>{const stage=document.querySelector('.cr2'),canvas=stage?.querySelector('canvas');return stage?.dataset.rendering==='false'&&canvas?.width>0&&canvas?.height>0&&stage.querySelector('.cr2-status')?.textContent.includes(i+' / 2');},n,{timeout:20000});}
  async function closeReader(){const b=page.getByRole('button',{name:'Cerrar libro',exact:true});await b.click({force:true});await page.waitForTimeout(500);}

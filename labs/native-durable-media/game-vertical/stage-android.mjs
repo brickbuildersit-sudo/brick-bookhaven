@@ -12,7 +12,8 @@ for(const filename of readdirSync(join(root,'prototype'))){
  if(!/\.(mjs|js|html|css|json)$/.test(filename))continue;
  const staged=stagedSource(root,filename);if(staged!==null)writeFileSync(join(prototype,filename),staged);else copyFileSync(join(root,'prototype',filename),join(prototype,filename));
 }
-for(const filename of ['native-game-bootstrap.mjs','native-game-composition.mjs','game-native-authority.mjs'])copyFileSync(join(lab,filename),join(prototype,filename));
+for(const filename of ['native-game-bootstrap.mjs','native-game-composition.mjs','game-native-authority.mjs','android-fixture-chooser.mjs'])copyFileSync(join(lab,filename),join(prototype,filename));
+writeFileSync(join(prototype,'native-game-bootstrap.mjs'),"import {startNativeGame} from './native-game-composition.mjs';\nimport {installChooser} from './android-fixture-chooser.mjs';\nstartNativeGame().then(installChooser).catch(()=>{});\n");
 const g17=join(root,'android-build/lab/g17-real-adapter');
 copyFileSync(join(g17,'assets/prototype/secure-native.mjs'),join(prototype,'secure-native.mjs'));
 for(const [name,sha] of [['pdf.min.mjs','522ad2c83bc8a0010e7f0cc60d0892b77c8d2bf2c9702dc12288311d94270f42'],['pdf.worker.min.mjs','b4c8353ded0d88d2e2009574a29eb4e0c3ff7e942ecdf51ef5f71566a9667f31']]){
