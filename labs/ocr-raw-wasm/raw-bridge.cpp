@@ -1,5 +1,4 @@
-// Proposed raw-only bridge for a future independently rebuilt core. LAB ONLY.
-// The build is intentionally blocked until verified SDK/source inputs exist.
+// Raw-only auto/folio bridge for pinned public source. LAB ONLY.
 #include <tesseract/baseapi.h>
 #include <cstdint>
 #include <new>
@@ -20,10 +19,12 @@ int bh_ocr_init() {
   api->SetVariable("preserve_interword_spaces","0");
   return 0;
 }
-int bh_ocr_recognize_gray(const uint8_t* data,uint32_t width,uint32_t height,uint32_t length) {
+int bh_ocr_recognize_gray(const uint8_t* data,uint32_t width,uint32_t height,uint32_t length,uint32_t mode) {
   clear_text();
   if(!api||!data||width==0||height==0||width>2600||height>2600||
-    uint64_t(width)*height>3800000||length!=uint64_t(width)*height) return -1;
+    uint64_t(width)*height>3800000||length!=uint64_t(width)*height||(mode!=3&&mode!=8)) return -1;
+  // Explicit bounded modes: reset for every call, never carry folio into page recognition.
+  api->SetPageSegMode(mode==8?tesseract::PSM_SINGLE_WORD:tesseract::PSM_AUTO);
   api->SetImage(data,width,height,1,width);
   if(api->Recognize(nullptr)!=0)return -2;
   text=api->GetTSVText(0);

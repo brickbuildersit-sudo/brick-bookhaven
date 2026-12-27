@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# UNEXECUTED upstream candidate recipe. Run only within separately authorized pinned OCI image; no downloads by this script.
+# Pinned public source build, experimental auto/folio candidate only. No downloads by this script.
 # Inputs are manually acquired, checksum-pinned from official source, and reviewed.
 # Do not promote resulting core before full G18 scan, Android and parity gates.
 set -euo pipefail
@@ -95,8 +95,10 @@ for variant in plain; do
  lept_a=$(find "$prefix" \( -name 'liblept.a' -o -name 'libleptonica.a' \) -print -quit)
  [[ -n "$tess_a" && -n "$lept_a" ]] || die 'missing static archives'
  # No general SetImageFile/ProcessPages/codec API exported by our wrapper.
+ # Emscripten3.1.38 emcc.py: ASSERTIONS disables import/export name minification.
+ # Keep exact public symbols auditable; this assertion-enabled lab is not performance-certified.
  em++ $flags -I"$prefix/include" "$bridge" "$tess_a" "$lept_a" \
-  -g2 -sMODULARIZE=1 -sINVOKE_RUN=0 -sEXIT_RUNTIME=0 -sEXPORT_NAME=BookHavenRawOcr -sENVIRONMENT=web,worker,node \
+  -g2 -sASSERTIONS=1 -sMODULARIZE=1 -sINVOKE_RUN=0 -sEXIT_RUNTIME=0 -sEXPORT_NAME=BookHavenRawOcr -sENVIRONMENT=worker \
   -sEXPORTED_FUNCTIONS='["_malloc","_free","_bh_ocr_init","_bh_ocr_recognize_gray","_bh_ocr_tsv","_bh_ocr_confidence","_bh_ocr_end"]' \
   -sEXPORTED_RUNTIME_METHODS='["FS","UTF8ToString"]' -sFORCE_FILESYSTEM=1 \
   -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=33554432 -sMAXIMUM_MEMORY=134217728 \

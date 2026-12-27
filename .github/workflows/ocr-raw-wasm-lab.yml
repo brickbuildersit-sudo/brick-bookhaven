@@ -14,6 +14,13 @@ jobs:
     if: ${{ github.repository == 'brickbuildersit-sudo/brick-bookhaven' && toJSON(github.event.repository.private) == 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        slot: [a, b]
+    env:
+      OCR_SLOT: ${{ matrix.slot }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -37,12 +44,12 @@ jobs:
           docker image inspect --format '{{json .RepoDigests}} {{.Architecture}}' emscripten/emsdk@sha256:15d726ba7c5965f2f6dfb50da3e8c8d42ae06ac1e941c7a0df45711fce81f827 | tee "$RUNNER_TEMP/ocr-evidence/image.txt"
           grep -F 'sha256:15d726ba7c5965f2f6dfb50da3e8c8d42ae06ac1e941c7a0df45711fce81f827' "$RUNNER_TEMP/ocr-evidence/image.txt"
           grep -F amd64 "$RUNNER_TEMP/ocr-evidence/image.txt"
-          sha256sum labs/ocr-raw-wasm/{build.sh,raw-bridge.cpp,wasm-inventory.cjs,browser.cjs,raw.worker.js,reference.json} >> "$RUNNER_TEMP/ocr-evidence/source.txt"
+          sha256sum labs/ocr-raw-wasm/{build.sh,raw-bridge.cpp,wasm-inventory.cjs,browser.cjs,raw.worker.js,raw.mode.worker.js,mode-browser.cjs,reference.json} >> "$RUNNER_TEMP/ocr-evidence/source.txt"
       - name: One clean offline source build only
         shell: bash
         run: |
           set -euo pipefail
-          name="bh-ocr-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          name="bh-ocr-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${OCR_SLOT}"
           trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
           timeout --kill-after=10s 640s docker run --rm --name "$name" --pull never --platform linux/amd64 --network none --cpus 3 --memory 5g --memory-swap 5g --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
             -e HOME=/tmp -e OCR_OCI_DIGEST=sha256:15d726ba7c5965f2f6dfb50da3e8c8d42ae06ac1e941c7a0df45711fce81f827 \
@@ -56,10 +63,14 @@ jobs:
           gzip -c "$RUNNER_TEMP/ocr-output/plain/link.map" > "$RUNNER_TEMP/ocr-evidence/link.map.gz"
           cp "$RUNNER_TEMP/ocr-input/tes/LICENSE" "$RUNNER_TEMP/ocr-public/Tesseract-LICENSE"
           cp "$RUNNER_TEMP/ocr-input/lept/leptonica-license.txt" "$RUNNER_TEMP/ocr-public/Leptonica-LICENSE"
+          cp "$RUNNER_TEMP/ocr-evidence/source.txt" "$RUNNER_TEMP/ocr-public/public-source.txt"
+          cp "$RUNNER_TEMP/ocr-evidence/image.txt" "$RUNNER_TEMP/ocr-public/public-image.txt"
+          (cd "$RUNNER_TEMP/ocr-public"; printf '%s\n' "$GITHUB_SHA $GITHUB_RUN_ID $GITHUB_RUN_ATTEMPT $OCR_SLOT" > matrix-identity.txt; sha256sum bookhaven-raw-plain.js bookhaven-raw-plain.wasm SHA256SUMS source-manifest.txt Tesseract-LICENSE Leptonica-LICENSE public-source.txt public-image.txt matrix-identity.txt > matrix-hashes.txt)
+          test "$(du -sb "$RUNNER_TEMP/ocr-public" | cut -f1)" -le 8000000
       - name: Preserve bounded source-only candidate before browser QA
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ocr-raw-public-candidate-${{ github.run_attempt }}
+          name: ocr-raw-public-candidate-${{ github.run_attempt }}-${{ matrix.slot }}
           path: "${{ runner.temp }}/ocr-public"
           if-no-files-found: error
           retention-days: 1
@@ -68,7 +79,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: ocr-raw-public-build-evidence-${{ github.run_attempt }}
+          name: ocr-raw-public-build-evidence-${{ github.run_attempt }}-${{ matrix.slot }}
           path: "${{ runner.temp }}/ocr-evidence"
           if-no-files-found: warn
           retention-days: 1
@@ -82,8 +93,23 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: ocr-raw-public-candidate-${{ github.run_attempt }}
+          name: ocr-raw-public-candidate-${{ github.run_attempt }}-a
           path: "${{ runner.temp }}/ocr-public"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ocr-raw-public-candidate-${{ github.run_attempt }}-b
+          path: "${{ runner.temp }}/ocr-public-b"
+      - name: Verify exact independent outputs, source manifests and run identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          a="$RUNNER_TEMP/ocr-public"; b="$RUNNER_TEMP/ocr-public-b"
+          for slot in a b; do
+            target="$a"; if [[ $slot == b ]]; then target="$b"; fi
+            (cd "$target"; test "$(find . -maxdepth 1 -type f | wc -l)" -eq 10; sha256sum -c matrix-hashes.txt; test "$(cat matrix-identity.txt)" = "$GITHUB_SHA $GITHUB_RUN_ID $GITHUB_RUN_ATTEMPT $slot")
+          done
+          for f in bookhaven-raw-plain.js bookhaven-raw-plain.wasm SHA256SUMS source-manifest.txt Tesseract-LICENSE Leptonica-LICENSE public-source.txt; do cmp "$a/$f" "$b/$f"; done
+          echo "Verified independent exact A/B binaries and licenses"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24.24.0'
@@ -102,7 +128,7 @@ jobs:
         shell: bash
         run: |
           # No external connectivity available after pinned downloads. Browser routes synthetic resources in-process.
-          sudo unshare --net -- sudo -u "$(id -un)" env HOME="$HOME" PATH="$PATH" node labs/ocr-raw-wasm/browser.cjs "$RUNNER_TEMP/ocr-public" "$RUNNER_TEMP/ocr-models" "$RUNNER_TEMP/ocr-qa/result.json"
+          sudo unshare --net -- sudo -u "$(id -un)" env HOME="$HOME" PATH="$PATH" node labs/ocr-raw-wasm/mode-browser.cjs "$RUNNER_TEMP/ocr-public" "$RUNNER_TEMP/ocr-models" "$RUNNER_TEMP/ocr-qa/result.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
