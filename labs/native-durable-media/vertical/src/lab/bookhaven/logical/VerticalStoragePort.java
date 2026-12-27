@@ -11,13 +11,14 @@ import static lab.bookhaven.logical.LogicalRepository.*;
 
 /** Explicit synthetic-only fixture source. Native storage is actual normalized repo+vault. */
 public final class VerticalStoragePort implements AutoCloseable {
-    private static final boolean DERIVED_COVER=false,DERIVED_TRANSCRIPT=false;
+    private static final boolean DERIVED_COVER=false,DERIVED_TRANSCRIPT=false,LEGACY_DERIVED=false;
     private static final int MAX_BOOKS=4,MAX_BYTES=4*1024*1024,MAX_RECORD=8192;
     private static final long MAX_REVISION=9007199254740991L;
     public interface Source { InputStream open(String name)throws IOException; }
     public interface Selection { boolean consume(String name); }
     private final Source source;private final Selection selection;private final SelectedSourceBroker picker;private long selectedRevision=-1; private final AndroidCatalog vault;private final NormalizedStateStore store;private final LogicalRepository repo;
     private final NativeBlobPort blobs;private final Session session;private final String phase;
+    private final LegacyUpload legacyUpload=new LegacyUpload(System::nanoTime);
     private final SourceTickets<Fixture> tickets=new SourceTickets<>();private final SourceTickets<Preview> previews=new SourceTickets<>();private volatile boolean revoked;
     private UUID authorizedOperation,authorizedMedia,authorizedToken;private Fixture authorizedFixture;private byte[] authorizedCover;
     private static final class Fixture{
@@ -33,7 +34,7 @@ public final class VerticalStoragePort implements AutoCloseable {
     }
     public VerticalStoragePort(Path root,Source source,Selection selection,SelectedSourceBroker picker,String nonce,String phase)throws IOException{
         this.source=source;this.selection=selection;this.picker=picker;this.phase=phase;session=new Session(nonce);
-        vault=AndroidCatalog.open(root,true);store=NormalizedStateStore.open(root,p->{});if(DERIVED_TRANSCRIPT)store.enableTranscript();blobs=new NativeBlobPort(root,vault,new StrictDerivedPolicy(),p->{},()->revoked);
+        vault=AndroidCatalog.open(root,true,LEGACY_DERIVED);store=NormalizedStateStore.open(root,p->{},LEGACY_DERIVED);if(DERIVED_TRANSCRIPT)store.enableTranscript();blobs=new NativeBlobPort(root,vault,LEGACY_DERIVED?new LegacyDerivedPolicy():new StrictDerivedPolicy(),p->{},()->revoked);
         repo=new LogicalRepository(store,blobs,(token,operation,media)->{
             if(!operation.equals(authorizedOperation)||!media.equals(authorizedMedia)||!token.equals(authorizedToken)||(authorizedFixture==null&&authorizedCover==null)||revoked)throw new IOException("Unauthorized source");
             if(authorizedCover!=null){byte[] page=authorizedCover;authorizedCover=null;return ()->new ByteArrayInputStream(page);}
@@ -90,7 +91,7 @@ public final class VerticalStoragePort implements AutoCloseable {
         return new JSONObject().put("mode",s.mode.name()).put("revision",s.revision).put("digest",s.exportDigest==null?JSONObject.NULL:s.exportDigest).put("pending",s.pending.size()).put("books",rows).put("phase",phase);
     }
     private static void strictMetadata(JSONObject record,Fixture f)throws IOException,JSONException{
-        keys(record,"title","format","metadata","warnings","contentHash","entryId","incarnation","identityVersion","pdfKey","textKey","comicKey","hasStructure","collectionPathOverride","legacyReaderIdentity","coverFront","coverFrontColor","coverFrontKind","coverFrontHash","coverFrontSize","coverFrontSourceHash","coverFrontSourcePage");
+        keys(record,"title","format","metadata","warnings","contentHash","entryId","incarnation","identityVersion","pdfKey","textKey","comicKey","hasStructure","collectionPathOverride","legacyReaderIdentity","coverFront","coverFrontColor","coverFrontKind","coverFrontHash","coverFrontSize","coverFrontSourceHash","coverFrontSourcePage","sourceRepresentation","legacyDerivedHash");
         require(whole(record.get("identityVersion"),1)==1,"Identity version");
         String expected="cbr".equals(f.kind)?("small4.cbr".equals(f.name)?"QA RAR4":"QA RAR5"):"epub".equals(f.kind)?"QA EPUB reflow":f.name.substring(0,f.name.lastIndexOf('.'))+("pdf".equals(f.kind)?" PDF fixture":"");
         require(expected.equals(text(record.get("title"),200)),"Fixture title mismatch");
@@ -112,6 +113,7 @@ public final class VerticalStoragePort implements AutoCloseable {
     }
     private Book book(JSONObject record,Fixture fixture,int page)throws IOException,JSONException {
         if(strictGame())strictMetadata(record,fixture);
+        require(!record.has("sourceRepresentation")&&!record.has("legacyDerivedHash")||LEGACY_DERIVED&&"legacy-derived-v1".equals(record.optString("sourceRepresentation"))&&record.optString("legacyDerivedHash").matches("[0-9a-f]{64}"),"Representation profile mismatch");
         text(record.toString(),MAX_RECORD);require(fixture.kind.equals("pdf")?page>=1&&page<=2:(fixture.kind.equals("cbz")||fixture.kind.equals("cbr"))?page==0:page<=1200,"Source page bound");
         require((!record.has("content")||"".equals(record.opt("content")))&&(!record.has("structure")||record.isNull("structure"))&&!record.has("coverBack"),"Unsupported legacy refs");
         UUID id=uuid(record.get("entryId")),inc=uuid(record.get("incarnation"));
@@ -183,7 +185,45 @@ public final class VerticalStoragePort implements AutoCloseable {
         if(a.length()==4)require(b.incarnation.equals(uuid(a.get(2))),"Stale read incarnation");
         Ref ref=b.refs.get("source");if(!ref.id.equals(media)){ref=b.refs.get("coverFront");require(DERIVED_COVER&&ref!=null&&ref.id.equals(media),"Unlisted derived read");}UUID token=repo.readCapability(rev,entry,media,session);return new JSONObject().put("token",token.toString()).put("size",ref.size);
     }
+    private void legacyAdmission()throws IOException{
+        State s=store.read();require(LEGACY_DERIVED&&strictGame()&&(s.mode==Mode.EMPTY||s.mode==Mode.SHADOW)&&s.pending.isEmpty(),"Legacy migration closed");
+    }
+    private LegacyUpload.Descriptor descriptor(JSONObject record,int size,String digest)throws IOException,JSONException{
+        String format=text(record.get("format"),4);String key="epub".equals(format)?"textKey":"comicKey";
+        require("legacy-derived-v1".equals(record.get("sourceRepresentation"))&&digest.equals(record.get("legacyDerivedHash")),"Representation witness");
+        return new LegacyUpload.Descriptor(uuid(record.get("entryId")),uuid(record.get("incarnation")),uuid(record.get(key)),format,text(record.get("contentHash"),64),digest,size);
+    }
+    private Object legacyBegin(JSONArray a)throws IOException,JSONException{
+        legacyAdmission();arity(a,3);JSONObject record=obj(a.get(0));int size=(int)whole(a.get(1),LegacyUpload.LIMIT);String digest=text(a.get(2),64);
+        return legacyUpload.begin(descriptor(record,size,digest)).toString();
+    }
+    private Object legacyChunk(JSONArray a)throws IOException,JSONException{
+        legacyAdmission();arity(a,3);return legacyUpload.append(uuid(a.get(0)),(int)whole(a.get(1),LegacyUpload.LIMIT),text(a.get(2),LegacyUpload.CHUNK*2));
+    }
+    private Object legacyFinish(JSONArray a)throws IOException,JSONException{
+        legacyAdmission();arity(a,1);legacyUpload.finish(uuid(a.get(0)),(d,raw)->{
+            JSONObject doc=LegacyDerivedPolicy.validateBytes(raw);
+            if(!d.entry.toString().equals(doc.optString("entryId"))||!d.incarnation.toString().equals(doc.optString("incarnation"))||!d.format.equals(doc.optString("originalFormat"))||!d.historicalHash.equals(doc.optString("historicalHash")))throw new IOException("Payload owner/provenance mismatch");
+        });return true;
+    }
+    private Book legacyBook(JSONObject row,Fixture fixture)throws IOException,JSONException{
+        keys(row,"fixture","record","page","reader","size","derivedHash");JSONObject record=obj(row.get("record"));int size=(int)whole(row.get("size"),LegacyUpload.LIMIT);String digest=text(row.get("derivedHash"),64);
+        LegacyUpload.Descriptor d=descriptor(record,size,digest);require(d.historicalHash.equals(fixture.hash)&&d.format.equals(fixture.kind),"Historical fixture mismatch");
+        Book original=book(record,fixture,(int)whole(row.get("page"),1200));JSONObject reader=obj(row.get("reader"));String kind=fixture.kind.equals("epub")?"text":"graphic";
+        require(reader.length()==1&&reader.has(kind),"Legacy reader kind");String readerRecord=ReaderDelta.merge("{}",fixture.kind,original.page,kind,reader.get(kind));
+        List<String> aliases=new ArrayList<>(original.aliases);if(!aliases.contains(d.historicalHash))aliases.add(d.historicalHash);
+        return new Book(original.id,original.incarnation,original.title,original.format,aliases,original.collections,original.page,readerRecord,original.legacyMetadata,Collections.singletonMap("source",new Ref(d.media,d.derivedHash,LEGACY_DERIVED_KIND,d.size)));
+    }
+    private JSONObject legacyShadow(JSONArray rows)throws IOException,JSONException{
+        legacyAdmission();require(rows.length()==4,"Exact four derived fixtures");List<Book> books=new ArrayList<>();Map<UUID,byte[]> payloads=new LinkedHashMap<>();Set<String> names=new HashSet<>(),hashes=new HashSet<>();Set<UUID> ids=new HashSet<>();
+        try{
+            for(int i=0;i<rows.length();i++){JSONObject row=obj(rows.get(i));String name=text(row.get("fixture"),16);require(Arrays.asList("new.cbz","small4.cbr","small5.cbr","new.epub").contains(name)&&names.add(name),"Legacy fixture set");Fixture f=inspect(name);Book b=legacyBook(row,f);distinctBook(ids,hashes,b);books.add(b);LegacyUpload.Descriptor d=descriptor(obj(row.get("record")),(int)whole(row.get("size"),LegacyUpload.LIMIT),text(row.get("derivedHash"),64));payloads.put(d.media,legacyUpload.verified(d));}
+            LegacyExport export=new LegacyExport(books);repo.prepareShadow(export);for(Map.Entry<UUID,byte[]> payload:payloads.entrySet())repo.copyShadow(export.digest,payload.getKey(),()->new ByteArrayInputStream(payload.getValue()));
+            return new JSONObject().put("digest",export.digest).put("mode","SHADOW").put("count",books.size());
+        }finally{legacyUpload.clear();}
+    }
     private JSONObject shadow(JSONArray rows)throws IOException,JSONException{
+        if(LEGACY_DERIVED)return legacyShadow(rows);
         require(strictGame()?rows.length()==2:rows.length()<=MAX_BOOKS,"Catalog bound");List<Book> books=new ArrayList<>();Map<UUID,Fixture> sources=new LinkedHashMap<>();
         Set<UUID> ids=new HashSet<>();Set<String> hashes=new HashSet<>(),names=new HashSet<>();
         for(int n=0;n<rows.length();n++){
@@ -201,6 +241,7 @@ public final class VerticalStoragePort implements AutoCloseable {
         return new JSONObject().put("digest",export.digest).put("mode","SHADOW").put("count",books.size());
     }
     private void validateShadow()throws IOException,JSONException{
+        if(LEGACY_DERIVED){State derived=store.read();require(derived.mode==Mode.SHADOW&&derived.books.size()==4&&derived.pending.isEmpty(),"Derived shadow incomplete");for(Book b:derived.books.values())require(b.representation==Representation.LEGACY_DERIVED_V1&&blobs.verify(b.refs.get("source")),"Derived shadow source unavailable");return;}
         State current=store.read();require(current.mode==Mode.SHADOW&&current.books.size()==2&&current.pending.isEmpty(),"Exact shadow pair required");
         Set<UUID> ids=new HashSet<>();Set<String> hashes=new HashSet<>();Fixture txt=inspect("legacy.txt"),pdf=inspect("legacy.pdf");
         Set<String> names=new HashSet<>();
@@ -291,6 +332,9 @@ public final class VerticalStoragePort implements AutoCloseable {
                 return new JSONObject().put("token",token.toString()).put("kind",f.kind).put("size",f.size).put("hash",f.hash);
             }
             case "libraryReleaseFixture":arity(a,1);tickets.release(uuid(a.get(0)));return JSONObject.NULL;
+            case "libraryLegacyBegin":return legacyBegin(a);
+            case "libraryLegacyChunk":return legacyChunk(a);
+            case "libraryLegacyFinish":return legacyFinish(a);
             case "libraryShadow":arity(a,1);require(a.get(0) instanceof JSONArray,"Rows");return shadow(a.getJSONArray(0));
             case "libraryActivate":arity(a,1);if(strictGame())validateShadow();repo.activate(text(a.get(0),64),true);return snapshot();
             case "libraryImport":return importBook(a,false);
@@ -309,6 +353,6 @@ public final class VerticalStoragePort implements AutoCloseable {
     public RangeResponse range(String method,String url,boolean mainFrame,String header)throws IOException{
         require(!revoked,"Closed");return url!=null&&url.startsWith("https://appassets.androidplatform.net/__native_selected/")?selectedRange(method,url,mainFrame,header):repo.respondRange(session,method,url,mainFrame,header);
     }
-    public void revoke(){revoked=true;session.revoke();if(picker!=null)picker.close();}
+    public void revoke(){revoked=true;session.revoke();legacyUpload.close();if(picker!=null)picker.close();}
     @Override public synchronized void close()throws IOException{revoke();tickets.clear();previews.clear();try{store.close();}finally{vault.close();}}
 }

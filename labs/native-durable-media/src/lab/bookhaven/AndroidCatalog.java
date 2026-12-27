@@ -22,7 +22,9 @@ public final class AndroidCatalog implements MediaLab.Catalog {
         return open(root,false);
     }
     // New disposable lab only; intentionally reject old schema instead of migrating.
-    public static AndroidCatalog open(Path root,boolean derived) throws IOException {
+    public static AndroidCatalog open(Path root,boolean derived) throws IOException {return open(root,derived,false);}
+    public static AndroidCatalog open(Path root,boolean derived,boolean legacyDerived) throws IOException {
+        if(legacyDerived&&!derived)throw new IOException("Legacy profile requires derived policy");
         return MediaLab.locked(root, () -> {
             Path database = root.resolve("authority.sqlite"), media = root.resolve("media");
             // Do not silently bootstrap a catalog after authority loss.
@@ -42,10 +44,10 @@ public final class AndroidCatalog implements MediaLab.Catalog {
                 try (Cursor c = d.rawQuery("PRAGMA synchronous", null)) { if (!c.moveToFirst() || c.getInt(0) != 2) throw new IOException("FULL synchronous unavailable"); }
                 if (!exists) {
                     d.beginTransaction();
-                    try { for (String sql : Schema.DDL) d.execSQL(derived?sql.replace("'txt'))","'txt','image/png','image/jpeg','application/json'))"):sql); d.setVersion(derived?2:1); d.setTransactionSuccessful(); }
+                    try { for (String sql : Schema.DDL) d.execSQL(derived?sql.replace("'txt'))",legacyDerived?"'txt','image/png','image/jpeg','application/json','application/x-bh-legacy'))":"'txt','image/png','image/jpeg','application/json'))"):sql); d.setVersion(legacyDerived?3:derived?2:1); d.setTransactionSuccessful(); }
                     finally { d.endTransaction(); }
                 }
-                if (d.getVersion() != (derived?2:1)) throw new IOException("Authority schema mismatch");
+                if (d.getVersion() != (legacyDerived?3:derived?2:1)) throw new IOException("Authority schema mismatch");
                 try (Cursor c = d.rawQuery("PRAGMA quick_check", null)) { if (!c.moveToFirst() || !"ok".equals(c.getString(0))) throw new IOException("Authority integrity failure"); }
                 try (Cursor c = d.rawQuery("PRAGMA foreign_key_check", null)) { if (c.moveToFirst()) throw new IOException("Authority reference failure"); }
                 return new AndroidCatalog(d);

@@ -13,17 +13,20 @@ public final class LogicalRepository {
     private static final Set<String> SLOTS=new HashSet<>(Arrays.asList("source","coverFront","coverBack","text","transcript","comicPages","notes"));
     private static final Set<String> FORMATS=new HashSet<>(Arrays.asList("pdf","epub","cbz","cbr","txt"));
     public enum Mode { EMPTY, SHADOW, ACTIVE }
+    public static final String LEGACY_DERIVED_KIND="application/x-bh-legacy";
+    public enum Representation { ORIGINAL, LEGACY_DERIVED_V1 }
     public static final class Ref {
         public final UUID id;public final String sha,kind;public final long size;
         public Ref(UUID id,String sha,String kind,long size){
             this.id=Objects.requireNonNull(id);this.sha=Objects.requireNonNull(sha);this.kind=Objects.requireNonNull(kind);this.size=size;
-            if(!sha.matches("[0-9a-f]{64}")||size<1||size>ProfileLimits.maxBytes(kind)||!(FORMATS.contains(kind)||Arrays.asList("image/png","image/jpeg","application/json").contains(kind)))throw new IllegalArgumentException("Invalid media ref");
+            if(!sha.matches("[0-9a-f]{64}")||size<1||size>ProfileLimits.maxBytes(kind)||!(FORMATS.contains(kind)||Arrays.asList("image/png","image/jpeg","application/json",LEGACY_DERIVED_KIND).contains(kind)))throw new IllegalArgumentException("Invalid media ref");
         }
         @Override public boolean equals(Object o){if(!(o instanceof Ref))return false;Ref r=(Ref)o;return id.equals(r.id)&&sha.equals(r.sha)&&kind.equals(r.kind)&&size==r.size;}
         @Override public int hashCode(){return Objects.hash(id,sha,kind,size);}
     }
     public static final class Book {
         public final UUID id,incarnation;public final String title,format,legacyMetadata,readerRecord;public final int page;
+        public final Representation representation;
         public final List<String> aliases,collections;public final Map<String,Ref> refs;
         public Book(UUID id,UUID incarnation,String title,String format,List<String> aliases,List<String> collections,int page,String readerRecord,String legacyMetadata,Map<String,Ref> refs){
             this.id=Objects.requireNonNull(id);this.incarnation=Objects.requireNonNull(incarnation);this.title=bounded(title,200);this.format=format;
@@ -32,9 +35,13 @@ public final class LogicalRepository {
             this.readerRecord=bounded(readerRecord,32768);this.legacyMetadata=bounded(legacyMetadata,32768);
             if(refs==null||!refs.containsKey("source")||refs.size()>SLOTS.size()||!SLOTS.containsAll(refs.keySet())||refs.containsValue(null))throw new IllegalArgumentException("Incomplete refs");
             this.refs=Collections.unmodifiableMap(new TreeMap<>(refs));
-            if(!format.equals(this.refs.get("source").kind))throw new IllegalArgumentException("Format mismatch");
+            String sourceKind=this.refs.get("source").kind;
+            if(format.equals(sourceKind))representation=Representation.ORIGINAL;
+            else if(LEGACY_DERIVED_KIND.equals(sourceKind)&&Arrays.asList("epub","cbz","cbr").contains(format))representation=Representation.LEGACY_DERIVED_V1;
+            else throw new IllegalArgumentException("Format mismatch");
             for(Map.Entry<String,Ref> slot:this.refs.entrySet()){
                 String key=slot.getKey(),kind=slot.getValue().kind;
+                if(LEGACY_DERIVED_KIND.equals(kind)&&!"source".equals(key))throw new IllegalArgumentException("Derived representation must own source slot");
                 if(key.startsWith("cover")&&!Arrays.asList("image/png","image/jpeg").contains(kind))throw new IllegalArgumentException("Cover profile");
                 if(key.equals("notes")&&!kind.equals("application/json"))throw new IllegalArgumentException("Notes profile");
             }

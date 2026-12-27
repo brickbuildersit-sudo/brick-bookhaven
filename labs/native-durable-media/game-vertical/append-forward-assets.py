@@ -15,6 +15,7 @@ expected={"legacy.txt","legacy.pdf","new.txt","new.pdf"}
 if (stage/"synthetic-epub-enabled").exists():expected.add("new.epub")
 if (stage/"synthetic-cbz-enabled").exists():expected.add("new.cbz")
 if (stage/"synthetic-cbr-enabled").exists():expected.update(("small4.cbr","small5.cbr"))
+if (stage/"synthetic-legacy-derived-enabled").exists():expected.update(("new.cbz","new.epub","small4.cbr","small5.cbr"))
 assert fixtures==expected,"Only named synthetic fixtures"
 shutil.copyfile(base,out)
 with zipfile.ZipFile(out,"a",compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:

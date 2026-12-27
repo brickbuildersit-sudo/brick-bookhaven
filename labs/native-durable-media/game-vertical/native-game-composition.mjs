@@ -9,6 +9,8 @@ import {contentFingerprint} from './content-fingerprint.mjs';
 import {TEXT_READER_KEY,GRAPHIC_READER_KEY} from './reader-records.mjs';
 import {bookIdentity,readerRecord} from './book-identity.mjs';
 import {createMutationCoordinator} from './library-mutation.mjs';
+import {seedDerivedLegacy,derivedLegacyRows,uploadDerivedRows} from './legacy-derived-migration.mjs';
+const LEGACY_DERIVED=false;
 const assert=(v,m)=>{if(!v)throw Error(m);};
 const Witness='bh-native-game-legacy-proof',Intent='bh-native-game-migration-intent-v1';
 const state=()=>({books:[],bookIndex:0,page:0,positions:{},pdfPositions:{},bookmarks:{},removedProgress:{},identityVersion:1});
@@ -49,12 +51,12 @@ async function initialSnapshot(secure){
  catch(error){if(error.message!=='BRIDGE_TIMEOUT')throw error;return secure.call('librarySnapshot');}
 }
 function activeMatches(active,rows){
- return active.mode==='ACTIVE'&&active.pending===0&&active.books.length===rows.length&&active.books.every((r,i)=>sameRaw(r.record,rows[i].record)&&r.hash===rows[i].record.contentHash&&r.size===rows[i].size&&r.page===rows[i].page&&sameRaw(r.reader,rows[i].reader));
+ return active.mode==='ACTIVE'&&active.pending===0&&active.books.length===rows.length&&active.books.every((r,i)=>sameRaw(r.record,rows[i].record)&&r.hash===(rows[i].derivedHash||rows[i].record.contentHash)&&r.size===rows[i].size&&r.page===rows[i].page&&sameRaw(r.reader,rows[i].reader));
 }
 async function activateLocked(secure,storage){
  const boot=await initialSnapshot(secure);let witness=storage.getItem(Witness),intent=storage.getItem(Intent);
- if(boot.mode==='EMPTY'&&!storage.getItem(SHELF_KEY)){assert(!intent&&!witness,'Missing legacy source');await seedLegacy(storage);}
- const raw=rawLegacy(storage),rows=await rowsFromLegacy(storage),rowsHash=await digest(rows);
+ if(boot.mode==='EMPTY'&&!storage.getItem(SHELF_KEY)){assert(!intent&&!witness,'Missing legacy source');await (LEGACY_DERIVED?seedDerivedLegacy(storage):seedLegacy(storage));}
+ const raw=rawLegacy(storage),derived=LEGACY_DERIVED?await derivedLegacyRows(storage):null,rows=derived?derived.rows:await rowsFromLegacy(storage),rowsHash=await digest(rows);
  let saved=intent?JSON.parse(intent):null;
  if(saved)assert(saved.version===1&&sameRaw(saved.raw,raw)&&saved.rowsHash===rowsHash,'Legacy migration witness mismatch');
  else{assert(boot.mode==='EMPTY'&&!witness,'Missing migration intent');saved={version:1,raw,rowsHash,digest:null};storage.setItem(Intent,JSON.stringify(saved));}
@@ -67,6 +69,7 @@ async function activateLocked(secure,storage){
  assert((boot.mode==='EMPTY'||boot.mode==='SHADOW')&&!witness,'Unexpected migration phase');
  if(boot.mode==='SHADOW'&&saved.digest)assert(boot.digest===saved.digest,'Shadow digest mismatch');
  // Native prepareShadow verifies the complete export digest, copyShadow only copies missing exact media.
+ if(derived)await uploadDerivedRows(secure,derived.uploads);
  const shadow=await secure.call('libraryShadow',rows);
  assert(shadow.mode==='SHADOW'&&shadow.count===rows.length&&/^[0-9a-f]{64}$/.test(shadow.digest)&&(!saved.digest||saved.digest===shadow.digest)&&(!boot.digest||boot.digest===shadow.digest),'Shadow receipt mismatch');
  assert(sameRaw(rawLegacy(storage),raw),'Legacy changed during migration');

@@ -15,7 +15,9 @@ public final class NormalizedStateStore implements ListingStore,ReceiptStore,Aut
     private final Fault fault;
     @FunctionalInterface public interface Fault { void phase(String phase)throws IOException; }
     private NormalizedStateStore(SQLiteDatabase db,Fault fault){this.db=db;this.fault=fault;}
-    public static NormalizedStateStore open(Path root,Fault fault)throws IOException{
+    public static NormalizedStateStore open(Path root,Fault fault)throws IOException{return open(root,fault,false);}
+    // Explicit fresh synthetic representation profile; never silently convert v2.
+    public static NormalizedStateStore open(Path root,Fault fault,boolean legacyDerived)throws IOException{
         return MediaLab.locked(root,()->{
             Path path=root.resolve("logical-normalized-lab.sqlite");
             boolean exists=Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS);
@@ -27,9 +29,9 @@ public final class NormalizedStateStore implements ListingStore,ReceiptStore,Aut
                 try(Cursor c=db.rawQuery("PRAGMA journal_mode=DELETE",null)){if(!c.moveToFirst()||!"delete".equalsIgnoreCase(c.getString(0)))throw new IOException("Journal unsupported");}
                 db.execSQL("PRAGMA synchronous=FULL");
                 try(Cursor c=db.rawQuery("PRAGMA synchronous",null)){if(!c.moveToFirst()||c.getInt(0)!=2)throw new IOException("FULL unsupported");}
-                if(!exists){db.beginTransaction();try{for(String sql:NormalizedSchema.DDL)db.execSQL(sql);db.execSQL("INSERT INTO authority VALUES(1,0,'EMPTY',NULL)");db.setVersion(1);db.setTransactionSuccessful();}finally{db.endTransaction();}}
-                if(db.getVersion()==1){db.beginTransaction();try{db.execSQL(NormalizedSchema.RECEIPTS);db.setVersion(2);db.setTransactionSuccessful();}finally{db.endTransaction();}}
-                if(db.getVersion()!=2)throw new IOException("Schema mismatch");
+                if(!exists){db.beginTransaction();try{for(String sql:NormalizedSchema.DDL)db.execSQL(legacyDerived?NormalizedSchema.legacyDerived(sql):sql);db.execSQL("INSERT INTO authority VALUES(1,0,'EMPTY',NULL)");db.setVersion(1);db.setTransactionSuccessful();}finally{db.endTransaction();}}
+                if(db.getVersion()==1&&(!legacyDerived||!exists)){db.beginTransaction();try{db.execSQL(NormalizedSchema.RECEIPTS);db.setVersion(legacyDerived?3:2);db.setTransactionSuccessful();}finally{db.endTransaction();}}
+                if(db.getVersion()!=(legacyDerived?3:2))throw new IOException("Schema mismatch");
                 try(Cursor c=db.rawQuery("PRAGMA quick_check",null)){if(!c.moveToFirst()||!"ok".equals(c.getString(0)))throw new IOException("SQLite integrity failure");}
                 try(Cursor c=db.rawQuery("PRAGMA foreign_key_check",null)){if(c.moveToFirst())throw new IOException("Foreign key failure");}
                 NormalizedStateStore store=new NormalizedStateStore(db,fault);store.header();return store;

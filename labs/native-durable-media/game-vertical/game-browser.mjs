@@ -30,7 +30,7 @@ try{
   if(overlay!==null)return r.fulfill({contentType:contentType[extname(name)],body:overlay});
   if(chooser&&name==='native-game-bootstrap.mjs')return r.fulfill({contentType:'text/javascript',body:"import {startNativeGame} from './native-game-composition.mjs';import {installChooser} from './android-fixture-chooser.mjs';startNativeGame().then(installChooser).catch(()=>{});"});
   let f=resolve(root,'prototype',name);
-  if(['game-native-authority.mjs','native-game-composition.mjs','native-game-bootstrap.mjs','android-fixture-chooser.mjs','serial-storage-transport.mjs'].includes(name))f=resolve(lab,name);
+  if(['game-native-authority.mjs','native-game-composition.mjs','native-game-bootstrap.mjs','android-fixture-chooser.mjs','serial-storage-transport.mjs','legacy-derived.mjs','legacy-derived-migration.mjs'].includes(name))f=resolve(lab,name);
   else if(name==='secure-native.mjs')f=resolve(root,'android-build/lab/g17-real-adapter/assets/prototype/secure-native.mjs');
   else if(name.startsWith('vendor/pdfjs/'))f=resolve(vendor,name.slice('vendor/'.length));
   if(!existsSync(f))return r.fulfill({status:404});

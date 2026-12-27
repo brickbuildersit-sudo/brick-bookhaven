@@ -10,6 +10,9 @@ p.add_argument("--import-kill",action="store_true")
 p.add_argument("--import-fault",action="store_true",help="Exact lab13 I/O and SQLite quota")
 p.add_argument("--saf",action="store_true",help="Exact synthetic system chooser")
 p.add_argument("--resume-transcript",action="store_true",help="Resume exact installed lab20 without reinstall")
+p.add_argument("--resume-legacy-epub",action="store_true",help="Resume exact lab22 at already-open EPUB after three readers")
+p.add_argument("--resume-legacy-derived",action="store_true",help="Resume exact installed lab22")
+p.add_argument("--legacy-derived",action="store_true",help="Exact four historical derived fixtures lab22")
 p.add_argument("--transcript-kill",action="store_true",help="Exact lab21 page1 durable commit before ACK kill")
 p.add_argument("--transcript",action="store_true",help="Exact native digital PDF transcript lab20")
 p.add_argument("--cover",action="store_true",help="Exact original-page derived cover lab19")
@@ -17,7 +20,7 @@ p.add_argument("--cbr",action="store_true",help="Exact synthetic RAR4/5 original
 p.add_argument("--cbz",action="store_true",help="Exact synthetic original CBZ lab17")
 p.add_argument("--epub",action="store_true",help="Exact reflow synthetic EPUB lab16")
 p.add_argument("--adb");p.add_argument("--adb-port",type=int);p.add_argument("--serial");p.add_argument("--avd-name")
-p.add_argument("--package-name",choices=["org.brick.bookhaven.nativegamelab","org.brick.bookhaven.nativegamelab2","org.brick.bookhaven.nativegamelab3","org.brick.bookhaven.nativegamelab4","org.brick.bookhaven.nativegamelab5","org.brick.bookhaven.nativegamelab6","org.brick.bookhaven.nativegamelab7","org.brick.bookhaven.nativegamelab8","org.brick.bookhaven.nativegamelab9","org.brick.bookhaven.nativegamelab10","org.brick.bookhaven.nativegamelab11","org.brick.bookhaven.nativegamelab12","org.brick.bookhaven.nativegamelab13","org.brick.bookhaven.nativegamelab14","org.brick.bookhaven.nativegamelab15","org.brick.bookhaven.nativegamelab16","org.brick.bookhaven.nativegamelab17","org.brick.bookhaven.nativegamelab18","org.brick.bookhaven.nativegamelab19","org.brick.bookhaven.nativegamelab20","org.brick.bookhaven.nativegamelab21"],default=PACKAGE)
+p.add_argument("--package-name",choices=["org.brick.bookhaven.nativegamelab","org.brick.bookhaven.nativegamelab2","org.brick.bookhaven.nativegamelab3","org.brick.bookhaven.nativegamelab4","org.brick.bookhaven.nativegamelab5","org.brick.bookhaven.nativegamelab6","org.brick.bookhaven.nativegamelab7","org.brick.bookhaven.nativegamelab8","org.brick.bookhaven.nativegamelab9","org.brick.bookhaven.nativegamelab10","org.brick.bookhaven.nativegamelab11","org.brick.bookhaven.nativegamelab12","org.brick.bookhaven.nativegamelab13","org.brick.bookhaven.nativegamelab14","org.brick.bookhaven.nativegamelab15","org.brick.bookhaven.nativegamelab16","org.brick.bookhaven.nativegamelab17","org.brick.bookhaven.nativegamelab18","org.brick.bookhaven.nativegamelab19","org.brick.bookhaven.nativegamelab20","org.brick.bookhaven.nativegamelab21","org.brick.bookhaven.nativegamelab22"],default=PACKAGE)
 a=p.parse_args()
 PACKAGE=a.package_name;COMPONENT=PACKAGE+"/org.brick.bookhaven.r13.NativeGameLabActivity"
 report={"package":PACKAGE,"apk_sha256":a.sha256.lower(),"source_checkpoint":"66adc5630e9bfc4135b9dc353aa27a30ca246896","archive":"NOT_RUN","manifest":"NOT_RUN","signature":"NOT_RUN","boot":"NOT_RUN","legacy_pdf":"NOT_RUN","import_txt":"NOT_RUN","import_pdf":"NOT_RUN","marker":"NOT_RUN","note":"NOT_RUN","unfile":"NOT_RUN","cold_pdf2":"NOT_RUN","cold_marker":"NOT_RUN","cold_note":"NOT_RUN"}
@@ -34,6 +37,7 @@ def verify_zip(path):
         if a.epub:expected.add("assets/fixtures/new.epub")
         if a.cbz:expected.add("assets/fixtures/new.cbz")
         if a.cbr:expected.update(("assets/fixtures/small4.cbr","assets/fixtures/small5.cbr"))
+        if a.legacy_derived:expected.update("assets/fixtures/"+name for name in ("new.cbz","new.epub","small4.cbr","small5.cbr"))
         assert fixtures==expected, "Unexpected fixture"
         ranges=[]
         for e in entries:
@@ -69,8 +73,8 @@ def preflight():
     assert adb("emu","avd","name").splitlines()[0].strip()==a.avd_name,"Wrong AVD"
     assert adb("shell","getprop","sys.boot_completed")=="1" and adb("shell","getprop","ro.build.version.sdk")=="35","AVD not ready/API"
     installed_path=adb("shell","pm","path",PACKAGE,check=False)
-    if a.resume_transcript:
-        assert a.transcript and PACKAGE.endswith("20") and installed_path.startswith("package:") and "\n" not in installed_path
+    if a.resume_transcript or a.resume_legacy_derived:
+        assert ((a.transcript and PACKAGE.endswith("20")) or (a.legacy_derived and PACKAGE.endswith("22"))) and installed_path.startswith("package:") and "\n" not in installed_path
         assert adb("shell","sha256sum",installed_path.removeprefix("package:")).split()[0]==a.sha256.lower(),"Installed APK identity"
     else:assert "package:" not in installed_path,"Preexisting lab data"
 def find(labels,seconds=30,exact=True,button=False,packages=None):
@@ -108,7 +112,20 @@ def library():
     wait_label(chooser)
 def search(title,read=True):
     library()
-    if a.cbr:
+    if a.legacy_derived:
+        if not label("Abrir ficha de "+title,seconds=3):
+            close_search=label("Cerrar búsqueda",seconds=2)
+            if close_search:tap(close_search);adb("shell","input","keyevent","BACK")
+            group_name="Fixture" if title.startswith("QA RAR") else "Sin colección"
+            group=label("Abrir colección "+group_name,seconds=3) or label("Abrir librero: "+group_name,seconds=3)
+            if not group:
+                back=label("Volver a colección anterior",seconds=3)
+                if back:tap(back)
+                group=label("Abrir colección "+group_name,seconds=4) or label("Abrir librero: "+group_name,seconds=4)
+            if group:tap(group)
+            group=label("Abrir colección "+group_name,seconds=3)
+            if group:tap(group)
+    elif a.cbr:
         group=label("Abrir librero: Fixture",seconds=3)
         if group:tap(group)
         group=label("Abrir colección Fixture",seconds=5)
@@ -261,6 +278,7 @@ def import_kill_flow():
     search("new PDF fixture");ready_page(1)
     report["recovered_reader"]="PASS"
 
+if a.legacy_derived:report["source_checkpoint"]="dfa2d67001755a0d8547ddfc32ce2d8024743ae7 + native derived-only shadow"
 if a.transcript:report["source_checkpoint"]="0669ab1ca304d5bf9c3e3c27eaafa2eefd9d34da + transcript interruption hook" if a.transcript_kill else "577b707d11a5cd34b7644baaa10824f02227e0aa + native digital transcript cut"
 if a.import_kill:report["source_checkpoint"]="34017d24d6c086aef5b41fd2f976809dcd9cb949" if PACKAGE.endswith("8") else (("e2b85963b6a07e56f81120d144e7676ca027cd3e + native selected-source capability" if PACKAGE.endswith("12") else "b59838b8d6776a47bf5145f25f4ee8ad4e2b0c17 + synthetic SAF cut") if a.saf else "2ec6ff19710a593e0b29e963b49b61e8eaf797ec + native pending recovery cut")
 if a.cbr:report["source_checkpoint"]="7821424c9adfe12f05f8c654dc9f57509c90604d + native original CBR4/5 and EOF fix"
@@ -273,11 +291,25 @@ try:
     verify_apk()
     if not a.verify_only:
         preflight()
-        if not a.resume_transcript:
+        if not (a.resume_transcript or a.resume_legacy_derived):
             assert "Success" in adb("install",a.apk);installed=True
             adb("shell","am","start","-W","-n",COMPONENT);wait_label("NATIVE_GAME_READY",seconds=90);report["boot"]="PASS"
         else:report["boot"]="PASS";report["existing_exact_apk"]="PASS"
-        if a.transcript:
+        if a.legacy_derived:
+            assert PACKAGE.endswith("22") and not a.saf
+            if not a.resume_legacy_epub:
+                for title,kind in (("new","cbz"),("QA RAR4","cbr4"),("QA RAR5","cbr5")):
+                    search(title);ready_page(2);report["derived_"+kind+"_page2"]="PASS";close_reader()
+                search("QA EPUB reflow")
+            def verify_epub_note():
+                paragraph=wait_label("Párrafo EPUB",exact=False,seconds=35)
+                marker=label("Mis marcadores",seconds=3)
+                if not marker:tap(paragraph);marker=wait_label("Mis marcadores")
+                tap(marker);wait_label("Nota anterior EPUB",exact=False,button=True)
+            verify_epub_note();report["derived_epub_note"]="PASS";close_reader()
+            cold();search("QA RAR5");ready_page(2);report["cold_derived_cbr5"]="PASS";close_reader()
+            search("QA EPUB reflow");verify_epub_note();report["cold_derived_epub_note"]="PASS"
+        elif a.transcript:
             assert PACKAGE.endswith("21" if a.transcript_kill else "20") and a.saf and not a.import_kill
             if not a.resume_transcript:
                 search("legacy PDF fixture");ready_page(2)
@@ -327,7 +359,10 @@ finally:
     pathlib.Path(a.report).write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding="utf-8")
     print(json.dumps(report,ensure_ascii=False))
 required=["archive","manifest","signature"] if a.verify_only else ["archive","manifest","signature","boot","legacy_pdf","import_txt","import_pdf","marker","unfile","cold_pdf2","cold_marker"]
-if a.transcript and not a.verify_only:
+if a.legacy_derived and not a.verify_only:
+    required=["archive","manifest","signature","boot","derived_epub_note","cold_derived_cbr5","cold_derived_epub_note"]
+    if not a.resume_legacy_epub:required.extend(["derived_cbz_page2","derived_cbr4_page2","derived_cbr5_page2"])
+elif a.transcript and not a.verify_only:
     required=["archive","manifest","signature","boot","prepared","prepared_page2","original_page2","cold_prepared_page2"]
     if not a.resume_transcript:required.append("headphones_demand")
     if a.transcript_kill:required.extend(["page1_commit_kill","cold_paused_resume"])

@@ -16,7 +16,7 @@ for(const filename of readdirSync(join(root,'prototype'))){
  if(!/\.(mjs|js|html|css|json)$/.test(filename))continue;
  const staged=stagedSource(root,filename);if(staged!==null)writeFileSync(join(prototype,filename),staged);else copyFileSync(join(root,'prototype',filename),join(prototype,filename));
 }
-for(const filename of ['native-game-bootstrap.mjs','native-game-composition.mjs','game-native-authority.mjs','android-fixture-chooser.mjs','serial-storage-transport.mjs'])copyFileSync(join(lab,filename),join(prototype,filename));
+for(const filename of ['native-game-bootstrap.mjs','native-game-composition.mjs','game-native-authority.mjs','android-fixture-chooser.mjs','serial-storage-transport.mjs','legacy-derived.mjs','legacy-derived-migration.mjs'])copyFileSync(join(lab,filename),join(prototype,filename));
 // Touch fix now belongs to candidate source; diagnostic trace is historical only.
 if(process.env.BOOKHAVEN_NATIVE_TOUCH_TRACE==='1')throw Error('Replay diagnostic trace at 3446c3e');
 if(process.env.BOOKHAVEN_NATIVE_PROOF==='1'){
@@ -68,9 +68,22 @@ if(process.env.BOOKHAVEN_NATIVE_CBR){
  for(const name of ['bsdtar-core.wasm','LICENSE','LICENSE.wasm-zoo.txt','BUILDINFO.txt','provenance.json','sbom.cdx.json'])copyFileSync(join(rar,name),join(target,name));
  writeFileSync(join(out,'synthetic-cbr-enabled'),'1');console.log('Synthetic CBR pair; existing pinned runtime only');
 }
+if(process.env.BOOKHAVEN_NATIVE_LEGACY_DERIVED==='1'){
+ if(process.env.BOOKHAVEN_NATIVE_SAF||process.env.BOOKHAVEN_NATIVE_EPUB||process.env.BOOKHAVEN_NATIVE_CBR||process.env.BOOKHAVEN_NATIVE_CBZ||process.env.BOOKHAVEN_NATIVE_TRANSCRIPT)throw Error('Separate derived migration lab');
+ const fixtures=[['new.cbz',process.env.BOOKHAVEN_LEGACY_CBZ,'1f150aaaf14152b846943346239b1dc0304db2bfd0da4bbc81fbbc1204f7d2c1'],['new.epub',process.env.BOOKHAVEN_LEGACY_EPUB_FILE,'b4c26049c630d218404daea27f7fa4ff80df5b2b449f29e875725cb1c1e9d1fc'],['small4.cbr',join(process.env.BOOKHAVEN_LEGACY_CBR,'small4.cbr'),'ea39ef567139853449f2f9723beff8be452b04f0c9ed1e786e4753c9b3fc2a26'],['small5.cbr',join(process.env.BOOKHAVEN_LEGACY_CBR,'small5.cbr'),'e27b86896cd781b2a045565b9f4ba03d9d77463171d967a9067277b974d5120d']];
+ for(const [name,path,sha] of fixtures){const raw=readFileSync(path);if(createHash('sha256').update(raw).digest('hex')!==sha)throw Error('Exact synthetic historical fixture');writeFileSync(join(assets,'fixtures',name),raw);}
+ const fflate=join(vendor,'../fflate/index.mjs');await reflowFixture(fflate);mkdirSync(join(prototype,'vendor/fflate'),{recursive:true});copyFileSync(fflate,join(prototype,'vendor/fflate/index.mjs'));copyFileSync(join(vendor,'../fflate/LICENSE'),join(prototype,'vendor/fflate/LICENSE'));
+ const rar=join(vendor,'../libarchive-r49'),wasm=readFileSync(join(rar,'bsdtar-core.wasm'));if(wasm.length!==789597||createHash('sha256').update(wasm).digest('hex')!=='32a805935a2034b8c5be67eea61349c2861669b3a5ec803e710578bc660ada66')throw Error('Exact current RAR runtime');
+ const worker=readFileSync(join(root,'prototype/rar-worker-r49.js'),'utf8').replaceAll('\r\n','\n');if(createHash('sha1').update('blob '+Buffer.byteLength(worker)+'\0').update(worker).digest('hex')!=='238034d8574ee030b35a777ba3460c837d9e05e4')throw Error('RAR worker preimage');writeFileSync(join(prototype,'rar-worker-r49.js'),worker);
+ const dest=join(prototype,'vendor/libarchive-r49');mkdirSync(dest,{recursive:true});for(const name of ['bsdtar-core.wasm','LICENSE','LICENSE.wasm-zoo.txt','BUILDINFO.txt','provenance.json','sbom.cdx.json'])copyFileSync(join(rar,name),join(dest,name));
+ writeFileSync(join(out,'synthetic-legacy-derived-enabled'),'1');
+}
 for(const dir of ['src/lab/bookhaven','logical/src/lab/bookhaven/logical','logical/normalized/src/lab/bookhaven/logical','logical/derived/src/lab/bookhaven/logical','vertical/src/lab/bookhaven/logical']){
  const dest=join(out,'src/lab/bookhaven',dir.endsWith('/logical')?'logical':'');mkdirSync(dest,{recursive:true});
  for(const name of readdirSync(join(base,dir)))if(name.endsWith('.java'))copyFileSync(join(base,dir,name),join(dest,name));
+}
+if(process.env.BOOKHAVEN_NATIVE_LEGACY_DERIVED==='1'){
+ for(const file of [join(out,'src/lab/bookhaven/logical/VerticalStoragePort.java'),join(prototype,'game-native-authority.mjs'),join(prototype,'native-game-composition.mjs')]){const source=readFileSync(file,'utf8');if(source.split('LEGACY_DERIVED=false').length!==2)throw Error('Legacy derived preimage');writeFileSync(file,source.replace('LEGACY_DERIVED=false','LEGACY_DERIVED=true'));}
 }
 if(process.env.BOOKHAVEN_NATIVE_TRANSCRIPT==='1'){
  if(process.env.BOOKHAVEN_NATIVE_SAF!=='1'||process.env.BOOKHAVEN_NATIVE_COVER||process.env.BOOKHAVEN_NATIVE_CBR||process.env.BOOKHAVEN_NATIVE_CBZ)throw Error('Independent transcript SAF profile');
@@ -137,6 +150,10 @@ if(eventStart<0||eventEnd<eventStart)throw Error('Event method anchor');
 channel=channel.slice(0,eventStart)+channel.slice(eventEnd);
 writeFileSync(join(target,'SecureNativeChannel.java'),channel);
 for(const name of ['GameStorageOwner.java','NativeGameLabActivity.java','RangeLease.java','BoundedRangeInput.java','StrictJson.java'])copyFileSync(join(lab,name),join(target,name));
+if(process.env.BOOKHAVEN_NATIVE_LEGACY_DERIVED==='1'){
+ const host=join(target,'NativeGameLabActivity.java'),hostSource=readFileSync(host,'utf8'),anchor="script-src 'self'; worker-src";
+ if(hostSource.split(anchor).length!==2)throw Error('Legacy worker CSP preimage');writeFileSync(host,hostSource.replace(anchor,`script-src 'self'"+(path.equals("/prototype/rar-worker-r49.js")?" 'wasm-unsafe-eval'":"")+"; worker-src`));
+}
 if(process.env.BOOKHAVEN_NATIVE_SAF==='1'){
  const host=join(target,'NativeGameLabActivity.java');writeFileSync(host,stageSafActivity(readFileSync(host,'utf8')));
  copyFileSync(join(lab,'SyntheticDocumentsProvider.java'),join(target,'SyntheticDocumentsProvider.java'));
