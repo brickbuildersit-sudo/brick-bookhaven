@@ -7,8 +7,9 @@ final class NativeCapabilityDispatcher {
     private final MainActivity.LegacySpeech legacy;
     private final NativeSpeechController.LocalSpeech speech;
     private final UpdateBridge updates;
-    NativeCapabilityDispatcher(MainActivity.LegacySpeech legacy,NativeSpeechController.LocalSpeech speech,UpdateBridge updates){
-        this.legacy=legacy;this.speech=speech;this.updates=updates;
+    private final boolean fixtureDrive;
+    NativeCapabilityDispatcher(MainActivity.LegacySpeech legacy,NativeSpeechController.LocalSpeech speech,UpdateBridge updates,boolean fixtureDrive){
+        this.legacy=legacy;this.speech=speech;this.updates=updates;this.fixtureDrive=fixtureDrive;
     }
     Object invoke(String op,JSONArray a)throws JSONException {
         switch(op){
@@ -26,9 +27,9 @@ final class NativeCapabilityDispatcher {
         switch(op){
             // Valid shapes, but do not ever open real authentication/picker/install dialogs in this lab.
             case "connectOriginalLibrary": arity(a,0);requireDisabledCapability();legacy.connectOriginalLibrary();return JSONObject.NULL;
-            case "connectOriginalLibraryV2": arity(a,0);requireDisabledCapability();legacy.connectOriginalLibraryV2();return JSONObject.NULL;
+            case "connectOriginalLibraryV2": arity(a,0);if(!fixtureDrive)requireDisabledCapability();legacy.connectOriginalLibraryV2();return JSONObject.NULL;
             case "refreshOriginalLibrary": arity(a,0);requireDisabledCapability();legacy.refreshOriginalLibrary();return JSONObject.NULL;
-            case "disconnectOriginalLibrary": arity(a,0);requireDisabledCapability();legacy.disconnectOriginalLibrary();return JSONObject.NULL;
+            case "disconnectOriginalLibrary": arity(a,0);if(!fixtureDrive)requireDisabledCapability();legacy.disconnectOriginalLibrary();return JSONObject.NULL;
             case "updateLink": arity(a,0);requireDisabledCapability();updates.link();return JSONObject.NULL;
             case "updateDownload": arity(a,0);requireDisabledCapability();updates.download();return JSONObject.NULL;
             case "updateInstall": arity(a,0);requireDisabledCapability();updates.install();return JSONObject.NULL;
@@ -64,7 +65,7 @@ final class NativeCapabilityDispatcher {
         if(!folder.isEmpty()&&!OriginalDriveClient.v2Id(folder)||!cursor.isEmpty()&&!OriginalDriveClient.v2Cursor(cursor))throw new IllegalArgumentException("catalog");
         // Lab never has a token or catalog; root fetch would invoke remote transport. A nonempty unscoped
         // ID exercises the real native membership rejection, with no network because cache is empty.
-        if(folder.isEmpty())requireDisabledCapability();
+        if(folder.isEmpty()&&!fixtureDrive)requireDisabledCapability();
         legacy.refreshOriginalLibraryV2(folder,cursor);return JSONObject.NULL;
     }
     private Object importBook(JSONArray a){

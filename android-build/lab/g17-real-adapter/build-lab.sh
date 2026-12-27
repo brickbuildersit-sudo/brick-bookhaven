@@ -13,6 +13,11 @@ mkdir -p "$out/deps" "$out/jars" "$out/res" "$out/gen" "$out/classes" "$out/dex"
 manifest="$root/AndroidManifest.xml"
 python3 "$root/stage.py" "$SOURCE_ROOT" "$out"
 if [ "${LAB_GAME:-0}" = 1 ]; then manifest="$root/GameAndroidManifest.xml"; python3 "$root/stage-game.py" "$SOURCE_ROOT" "$out" "$out/src/org/brick/bookhaven/r13"; fi
+if [ "${LAB_DRIVE:-0}" = 1 ]; then
+ test "${LAB_GAME:-0}" = 1; : "${VENDOR_ROOT:?verified public fflate vendor directory}"
+ manifest="$root/DriveAndroidManifest.xml"
+ python3 "$root/stage-drive.py" "$SOURCE_ROOT" "$out" "$VENDOR_ROOT" "$out/src/org/brick/bookhaven/r13"
+fi
 # Reuse the independently pinned official dependency closure, never latest.
 deps="$root/../g17-webkit"
 if [ -n "${DEPS_CACHE:-}" ]; then cp "$DEPS_CACHE"/*.aar "$DEPS_CACHE"/*.jar "$DEPS_CACHE"/*.pom "$out/deps/";fi
@@ -44,6 +49,7 @@ keytool -genkeypair -storetype PKCS12 -keystore "$out/disposable.p12" -alias tes
 "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$out/G17-Real-Controller-Lab.apk"
 permissions=$("$BUILD_TOOLS/aapt2" dump permissions "$out/G17-Real-Controller-Lab.apk")
 expected="org.brick.bookhaven.labsecure";if [ "${LAB_GAME:-0}" = 1 ]; then expected="org.brick.bookhaven.labsecure3";fi
+if [ "${LAB_DRIVE:-0}" = 1 ]; then expected="org.brick.bookhaven.labsecure4";fi
 test "$permissions" = "package: $expected" || { echo "Lab APK identity/permissions mismatch";exit 3; }
 printf "%s\n" "$permissions"
 sha256sum "$out/G17-Real-Controller-Lab.apk"

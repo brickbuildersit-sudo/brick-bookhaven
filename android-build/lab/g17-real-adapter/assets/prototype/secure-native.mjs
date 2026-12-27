@@ -1,5 +1,5 @@
 /** Cut 1: explicit async durability; never install legacy bridges when secure capability absent. */
-export function createSecureNative(channel,nav,{timeout=5000,maxPending=32}={}){
+export function createSecureNative(channel,nav,{timeout=5000,maxPending=32,fixtureDrive=false}={}){
   if(!channel||typeof channel.postMessage!=='function'||typeof nav!=='string'||!/^[a-f0-9-]{36}$/.test(nav))throw new Error('SECURE_BRIDGE_UNAVAILABLE');
   let sequence=0,closed=false,snapshot=null,eventSequence=0,driveGeneration=-1,disconnectedAt=-1;
   let updateRevision=0,lastUpdate=null,refreshOrder=0,appliedRefresh=0,readingRevision=0;
@@ -54,7 +54,7 @@ export function createSecureNative(channel,nav,{timeout=5000,maxPending=32}={}){
     if(!object(value))return false;
     if(name==='bh-private-update')return validUpdate(value);
     if(name==='bh-original-library')return typeof value.state==='string'&&value.state.length<=32
-      &&Number.isSafeInteger(value.generation)&&value.generation>=0;
+      &&Number.isSafeInteger(value.generation)&&value.generation>=0&&(!fixtureDrive||validFixtureDrive(value));
     if(name==='bh-wav-export')return typeof value.state==='string'&&/^(synthesizing|saving|saved|cancelled|error)$/.test(value.state)
       &&typeof value.message==='string'&&value.message.length<=1024;
     if(name==='bh-native-tts'&&value.type==='voices')return value.id==='';
@@ -62,6 +62,17 @@ export function createSecureNative(channel,nav,{timeout=5000,maxPending=32}={}){
     if(!(name==='bh-local-speech'?/^bookhaven-[0-9]{1,12}$/:/^(bh|kids)-[0-9]{1,12}$/).test(value.id))return false;
     return name==='bh-native-tts'&&value.type==='range'?
       Number.isSafeInteger(value.offset)&&value.offset>=0&&value.offset<=4000:['start','end','error'].includes(value.type);
+  }
+  function validFixtureDrive(value){
+    const states=['error','disconnected','connecting','connected','importing'];
+    if(typeof value.message!=='string'||value.message.length>1024)return false;
+    if(states.includes(value.state))return true;
+    const asset=b=>object(b)&&['fixture-good-cbz','fixture-bad-cbz','fixture-slow-cbz'].includes(b.id)
+      &&typeof b.title==='string'&&b.title.length<=160&&b.format==='cbz'&&Number.isSafeInteger(b.size)&&b.size>0&&b.size<=2097152;
+    if(value.state==='importReady')return asset(value)&&typeof value.url==='string'&&/^\/__native_drive\/[a-f0-9]{32}$/.test(value.url);
+    if(value.state!=='catalogV2'||!['','fixture-folder'].includes(value.folder)||!['fixture-next',null].includes(value.nextCursor))return false;
+    return Array.isArray(value.folders)&&value.folders.length<=1&&value.folders.every(f=>object(f)&&f.id==='fixture-folder'&&typeof f.title==='string'&&f.title.length<=160)
+      &&Array.isArray(value.books)&&value.books.length<=3&&value.books.every(b=>asset(b)&&b.modifiedTime==='fixture-v1'&&b.importable===true);
   }
   function validSnapshot(value){
     return object(value)&&Object.keys(value).length===8&&typeof value.speechReady==='boolean'

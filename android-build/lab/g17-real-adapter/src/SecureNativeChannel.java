@@ -71,7 +71,7 @@ final class SecureNativeChannel {
         }catch(Exception failure){log("DENY_SCHEMA_OR_DISPATCH");}
     }
     void event(String name,Object detail){
-        if(!active()||eventProxy==null||!SecureEventSchema.valid(name,detail)||eventSequence>=9007199254740991L)return;
+        if(!active()||eventProxy==null||!SecureEventSchema.valid(name,detail,"org.brick.bookhaven.labsecure4".equals(owner.getContext().getPackageName()))||eventSequence>=9007199254740991L)return;
         try{
             String raw=new JSONObject().put("nav",nonce).put("event",name).put("sequence",++eventSequence)
                 .put("detail",detail==null?JSONObject.NULL:detail).toString();

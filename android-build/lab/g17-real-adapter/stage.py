@@ -19,7 +19,7 @@ def replace(a,b):
 replace('private UpdateController updates;','private UpdateController updates;\n    private SecureNativeChannel secure;')
 replace('view.addJavascriptInterface(speech.new LocalSpeech(), "BookhavenLocalSpeech");','// Secure lab never registers a legacy JS object.')
 replace('view.addJavascriptInterface(new LegacySpeech(), "BookhavenAndroid");','')
-replace('view.addJavascriptInterface(new UpdateBridge(()->trustedBridgeCall()?updates:null),"BookhavenUpdates");','secure=new SecureNativeChannel(view,new NativeCapabilityDispatcher(new LegacySpeech(),speech.new LocalSpeech(),new UpdateBridge(()->trustedBridgeCall()?updates:null)));')
+replace('view.addJavascriptInterface(new UpdateBridge(()->trustedBridgeCall()?updates:null),"BookhavenUpdates");','secure=new SecureNativeChannel(view,new NativeCapabilityDispatcher(new LegacySpeech(),speech.new LocalSpeech(),new UpdateBridge(()->trustedBridgeCall()?updates:null),false));')
 replace('return !isLocal(req.getUrl()) || (req.isForMainFrame() && !isPageRoute(req.getUrl().getPath()));','return req.isForMainFrame() || !isLocal(req.getUrl());')
 replace('Uri page=Uri.parse(url==null?"":url);trustedDownloadBridge=isLocal(page)&&isPageRoute(page.getPath());speech.pageChanged();','secure.started(url);trustedDownloadBridge=false;speech.pageChanged();')
 replace('Uri page=Uri.parse(url==null?"":url);trustedDownloadBridge=isLocal(page)&&isPageRoute(page.getPath());\n                if (url != null && url.startsWith(ORIGIN + "/")) speech.installSpeechShim();','secure.finished(url);trustedDownloadBridge=secure.active();')
