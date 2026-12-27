@@ -6,7 +6,7 @@ import {resolve,extname} from 'node:path';
 import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {performance} from 'node:perf_hooks';
-const root=resolve('.'),[mode,fixturesDir,vendorDir,rarDir,report]=process.argv.slice(2);
+const [mode,fixturesDir,vendorDir,rarDir,report,stage]=process.argv.slice(2),root=resolve(stage||'.');
 assert(['legacy','candidate'].includes(mode));const fixtures=JSON.parse(readFileSync(resolve(fixturesDir,'manifest.json'))),vendor=resolve(vendorDir),origin='https://appassets.androidplatform.net';
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const original=readFileSync(resolve(root,'prototype/rar-worker-r49.js'),'utf8'),marker=original.indexOf('/* Local, dedicated WebWorker.');
@@ -14,7 +14,7 @@ assert(marker>0);const wasm=readFileSync(resolve(rarDir,'bsdtar-core.wasm'));
 const factory=mode==='candidate'?readFileSync(resolve(rarDir,'bsdtar-core.js'),'utf8'):null;
 if(factory){assert.equal(sha(wasm),'efda416e35a3238698188806879ea22fb9978d28bdd5d712804a34abb8272ab8');assert.equal(sha(Buffer.from(factory)),'755498b696656bd95b2365c1747abdc9dbb8225b2ee8715fb51e5a9d2abb50d8');}
 else assert.equal(sha(wasm),'32a805935a2034b8c5be67eea61349c2861669b3a5ec803e710578bc660ada66');
-const worker=mode==='candidate'?factory+'\n;\n'+original.slice(marker):original;
+const worker=stage?original:mode==='candidate'?factory+'\n;\n'+original.slice(marker):original;
 const contentType={'.mjs':'text/javascript','.js':'text/javascript','.json':'application/json','.html':'text/html','.css':'text/css','.wasm':'application/wasm','.svg':'image/svg+xml'};
 function asset(url){const scenery=url.includes('backgrounds/')||url.includes('room-clean-candidate'),cabinet=url.includes('/cabinet/');const w=scenery?1448:cabinet?900:200,h=scenery?1086:cabinet?1300:240;return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="#784a38"/></svg>`;}
 const browser=await chromium.launch({headless:true,executablePath:process.env.BOOKHAVEN_LAB_CHROME,args:['--no-sandbox']});
