@@ -13,7 +13,6 @@ const DB='bookhaven-pdf-audio-v1',PAGES='pages',META='preparations',SCHEMA=2;
 const KEY=/^[a-f0-9-]{36}$/i;
 const MAX_PAGE_CHARS=100_000;
 const MAX_PAGE_ITEMS=60_000;
-const jobs=new Map();
 const abortError=()=>Object.assign(Error('Preparación pausada. Puedes continuar desde la última página guardada.'),{code:'CANCELLED'});
 const preparationCancelled=(signal,error)=>signal?.aborted||error?.code==='CANCELLED';
 const cancelled=signal=>{if(signal?.aborted)throw abortError();};
@@ -34,6 +33,12 @@ function writeMeta(db,key,meta){return writeReferencedMedia('pdfKey',key,()=>has
 function commitPage(db,key,page,doc,meta){return writeReferencedMedia('pdfKey',key,()=>hasStoredPdf(key),()=>transaction(db,[PAGES,META],'readwrite',tx=>{
  tx.objectStore(PAGES).put(doc,pageKey(key,page));tx.objectStore(META).put(meta,key);
 }));}
+// A store owns the source identity and atomically commits page + cursor.
+// The extractor only advances after the store acknowledges both.
+async function openBrowserPreparationStore(key){
+ const db=await dbOpen();
+ return {getMeta:()=>get(db,META,key),writeMeta:meta=>writeMeta(db,key,meta),commitPage:(page,doc,meta)=>commitPage(db,key,page,doc,meta),close:()=>db.close()};
+}
 export async function getPdfPreparation(key){validate(key);const db=await dbOpen();try{return (await get(db,META,key))||null;}finally{db.close();}}
 export async function getPreparedPdfPage(key,page){validate(key);if(!Number.isInteger(page)||page<1)return null;const db=await dbOpen();try{return await get(db,PAGES,pageKey(key,page))||null;}finally{db.close();}}
 // Legacy R35–39 finished text-only records remain valid. Explicit preparation
@@ -118,8 +123,8 @@ async function readPreparationMetadata(doc,opened,signal){
   const info=await readPdfMetadata(doc);
  return info;
 }
-async function runPreparation(key,file,{signal,onProgress=()=>{}}){
- validate(key);const db=await dbOpen();let opened,ocrSession,meta=(await get(db,META,key))||null,timer;
+async function runPreparation(openStore,key,file,{signal,onProgress=()=>{}}){
+ validate(key);const store=await openStore(key,file);let opened,ocrSession,meta=null,timer;
  async function preparePages(doc){
   const cache=new Map();let lastStage='',lastPercent=-1;
   ocrSession=createPdfOcrSession({signal,onStage:s=>{const name=s.page+':'+s.stage,percent=Math.floor((s.progress||0)*10);if(name===lastStage&&percent===lastPercent)return;lastStage=name;lastPercent=percent;onProgress({...meta,processingPage:s.page,processingStage:s.stage,ocrProgress:s.progress||0});}});
@@ -132,32 +137,37 @@ async function runPreparation(key,file,{signal,onProgress=()=>{}}){
     const parsed=classifySourcePage(neighbors,i,meta.language);
     const narrable=visibleBlocks(parsed).some(b=>['heading','paragraph','note'].includes(b.kind)&&b.text.trim());
     const next=nextPreparationPage(meta,i,parsed,current,narrable);
-    cancelled(signal);await commitPage(db,key,i,parsed,next);meta=next;
+    cancelled(signal);await store.commitPage(i,parsed,next);meta=next;
     for(const n of cache.keys())if(n<=i-2)cache.delete(n);
     onProgress(meta);if(i%4===0)await new Promise(r=>setTimeout(r,0));
   }
  }
  try{
-  cancelled(signal);opened=await openPdfBlob(file,{signal});
+  meta=(await store.getMeta())||null;cancelled(signal);opened=await openPdfBlob(file,{signal});
   timer=setTimeout(()=>opened.task.destroy().catch(()=>{}),BOOK_IMPORT_LIMITS.pdfTimeoutMs);
   const doc=await opened.task.promise;clearTimeout(timer);
   const info=await readPreparationMetadata(doc,opened,signal);
   meta=initialPreparation(meta,doc,file,info);
   if(meta.status==='ready'||meta.status==='no-text')return meta;
-  meta={...meta,status:'preparing',error:''};await writeMeta(db,key,meta);onProgress(meta);
+  meta={...meta,status:'preparing',error:''};await store.writeMeta(meta);onProgress(meta);
   await preparePages(doc);
   return meta;
  }catch(error){
   const pause=preparationCancelled(signal,error);
   const status=pause?'paused':'error';
-  if(meta){meta={...meta,status,error:pause?'':error.message};try{await writeMeta(db,key,meta);}catch{}onProgress(meta);}
+  if(meta){meta={...meta,status,error:pause?'':error.message};try{await store.writeMeta(meta);}catch{}onProgress(meta);}
   if(pause)throw abortError();throw error;
- }finally{clearTimeout(timer);ocrSession?.close();await opened?.dispose();db.close();}
+ }finally{clearTimeout(timer);ocrSession?.close();try{await opened?.dispose();}finally{await store.close();}}
 }
-export function preparePdfAudio(key,file,options={}){
- if(jobs.has(key))return jobs.get(key);
- const job=runPreparation(key,file,options).finally(()=>jobs.delete(key));jobs.set(key,job);return job;
+/** Each authority gets its own job registry; no cross-store job reuse. */
+export function createPdfPreparationRunner(openStore){
+ const jobs=new Map();
+ return (key,file,options={})=>{
+  if(jobs.has(key))return jobs.get(key);
+  const job=runPreparation(openStore,key,file,options).finally(()=>jobs.delete(key));jobs.set(key,job);return job;
+ };
 }
+export const preparePdfAudio=createPdfPreparationRunner(openBrowserPreparationStore);
 export function nearestNarrablePage(meta,page,direction=0){
  const pages=meta?.textPages||[];if(!pages.length)return null;
  if(direction>0)return pages.find(p=>p>page)||null;
