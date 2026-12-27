@@ -87,7 +87,7 @@ public final class NativeBlobPort implements Blobs {
         supported(ref);if(start<0||length<1||length>MAX_RANGE||start>ref.size-length)throw new IOException("Range bounds");
         // Verified immutable generation under the same lock. No GC/deletion exists, so opened fd stays valid.
         return MediaLab.locked(root,()->{
-            MediaLab.Entry e=db.entry(ref.id);if(!exact(e,ref))throw new IOException("No exact media");
+            MediaLab.Entry e=db.entry(ref.id);if(!exact(e,ref)||db.intentionallyCollected(e))throw new IOException("No exact readable media");
             Path p=root.resolve("media").resolve(e.generation+".bin");
             if(!Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS)||Files.size(p)!=ref.size)throw new IOException("Missing file");
             GenerationLease lease=leaseProtection?GenerationLease.acquire(root,e.generation,true):null;

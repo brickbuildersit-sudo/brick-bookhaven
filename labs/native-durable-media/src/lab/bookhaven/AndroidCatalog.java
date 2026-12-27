@@ -13,7 +13,7 @@ import java.util.*;
 
 /** Not linked into app. Separate no-backup lab root, API26+ adapter. */
 public final class AndroidCatalog implements MediaLab.Catalog {
-    private final SQLiteDatabase db;
+    private final SQLiteDatabase db;private boolean gcEnabled;
     private AndroidCatalog(SQLiteDatabase db) { this.db = db; }
     public static Path labRoot(Context c) {
         return c.getNoBackupFilesDir().toPath().resolve("native-durable-media-lab-v1");
@@ -60,8 +60,16 @@ public final class AndroidCatalog implements MediaLab.Catalog {
         db.beginTransaction();try{
             String existing=null;try(Cursor c=db.rawQuery("SELECT sql FROM sqlite_master WHERE type='table' AND name='gc_intents'",null)){if(c.moveToFirst())existing=c.getString(0);}
             if(existing==null)db.execSQL(GC_DDL);else if(!GC_DDL.equals(existing))throw new IOException("GC schema mismatch");
-            db.setTransactionSuccessful();
+            db.setTransactionSuccessful();gcEnabled=true;
         }catch(RuntimeException failure){throw new IOException("GC schema unavailable",failure);}finally{db.endTransaction();}
+    }
+    @Override public boolean intentionallyCollected(MediaLab.Entry e)throws IOException{
+        if(!gcEnabled)return false;
+        try(Cursor c=db.rawQuery("SELECT media_id,sha256,format,size,phase FROM gc_intents WHERE generation=?",new String[]{e.generation.toString()})){
+            if(!c.moveToFirst())return false;
+            if(!e.id.toString().equals(c.getString(0))||!e.hash.equals(c.getString(1))||!e.format.equals(c.getString(2))||e.size!=c.getLong(3))throw new IOException("Collected generation identity mismatch");
+            return "done".equals(c.getString(4));
+        }catch(RuntimeException failure){throw new IOException("Cannot establish collection proof",failure);}
     }
     private void exactGcGeneration(GcIntent g)throws IOException{
         MediaLab.Entry live=entry(g.media);

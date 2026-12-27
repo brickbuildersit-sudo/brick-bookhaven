@@ -10,9 +10,9 @@ import lab.bookhaven.MediaLab;
 import static lab.bookhaven.logical.LogicalRepository.*;
 
 /** Additive lab normalized relational authority. No media bytes stored in SQLite. */
-public final class NormalizedStateStore implements ListingStore,ReceiptStore,AutoCloseable {
+public final class NormalizedStateStore implements ListingStore,RestoreStore,AutoCloseable {
     private final SQLiteDatabase db;
-    private final Fault fault;private boolean removalsEnabled;
+    private final Fault fault;private boolean removalsEnabled,restoresEnabled;
     @FunctionalInterface public interface Fault { void phase(String phase)throws IOException; }
     private NormalizedStateStore(SQLiteDatabase db,Fault fault){this.db=db;this.fault=fault;}
     public static NormalizedStateStore open(Path root,Fault fault)throws IOException{return open(root,fault,false);}
@@ -47,6 +47,37 @@ public final class NormalizedStateStore implements ListingStore,ReceiptStore,Aut
             if(existing==null)db.execSQL(REMOVAL_DDL);else if(!REMOVAL_DDL.equals(existing))throw new IOException("Removal receipt schema mismatch");
             db.setTransactionSuccessful();removalsEnabled=true;
         }catch(RuntimeException failure){throw new IOException("Removal receipt schema",failure);}finally{db.endTransaction();}
+    }
+    private static final String RESTORE_DDL="CREATE TABLE restore_intents(op_id TEXT PRIMARY KEY NOT NULL,removal_op TEXT NOT NULL UNIQUE REFERENCES removal_receipts(op_id) ON DELETE RESTRICT,old_entry TEXT NOT NULL REFERENCES entries(entry_id) ON DELETE RESTRICT,old_incarnation TEXT NOT NULL,new_entry TEXT NOT NULL UNIQUE REFERENCES entries(entry_id) ON DELETE RESTRICT,new_incarnation TEXT NOT NULL UNIQUE,media_id TEXT NOT NULL REFERENCES media(media_id) ON DELETE RESTRICT,before_revision INTEGER NOT NULL CHECK(before_revision>=0),sha256 TEXT NOT NULL CHECK(length(sha256)=64),format TEXT NOT NULL,size INTEGER NOT NULL CHECK(size>0),phase TEXT NOT NULL CHECK(phase IN ('pending','done')))";
+    public void enableRestores()throws IOException{
+        if(!removalsEnabled)throw new IOException("Restore requires removal receipts");
+        db.beginTransaction();try{
+            String existing=null;try(Cursor c=db.rawQuery("SELECT sql FROM sqlite_master WHERE type='table' AND name='restore_intents'",null)){if(c.moveToFirst())existing=c.getString(0);}
+            if(existing==null)db.execSQL(RESTORE_DDL);else if(!RESTORE_DDL.equals(existing))throw new IOException("Restore schema mismatch");
+            db.setTransactionSuccessful();restoresEnabled=true;
+        }catch(RuntimeException failure){throw new IOException("Restore schema",failure);}finally{db.endTransaction();}
+    }
+    private RestoreRecord readRestore(String where,String[] args)throws IOException{
+        if(!restoresEnabled)return null;
+        try(Cursor c=db.rawQuery("SELECT op_id,removal_op,old_entry,old_incarnation,new_entry,new_incarnation,media_id,before_revision,sha256,format,size,phase FROM restore_intents WHERE "+where,args)){
+            if(!c.moveToFirst())return null;RestoreRecord r=new RestoreRecord(UUID.fromString(c.getString(0)),UUID.fromString(c.getString(1)),UUID.fromString(c.getString(2)),UUID.fromString(c.getString(3)),UUID.fromString(c.getString(4)),UUID.fromString(c.getString(5)),UUID.fromString(c.getString(6)),c.getLong(7),c.getString(8),c.getString(9),c.getLong(10),"done".equals(c.getString(11)));
+            if(c.moveToNext())throw new IOException("Ambiguous restoration");return r;
+        }catch(RuntimeException failure){throw new IOException("Restore read unavailable",failure);}
+    }
+    @Override public RestoreRecord restore(UUID op)throws IOException{return readRestore("op_id=?",key(op));}
+    @Override public RestoreRecord restorationForRemoval(UUID op)throws IOException{return readRestore("removal_op=?",key(op));}
+    @Override public RestoreRecord pendingRestore()throws IOException{return readRestore("phase='pending'",null);}
+    private void writeRestore(RestoreRecord r,State next)throws IOException{
+        if(!restoresEnabled)throw new IOException("Restore profile disabled");
+        Book b=r.done?next.books.get(r.newEntry):next.pending.get(r.op);Ref ref=b==null?null:b.refs.get("source");
+        if(b==null||!b.id.equals(r.newEntry)||!b.incarnation.equals(r.newIncarnation)||ref==null||!ref.id.equals(r.media)||!ref.sha.equals(r.sha)||!ref.kind.equals(r.kind)||ref.size!=r.size||next.revision!=r.before+(r.done?2:1))throw new IOException("Restore row mismatch");
+        if(r.done){
+            RestoreRecord old=restore(r.op);if(old==null||old.done||!old.same(r))throw new IOException("Restore commit mismatch");
+            ContentValues v=new ContentValues();v.put("phase","done");if(db.update("restore_intents",v,"op_id=? AND phase='pending'",key(r.op))!=1)throw new IOException("Restore completion CAS");return;
+        }
+        if(restore(r.op)!=null||receipt(r.op)!=null||restorationForRemoval(r.removal)!=null)throw new IOException("Restore operation collision");
+        ContentValues v=new ContentValues();v.put("op_id",r.op.toString());v.put("removal_op",r.removal.toString());v.put("old_entry",r.oldEntry.toString());v.put("old_incarnation",r.oldIncarnation.toString());v.put("new_entry",r.newEntry.toString());v.put("new_incarnation",r.newIncarnation.toString());v.put("media_id",r.media.toString());v.put("before_revision",r.before);v.put("sha256",r.sha);v.put("format",r.kind);v.put("size",r.size);v.put("phase","pending");
+        db.insertOrThrow("restore_intents",null,v);
     }
     public void enableTranscript()throws IOException{
         try{db.execSQL("CREATE TABLE IF NOT EXISTS lab_transcript_pages(entry_id TEXT NOT NULL,incarnation TEXT NOT NULL,source_id TEXT NOT NULL,source_hash TEXT NOT NULL,page INTEGER NOT NULL CHECK(page BETWEEN 1 AND 2),document TEXT NOT NULL,metadata TEXT NOT NULL,digest TEXT NOT NULL,PRIMARY KEY(entry_id,incarnation,source_id,page))");}catch(RuntimeException e){throw new IOException("Transcript schema",e);}
@@ -224,7 +255,7 @@ public final class NormalizedStateStore implements ListingStore,ReceiptStore,Aut
         }catch(RuntimeException failure){throw new IOException("Retirement receipt unavailable",failure);}
     }
     private void writeReceipt(Receipt receipt,State next)throws IOException{
-        boolean remove="remove".equals(receipt.kind);if(remove&&!removalsEnabled)throw new IOException("Removal profile denied");String table=remove?"removal_receipts":"reader_receipts";if(receipt(receipt.op)!=null)throw new IOException("Operation receipt already exists");Book b=remove?next.retired.get(receipt.entry):next.books.get(receipt.entry);
+        boolean remove="remove".equals(receipt.kind);if(remove&&!removalsEnabled)throw new IOException("Removal profile denied");String table=remove?"removal_receipts":"reader_receipts";if(receipt(receipt.op)!=null||restore(receipt.op)!=null)throw new IOException("Operation receipt already exists");Book b=remove?next.retired.get(receipt.entry):next.books.get(receipt.entry);
         if(b==null||!b.incarnation.equals(receipt.incarnation)||receipt.after!=next.revision)throw new IOException("Receipt state mismatch");
         try(Cursor c=db.rawQuery("SELECT count(*) FROM "+table,null)){
             if(!c.moveToFirst()||c.getLong(0)>=4096)throw new IOException("Lab receipt limit; retain evidence");
@@ -232,9 +263,10 @@ public final class NormalizedStateStore implements ListingStore,ReceiptStore,Aut
         ContentValues v=new ContentValues();v.put("op_id",receipt.op.toString());v.put("entry_id",receipt.entry.toString());v.put("incarnation",receipt.incarnation.toString());
         v.put("before_revision",receipt.before);v.put("after_revision",receipt.after);v.put("digest",receipt.digest);v.put("kind",receipt.kind);db.insertOrThrow(table,null,v);
     }
-    @Override public void compareAndSet(long expected,State next)throws IOException{commit(expected,next,null);}
-    @Override public void compareAndSetReceipt(long expected,State next,Receipt receipt)throws IOException{commit(expected,next,Objects.requireNonNull(receipt));}
-    private void commit(long expected,State next,Receipt receipt)throws IOException{
+    @Override public void compareAndSet(long expected,State next)throws IOException{commit(expected,next,null,null);}
+    @Override public void compareAndSetReceipt(long expected,State next,Receipt receipt)throws IOException{commit(expected,next,Objects.requireNonNull(receipt),null);}
+    @Override public void compareAndSetRestore(long expected,State next,RestoreRecord record)throws IOException{commit(expected,next,null,Objects.requireNonNull(record));}
+    private void commit(long expected,State next,Receipt receipt,RestoreRecord restore)throws IOException{
         db.beginTransaction();
         try{
             State old=readLocked();if(old.revision!=expected)throw new IOException("Stale revision");transition(old,next);
@@ -252,7 +284,7 @@ public final class NormalizedStateStore implements ListingStore,ReceiptStore,Aut
             migration(old,next);
             ContentValues h=new ContentValues();h.put("revision",next.revision);h.put("mode",next.mode.name());h.put("export_digest",next.exportDigest);
             if(db.update("authority",h,"singleton=1 AND revision=?",new String[]{Long.toString(expected)})!=1)throw new IOException("CAS failed");
-            if(receipt!=null)writeReceipt(receipt,next);fault.phase("authority-before-commit");db.setTransactionSuccessful();
+            if(receipt!=null)writeReceipt(receipt,next);if(restore!=null)writeRestore(restore,next);fault.phase("authority-before-commit");db.setTransactionSuccessful();
         }catch(RuntimeException failure){throw new IOException("Logical transaction failed",failure);}finally{db.endTransaction();}
         fault.phase("after-commit");
     }

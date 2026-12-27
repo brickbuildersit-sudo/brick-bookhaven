@@ -40,6 +40,8 @@ public final class MediaLab {
         Entry entry(UUID id) throws IOException;
         List<Entry> entries() throws IOException;
         List<Intent> pending() throws IOException;
+        /** A deletion receipt does not make absent bytes readable. Default denies any exception. */
+        default boolean intentionallyCollected(Entry entry)throws IOException{return false;}
         /** Transaction at FULL synchronous; verifies expected generation and inserts intent. */
         void reserve(Intent intent) throws IOException;
         /** Confirm cancellation durably; cancelled intents are excluded from recovery. */
@@ -137,13 +139,17 @@ public final class MediaLab {
     public Map<UUID, Boolean> audit() throws IOException {
         return locked(root, () -> {
             Map<UUID, Boolean> result = new LinkedHashMap<>();
-            for (Entry e : db.entries()) result.put(e.id, readable(e));
+            for (Entry e : db.entries()) result.put(e.id, !db.intentionallyCollected(e)&&readable(e));
             return result;
         });
     }
     private void requireHealthy() throws IOException {
-        for (Entry e : db.entries()) if (!readable(e))
-            throw new IOException("Read-only: missing or mismatched referenced media");
+        for (Entry e : db.entries()) {
+            if(db.intentionallyCollected(e)){
+                // Exact durable done receipt + confirmed absence; a reappeared file is corruption.
+                if(!Files.notExists(immutable(e.generation),NOFOLLOW_LINKS))throw new IOException("Collected generation reappeared");
+            }else if(!readable(e))throw new IOException("Read-only: missing or mismatched referenced media");
+        }
     }
     public Entry importNew(UUID entry, String format, String expectedHash, long size, Source source,
                            BooleanSupplier cancelled) throws IOException {
@@ -159,7 +165,7 @@ public final class MediaLab {
     public Entry repair(UUID entry, Source source, BooleanSupplier cancelled) throws IOException {
         return locked(root, () -> {
             Entry old = db.entry(entry);
-            if (old == null || readable(old)) throw new IOException("No missing generation to repair");
+            if (old == null || db.intentionallyCollected(old) || readable(old)) throw new IOException("No missing generation to repair");
             return stage(new Intent(UUID.randomUUID(), entry, old.generation, old.hash, old.format, old.size), source, cancelled);
         });
     }

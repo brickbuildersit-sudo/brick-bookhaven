@@ -2,6 +2,7 @@
 // No file deletion is enabled by this stage.
 import {readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
+import {stageNativeRestore} from './stage-native-restore.mjs';
 function patch(file,changes){let s=readFileSync(file,'utf8');for(const [a,b] of changes){if(s.split(a).length!==2)throw Error('GC lock preimage '+file+' '+a.slice(0,80));s=s.replace(a,b);}writeFileSync(file,s);}
 export function stageNativeGcLocks(out){
  const logical=join(out,'src/lab/bookhaven/logical'),target=join(out,'src/org/brick/bookhaven/r13');
@@ -54,4 +55,5 @@ function stageCollection(out,logical,target){
   patch(join(logical,'VerticalStoragePort.java'),[['p->{},()->revoked,true);',`p->{if(p.equals("${phase}"))try{Files.createFile(root.resolve("synthetic-${phase}"));android.util.Log.i("BH_GC_KILL",p);android.os.Process.killProcess(android.os.Process.myPid());}catch(java.nio.file.FileAlreadyExistsException already){}},()->revoked,true);`]]);
  }
  writeFileSync(join(out,'synthetic-native-gc-enabled'),'1');
+ if(process.env.BOOKHAVEN_NATIVE_RESTORE==='1')stageNativeRestore(out);
 }

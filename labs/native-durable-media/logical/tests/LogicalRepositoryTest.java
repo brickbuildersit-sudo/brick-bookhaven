@@ -9,8 +9,8 @@ public final class LogicalRepositoryTest {
     static void check(boolean x,String m){if(!x)throw new AssertionError(m);}
     interface Call{void call()throws Exception;}
     static void rejects(Call c)throws Exception{boolean rejected=false;try{c.call();}catch(IOException|IllegalArgumentException e){rejected=true;}check(rejected,"Expected rejection");}
-    static final class StoreFixture implements ReceiptStore{
-        byte[] bytes;boolean fault,afterCommit;final Map<UUID,Receipt> receipts=new HashMap<>();
+    static final class StoreFixture implements RestoreStore{
+        byte[] bytes;boolean fault,afterCommit;final Map<UUID,Receipt> receipts=new HashMap<>();final Map<UUID,RestoreRecord> restores=new HashMap<>();
         StoreFixture()throws IOException{bytes=Codec.encode(State.empty());}
         public synchronized State read()throws IOException{return Codec.decode(bytes);}
         public synchronized void compareAndSet(long rev,State next)throws IOException{if(fault||read().revision!=rev)throw new IOException("CAS refused");bytes=Codec.encode(next);}
@@ -19,6 +19,13 @@ public final class LogicalRepositoryTest {
             if(receipts.containsKey(receipt.op))throw new IOException("Operation collision");
             compareAndSet(rev,next);receipts.put(receipt.op,receipt);
             if(afterCommit)throw new IOException("Lost ACK");
+        }
+        public synchronized RestoreRecord restore(UUID op){return restores.get(op);}
+        public synchronized RestoreRecord restorationForRemoval(UUID removal){for(RestoreRecord r:restores.values())if(r.removal.equals(removal))return r;return null;}
+        public synchronized RestoreRecord pendingRestore(){for(RestoreRecord r:restores.values())if(!r.done)return r;return null;}
+        public synchronized void compareAndSetRestore(long rev,State next,RestoreRecord r)throws IOException{
+            RestoreRecord prior=restore(r.op);if(r.done?(prior==null||prior.done||!prior.same(r)):(prior!=null||restorationForRemoval(r.removal)!=null))throw new IOException("Restore collision");
+            compareAndSet(rev,next);restores.put(r.op,r);if(afterCommit)throw new IOException("Restore lost ACK");
         }
     }
     static final class BlobFixture implements Blobs{
@@ -128,6 +135,27 @@ public final class LogicalRepositoryTest {
         rejects(()->resumed.retiredRefForCollection(removeRevision,removalOp,a.id,a.incarnation,shared.id));
         rejects(()->resumed.retiredRefForCollection(db.read().revision,removalOp,a.id,a.incarnation,newRef.id));
         check(blobs.verify(shared),"Eligibility must not delete");
+        long restoreRev=db.read().revision;UUID restoreOp=UUID.randomUUID();Ref newSource=ref("pdf",original);
+        Book retiredB=db.read().retired.get(b.id);
+        Book restored=new Book(UUID.randomUUID(),UUID.randomUUID(),retiredB.title,retiredB.format,retiredB.aliases,retiredB.collections,retiredB.page,retiredB.readerRecord,retiredB.legacyMetadata,Collections.singletonMap("source",newSource));
+        Book wrong=new Book(restored.id,restored.incarnation,retiredB.title,retiredB.format,retiredB.aliases,retiredB.collections,retiredB.page,retiredB.readerRecord,retiredB.legacyMetadata,Collections.singletonMap("source",ref("pdf",different)));
+        rejects(()->resumed.beginRestore(restoreRev,restoreOp,removalB,wrong));
+        rejects(()->resumed.beginRestore(restoreRev,restoreOp,removalB,retiredB));
+        db.fault=true;rejects(()->resumed.beginRestore(restoreRev,restoreOp,removalB,restored));db.fault=false;check(db.pendingRestore()==null,"Restore rollback");
+        db.afterCommit=true;rejects(()->resumed.beginRestore(restoreRev,restoreOp,removalB,restored));db.afterCommit=false;
+        RestoreRecord restore=db.pendingRestore();check(restore!=null&&restore.op.equals(restoreOp)&&db.read().pending.get(restoreOp).id.equals(restored.id),"Restore reservation receipt");
+        rejects(()->resumed.commit(restoreRev+1,restoreOp));
+        rejects(()->resumed.ingest(restoreRev+1,restoreOp,newSource.id,broker.issue(restoreOp,newSource.id,different)));
+        resumed.ingest(restoreRev+1,restoreOp,newSource.id,broker.issue(restoreOp,newSource.id,original));
+        db.fault=true;rejects(()->resumed.commitRestore(restore));db.fault=false;
+        db.afterCommit=true;rejects(()->resumed.commitRestore(restore));db.afterCommit=false;
+        check(resumed.commitRestore(restore).done&&db.read().revision==restoreRev+2,"Restore commit/replay");
+        Book readBack=db.read().books.get(restored.id);check(readBack!=null&&readBack.readerRecord.equals(retiredB.readerRecord)&&readBack.page==retiredB.page&&db.read().retired.get(b.id).incarnation.equals(b.incarnation)&&blobs.verify(newSource),"Restore exact data and tombstone");
+        rejects(()->resumed.beginRestore(db.read().revision,UUID.randomUUID(),removalB,restored));rejects(()->resumed.progress(db.read().revision,b.id,b.incarnation,99,"bad"));
+        rejects(()->resumed.begin(db.read().revision,restoreOp,wrong));
+        Receipt crossKind=new Receipt(restoreOp,restored.id,restored.incarnation,db.read().revision,sha256(bytes("wrong reuse")),"page");
+        rejects(()->resumed.progressReceipt(crossKind,4,"{}"));
+        System.out.println("PASS restoration exact hash, fresh identity, old tombstone, notes/progress, reservation and commit replay");
         System.out.println("PASS receipt rollback, lost ACK, exact retry, removal/shared-reference retention and collision (in-memory store model)");
         System.out.println("PASS synthetic migration/typed commands: immutable metadata/hash parity, interrupted replay, explicit activation/failed CAS, shared refs, source token, commit receipt, CAS progress, remove mark, exact repair, origin/frame/replay and bounded revocable range.");
     }
