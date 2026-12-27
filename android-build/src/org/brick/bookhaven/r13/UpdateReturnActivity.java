@@ -11,6 +11,8 @@ import android.content.pm.PackageInstaller;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.widget.Toast;
 
 /** Trusted PackageInstaller result target. Explicit, private and bound to one update session.
@@ -56,8 +58,8 @@ public final class UpdateReturnActivity extends Activity {
         finally{finish();overridePendingTransition(0,0);}
     }
     private static boolean isExpectedResult(Intent i,String nonce,int expected,int target,long age){
-        return !(i==null||!"org.brick.bookhaven.UPDATE_RESULT".equals(i.getAction())||nonce==null||expected<0||target<1||age<0||age>WINDOW||
-              !("bookhaven-update://result/"+nonce).equals(String.valueOf(i.getData()))||i.getIntExtra(PackageInstaller.EXTRA_SESSION_ID,-1)!=expected);
+        return i!=null&&UpdateReturnPolicy.matches(i.getAction(),String.valueOf(i.getData()),
+            i.getIntExtra(PackageInstaller.EXTRA_SESSION_ID,-1),nonce,expected,target,age,WINDOW);
     }
     private boolean returnToUpdatedApp(int target)throws Exception{
         PackageInfo installed=getPackageManager().getPackageInfo(getPackageName(),0);
@@ -72,8 +74,9 @@ public final class UpdateReturnActivity extends Activity {
     }
     private void notifyOldSession(String oldAction,int expected,int status){
         if(oldAction==null)return;
-        Intent result=new Intent(oldAction).setPackage(getPackageName())
-            .putExtra(PackageInstaller.EXTRA_SESSION_ID,expected).putExtra(PackageInstaller.EXTRA_STATUS,status);
-        sendBroadcast(result);
+        // Only a still-live same-process controller can consume this terminal
+        // result. After package replacement there is no old controller to notify.
+        // Queue on main thread as the former broadcast receiver did.
+        new Handler(Looper.getMainLooper()).post(()->UpdateCompletionBus.deliver(oldAction,expected,status));
     }
 }

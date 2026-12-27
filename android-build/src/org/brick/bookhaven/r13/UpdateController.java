@@ -26,7 +26,6 @@ final class UpdateController {
     private volatile JSONObject snapshot=new JSONObject();
     private volatile boolean linked;
     private long checked;
-    private BroadcastReceiver receiver;
     private volatile int sessionId=-1;
     UpdateController(Activity a,Consumer<JSONObject> s){
         activity=a;sink=s;vault=new UpdateVault(a);file=new File(a.getCacheDir(),"bookhaven-update.apk");
@@ -98,8 +97,7 @@ final class UpdateController {
         if(requestCompletionNotification())return;
         busy=true;emit("installing","Android verificará la instalación…",candidate.bytes);
         PackageInstaller pi=activity.getPackageManager().getPackageInstaller();final PrivateUpdateClient.Release release=candidate;
-        receiver=createInstallReceiver(release);
-        if(Build.VERSION.SDK_INT>=33)activity.registerReceiver(receiver,new IntentFilter(action),Context.RECEIVER_NOT_EXPORTED);else activity.registerReceiver(receiver,new IntentFilter(action));
+        UpdateCompletionBus.register(action,()->sessionId,status->finishInstallResult(release,status));
         worker.execute(()->stageAndCommit(pi,release));
     }
     private boolean requestInstallPermission(){
@@ -125,18 +123,13 @@ final class UpdateController {
         }
         return false;
     }
-    private BroadcastReceiver createInstallReceiver(PrivateUpdateClient.Release release){
-        return new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){
-            if(!action.equals(i.getAction())||i.getIntExtra(PackageInstaller.EXTRA_SESSION_ID,-1)!=sessionId)return;
-            int status=i.getIntExtra(PackageInstaller.EXTRA_STATUS,PackageInstaller.STATUS_FAILURE);
-            if(status==PackageInstaller.STATUS_PENDING_USER_ACTION){
-                Intent confirm=i.getParcelableExtra(Intent.EXTRA_INTENT);
-                if(confirm!=null){try{activity.startActivity(confirm);return;}catch(Exception ignored){}}
-            }
-            busy=false;unregister();sessionId=-1;
-            if(status==PackageInstaller.STATUS_SUCCESS){file.delete();emit("current","Actualización instalada.",null);}
-            else emit("ready","Instalación no completada. Puedes reintentar.",release.bytes);
-        }};
+    private void finishInstallResult(PrivateUpdateClient.Release release,int status){
+        // The explicit private Activity already handles STATUS_PENDING_USER_ACTION.
+        // This in-process callback receives only terminal results.
+        if(closed)return;
+        busy=false;unregister();sessionId=-1;
+        if(status==PackageInstaller.STATUS_SUCCESS){file.delete();emit("current","Actualización instalada.",null);}
+        else emit("ready","Instalación no completada. Puedes reintentar.",release.bytes);
     }
     private void stageAndCommit(PackageInstaller pi,PrivateUpdateClient.Release release){
             try{
@@ -159,6 +152,6 @@ final class UpdateController {
                 }
             }catch(Exception e){UpdateReturnActivity.clear(activity);if(sessionId>=0)try{pi.abandonSession(sessionId);}catch(Exception ignore){}sessionId=-1;busy=false;activity.runOnUiThread(()->{unregister();emit("ready","No se pudo instalar. Puedes reintentar.",release.bytes);});}
     }
-    private void unregister(){if(receiver!=null){try{activity.unregisterReceiver(receiver);}catch(Exception ignored){}receiver=null;}}
+    private void unregister(){UpdateCompletionBus.unregister(action);}
     void close(){closed=true;cancelled=true;unregister();worker.shutdown();}
 }
