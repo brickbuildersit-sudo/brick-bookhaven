@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""Isolated synthetic native game QA. Explicit private ADB server/AVD only; never starts/stops other processes."""
+import argparse, hashlib, json, pathlib, re, struct, subprocess, time, zipfile, xml.etree.ElementTree as ET
+PACKAGE="org.brick.bookhaven.nativegamelab"
+COMPONENT=PACKAGE+"/org.brick.bookhaven.r13.NativeGameLabActivity"
+p=argparse.ArgumentParser()
+for k in ("apk","sha256","aapt2","apksigner","signer-sha256","report"):p.add_argument("--"+k,required=True)
+p.add_argument("--verify-only",action="store_true")
+p.add_argument("--adb");p.add_argument("--adb-port",type=int);p.add_argument("--serial");p.add_argument("--avd-name")
+a=p.parse_args()
+report={"package":PACKAGE,"apk_sha256":a.sha256.lower(),"source_checkpoint":"66adc5630e9bfc4135b9dc353aa27a30ca246896","archive":"NOT_RUN","manifest":"NOT_RUN","signature":"NOT_RUN","boot":"NOT_RUN","legacy_pdf":"NOT_RUN","import_txt":"NOT_RUN","import_pdf":"NOT_RUN","marker":"NOT_RUN","note":"NOT_RUN","unfile":"NOT_RUN","cold_pdf2":"NOT_RUN","cold_marker":"NOT_RUN","cold_note":"NOT_RUN"}
+def run_cmd(args,check=True):return subprocess.run(args,check=check,capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=45)
+def verify_zip(path):
+    with zipfile.ZipFile(path) as z,path.open("rb") as raw:
+        entries=z.infolist();names=[x.filename for x in entries]
+        assert len(names)==len(set(names)), "Duplicate central ZIP entries"
+        assert z.testzip() is None, "ZIP CRC"
+        fixtures={n for n in names if n.startswith("assets/fixtures/") and not n.endswith("/")}
+        assert fixtures=={"assets/fixtures/legacy.txt","assets/fixtures/legacy.pdf","assets/fixtures/new.txt","assets/fixtures/new.pdf"}, "Unexpected fixture"
+        ranges=[]
+        for e in entries:
+            assert not e.filename.startswith("/") and "\\" not in e.filename and ".." not in e.filename.split("/"), "Unsafe ZIP name"
+            if e.filename.startswith("assets/"):assert e.filename.startswith(("assets/prototype/","assets/fixtures/","assets/assets/r24/","assets/motion-assets/")), "Unexpected asset root"
+            assert e.flag_bits&1==0, "Encrypted member"
+            raw.seek(e.header_offset);h=raw.read(30)
+            sig,version,flags,method,tm,dt,crc,cs,us,nl,xl=struct.unpack("<IHHHHHIIIHH",h)
+            assert sig==0x04034b50 and flags==e.flag_bits and method==e.compress_type, "Local/central header mismatch"
+            name=raw.read(nl).decode("utf-8" if flags&2048 else "cp437")
+            assert name==e.filename, "Local ZIP name mismatch"
+            if not flags&8:assert (crc,cs,us)==(e.CRC,e.compress_size,e.file_size),"Local ZIP size/CRC mismatch"
+            ranges.append((e.header_offset,e.header_offset+30+nl+xl+e.compress_size))
+        ranges.sort();assert all(x[1]<=y[0] for x,y in zip(ranges,ranges[1:])), "Overlapping ZIP entries"
+        report["zip_entries"]=len(entries);report["fixtures"]=sorted(fixtures)
+    report["archive"]="PASS"
+def verify_apk():
+    path=pathlib.Path(a.apk);assert hashlib.sha256(path.read_bytes()).hexdigest()==a.sha256.lower(),"APK SHA"
+    verify_zip(path)
+    permissions=run_cmd([a.aapt2,"dump","permissions",a.apk]).stdout.strip()
+    assert permissions=="package: "+PACKAGE,"APK package/permission mismatch"
+    badging=run_cmd([a.aapt2,"dump","badging",a.apk]).stdout
+    assert "minSdkVersion:'26'" in badging and "targetSdkVersion:'35'" in badging,"APK SDK mismatch"
+    report["manifest"]="PASS"
+    sig=run_cmd([a.apksigner,"verify","--verbose","--print-certs",a.apk]).stdout
+    assert "Verified using v2 scheme (APK Signature Scheme v2): true" in sig and "Verified using v3 scheme (APK Signature Scheme v3): true" in sig
+    assert "Number of signers: 1" in sig and a.signer_sha256.lower() in sig.lower(),"Unexpected signer"
+    report["signature"]="PASS"
+def adb(*args,check=True):return run_cmd([a.adb,"-P",str(a.adb_port),"-s",a.serial,*args],check=check).stdout.strip()
+def preflight():
+    assert a.adb and a.adb_port==5039 and a.serial=="emulator-5580" and a.avd_name=="BookHavenLab35","Private AVD only"
+    assert adb("shell","getprop","ro.kernel.qemu")=="1","Non-emulator"
+    assert adb("emu","avd","name").splitlines()[0].strip()==a.avd_name,"Wrong AVD"
+    assert adb("shell","getprop","sys.boot_completed")=="1" and adb("shell","getprop","ro.build.version.sdk")=="35","AVD not ready/API"
+    assert "package:" not in adb("shell","pm","path",PACKAGE,check=False),"Preexisting lab data"
+def find(labels,seconds=30,exact=True,button=False):
+    deadline=time.monotonic()+seconds
+    while time.monotonic()<deadline:
+        time.sleep(.7)
+        try:
+            dump="/sdcard/bh-nativegame-66adc.xml"
+            if "dumped to" not in adb("shell","uiautomator","dump",dump):continue
+            xml=adb("shell","cat",dump)
+            for n in ET.fromstring(xml).iter("node"):
+                if button and "Button" not in n.get("class",""):continue
+                values=(n.get("text",""),n.get("content-desc",""))
+                if not any(label==v if exact else label in v for label in labels for v in values):continue
+                if n.get("enabled","true")!="true":continue
+                b=tuple(map(int,re.findall(r"\d+",n.get("bounds",""))))
+                if len(b)==4 and b[2]>b[0] and b[3]>b[1]:return b
+        except (subprocess.CalledProcessError,subprocess.TimeoutExpired,ET.ParseError):pass
+    return None
+def tap(box):
+    if not box:raise RuntimeError("Expected visible synthetic UI control absent")
+    x,y,z,w=box;adb("shell","input","tap",str((x+z)//2),str((y+w)//2))
+def label(*names,exact=True,seconds=30,button=False):return find(names,seconds,exact,button)
+def wait_label(*names,exact=True,seconds=30,button=False):
+    box=label(*names,exact=exact,seconds=seconds,button=button)
+    if not box:raise RuntimeError("Missing expected UI label: "+"/".join(names))
+    return box
+def library():
+    if not label("TXT sintético",seconds=2):tap(wait_label("Biblioteca"))
+    wait_label("TXT sintético")
+def search(title,read=True):
+    library()
+    field=label("Buscar un libro",seconds=2)
+    if not field:tap(wait_label("Buscar en la biblioteca"));field=wait_label("Buscar un libro")
+    tap(field);adb("shell","input","keyevent","KEYCODE_MOVE_END")
+    for _ in range(30):adb("shell","input","keyevent","KEYCODE_DEL")
+    adb("shell","input","text",title.replace(" ","%s"))
+    # Android IME may occlude cabinet; BACK closes keyboard, not the app's back control.
+    adb("shell","input","keyevent","KEYCODE_BACK")
+    handle=label("Abrir librero por los tiradores",seconds=3)
+    if handle:tap(handle)
+    tap(wait_label("Abrir ficha de "+title))
+    if read:tap(wait_label("Leer"))
+def close_reader():tap(wait_label("Cerrar libro","Cerrar PDF"))
+def wait_checked(name,seconds=20):
+    deadline=time.monotonic()+seconds
+    while time.monotonic()<deadline:
+        time.sleep(.7)
+        try:
+            dump="/sdcard/bh-nativegame-66adc.xml";adb("shell","uiautomator","dump",dump)
+            for node in ET.fromstring(adb("shell","cat",dump)).iter("node"):
+                if node.get("checked")=="true" and (name in (node.get("text"),node.get("content-desc")) or any(name in (child.get("text"),child.get("content-desc")) for child in node.iter("node"))):
+                    bounds=tuple(map(int,re.findall(r"\d+",node.get("bounds",""))))
+                    if len(bounds)==4 and bounds[2]>bounds[0] and bounds[3]>bounds[1]:return
+        except (subprocess.CalledProcessError,subprocess.TimeoutExpired,ET.ParseError):pass
+    raise RuntimeError("Selected collection not positively visible: "+name)
+def ready_page(n):
+    wait_label(f"{n} / 2",exact=False)
+    # Require positive bounds from rendered accessible page, not a preloaded header.
+    wait_label("Página "+str(n),exact=True)
+def cold():
+    adb("shell","am","force-stop",PACKAGE)
+    assert not adb("shell","pidof",PACKAGE,check=False),"Process did not exit"
+    adb("shell","am","start","-W","-n",COMPONENT);wait_label("NATIVE_GAME_READY",seconds=90)
+installed=False
+try:
+    verify_apk()
+    if not a.verify_only:
+        preflight()
+        assert "Success" in adb("install",a.apk);installed=True
+        adb("shell","am","start","-W","-n",COMPONENT);wait_label("NATIVE_GAME_READY",seconds=90);report["boot"]="PASS"
+        search("legacy PDF fixture");ready_page(2);report["legacy_pdf"]="PASS";close_reader()
+        library();tap(wait_label("TXT sintético"));wait_label("Fuente entregada al importador")
+        search("new");text=wait_label("Párrafo",exact=False);report["import_txt"]="PASS"
+        tap(text);tap(wait_label("Mis marcadores"));tap(wait_label("Guardar marcador aquí"));wait_label("Guardado");report["marker"]="PASS"
+        tap(wait_label("Ocultar panel"))
+        # Once-only optional Android text-selection proof. Never claim note if the platform does not expose it.
+        x,y,z,w=text;adb("shell","input","swipe",str(x+5),str((y+w)//2),str(x+5),str((y+w)//2),"800")
+        note=label("Nota personal",seconds=5)
+        if note:
+            tap(note);adb("shell","input","text","NotaQA");tap(wait_label("Guardar nota"));wait_label("Guardado");report["note"]="PASS"
+        close_reader()
+        search("new",read=False);tap(wait_label("Mover a colección"));tap(wait_label("Nueva colección"));tap(wait_label("Nombre de nueva colección"));adb("shell","input","text","QA");tap(wait_label("Mover libro"))
+        search("new",read=False);tap(wait_label("Mover a colección"));wait_checked("QA");tap(wait_label("Sin colección"));tap(wait_label("Mover libro"));
+        search("new",read=False);tap(wait_label("Mover a colección"));wait_checked("Sin colección");report["unfile"]="PASS";tap(wait_label("Cerrar"))
+        library();tap(wait_label("PDF sintético"));wait_label("Fuente entregada al importador")
+        search("new PDF fixture");ready_page(1);report["import_pdf"]="PASS";tap(wait_label("Página siguiente"));ready_page(2)
+        cold();search("new PDF fixture");ready_page(2);report["cold_pdf2"]="PASS";close_reader()
+        search("new");tap(wait_label("Párrafo",exact=False));tap(wait_label("Mis marcadores"))
+        wait_label("Párrafo",exact=False,button=True);report["cold_marker"]="PASS"
+        if report["note"]=="PASS":wait_label("NotaQA",exact=False,button=True);report["cold_note"]="PASS"
+except Exception as e:report["error"]=type(e).__name__+": "+str(e)[:200]
+finally:
+    if installed:report["cleanup"]="Package and synthetic data retained; no uninstall or emulator shutdown by runner"
+    pathlib.Path(a.report).write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding="utf-8")
+    print(json.dumps(report,ensure_ascii=False))
+required=["archive","manifest","signature"] if a.verify_only else ["archive","manifest","signature","boot","legacy_pdf","import_txt","import_pdf","marker","unfile","cold_pdf2","cold_marker"]
+if not a.verify_only and report["note"]=="PASS":required.append("cold_note")
+if any(report[k]!="PASS" for k in required):raise SystemExit(1)

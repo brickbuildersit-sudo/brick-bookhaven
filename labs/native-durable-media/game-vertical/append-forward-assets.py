@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""Add staged synthetic assets and DEX to AAPT2 package using explicit POSIX ZIP paths.
+
+Input must be resource-only APK (aapt2 link WITHOUT -A assets). Output must be new.
+Alignment/signing and verify-only runner are separate, mandatory steps.
+"""
+import argparse,pathlib,shutil,zipfile
+p=argparse.ArgumentParser();p.add_argument("--base",required=True);p.add_argument("--stage",required=True);p.add_argument("--out",required=True);a=p.parse_args()
+base=pathlib.Path(a.base);stage=pathlib.Path(a.stage);out=pathlib.Path(a.out)
+assert not out.exists(),"New output required"
+with zipfile.ZipFile(base) as z:
+    assert all("\\" not in e.orig_filename and not e.filename.startswith("assets/") for e in z.infolist()),"Resource-only ZIP required"
+fixtures={p.name for p in (stage/"assets/fixtures").iterdir() if p.is_file()}
+assert fixtures=={"legacy.txt","legacy.pdf","new.txt","new.pdf"},"Only named synthetic fixtures"
+shutil.copyfile(base,out)
+with zipfile.ZipFile(out,"a",compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:
+    names=set(z.namelist())
+    for f in sorted((stage/"assets").rglob("*")):
+        if not f.is_file():continue
+        name="assets/"+f.relative_to(stage/"assets").as_posix()
+        assert name.startswith(("assets/prototype/","assets/fixtures/","assets/assets/r24/","assets/motion-assets/")),"Unexpected asset root"
+        assert name not in names and "\\" not in name and ".." not in name.split("/")
+        z.write(f,name);names.add(name)
+    for f in sorted((stage/"dex").glob("classes*.dex")):
+        assert f.name not in names;z.write(f,f.name);names.add(f.name)
+    assert "classes.dex" in names
+print("PASS explicit POSIX asset and DEX names; unsigned only")
