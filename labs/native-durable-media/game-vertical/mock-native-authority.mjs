@@ -40,6 +40,10 @@ export function makeMockAuthority(fixtures=makeFixtures()){
   if(op==='libraryActivate'){require(state.mode==='SHADOW'&&args[0]===state.digest,'MIGRATION_DIGEST');return write(op,n=>{n.mode='ACTIVE';});}
   if(op==='libraryRead'){revision(args[0]);const v=state.books.find(x=>x.record.entryId===args[1]&&x.record.incarnation===args[2]&&(x.record.pdfKey||x.record.textKey)===args[3]);require(v,'READ_ID');const token=randomUUID();reads.set(token,{nav,f:bytes.get(args[3])});return {token,size:v.size};}
   if(op==='libraryReaderDelta')return readerDelta(args);
+  if(op==='libraryPendingImport'){
+   require(args.length===1&&args[0]===state.revision&&state.pending===1&&pendingOp,'PENDING_QUERY');
+   return clone(pendingOp.intent);
+  }
   if(op==='libraryResumeImport')return importBook(args,nav,true);
   if(op==='libraryImport'&&args.length===5)return importBook(args,nav,false);
   revision(args[0]);
@@ -57,7 +61,7 @@ export function makeMockAuthority(fixtures=makeFixtures()){
   require(t?.nav===nav,'SOURCE_TICKET');sourceTickets.delete(token);require(/^[0-9a-f-]{36}$/.test(opId),'IMPORT_ID');
   const f=t.f,v=row(record,f,page),fingerprint=hash(Buffer.from(JSON.stringify({record,page,hash:f.hash,size:f.size})));
   if(resume)require(state.revision===rev+1&&state.pending===1&&pendingOp?.opId===opId&&pendingOp.fingerprint===fingerprint,'PENDING_MISMATCH');
-  else{revision(rev);require(state.pending===0&&!state.books.some(x=>x.hash===f.hash||x.record.entryId===record.entryId||[x.record.pdfKey,x.record.textKey].includes(record.pdfKey||record.textKey)),'DUPLICATE');pendingOp={opId,fingerprint};state={...state,revision:rev+1,pending:1};}
+  else{revision(rev);require(state.pending===0&&!state.books.some(x=>x.hash===f.hash||x.record.entryId===record.entryId||[x.record.pdfKey,x.record.textKey].includes(record.pdfKey||record.textKey)),'DUPLICATE');pendingOp={opId,fingerprint,intent:{version:1,opId,name:f.name,hash:f.hash,size:f.size,revision:rev,record:clone(record),page,prior:clone(state.books)}};state={...state,revision:rev+1,pending:1};}
   if(failpoint==='importReserved'){failpoint=null;throw Error('IMPORT_RESERVED');}
   bytes.set(record.pdfKey||record.textKey,f);
   return write('libraryImportCommit',n=>{n.books.push(v);n.pending=0;pendingOp=null;if(Object.hasOwn(v.record,'collectionPathOverride'))originalOverride.add(v.record.entryId);});

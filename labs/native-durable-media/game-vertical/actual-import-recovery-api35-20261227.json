@@ -1,0 +1,92 @@
+{
+  "base": "2ec6ff19710a593e0b29e963b49b61e8eaf797ec",
+  "prior_failure": {
+    "syntheticPackage": "org.brick.bookhaven.nativegamelab8",
+    "sqliteSha256": "0ec98aa55a58e236ff89f51c326966fdef343e7b1a5ab688c72a685b6e88af7d",
+    "integrity": "ok",
+    "authority": [
+      [
+        3,
+        "ACTIVE"
+      ]
+    ],
+    "entries": [
+      [
+        "legacy",
+        "LIVE",
+        0
+      ],
+      [
+        "legacy PDF fixture",
+        "LIVE",
+        1
+      ],
+      [
+        "new",
+        "PENDING",
+        0
+      ]
+    ],
+    "pendingRef": [
+      [
+        "txt",
+        10519,
+        "799e45afabd1656d81a11d2e780d776f5452ba9e1c0b02fa90847f44222e9e46"
+      ]
+    ],
+    "localStorage": {
+      "sha256": "d45f5f087ae02263ae4fc03ddec94c80b6e8ff9765dce281ed7b540392d202d9",
+      "batches": [
+        [
+          1,
+          7
+        ]
+      ],
+      "activeKeys": 7,
+      "importIntent": false,
+      "migrationIntent": true,
+      "migrationWitness": true
+    }
+  },
+  "corrected_runtime": {
+    "package": "org.brick.bookhaven.nativegamelab9",
+    "apk_sha256": "d20cbc4171e32dc6cd72ea85461f9e7622a8781c7f81218e5b5ab9fef115cd1f",
+    "source_checkpoint": "2ec6ff19710a593e0b29e963b49b61e8eaf797ec + native pending recovery cut",
+    "archive": "PASS",
+    "manifest": "PASS",
+    "signature": "PASS",
+    "boot": "PASS",
+    "legacy_pdf": "NOT_RUN",
+    "import_txt": "NOT_RUN",
+    "import_pdf": "NOT_RUN",
+    "marker": "NOT_RUN",
+    "note": "NOT_RUN",
+    "unfile": "NOT_RUN",
+    "cold_pdf2": "NOT_RUN",
+    "cold_marker": "NOT_RUN",
+    "cold_note": "NOT_RUN",
+    "zip_entries": 393,
+    "fixtures": [
+      "assets/fixtures/legacy.pdf",
+      "assets/fixtures/legacy.txt",
+      "assets/fixtures/new.pdf",
+      "assets/fixtures/new.txt"
+    ],
+    "PREPARED_TXT": {
+      "pid": 1818,
+      "boundary": "OBSERVED",
+      "stop": "PASS",
+      "cold": "PASS"
+    },
+    "COMMITTED_PDF": {
+      "pid": 2215,
+      "boundary": "OBSERVED",
+      "stop": "PASS",
+      "cold": "PASS"
+    },
+    "recovered_reader": "PASS",
+    "cleanup": "Package and synthetic data retained; no uninstall or emulator shutdown by runner"
+  },
+  "apkSignerSha256": "045d171147e9e928a5359a9b7e83a925fab97262500ee1d0ca30a1e4728791e3",
+  "scope": "synthetic dedicated API35 emulator only; general migration/real source/physical devices not certified"
+}

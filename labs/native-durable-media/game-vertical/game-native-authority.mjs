@@ -66,15 +66,21 @@ function checkImportResult(next,intent){
  return next;
 }
 function checkedIntent(raw){
- const x=JSON.parse(raw);require(x?.version===1&&UUID.test(x.opId)&&fixtureNames.has(x.name)&&HASH.test(x.hash)&&integer(x.revision)&&integer(x.size,MAX)&&x.size>0,'Invalid import intent');
+ const x=JSON.parse(raw);require(x&&Object.keys(x).length===9&&x.version===1&&UUID.test(x.opId)&&fixtureNames.has(x.name)&&HASH.test(x.hash)&&integer(x.revision)&&integer(x.size,MAX)&&x.size>0,'Invalid import intent');
  checkedRow({record:x.record,reader:{},hash:x.hash,size:x.size,page:x.page});
  require(Array.isArray(x.prior)&&x.prior.length<4&&x.prior.every(checkedRow),'Invalid previous catalog');
  return x;
 }
 async function recoverImport(secure,storage){
  const current=await secure.call('librarySnapshot'),raw=storage.getItem(IMPORT_INTENT);
- if(!raw)return checkedSnapshot(current);
- const intent=checkedIntent(raw);
+ let intent=raw?checkedIntent(raw):null;
+ if(current.mode==='ACTIVE'&&current.pending===1){
+  const canonical=checkedIntent(JSON.stringify(await secure.call('libraryPendingImport',current.revision)));
+  require(canonical.revision+1===current.revision,'Pending native revision mismatch');
+  require(!intent||same(intent,canonical),'Browser and native intent conflict');
+  intent=canonical;
+ }
+ if(!intent)return checkedSnapshot(current);
  if(current.mode==='ACTIVE'&&current.pending===0&&current.revision===intent.revision+2){
   const result=checkImportResult(checkedSnapshot(current),intent);storage.removeItem(IMPORT_INTENT);return result;
  }

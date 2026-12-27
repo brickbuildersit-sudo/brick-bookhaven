@@ -61,7 +61,10 @@ public final class VerticalStoragePort implements AutoCloseable {
         text(record.toString(),MAX_RECORD);return record;
     }
     private JSONObject snapshot()throws IOException,JSONException{
-        State s=store.read();JSONArray rows=new JSONArray();
+        return snapshotOf(store.read());
+    }
+    private JSONObject snapshotOf(State s)throws IOException,JSONException{
+        JSONArray rows=new JSONArray();
         if(s.mode==Mode.ACTIVE)for(Book b:s.books.values()){
             require(s.books.size()<=MAX_BOOKS,"Lab bound");
             Ref ref=b.refs.get("source");require(blobs.verify(ref),"Missing referenced bytes");
@@ -176,6 +179,17 @@ public final class VerticalStoragePort implements AutoCloseable {
     private static boolean exactBook(Book first,Book second)throws IOException{
         return new LegacyExport(Collections.singletonList(first)).digest.equals(new LegacyExport(Collections.singletonList(second)).digest);
     }
+    /** Recover only the exact reserved synthetic source. No browser journal is authority. */
+    private JSONObject pendingImport(JSONArray a)throws IOException,JSONException{
+        arity(a,1);long rev=whole(a.get(0),MAX_REVISION-1);State s=store.read();
+        require(strictGame()&&s.mode==Mode.ACTIVE&&s.revision==rev&&rev>0&&s.pending.size()==1&&s.books.size()<MAX_BOOKS,"No exact pending operation");
+        Map.Entry<UUID,Book> operation=s.pending.entrySet().iterator().next();Book b=operation.getValue();Ref ref=b.refs.get("source");
+        Fixture txt=inspect("new.txt"),pdf=inspect("new.pdf");Fixture f=ref.sha.equals(txt.hash)?txt:ref.sha.equals(pdf.hash)?pdf:null;
+        require(f!=null&&ref.size==f.size&&ref.kind.equals(f.kind),"Pending source mismatch");
+        JSONObject record=projectedRecord(b);require(exactBook(b,book(record,f,b.page)),"Pending metadata mismatch");
+        Set<UUID> ids=new HashSet<>();Set<String> hashes=new HashSet<>();for(Book live:s.books.values())distinctBook(ids,hashes,live);distinctBook(ids,hashes,b);
+        JSONObject before=snapshotOf(s);return new JSONObject().put("version",1).put("opId",operation.getKey().toString()).put("name",f.name).put("hash",ref.sha).put("size",ref.size).put("revision",rev-1).put("record",record).put("page",b.page).put("prior",before.getJSONArray("books"));
+    }
     private Object importBook(JSONArray a,boolean resume)throws IOException,JSONException{
         require(resume?a.length()==5:a.length()==4||a.length()==5,"Import arity");
         long rev=whole(a.get(0),MAX_REVISION-2);UUID token=uuid(a.get(2)),op=a.length()==5?uuid(a.get(4)):UUID.randomUUID();
@@ -208,6 +222,7 @@ public final class VerticalStoragePort implements AutoCloseable {
             case "libraryActivate":arity(a,1);if(strictGame())validateShadow();repo.activate(text(a.get(0),64),true);return snapshot();
             case "libraryImport":return importBook(a,false);
             case "libraryResumeImport":return importBook(a,true);
+            case "libraryPendingImport":return pendingImport(a);
             case "libraryProgress":return progress(a);
             case "libraryReaderDelta":return readerDelta(a);
             case "libraryMove":return move(a);

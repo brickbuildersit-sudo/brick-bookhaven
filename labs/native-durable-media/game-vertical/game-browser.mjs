@@ -54,10 +54,10 @@ try{
  const old=await page.evaluate(()=>localStorage.getItem('bh-native-game-legacy-proof'));assert(old);
  await library();mock.failNext('importReserved');const interruptedImport=importFile('new.txt',3).catch(()=>{});
  await waitNative(s=>s.pending===1);const importRaw=await page.evaluate(()=>localStorage.getItem('bh-native-game-import-intent-v1'));assert(importRaw);
- const reserved=mock.get();await page.evaluate(raw=>{const x=JSON.parse(raw);x.opId=crypto.randomUUID();localStorage.setItem('bh-native-game-import-intent-v1',JSON.stringify(x));},importRaw);
+ const reserved=mock.get();const nav=randomUUID();assert.throws(()=>mock.invoke('libraryPendingImport',[reserved.revision-1],nav),/PENDING_QUERY/);const canonical=mock.invoke('libraryPendingImport',[reserved.revision],nav);assert.equal(canonical.opId,JSON.parse(importRaw).opId);assert.deepEqual(canonical.record,JSON.parse(importRaw).record);await page.evaluate(raw=>{const x=JSON.parse(raw);x.opId=crypto.randomUUID();localStorage.setItem('bh-native-game-import-intent-v1',JSON.stringify(x));},importRaw);
  await assert.rejects(boot());assert.deepEqual(mock.get(),reserved);
- await page.evaluate(raw=>localStorage.setItem('bh-native-game-import-intent-v1',raw),importRaw);await boot();await interruptedImport;
- assert.equal(mock.get().books.length,3);assert.equal(mock.get().pending,0);console.log('PASS actual TXT reserved import exact operation replay; altered op rejected',mock.get().revision);
+ await page.evaluate(()=>localStorage.removeItem('bh-native-game-import-intent-v1'));await boot();await interruptedImport;
+ assert.equal(mock.get().books.length,3);assert.equal(mock.get().pending,0);assert.throws(()=>mock.invoke('libraryPendingImport',[mock.get().revision],nav),/PENDING_QUERY/);console.log('PASS actual TXT reserved import native exact operation replay without LS intent; altered op rejected',mock.get().revision);
  await library();mock.failNext('afterCommit');const lostImport=importFile('new.pdf',4).catch(()=>{});await waitNative(s=>s.pending===0&&s.books.length===4);await lostImport;await boot();
  assert.equal(mock.get().books.length,4);assert.equal(await page.evaluate(()=>localStorage.getItem('bh-native-game-import-intent-v1')),null);console.log('PASS actual PDF import lost ACK exact canonical reconciliation',mock.get().revision);
  await library();
