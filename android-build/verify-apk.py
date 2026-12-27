@@ -25,6 +25,7 @@ with zipfile.ZipFile(apk) as z:
     legacy_files=[n for n in members if n.startswith('assets/legacy/')]
     assert not legacy_files,'Old classic room packaged'
     assert not any(n.startswith('assets/prototype/qa/') for n in members),'Inactive remote adapter packaged'
+    assert 'assets/prototype/native-library-lab.mjs' not in members, 'Native LAB adapter packaged'
     assert not any(n.endswith(('.pdf','.epub')) for n in members if n.startswith('assets/')),'Bundled books not allowed'
     for required in ['original-catalog-r49.mjs','library-catalog-r49.mjs','library-drive-dialog-r49.mjs','rar-reader-r49.mjs','rar-worker-r49.js','zip-preflight-r49.mjs','original-library.mjs','pdf-library.mjs','book-covers.mjs','book-shelf.mjs','drive-cover-preview.mjs','panels.css','pack-market.mjs','pack-market.css','pack-catalog.mjs','private-updates-ui.mjs','app-about.mjs']:
         assert 'assets/prototype/'+required in members, required

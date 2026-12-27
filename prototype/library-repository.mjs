@@ -14,7 +14,14 @@ import {forgetPdfPreparation} from './pdf-audio.mjs';
 
 // Logical repository boundary; the R50.5 storage keys, IndexedDB databases and
 // native position store are unchanged. No schema migration is performed here.
-export async function createLibraryRepository(storage, {locks=globalThis.navigator?.locks,ledgerFactory=createDurableMutationLedger,authorityFactory=ledgerFactory===createDurableMutationLedger?createShelfAuthority:null,media=bookImportServices,forgetPreparation=forgetPdfPreparation,verifyMedia=ledgerFactory===createDurableMutationLedger?verifyShelfMedia:null}={}) {
+export async function createLibraryRepository(storage, options={}) {
+  if(options.nativeLab!=null){
+    const {createNativeLibraryLab}=await import('./native-library-lab.mjs');
+    return createNativeLibraryLab({...options.nativeLab,storage,locks:options.locks});
+  }
+  return createWebLibraryRepository(storage,options);
+}
+async function createWebLibraryRepository(storage, {locks=globalThis.navigator?.locks,ledgerFactory=createDurableMutationLedger,authorityFactory=ledgerFactory===createDurableMutationLedger?createShelfAuthority:null,media=bookImportServices,forgetPreparation=forgetPdfPreparation,verifyMedia=ledgerFactory===createDurableMutationLedger?verifyShelfMedia:null}={}) {
   const coordinator=createMutationCoordinator(locks);
   const ledger=ledgerFactory(storage,coordinator),authority=authorityFactory?.(storage,coordinator);
   let blockedWrite;

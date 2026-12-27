@@ -38,6 +38,7 @@ find "$STAGE/assets" -type l -delete
 # R13 contains a single home/reader; do not package former classic UI or inactive
 # browser-only backend contract adapters. No private or demo books are embedded.
 rm -rf "$STAGE/assets/prototype/qa" "$STAGE/assets/prototype/vendor/libarchive"
+rm -f "$STAGE/assets/prototype/native-library-lab.mjs"
 if find "$STAGE/assets" -type f \( -iname '*.pdf' -o -iname '*.epub' \) | grep -q .; then
   echo "Unexpected bundled book"; exit 3
 fi

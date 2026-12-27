@@ -41,7 +41,7 @@ function pageViewport(sourcePage,frame){
       const viewport=sourcePage.getViewport({scale});
       return viewport;
 }
-export function mountPdfReader(target,key,{page=1,savePage=()=>{}}={}){
+export function mountPdfReader(target,key,{page=1,savePage=()=>{},loadFile=getStoredPdf}={}){
   const frame=element('section',null,'pdf-viewer');frame.setAttribute('aria-label','Vista original PDF');
   const label=element('p','Abriendo PDF…','readerfoot');label.setAttribute('aria-live','polite');
   const canvas=element('canvas');canvas.setAttribute('role','img');
@@ -82,7 +82,7 @@ export function mountPdfReader(target,key,{page=1,savePage=()=>{}}={}){
   previous.onclick=()=>draw(page-1);next.onclick=()=>draw(page+1);
   (async()=>{
     try{
-      const file=await request('readonly',store=>store.get(key));
+      const file=await loadFile(key);
       if(!active)return;
       if(!(file instanceof Blob)||!file.size||file.size>BOOK_IMPORT_LIMITS.pdfBytes)throw Error();
       if(!active)return;
