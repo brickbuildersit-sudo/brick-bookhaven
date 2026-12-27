@@ -49,7 +49,7 @@
       "id": "05",
       "name": "Concurrencia y proceso kill",
       "required": "Recuperación multiinstancia, SQLite/IDB/archivos reales sin pérdida bajo cuota/kill",
-      "status": "PARTIAL",
+      "status": "PASS",
       "evidence": [
         "docs/REFACTOR-ANDROID-LAB-FOLLOWUP.md",
         "docs/REFACTOR-P0-POSTCOMMIT.md",
@@ -61,7 +61,8 @@
         "docs/REFACTOR-P0F3-INTEGRITY-CLOSURE.md",
         "docs/REFACTOR-G05-G15-ANDROID-DURABILITY.md",
         "docs/REFACTOR-API35-FOLLOWUP.md",
-        "labs/native-durable-media/vertical/README.md"
+        "docs/REFACTOR-G05-IDB-PROCESS-QA.md",
+        "docs/REFACTOR-G05-CLOSURE.md"
       ]
     },
     {

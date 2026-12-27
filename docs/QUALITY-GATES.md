@@ -9,7 +9,7 @@ La puntuación de ingeniería previa (main reevaluado 65,3 / corte 1 70,5 / cort
 | 02 Migración sin asignar ambiguos | Fixtures legado, repetición, interrupción por cuota, claves existentes conservadas | PASS unidad |
 | 03 Reimportación reconocida | Hash/Drive unívoco, colección, marca, nota y página; conflicto rechazado | PASS unidad y reimportación CBR grande en navegador |
 | 04 Integridad de medios | Archivo compartido, limpieza posterior al commit, fault injection para todas las variantes | PASS |
-| 05 Concurrencia y proceso kill | Recuperación multiinstancia, SQLite/IDB/archivos reales sin pérdida bajo cuota/kill | PARTIAL |
+| 05 Concurrencia y proceso kill | Recuperación multiinstancia, SQLite/IDB/archivos reales sin pérdida bajo cuota/kill | PASS |
 | 06 Arquitectura bibliotecas | UI depende de casos de uso; contratos y reglas de dependencias verifican | PASS |
 | 07 Arquitectura lectores | Render/estado/narración/control UI separados, tests de comportamiento | PASS |
 | 08 Arquitectura sala | ActorDirector y render/acciones independientes, paridad recorridos | PASS |
@@ -47,3 +47,5 @@ G10: criterio 10 PASS literal, revisión independiente y verificación exacta de
 G16: criterio 16 PASS literal (manifest, segundo pack original y fallback), revisión independiente de 84b149e y CI 52032291594. **60/100**, ocho criterios pendientes; no certifica un pack comercial completo ni habilita promoción. REFACTOR-G16-GAME-ENTRY.md.
 
 G19: criterio 19 PASS literal (revisión independiente sobre 3bbc6c6c72fad1bcc05a19f349139c79bd2404ae): cadena firmada sintética A 4961 → B 4962 → A 4963, dos actualizaciones mediante PackageInstaller Android API35, marcador conservado, retorno automático NOT_OBSERVED en ambas e inicio explícito funciona. **65/100**; mantienen PARTIAL 05, 12, 13, 14, 15, 17, 18. No certifica producción ni habilita promoción. Ver REFACTOR-G19-ACTUAL-ROLLBACK.md.
+
+G05: criterio 05 PASS literal por revisión independiente sobre `830407cab6d047245165c896037d5dd0916f8f36`, 27-dic-2026. **70/100**, 14 PASS y seis PARTIAL (12,13,14,15,17,18). Native Android API35 same mixed synthetic host: actual competing Android processes, shared refs/lease/GC/restore, partial I/O and repair kill/replay, actual SQLiteFull rollback/retry, cold page2 and independent DB/media audit. Chromium159 persistent synthetic profiles: actual strict TXT IDB QuotaExceededError and same ticket retry; full process SIGKILL prepared/projected/finalized, same-profile recovery and text/hash/identity/receipt evidence. [Android](../labs/native-durable-media/game-vertical/ACTUAL-NATIVE-COMBINED-API35.md), [IDB](REFACTOR-G05-IDB-PROCESS-QA.md). Six-second localStorage writeback hold is not a power-cut test; the local harness is not CI. The finalized test verifies done receipt and unchanged repeated recovery, not a byte-by-byte new receipt comparison to its pre-kill copy. No real-user migration, API26/device certification, promotion or multiuser authorization.
