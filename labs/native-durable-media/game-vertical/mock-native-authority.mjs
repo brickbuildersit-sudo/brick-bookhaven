@@ -18,7 +18,7 @@ export function makeFixtures(){
  return fixtures;
 }
 export function makeMockAuthority(fixtures=makeFixtures()){
- let state={mode:'EMPTY',revision:0,digest:null,pending:0,books:[]};let failpoint=null,pendingOp=null;const sourceTickets=new Map(),reads=new Map(),bytes=new Map(),log=[];const sessions=new Map(),receipts=new Map();
+ let state={mode:'EMPTY',revision:0,digest:null,pending:0,books:[]};let failpoint=null,pendingOp=null;const sourceTickets=new Map(),reads=new Map(),bytes=new Map(),log=[];const sessions=new Map(),receipts=new Map(),originalOverride=new Set();
  const get=()=>clone(state);
  const require=(v,msg)=>{if(!v)throw Error(msg);};
  function row(record,f,page,reader={}){require(record.contentHash===f.hash&&record.format===f.kind,'Source fingerprint mismatch');return {record:clone(record),hash:f.hash,size:f.size,page,reader:clone(reader)};}
@@ -35,7 +35,7 @@ export function makeMockAuthority(fixtures=makeFixtures()){
    require(['EMPTY','SHADOW'].includes(state.mode)&&args[0].length===2,'SHADOW_STATE');
    require(new Set(args[0].map(r=>r.fixture)).size===2&&args[0].every(r=>['legacy.txt','legacy.pdf'].includes(r.fixture)&&r.size===fixtures.get(r.fixture)?.size),'SHADOW_FIXTURE');
    const ids=args[0].flatMap(r=>[r.record.entryId,r.record.incarnation,r.record.pdfKey||r.record.textKey]);require(new Set(ids).size===6,'SHADOW_IDENTITY');
-   const rows=args[0].map(r=>row(r.record,fixtures.get(r.fixture),r.page,r.reader||{}));const digest=hash(Buffer.from(JSON.stringify(rows)));if(state.mode==='SHADOW')require(state.digest===digest,'SHADOW_DIGEST');else state={mode:'SHADOW',revision:1,digest,pending:0,books:rows};rows.forEach((r,i)=>bytes.set(r.record.pdfKey||r.record.textKey,fixtures.get(args[0][i].fixture)));if(failpoint==='shadowAfter'){failpoint=null;throw Error('SHADOW_ACK_LOST');}return {mode:'SHADOW',digest,count:rows.length};
+   const rows=args[0].map(r=>row(r.record,fixtures.get(r.fixture),r.page,r.reader||{}));const digest=hash(Buffer.from(JSON.stringify(rows)));if(state.mode==='SHADOW')require(state.digest===digest,'SHADOW_DIGEST');else{state={mode:'SHADOW',revision:1,digest,pending:0,books:rows};for(const r of rows)if(Object.hasOwn(r.record,'collectionPathOverride'))originalOverride.add(r.record.entryId);}rows.forEach((r,i)=>bytes.set(r.record.pdfKey||r.record.textKey,fixtures.get(args[0][i].fixture)));if(failpoint==='shadowAfter'){failpoint=null;throw Error('SHADOW_ACK_LOST');}return {mode:'SHADOW',digest,count:rows.length};
   }
   if(op==='libraryActivate'){require(state.mode==='SHADOW'&&args[0]===state.digest,'MIGRATION_DIGEST');return write(op,n=>{n.mode='ACTIVE';});}
   if(op==='libraryRead'){revision(args[0]);const v=state.books.find(x=>x.record.entryId===args[1]&&x.record.incarnation===args[2]&&(x.record.pdfKey||x.record.textKey)===args[3]);require(v,'READ_ID');const token=randomUUID();reads.set(token,{nav,f:bytes.get(args[3])});return {token,size:v.size};}
@@ -49,7 +49,7 @@ export function makeMockAuthority(fixtures=makeFixtures()){
    const v=row(record,f,page);bytes.set(record.pdfKey||record.textKey,f);return write(op,n=>n.books.push(v));
   }
   if(op==='libraryProgress'){const [,id,inc,page,reader]=args;entry(id,inc);require(Number.isSafeInteger(page)&&page>=0&&page<=1200&&reader&&Buffer.byteLength(JSON.stringify(reader))<=8192,'BAD_PROGRESS');return write(op,n=>{const v=n.books.find(x=>x.record.entryId===id);v.page=page;v.reader=clone(reader);});}
-  if(op==='libraryMove'){const [,id,inc,path]=args;entry(id,inc);require(Array.isArray(path)&&path.length<=16,'BAD_COLLECTION');const projected={...entry(id,inc).record,collectionPathOverride:path};require(Buffer.byteLength(JSON.stringify(projected))<=8192,'PROJECTED_METADATA_BOUND');const result=write(op,n=>{n.books.find(x=>x.record.entryId===id).record.collectionPathOverride=clone(path);});return {entryId:id,incarnation:inc,kind:'move',revision:result.revision};}
+  if(op==='libraryMove'){const [,id,inc,path]=args;entry(id,inc);require(Array.isArray(path)&&path.length<=16,'BAD_COLLECTION');const projected={...entry(id,inc).record,collectionPathOverride:path};require(Buffer.byteLength(JSON.stringify(projected))<=8192,'PROJECTED_METADATA_BOUND');const result=write(op,n=>{const b=n.books.find(x=>x.record.entryId===id).record;if(path.length||originalOverride.has(id))b.collectionPathOverride=clone(path);else delete b.collectionPathOverride;});return {entryId:id,incarnation:inc,kind:'move',revision:result.revision};}
   throw Error('UNKNOWN_OP '+op);
  }
  function importBook(args,nav,resume){
@@ -60,7 +60,7 @@ export function makeMockAuthority(fixtures=makeFixtures()){
   else{revision(rev);require(state.pending===0&&!state.books.some(x=>x.hash===f.hash||x.record.entryId===record.entryId||[x.record.pdfKey,x.record.textKey].includes(record.pdfKey||record.textKey)),'DUPLICATE');pendingOp={opId,fingerprint};state={...state,revision:rev+1,pending:1};}
   if(failpoint==='importReserved'){failpoint=null;throw Error('IMPORT_RESERVED');}
   bytes.set(record.pdfKey||record.textKey,f);
-  return write('libraryImportCommit',n=>{n.books.push(v);n.pending=0;pendingOp=null;});
+  return write('libraryImportCommit',n=>{n.books.push(v);n.pending=0;pendingOp=null;if(Object.hasOwn(v.record,'collectionPathOverride'))originalOverride.add(v.record.entryId);});
  }
  function readerDelta(args){
   require(args.length===7,'DELTA_ARITY');const [rev,id,inc,page,kind,value,opId]=args;

@@ -22,6 +22,10 @@ const integer=(n,max=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(n)&&n>=0&&n<
 function record(book){const result={...book};for(const key of ['content','structure','nativeSha','nativeSize','textUnavailable','hasStructure'])delete result[key];return result;}
 function canon(value){if(Array.isArray(value))return value.map(canon);if(value&&typeof value==='object')return Object.fromEntries(Object.keys(value).sort().map(k=>[k,canon(value[k])]));return value;}
 const same=(a,b)=>JSON.stringify(canon(a))===JSON.stringify(canon(b));
+// In this local-only fixture profile, an absent override and an explicit empty
+// override both mean no collection. Never erase source-path intent or raw migration metadata.
+function collectionComparable(b){const value={...b};if(!Object.hasOwn(value,'collectionPath')&&Array.isArray(value.collectionPathOverride)&&value.collectionPathOverride.length===0)delete value.collectionPathOverride;return value;}
+export function sameCollectionRecord(a,b){return same(collectionComparable(a),collectionComparable(b));}
 function settingsProjection(state){return Object.fromEntries(settingsKeys.filter(k=>Object.hasOwn(state,k)).map(k=>[k,state[k]]));}
 function readSettings(storage){try{return JSON.parse(storage.getItem(SETTINGS)||'{}');}catch{return {};}}
 function checkedRow(row){
@@ -97,7 +101,7 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
   const next=checkedSnapshot(await secure.call('librarySnapshot'));verifyOpen();
   require(next.revision===revision+1&&next.books.length===previous.books.length,'Move reconciliation revision');
   const moved=findRow(next,b);
-  require(same(moved.record,expected)&&moved.page===row.page&&same(moved.reader,row.reader)&&moved.hash===row.hash&&moved.size===row.size,'Move reconciliation mismatch');
+  require(sameCollectionRecord(moved.record,expected)&&moved.page===row.page&&same(moved.reader,row.reader)&&moved.hash===row.hash&&moved.size===row.size,'Move reconciliation mismatch');
   require(previous.books.every(old=>old.record.entryId===b.entryId||same(old,findRow(next,old.record))),'Unrelated book changed');
   snapshot=next;return moved;
  }
@@ -120,7 +124,7 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
  }
  async function importChange(state){
   const b=state.books.at(-1);require(staged&&b.contentHash===staged.fixture.hash,'Synthetic source fingerprint mismatch');
-  require(state.books.slice(0,-1).every((book,i)=>same(record(book),snapshot.books[i].record)),'Import changed an existing book');
+  require(state.books.slice(0,-1).every((book,i)=>sameCollectionRecord(record(book),snapshot.books[i].record)),'Import changed an existing book');
   const intent={version:1,opId:crypto.randomUUID(),revision:snapshot.revision,prior:copy(snapshot.books),page:pageFor(state,b,state.books.length-1),record:record(b),hash:staged.fixture.hash,size:staged.fixture.size,name:staged.file.name};
   require(!storage.getItem(IMPORT_INTENT),'Pending import intent exists');storage.setItem(IMPORT_INTENT,JSON.stringify(intent));
   const next=checkedSnapshot(await secure.call('libraryImport',intent.revision,intent.record,staged.fixture.token,intent.page,intent.opId));
@@ -130,10 +134,10 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
   require(state.books.length===snapshot.books.length,'Unsupported native removal');
   for(let i=0;i<state.books.length;i++){
    const b=state.books[i],old=findRow(snapshot,b);
-   if(!same(record(b),old.record)){
+   if(!sameCollectionRecord(record(b),old.record)){
     require(collectionChange(old.record,b),'Unsupported native metadata mutation');
     await moveCommand(b,old);
-    const moved=findRow(snapshot,b);require(same(moved.record,record(b))&&moved.page===old.page&&same(moved.reader,old.reader),'Collection canonical receipt mismatch');
+    const moved=findRow(snapshot,b);require(sameCollectionRecord(moved.record,record(b))&&moved.page===old.page&&same(moved.reader,old.reader),'Collection canonical receipt mismatch');
    }
    const row=findRow(snapshot,b),at=pageFor(state,b,i);require(integer(at,1200),'Invalid page');
    if(row.page!==at){await readerDelta(row,at,'page',null);const actual=findRow(snapshot,b);require(actual.page===at&&same(actual.record,row.record)&&same(actual.reader,row.reader),'Progress canonical receipt mismatch');}
