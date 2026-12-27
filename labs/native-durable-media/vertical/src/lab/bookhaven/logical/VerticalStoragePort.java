@@ -15,7 +15,7 @@ public final class VerticalStoragePort implements AutoCloseable {
     private static final long MAX_REVISION=9007199254740991L;
     private final AssetManager assets; private final AndroidCatalog vault;private final NormalizedStateStore store;private final LogicalRepository repo;
     private final NativeBlobPort blobs;private final Session session;private final String phase;
-    private final Map<UUID,Fixture> tickets=new HashMap<>();private volatile boolean revoked;
+    private final SourceTickets<Fixture> tickets=new SourceTickets<>();private volatile boolean revoked;
     private UUID authorizedOperation,authorizedMedia,authorizedToken;private Fixture authorizedFixture;
     private static final class Fixture{
         final String name,kind,hash;final int size;
@@ -50,28 +50,54 @@ public final class VerticalStoragePort implements AutoCloseable {
     private static long whole(Object o,long max)throws IOException{require(o instanceof Number,"Number");long n=((Number)o).longValue();require(n>=0&&n<=max&&((Number)o).doubleValue()==n,"Integer");return n;}
     private static void arity(JSONArray a,int n)throws IOException{require(a.length()==n,"Arity");}
     private static JSONObject obj(Object o)throws IOException{require(o instanceof JSONObject,"Object");return (JSONObject)o;}
+    private boolean strictGame(){return "actual-game".equals(phase);}
+    private static void keys(JSONObject object,String... allowed)throws IOException{
+        Set<String> names=new HashSet<>(Arrays.asList(allowed));Iterator<String> it=object.keys();while(it.hasNext())require(names.contains(it.next()),"Unknown fixture field");
+    }
+    private JSONObject projectedRecord(Book b)throws IOException,JSONException{
+        JSONObject record=new JSONObject(b.legacyMetadata);JSONArray path=new JSONArray();
+        for(String item:b.collections)path.put(new JSONObject(item));
+        if(path.length()>0||record.has("collectionPathOverride"))record.put("collectionPathOverride",path);
+        text(record.toString(),MAX_RECORD);return record;
+    }
     private JSONObject snapshot()throws IOException,JSONException{
         State s=store.read();JSONArray rows=new JSONArray();
         if(s.mode==Mode.ACTIVE)for(Book b:s.books.values()){
             require(s.books.size()<=MAX_BOOKS,"Lab bound");
             Ref ref=b.refs.get("source");require(blobs.verify(ref),"Missing referenced bytes");
-                        JSONObject record=new JSONObject(b.legacyMetadata);JSONArray path=new JSONArray();
-            for(String item:b.collections)path.put(new JSONObject(item));
-            if(path.length()>0||record.has("collectionPathOverride"))record.put("collectionPathOverride",path);
+            JSONObject record=projectedRecord(b);
             JSONObject reader=new JSONObject(b.readerRecord);
             text(record.toString(),MAX_RECORD);text(reader.toString(),MAX_RECORD);
             rows.put(new JSONObject().put("record",record).put("page",b.page).put("size",ref.size).put("hash",ref.sha).put("reader",reader));
         }
         return new JSONObject().put("mode",s.mode.name()).put("revision",s.revision).put("digest",s.exportDigest==null?JSONObject.NULL:s.exportDigest).put("pending",s.pending.size()).put("books",rows).put("phase",phase);
     }
+    private static void strictMetadata(JSONObject record,Fixture f)throws IOException,JSONException{
+        keys(record,"title","format","metadata","warnings","contentHash","entryId","incarnation","identityVersion","pdfKey","textKey","hasStructure","collectionPathOverride","legacyReaderIdentity");
+        require(whole(record.get("identityVersion"),1)==1,"Identity version");
+        String expected=f.name.substring(0,f.name.lastIndexOf('.'))+("pdf".equals(f.kind)?" PDF fixture":"");
+        require(expected.equals(text(record.get("title"),200)),"Fixture title mismatch");
+        JSONObject metadata=obj(record.get("metadata"));keys(metadata,"pages","title","author","language");
+        if("pdf".equals(f.kind)){
+            require(whole(metadata.get("pages"),2)==2&&expected.equals(text(metadata.get("title"),200)),"PDF metadata mismatch");
+            for(String name:new String[]{"author","language"})if(metadata.has(name))require(text(metadata.get(name),200).isEmpty(),"Unexpected synthetic metadata");
+        }else require(metadata.length()==0,"Unexpected TXT metadata");
+        Object warns=record.get("warnings");require(warns instanceof JSONArray,"Warning schema");JSONArray warnings=(JSONArray)warns;
+        require(warnings.length()<=8,"Warning bound");for(int i=0;i<warnings.length();i++)text(warnings.get(i),384);
+        if(record.has("hasStructure"))require(record.get("hasStructure") instanceof Boolean,"Structure flag");
+    }
+    private static void distinctBook(Set<UUID> ids,Set<String> contents,Book book)throws IOException{
+        Ref source=book.refs.get("source");require(ids.add(book.id)&&ids.add(book.incarnation)&&ids.add(source.id)&&contents.add(source.sha),"Duplicate fixture identity/content");
+    }
     private Book book(JSONObject record,Fixture fixture,int page)throws IOException,JSONException {
+        if(strictGame())strictMetadata(record,fixture);
         text(record.toString(),MAX_RECORD);require(fixture.kind.equals("pdf")?page>=1&&page<=2:page<=1200,"Source page bound");
         require((!record.has("content")||"".equals(record.opt("content")))&&(!record.has("structure")||record.isNull("structure"))&&!record.has("coverFront")&&!record.has("coverBack")&&!record.has("comicKey"),"Unsupported legacy refs");
         UUID id=uuid(record.get("entryId")),inc=uuid(record.get("incarnation"));
         String kind=text(record.get("format"),4);require(fixture.kind.equals(kind)&&fixture.hash.equals(record.optString("contentHash")),"Source hash/kind mismatch");
         String key=kind.equals("pdf")?"pdfKey":"textKey";require(!record.has(kind.equals("pdf")?"textKey":"pdfKey"),"Multiple sources");
         Ref ref=new Ref(uuid(record.get(key)),fixture.hash,kind,fixture.size);
-        List<String> aliases=new ArrayList<>();if(record.has("legacyReaderIdentity"))aliases.add(text(record.get("legacyReaderIdentity"),512));
+        List<String> aliases=new ArrayList<>();if(record.has("legacyReaderIdentity")){String alias=text(record.get("legacyReaderIdentity"),512);if(strictGame())require(alias.equals(fixture.hash)||alias.equals(ref.id.toString()),"Unsupported fixture alias");aliases.add(alias);}
         JSONArray path=record.optJSONArray("collectionPathOverride");require(!record.has("collectionPathOverride")||path!=null,"Collection path");List<String> collections=path==null?Collections.emptyList():collectionPath(path);
         return new Book(id,inc,text(record.get("title"),200),kind,aliases,collections,page,"{}",record.toString(),Collections.singletonMap("source",ref));
     }
@@ -106,8 +132,9 @@ public final class VerticalStoragePort implements AutoCloseable {
         return receiptJson(repo.progressReceipt(request,page,reader));
     }
     private JSONObject move(JSONArray a)throws IOException,JSONException{
-        arity(a,4);long rev=whole(a.get(0),MAX_REVISION-2);UUID entry=uuid(a.get(1)),inc=uuid(a.get(2));live(rev,entry,inc);
-        require(a.get(3) instanceof JSONArray,"Collection path");repo.move(rev,entry,inc,collectionPath(a.getJSONArray(3)));return snapshot();
+        arity(a,4);long rev=whole(a.get(0),MAX_REVISION-2);UUID entry=uuid(a.get(1)),inc=uuid(a.get(2));Book b=live(rev,entry,inc);
+        require(a.get(3) instanceof JSONArray,"Collection path");List<String> path=collectionPath(a.getJSONArray(3));projectedRecord(b.move(path));
+        repo.move(rev,entry,inc,path);return strictGame()?new JSONObject().put("entryId",entry.toString()).put("incarnation",inc.toString()).put("kind","move").put("revision",rev+1):snapshot();
     }
     private JSONObject read(JSONArray a)throws IOException,JSONException{
         require(a.length()==3||a.length()==4,"Read arity");long rev=whole(a.get(0),MAX_REVISION-2);UUID entry=uuid(a.get(1)),media=uuid(a.get(a.length()-1));State current=store.read();Book b=current.books.get(entry);
@@ -116,20 +143,35 @@ public final class VerticalStoragePort implements AutoCloseable {
         Ref ref=b.refs.get("source");require(ref.id.equals(media),"Source-only read");UUID token=repo.readCapability(rev,entry,media,session);return new JSONObject().put("token",token.toString()).put("size",ref.size);
     }
     private JSONObject shadow(JSONArray rows)throws IOException,JSONException{
-        require(rows.length()<=MAX_BOOKS,"Catalog bound");List<Book> books=new ArrayList<>();Map<UUID,Fixture> sources=new LinkedHashMap<>();
+        require(strictGame()?rows.length()==2:rows.length()<=MAX_BOOKS,"Catalog bound");List<Book> books=new ArrayList<>();Map<UUID,Fixture> sources=new LinkedHashMap<>();
+        Set<UUID> ids=new HashSet<>();Set<String> hashes=new HashSet<>(),names=new HashSet<>();
         for(int n=0;n<rows.length();n++){
-            JSONObject r=obj(rows.get(n));require(r.length()==3||r.length()==4,"Shadow schema");
-            Fixture f=inspect(text(r.get("fixture"),16));Book book=book(obj(r.get("record")),f,(int)whole(r.get("page"),1200));
-                        if(r.has("reader")){
+            JSONObject r=obj(rows.get(n));require(strictGame()?r.length()==5:r.length()==3||r.length()==4,"Shadow schema");if(strictGame())keys(r,"fixture","record","page","reader","size");
+            Fixture f=inspect(text(r.get("fixture"),16));if(strictGame())require((f.name.equals("legacy.txt")||f.name.equals("legacy.pdf"))&&names.add(f.name)&&whole(r.get("size"),MAX_BYTES)==f.size,"Shadow fixture mismatch");Book book=book(obj(r.get("record")),f,(int)whole(r.get("page"),1200));
+            if(r.has("reader")){
                 JSONObject reader=obj(r.get("reader"));require(reader.length()<=1,"Unsupported fixture reader kinds");
                 String kind=book.format.equals("pdf")?"graphic":"text";
                 if(reader.length()>0){require(reader.has(kind),"Wrong fixture reader kind");book=book.progress(book.page,ReaderDelta.merge("{}",book.format,book.page,kind,reader.get(kind)));}
             }
-            books.add(book);Fixture previous=sources.put(book.refs.get("source").id,f);require(previous==null||previous.hash.equals(f.hash),"Conflicting source");
+            if(strictGame())distinctBook(ids,hashes,book);books.add(book);Fixture previous=sources.put(book.refs.get("source").id,f);require(previous==null||previous.hash.equals(f.hash),"Conflicting source");
         }
         LegacyExport export=new LegacyExport(books);repo.prepareShadow(export);
         for(Map.Entry<UUID,Fixture> s:sources.entrySet())repo.copyShadow(export.digest,s.getKey(),()->open(s.getValue()));
         return new JSONObject().put("digest",export.digest).put("mode","SHADOW").put("count",books.size());
+    }
+    private void validateShadow()throws IOException,JSONException{
+        State current=store.read();require(current.mode==Mode.SHADOW&&current.books.size()==2&&current.pending.isEmpty(),"Exact shadow pair required");
+        Set<UUID> ids=new HashSet<>();Set<String> hashes=new HashSet<>();Fixture txt=inspect("legacy.txt"),pdf=inspect("legacy.pdf");
+        Set<String> names=new HashSet<>();
+        for(Book stored:current.books.values()){
+            Ref ref=stored.refs.get("source");Fixture f=ref.sha.equals(txt.hash)?txt:ref.sha.equals(pdf.hash)?pdf:null;
+            require(f!=null&&names.add(f.name),"Unknown shadow source");
+            Book verified=book(new JSONObject(stored.legacyMetadata),f,stored.page);
+            JSONObject reader=new JSONObject(stored.readerRecord);String kind=f.kind.equals("pdf")?"graphic":"text";
+            require(reader.length()<=1&&(reader.length()==0||reader.has(kind)),"Shadow reader mismatch");
+            if(reader.length()>0)verified=verified.progress(verified.page,ReaderDelta.merge("{}",f.kind,verified.page,kind,reader.get(kind)));
+            require(exactBook(stored,verified),"Shadow metadata mismatch");distinctBook(ids,hashes,stored);
+        }
     }
     private static boolean exactBook(Book first,Book second)throws IOException{
         return new LegacyExport(Collections.singletonList(first)).digest.equals(new LegacyExport(Collections.singletonList(second)).digest);
@@ -137,7 +179,7 @@ public final class VerticalStoragePort implements AutoCloseable {
     private Object importBook(JSONArray a,boolean resume)throws IOException,JSONException{
         require(resume?a.length()==5:a.length()==4||a.length()==5,"Import arity");
         long rev=whole(a.get(0),MAX_REVISION-2);UUID token=uuid(a.get(2)),op=a.length()==5?uuid(a.get(4)):UUID.randomUUID();
-        Fixture f=tickets.get(token);require(f!=null,"Expired source");
+        Fixture f=tickets.take(token);
         State current=store.read();require(current.mode==Mode.ACTIVE&&current.books.size()<MAX_BOOKS,"Inactive or catalog full");
         Book b=book(obj(a.get(1)),f,(int)whole(a.get(3),1200));Ref ref=b.refs.get("source");
         if(resume){
@@ -145,9 +187,10 @@ public final class VerticalStoragePort implements AutoCloseable {
             require(current.revision==rev+1&&current.pending.size()==1&&reserved!=null&&exactBook(reserved,b),"Pending intent mismatch");
         }else{
             require(current.revision==rev&&current.pending.isEmpty(),"Stale or unresolved pending");
+            if(strictGame()){Set<UUID> ids=new HashSet<>();Set<String> hashes=new HashSet<>();for(Book existing:current.books.values())distinctBook(ids,hashes,existing);distinctBook(ids,hashes,b);require(f.name.equals("new.txt")||f.name.equals("new.pdf"),"Only new fixture import");}
             repo.begin(rev,op,b);
         }
-        tickets.remove(token);authorizedOperation=op;authorizedMedia=ref.id;authorizedToken=token;authorizedFixture=f;
+        authorizedOperation=op;authorizedMedia=ref.id;authorizedToken=token;authorizedFixture=f;
         try{if(!blobs.verify(ref))repo.ingest(rev+1,op,ref.id,token);repo.commit(rev+1,op);}
         finally{authorizedFixture=null;authorizedOperation=authorizedMedia=authorizedToken=null;}
         return snapshot();
@@ -157,11 +200,12 @@ public final class VerticalStoragePort implements AutoCloseable {
         switch(op){
             case "librarySnapshot":arity(a,0);return snapshot();
             case "libraryFixture":{
-                arity(a,1);require(tickets.size()<8,"Source ticket bound");Fixture f=inspect(text(a.get(0),16));UUID token=UUID.randomUUID();tickets.put(token,f);
+                arity(a,1);Fixture f=inspect(text(a.get(0),16));UUID token=tickets.issue(f);
                 return new JSONObject().put("token",token.toString()).put("kind",f.kind).put("size",f.size).put("hash",f.hash);
             }
+            case "libraryReleaseFixture":arity(a,1);tickets.release(uuid(a.get(0)));return JSONObject.NULL;
             case "libraryShadow":arity(a,1);require(a.get(0) instanceof JSONArray,"Rows");return shadow(a.getJSONArray(0));
-            case "libraryActivate":arity(a,1);repo.activate(text(a.get(0),64),true);return snapshot();
+            case "libraryActivate":arity(a,1);if(strictGame())validateShadow();repo.activate(text(a.get(0),64),true);return snapshot();
             case "libraryImport":return importBook(a,false);
             case "libraryResumeImport":return importBook(a,true);
             case "libraryProgress":return progress(a);

@@ -37,6 +37,7 @@ function sub(old,value){if(channel.split(old).length!==2)throw Error('Secure cha
 sub('private final NativeCapabilityDispatcher dispatcher;','private final GameStorageOwner dispatcher;');
 sub('SecureNativeChannel(WebView view,NativeCapabilityDispatcher actions){owner=view;dispatcher=actions;}','SecureNativeChannel(WebView view,GameStorageOwner actions){owner=view;dispatcher=actions;}');
 sub('active=false;closed=true;eventProxy=null;admission.close();','if(closed)return;active=false;closed=true;eventProxy=null;admission.close();dispatcher.close();');
+sub('JSONObject request=new JSONObject(raw);','StrictJson.check(raw);JSONObject request=new JSONObject(raw);');
 const start=channel.indexOf('            try{\n                Object value=dispatcher.invoke'),end=channel.indexOf('            finally{admission.leave();}',start);
 if(start<0||end<start)throw Error('Dispatcher anchor');
 channel=channel.slice(0,start)+`            dispatcher.submit((String)op,(JSONArray)args,(success,value)->owner.post(()->{
@@ -48,7 +49,7 @@ const eventStart=channel.indexOf('    void event(String name,Object detail){'),e
 if(eventStart<0||eventEnd<eventStart)throw Error('Event method anchor');
 channel=channel.slice(0,eventStart)+channel.slice(eventEnd);
 writeFileSync(join(target,'SecureNativeChannel.java'),channel);
-for(const name of ['GameStorageOwner.java','NativeGameLabActivity.java','RangeLease.java'])copyFileSync(join(lab,name),join(target,name));
+for(const name of ['GameStorageOwner.java','NativeGameLabActivity.java','RangeLease.java','StrictJson.java'])copyFileSync(join(lab,name),join(target,name));
 console.log('PASS staged actual game + native SQLite source (not runtime)');
 
 mkdirSync(join(assets,'motion-assets'),{recursive:true});writeFileSync(join(assets,'motion-assets/flow-manifest.json'),'{"schema":1,"clips":{}}');

@@ -26,10 +26,16 @@ export function makeMockAuthority(fixtures=makeFixtures()){
  function entry(id,inc){const v=state.books.find(x=>x.record.entryId===id&&x.record.incarnation===inc);require(v,'STALE_ENTRY');return v;}
  function write(op,fn){const next=clone(state);fn(next);state={...next,revision:next.revision+(op==='libraryImport'?2:1)};log.push({op,revision:state.revision});if(failpoint==='afterCommit'){failpoint=null;throw Error('ACK_LOST');}return get();}
  function invoke(op,args,nav){
-  if(op==='librarySnapshot')return get();
+  if(op==='librarySnapshot'){
+   const result=get();if(failpoint==='tamperActiveSnapshot'||failpoint==='tamperMoveSnapshot'){failpoint=null;result.books[0].record.title='Altered by test';result.books[0].record.collectionPathOverride=[{id:'tampered',title:'Altered'}];}return result;
+  }
   if(op==='libraryFixture'){const f=fixtures.get(args[0]);require(f,'UNLISTED_FIXTURE');require(sourceTickets.size<8,'TICKET_LIMIT');const token=randomUUID();sourceTickets.set(token,{f,nav});return {token,hash:f.hash,size:f.size,kind:f.kind};}
+  if(op==='libraryReleaseFixture'){const t=sourceTickets.get(args[0]);if(t?.nav===nav)sourceTickets.delete(args[0]);return null;}
   if(op==='libraryShadow'){
-   require(['EMPTY','SHADOW'].includes(state.mode)&&args[0].length===2,'SHADOW_STATE');const rows=args[0].map(r=>row(r.record,fixtures.get(r.fixture),r.page,r.reader||{}));const digest=hash(Buffer.from(JSON.stringify(rows)));if(state.mode==='SHADOW')require(state.digest===digest,'SHADOW_DIGEST');else state={mode:'SHADOW',revision:1,digest,pending:0,books:rows};rows.forEach((r,i)=>bytes.set(r.record.pdfKey||r.record.textKey,fixtures.get(args[0][i].fixture)));if(failpoint==='shadowAfter'){failpoint=null;throw Error('SHADOW_ACK_LOST');}return {mode:'SHADOW',digest,count:rows.length};
+   require(['EMPTY','SHADOW'].includes(state.mode)&&args[0].length===2,'SHADOW_STATE');
+   require(new Set(args[0].map(r=>r.fixture)).size===2&&args[0].every(r=>['legacy.txt','legacy.pdf'].includes(r.fixture)&&r.size===fixtures.get(r.fixture)?.size),'SHADOW_FIXTURE');
+   const ids=args[0].flatMap(r=>[r.record.entryId,r.record.incarnation,r.record.pdfKey||r.record.textKey]);require(new Set(ids).size===6,'SHADOW_IDENTITY');
+   const rows=args[0].map(r=>row(r.record,fixtures.get(r.fixture),r.page,r.reader||{}));const digest=hash(Buffer.from(JSON.stringify(rows)));if(state.mode==='SHADOW')require(state.digest===digest,'SHADOW_DIGEST');else state={mode:'SHADOW',revision:1,digest,pending:0,books:rows};rows.forEach((r,i)=>bytes.set(r.record.pdfKey||r.record.textKey,fixtures.get(args[0][i].fixture)));if(failpoint==='shadowAfter'){failpoint=null;throw Error('SHADOW_ACK_LOST');}return {mode:'SHADOW',digest,count:rows.length};
   }
   if(op==='libraryActivate'){require(state.mode==='SHADOW'&&args[0]===state.digest,'MIGRATION_DIGEST');return write(op,n=>{n.mode='ACTIVE';});}
   if(op==='libraryRead'){revision(args[0]);const v=state.books.find(x=>x.record.entryId===args[1]&&x.record.incarnation===args[2]&&(x.record.pdfKey||x.record.textKey)===args[3]);require(v,'READ_ID');const token=randomUUID();reads.set(token,{nav,f:bytes.get(args[3])});return {token,size:v.size};}
@@ -43,16 +49,15 @@ export function makeMockAuthority(fixtures=makeFixtures()){
    const v=row(record,f,page);bytes.set(record.pdfKey||record.textKey,f);return write(op,n=>n.books.push(v));
   }
   if(op==='libraryProgress'){const [,id,inc,page,reader]=args;entry(id,inc);require(Number.isSafeInteger(page)&&page>=0&&page<=1200&&reader&&Buffer.byteLength(JSON.stringify(reader))<=8192,'BAD_PROGRESS');return write(op,n=>{const v=n.books.find(x=>x.record.entryId===id);v.page=page;v.reader=clone(reader);});}
-  if(op==='libraryMove'){const [,id,inc,path]=args;entry(id,inc);require(Array.isArray(path)&&path.length<=16,'BAD_COLLECTION');return write(op,n=>{n.books.find(x=>x.record.entryId===id).record.collectionPathOverride=clone(path);});}
+  if(op==='libraryMove'){const [,id,inc,path]=args;entry(id,inc);require(Array.isArray(path)&&path.length<=16,'BAD_COLLECTION');const projected={...entry(id,inc).record,collectionPathOverride:path};require(Buffer.byteLength(JSON.stringify(projected))<=8192,'PROJECTED_METADATA_BOUND');const result=write(op,n=>{n.books.find(x=>x.record.entryId===id).record.collectionPathOverride=clone(path);});return {entryId:id,incarnation:inc,kind:'move',revision:result.revision};}
   throw Error('UNKNOWN_OP '+op);
  }
  function importBook(args,nav,resume){
   require(args.length===5,'IMPORT_ARITY');const [rev,record,token,page,opId]=args,t=sourceTickets.get(token);
-  require(t?.nav===nav&&/^[0-9a-f-]{36}$/.test(opId),'SOURCE_TICKET');
+  require(t?.nav===nav,'SOURCE_TICKET');sourceTickets.delete(token);require(/^[0-9a-f-]{36}$/.test(opId),'IMPORT_ID');
   const f=t.f,v=row(record,f,page),fingerprint=hash(Buffer.from(JSON.stringify({record,page,hash:f.hash,size:f.size})));
   if(resume)require(state.revision===rev+1&&state.pending===1&&pendingOp?.opId===opId&&pendingOp.fingerprint===fingerprint,'PENDING_MISMATCH');
   else{revision(rev);require(state.pending===0&&!state.books.some(x=>x.hash===f.hash||x.record.entryId===record.entryId||[x.record.pdfKey,x.record.textKey].includes(record.pdfKey||record.textKey)),'DUPLICATE');pendingOp={opId,fingerprint};state={...state,revision:rev+1,pending:1};}
-  sourceTickets.delete(token);
   if(failpoint==='importReserved'){failpoint=null;throw Error('IMPORT_RESERVED');}
   bytes.set(record.pdfKey||record.textKey,f);
   return write('libraryImportCommit',n=>{n.books.push(v);n.pending=0;pendingOp=null;});
@@ -86,9 +91,23 @@ export async function assertNegatives(){
  assert.throws(()=>m.invoke('libraryFixture',['other.txt'],nav),/UNLISTED/);
  assert.throws(()=>m.range(id,'bytes=0-1',nav),/BAD_RANGE/);
  assert.throws(()=>m.invoke('libraryProgress',[1,id,id,1,{}],nav),/STALE/);
- const rows=['legacy.txt','legacy.pdf'].map((name,i)=>{const f=m.fixtures.get(name);return {fixture:name,page:i?2:0,record:{entryId:i?randomUUID():id,incarnation:i?randomUUID():inc,[i?'pdfKey':'textKey']:i?randomUUID():media,format:f.kind,contentHash:f.hash,title:name}};});
+ const rows=['legacy.txt','legacy.pdf'].map((name,i)=>{const f=m.fixtures.get(name);return {fixture:name,size:f.size,page:i?2:0,record:{entryId:i?randomUUID():id,incarnation:i?randomUUID():inc,[i?'pdfKey':'textKey']:i?randomUUID():media,format:f.kind,contentHash:f.hash,title:name,warnings:Array(8).fill('x'.repeat(384))}};});
+ assert.throws(()=>m.invoke('libraryShadow',[[]],nav),/SHADOW/);
+ assert.throws(()=>m.invoke('libraryShadow',[[rows[0],rows[0]]],nav),/SHADOW/);
+ const duplicateMedia=structuredClone(rows);duplicateMedia[1].record.pdfKey=media;
+ assert.throws(()=>m.invoke('libraryShadow',[duplicateMedia],nav),/SHADOW_IDENTITY/);
+ const alteredSize=structuredClone(rows);alteredSize[1].size++;
+ assert.throws(()=>m.invoke('libraryShadow',[alteredSize],nav),/SHADOW_FIXTURE/);
  const shadow=m.invoke('libraryShadow',[rows],nav);assert.throws(()=>m.invoke('libraryActivate',['wrong'],nav),/MIGRATION/);m.invoke('libraryActivate',[shadow.digest],nav);
- const before=m.get();assert.throws(()=>m.invoke('libraryRead',[before.revision,id,randomUUID(),media],nav),/READ_ID/);
+ const before=m.get();
+ for(let i=0;i<8;i++){const token=m.invoke('libraryFixture',['legacy.txt'],nav).token;
+  const duplicate={...rows[0].record,entryId:randomUUID(),incarnation:randomUUID(),textKey:randomUUID()};
+  assert.throws(()=>m.invoke('libraryImport',[before.revision,duplicate,token,0,randomUUID()],nav),/DUPLICATE/);}
+ const valid=m.invoke('libraryFixture',['new.txt'],nav);m.invoke('libraryReleaseFixture',[valid.token],nav);assert.deepEqual(m.get(),before);
+ console.log('PASS mock empty/duplicate shadow, duplicate raw content with fresh identities, eight failed tickets followed by valid issue');
+ assert.throws(()=>m.invoke('libraryRead',[before.revision,id,randomUUID(),media],nav),/READ_ID/);
+ const largePath=Array.from({length:16},(_,i)=>({id:String(i).padStart(128,'x'),title:'界'.repeat(80)}));
+ assert.throws(()=>m.invoke('libraryMove',[before.revision,id,inc,largePath],nav),/PROJECTED_METADATA_BOUND/);assert.deepEqual(m.get(),before);console.log('PASS near-cap move preflight leaves native state unchanged');
  const grant=m.invoke('libraryRead',[before.revision,id,inc,media],nav);assert.throws(()=>m.range(grant.token,`bytes=0-${grant.size-1}`,randomUUID()),/BAD_RANGE/);assert.equal(m.range(grant.token,`bytes=0-${grant.size-1}`,nav).hash,rows[0].record.contentHash);
  const exact=m.invoke('libraryRead',[before.revision,id,inc,media],nav);assert.equal(m.range(exact.token,`bytes=0-${exact.size-1}`,nav).hash,rows[0].record.contentHash);
  assert.throws(()=>m.invoke('libraryProgress',[before.revision,id,randomUUID(),1,{}],nav),/STALE_ENTRY/);

@@ -40,7 +40,7 @@ async function rowsFromLegacy(storage){
   const record={...book};delete record.content;delete record.structure;
     const reader={},text=readerRecord(texts,book),graphic=readerRecord(graphics,book);
   if(text!==null)reader.text=text;if(graphic!==null)reader.graphic=graphic;
-  rows.push({fixture:name,record,reader,page:book.pdfKey?shelf.initial.pdfPositions[book.pdfKey]:shelf.initial.positions[i]});
+  rows.push({fixture:name,record,reader,size:file.size,page:book.pdfKey?shelf.initial.pdfPositions[book.pdfKey]:shelf.initial.positions[i]});
  }
  return rows;
 }
@@ -49,7 +49,7 @@ async function initialSnapshot(secure){
  catch(error){if(error.message!=='BRIDGE_TIMEOUT')throw error;return secure.call('librarySnapshot');}
 }
 function activeMatches(active,rows){
- return active.mode==='ACTIVE'&&active.pending===0&&active.books.length===rows.length&&active.books.every((r,i)=>r.record.entryId===rows[i].record.entryId&&r.record.incarnation===rows[i].record.incarnation&&r.hash===rows[i].record.contentHash&&r.page===rows[i].page&&sameRaw(r.reader,rows[i].reader));
+ return active.mode==='ACTIVE'&&active.pending===0&&active.books.length===rows.length&&active.books.every((r,i)=>sameRaw(r.record,rows[i].record)&&r.hash===rows[i].record.contentHash&&r.size===rows[i].size&&r.page===rows[i].page&&sameRaw(r.reader,rows[i].reader));
 }
 async function activateLocked(secure,storage){
  const boot=await initialSnapshot(secure);let witness=storage.getItem(Witness),intent=storage.getItem(Intent);

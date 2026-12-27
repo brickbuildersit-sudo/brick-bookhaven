@@ -77,9 +77,11 @@ async function recoverImport(secure,storage){
  require(current.mode==='ACTIVE'&&current.books.length===intent.prior.length&&intent.prior.every(row=>same(row,findRow(current,row.record))),'Pending import unrelated mutation');
  require(current.pending===1&&current.revision===intent.revision+1||current.pending===0&&current.revision===intent.revision,'Unknown pending revision');
  const fixture=await secure.call('libraryFixture',intent.name);
- require(UUID.test(fixture.token)&&fixture.hash===intent.hash&&fixture.size===intent.size,'Pending source mismatch');
- const next=checkedSnapshot(await secure.call(current.pending?'libraryResumeImport':'libraryImport',intent.revision,intent.record,fixture.token,intent.page,intent.opId));
- checkImportResult(next,intent);storage.removeItem(IMPORT_INTENT);return next;
+ try{
+  require(UUID.test(fixture.token)&&fixture.hash===intent.hash&&fixture.size===intent.size,'Pending source mismatch');
+  const next=checkedSnapshot(await secure.call(current.pending?'libraryResumeImport':'libraryImport',intent.revision,intent.record,fixture.token,intent.page,intent.opId));
+  checkImportResult(next,intent);storage.removeItem(IMPORT_INTENT);return next;
+ }finally{if(UUID.test(fixture?.token))await secure.call('libraryReleaseFixture',fixture.token).catch(()=>{});}
 }
 
 export async function createNativeGameAuthority({secure,storage,locks=globalThis.navigator?.locks,fetcher=fetch,notify=()=>{},writeState=()=>{}}){
@@ -87,8 +89,18 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
  const coordinator=createMutationCoordinator(locks),prefs=createReaderStorage(storage);
  let snapshot=await coordinator.run(()=>recoverImport(secure,storage)),settings=readSettings(storage),blocked=null,staged=null,closed=false,pendingReader=0;
  function verifyOpen(){if(closed||blocked)throw blocked||Error('Native lab closed');}
- function adopt(r,expected){verifyOpen();const next=checkedSnapshot(r);require(next.revision===expected,'Unexpected native revision');snapshot=next;return next;}
- async function command(op,args){verifyOpen();const revision=snapshot.revision;const next=await secure.call(op,revision,...args);return adopt(next,revision+(op==='libraryImport'?2:1));}
+ async function moveCommand(b,row){
+  verifyOpen();const previous=snapshot,revision=previous.revision,path=checkedPath(b.collectionPathOverride||[]);
+  const expected=record(b);require(new TextEncoder().encode(JSON.stringify(expected)).length<=MAX_RECORD,'Projected metadata too large');
+  const receipt=await secure.call('libraryMove',revision,b.entryId,b.incarnation,path);
+  verifyOpen();require(receipt?.entryId===b.entryId&&receipt.incarnation===b.incarnation&&receipt.kind==='move'&&receipt.revision===revision+1,'Move receipt mismatch');
+  const next=checkedSnapshot(await secure.call('librarySnapshot'));verifyOpen();
+  require(next.revision===revision+1&&next.books.length===previous.books.length,'Move reconciliation revision');
+  const moved=findRow(next,b);
+  require(same(moved.record,expected)&&moved.page===row.page&&same(moved.reader,row.reader)&&moved.hash===row.hash&&moved.size===row.size,'Move reconciliation mismatch');
+  require(previous.books.every(old=>old.record.entryId===b.entryId||same(old,findRow(next,old.record))),'Unrelated book changed');
+  snapshot=next;return moved;
+ }
  async function readerDelta(row,page,kind,value){
   verifyOpen();const previous=snapshot,revision=previous.revision,opId=crypto.randomUUID(),b=row.record;
   const receipt=await secure.call('libraryReaderDelta',revision,b.entryId,b.incarnation,page,kind,value,opId);
@@ -120,7 +132,7 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
    const b=state.books[i],old=findRow(snapshot,b);
    if(!same(record(b),old.record)){
     require(collectionChange(old.record,b),'Unsupported native metadata mutation');
-    await command('libraryMove',[b.entryId,b.incarnation,checkedPath(b.collectionPathOverride||[])]);
+    await moveCommand(b,old);
     const moved=findRow(snapshot,b);require(same(moved.record,record(b))&&moved.page===old.page&&same(moved.reader,old.reader),'Collection canonical receipt mismatch');
    }
    const row=findRow(snapshot,b),at=pageFor(state,b,i);require(integer(at,1200),'Invalid page');
@@ -150,8 +162,8 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
    verifyOpen();require(!staged&&fixtureNames.has(file.name)&&!opts.source&&file.size>0&&file.size<=MAX,'Only named bounded offline synthetic fixtures');staged={file,fixture:null};try{
    const digest=await contentFingerprint(file);require(digest,'Unsupported fixture size');
    const existing=snapshot.books.find(row=>row.hash===digest);if(existing)return {...existing.record,duplicate:true};
-   const fixture=await secure.call('libraryFixture',file.name);require(UUID.test(fixture.token)&&fixture.hash===digest&&fixture.size===file.size,'Synthetic fixture hash mismatch');
-   verifyOpen();staged.fixture=fixture;return await importer(file,opts);}finally{staged=null;}
+   const fixture=await secure.call('libraryFixture',file.name);staged.fixture=fixture;require(UUID.test(fixture.token)&&fixture.hash===digest&&fixture.size===file.size,'Synthetic fixture hash mismatch');
+   verifyOpen();staged.fixture=fixture;return await importer(file,opts);}finally{const token=staged?.fixture?.token;if(UUID.test(token))await secure.call("libraryReleaseFixture",token).catch(()=>{});staged=null;}
   }};
  }
  function saveReader(b,kind,value){
