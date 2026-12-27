@@ -58,8 +58,8 @@ function plane(c,im,quad){
   mapTriangle(c,im,[[x,0],[z,im.height],[x,im.height]],[l,rb,lb]);
  }
 }
-export async function createRoomLibraryRenderer(){
- const [candidate,carcass,left,right,side]=await Promise.all(['room-clean-candidate.png','cabinet-carcass.png','door-left.png','door-right.png','walnut-side-material.png'].map(loadImage));
+export async function createRoomLibraryRenderer({imageLoader=loadImage}={}){
+ const [candidate,carcass,left,right,side]=await Promise.all(['room-clean-candidate.png','cabinet-carcass.png','door-left.png','door-right.png','walnut-side-material.png'].map(imageLoader));
  const patch=removalLayer(candidate),closed=canvas(carcass.width,carcass.height),q=closed.getContext('2d');
  // Populate physical volumes from actual local catalog (no baked dummy titles).
  let bookSignature='';

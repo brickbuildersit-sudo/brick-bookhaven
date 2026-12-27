@@ -1,0 +1,7 @@
+# G16 engine pack manifest lab – integration checkpoint
+
+Source parent f733a9bd4daa220b06f0f2a091841031aee46923. Verified independent patch SHA256 1e1db93afcdd50416d98a17d19b7c39a9ca539d18983b1b9f2124b8910110f6c. Changes are dependency-injection ports for actual RoomBootstrap image assets and library renderer. Default URLs/loaders unchanged. Actual engine synthetic pack harness now included in source verify CI; original synthetic SVGs are generated in memory, no private images/assets or binary outputs committed.
+
+Real Chromium: two schema-bound synthetic packs, 57 engine refs and library images decoded, four components, manifest hash/path verification, distinct actual Canvas pixels, wardrobe/decor/action anchor/hit differences, persist/restore, quota rollback, corrupted/missing asset fallback identical to baseline, original pack remains unregistered from product catalog. Existing approved default room journey against authorized local reference assets PASS (coffee, pet, scene/wardrobe/window interactions); no actual asset distribution. Unit suite 323/323 PASS; canonical JS and Java remain 0 violations. The alternate fixture is not a new product skin and does not change official theme.
+
+G16 remains PARTIAL pending game/market actual integration of the manifest-backed alternate runtime and independent comparison. This lab exercises actual engine modules but not the game.mjs bootstrap/market with a second complete pack. Android fresh profile unavailable in preceding attempt; no physical certification. No main/prod/Worker/real data changes.

@@ -9,14 +9,14 @@ export const roomAssetRefs=(telescopeAsset,decorAssets)=>Object.freeze([
  'effects/clouds','effects/embers','effects/owl_folded','effects/owl_open','effects/magic_swirl','effects/paper_castle','effects/paper_tree',
  ...decorAssets,'props/book_closed'
 ]);
-export async function loadRoomAssets({refs,imageFactory=()=>new Image(),prepare=cleanImage}={}){
+export async function loadRoomAssets({refs,imageFactory=()=>new Image(),prepare=cleanImage,assetUrl=ref=>'../assets/'+ref+'.png'}={}){
  const art=Object.create(null);
  await Promise.all(refs.map(ref=>new Promise((resolve,reject)=>{
   if(!/^[a-z0-9_-]+(?:\/[a-z0-9_-]+)+$/i.test(ref)){reject(Error('Referencia de recurso no válida.'));return;}
   const img=imageFactory();
   img.onload=()=>{try{art[ref]=prepare(img,ref);resolve();}catch(error){reject(error);}};
   img.onerror=()=>reject(Error(ref));
-  img.src='../assets/'+ref+'.png';
+  img.src=assetUrl(ref);
  })));
  return art;
 }
