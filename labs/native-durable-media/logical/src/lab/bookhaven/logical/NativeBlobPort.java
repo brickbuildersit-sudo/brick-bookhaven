@@ -1,6 +1,9 @@
 package lab.bookhaven.logical;
 import lab.bookhaven.MediaLab;
 import lab.bookhaven.AndroidCatalog;
+import lab.bookhaven.GenerationLease;
+import lab.bookhaven.GcIntent;
+import lab.bookhaven.LogicalOperationLock;
 import java.io.*;
 import java.nio.channels.*;
 import java.nio.file.*;
@@ -13,10 +16,13 @@ import static lab.bookhaven.logical.LogicalRepository.*;
  */
 public final class NativeBlobPort implements Blobs {
     private final Path root;private final AndroidCatalog db;private final MediaLab engine;
-    private final boolean derived;private final java.util.function.BooleanSupplier cancelled;
+    private final MediaLab.Fault fault;private final boolean derived;private final boolean leaseProtection;private final java.util.function.BooleanSupplier cancelled;
     public NativeBlobPort(Path root,AndroidCatalog db)throws IOException{this(root,db,null,p->{},()->false);}
     public NativeBlobPort(Path root,AndroidCatalog db,MediaLab.ProfilePolicy policy,MediaLab.Fault fault,java.util.function.BooleanSupplier cancelled)throws IOException{
-        this.root=root;this.db=db;this.derived=policy!=null;this.cancelled=cancelled;
+        this(root,db,policy,fault,cancelled,false);
+    }
+    public NativeBlobPort(Path root,AndroidCatalog db,MediaLab.ProfilePolicy policy,MediaLab.Fault fault,java.util.function.BooleanSupplier cancelled,boolean leaseProtection)throws IOException{
+        this.root=root;this.db=db;this.derived=policy!=null;this.cancelled=cancelled;this.leaseProtection=leaseProtection;this.fault=fault;
         engine=new MediaLab(root,db,AndroidCatalog::forceDirectory,fault,AndroidCatalog::availableSpace,policy);
     }
     private void supported(Ref ref)throws IOException{if(!Arrays.asList("pdf","epub","cbz","cbr","txt").contains(ref.kind)&&!derived)throw new IOException("Derived media profile not enabled");}
@@ -40,6 +46,43 @@ public final class NativeBlobPort implements Blobs {
         supported(ref);if(!exact(db.entry(ref.id),ref))throw new IOException("No exact stored identity");
         if(!exact(engine.repair(ref.id,source,cancelled),ref))throw new IOException("Repair receipt mismatch");
     }
+    /** Only called after exact retired owner and no live/pending refs under logical lock. */
+    boolean collectRetired(CollectionWitness witness)throws IOException{
+        Ref ref=witness.ref;Receipt receipt=witness.receipt;
+        LogicalOperationLock.assertHeld(root,witness.lockToken);
+        if(!leaseProtection||!"remove".equals(receipt.kind))throw new IOException("GC profile denied");
+        supported(ref);
+        return MediaLab.locked(root,()->{
+            MediaLab.Entry current=db.entry(ref.id);if(!exact(current,ref))throw new IOException("GC exact media missing");
+            GcIntent intent=new GcIntent(receipt.op,receipt.entry,receipt.incarnation,receipt.after,receipt.digest,current);
+            try(GenerationLease exclusive=GenerationLease.acquire(root,current.generation,false)){
+                return collectGeneration(intent);
+            }
+        });
+    }
+    private boolean exactExistingFile(Path file,GcIntent intent)throws IOException{
+        if(Files.notExists(file,LinkOption.NOFOLLOW_LINKS))return false;
+        if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)||Files.size(file)!=intent.size)throw new IOException("GC file mismatch");
+        try(InputStream input=Files.newInputStream(file,LinkOption.NOFOLLOW_LINKS)){
+            MessageDigest md=MessageDigest.getInstance("SHA-256");byte[] buf=new byte[MediaLab.BUFFER];int n;long bytes=0;
+            while((n=input.read(buf))!=-1){if(n==0||n>intent.size-bytes)throw new IOException("GC byte bounds");bytes+=n;md.update(buf,0,n);}
+            StringBuilder hex=new StringBuilder();for(byte b:md.digest())hex.append(String.format(Locale.ROOT,"%02x",b&255));
+            if(bytes!=intent.size||!intent.hash.equals(hex.toString()))throw new IOException("GC content mismatch");
+            return true;
+        }catch(java.security.NoSuchAlgorithmException impossible){throw new IOException(impossible);}
+    }
+    private boolean collectGeneration(GcIntent intent)throws IOException{
+        Path directory=root.resolve("media"),file=directory.resolve(intent.generation+".bin");
+        boolean present=exactExistingFile(file,intent);String phase=db.prepareGc(intent,present);
+        if("done".equals(phase)){if(present)throw new IOException("GC resurrection");return true;}
+        if(!"prepared".equals(phase))throw new IOException("GC phase denied");
+        fault.hit("gc-prepared");
+        if(present)Files.delete(file); // only exact hashed immutable generation, no directory traversal
+        fault.hit("gc-unlinked");
+        AndroidCatalog.forceDirectory(directory);
+        fault.hit("gc-synced");
+        db.completeGc(intent);fault.hit("gc-done");return true;
+    }
     @Override public InputStream range(Ref ref,long start,long length)throws IOException{
         supported(ref);if(start<0||length<1||length>MAX_RANGE||start>ref.size-length)throw new IOException("Range bounds");
         // Verified immutable generation under the same lock. No GC/deletion exists, so opened fd stays valid.
@@ -47,18 +90,20 @@ public final class NativeBlobPort implements Blobs {
             MediaLab.Entry e=db.entry(ref.id);if(!exact(e,ref))throw new IOException("No exact media");
             Path p=root.resolve("media").resolve(e.generation+".bin");
             if(!Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS)||Files.size(p)!=ref.size)throw new IOException("Missing file");
-            FileChannel ch=FileChannel.open(p,StandardOpenOption.READ,LinkOption.NOFOLLOW_LINKS);
+            GenerationLease lease=leaseProtection?GenerationLease.acquire(root,e.generation,true):null;
+            FileChannel ch;try{ch=FileChannel.open(p,StandardOpenOption.READ,LinkOption.NOFOLLOW_LINKS);}catch(Exception failure){if(lease!=null)lease.close();throw failure;}
             try{
                 MessageDigest md=MessageDigest.getInstance("SHA-256");java.nio.ByteBuffer b=java.nio.ByteBuffer.allocate(MediaLab.BUFFER);
                 while(ch.read(b)!=-1){b.flip();md.update(b);b.clear();}
                 StringBuilder sha=new StringBuilder();for(byte v:md.digest())sha.append(String.format(Locale.ROOT,"%02x",v&255));
                 if(!ref.sha.equals(sha.toString())||ch.size()!=ref.size)throw new IOException("Hash changed");
                 ch.position(start);InputStream in=Channels.newInputStream(ch);
-                return new FilterInputStream(in){long remaining=length;
+                return new FilterInputStream(in){long remaining=length;boolean closed;
+                    @Override public synchronized void close()throws IOException{if(closed)return;closed=true;try{super.close();}finally{if(lease!=null)lease.close();}}
                     @Override public int read()throws IOException{if(remaining==0)return -1;int v=super.read();if(v<0)throw new EOFException();remaining--;return v;}
                     @Override public int read(byte[] out,int off,int len)throws IOException{if(len==0)return 0;if(remaining==0)return -1;int n=super.read(out,off,(int)Math.min(remaining,len));if(n<0)throw new EOFException();remaining-=n;return n;}
                 };
-            }catch(Exception failure){ch.close();throw new IOException("Range unavailable",failure);}
+            }catch(Exception failure){try{ch.close();}finally{if(lease!=null)lease.close();}throw new IOException("Range unavailable",failure);}
         });
     }
 }

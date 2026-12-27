@@ -215,6 +215,14 @@ public final class NormalizedStateStore implements ListingStore,ReceiptStore,Aut
         Receipt reader=receiptFrom("reader_receipts",op),removed=removalsEnabled?receiptFrom("removal_receipts",op):null;
         if(reader!=null&&removed!=null)throw new IOException("Conflicting operation receipt");return reader!=null?reader:removed;
     }
+    Receipt removalForOwner(UUID owner,UUID incarnation)throws IOException{
+        if(!removalsEnabled)throw new IOException("Removal receipts disabled");
+        try(Cursor c=db.rawQuery("SELECT op_id FROM removal_receipts WHERE entry_id=? AND incarnation=?",new String[]{owner.toString(),incarnation.toString()})){
+            if(!c.moveToFirst())throw new IOException("No owner removal receipt");
+            UUID op=UUID.fromString(c.getString(0));if(c.moveToNext())throw new IOException("Ambiguous owner retirement");
+            Receipt r=receipt(op);if(r==null||!"remove".equals(r.kind))throw new IOException("Invalid owner retirement");return r;
+        }catch(RuntimeException failure){throw new IOException("Retirement receipt unavailable",failure);}
+    }
     private void writeReceipt(Receipt receipt,State next)throws IOException{
         boolean remove="remove".equals(receipt.kind);if(remove&&!removalsEnabled)throw new IOException("Removal profile denied");String table=remove?"removal_receipts":"reader_receipts";if(receipt(receipt.op)!=null)throw new IOException("Operation receipt already exists");Book b=remove?next.retired.get(receipt.entry):next.books.get(receipt.entry);
         if(b==null||!b.incarnation.equals(receipt.incarnation)||receipt.after!=next.revision)throw new IOException("Receipt state mismatch");

@@ -19,6 +19,8 @@ p.add_argument("--native-drive-existing-book",action="store_true",help="Exact QA
 p.add_argument("--resume-native-drive",action="store_true",help="Continue exact installed QA25 after harness-only failure")
 p.add_argument("--native-drive-kill",action="store_true",help="Exact QA26 interruption and direct native negatives")
 p.add_argument("--resume-native-removal",action="store_true",help="Continue QA27 after independently verified retirement receipt; do not remove again")
+p.add_argument("--native-gc-kill",action="store_true",help="Exact QA27 retired PDF: stop after gc-unlinked process death")
+p.add_argument("--native-gc-resume",action="store_true",help="Exact QA27: resume same prepared GC and replay")
 p.add_argument("--native-removal",action="store_true",help="Same QA27 preserved combined library, native tombstone and cold check")
 p.add_argument("--combined-catalog-diagnostic",action="store_true",help="Same synthetic QA27 preserved DB after trace build, cold catalog test")
 p.add_argument("--resume-native-combined",action="store_true",help="Resume exact QA27 visible PDF page2 after physical arrow proof")
@@ -183,6 +185,22 @@ def open_drive():
         vacant=None if button else label("Añadir un libro en este espacio",seconds=3)
         if not button:tap(vacant or wait_label("Luna del librero"));button=wait_label("Importar desde Drive","Actualizar catálogo Drive")
     tap(button);wait_label("Catálogo Drive");tap(wait_label("Abrir colección Archivo QA",seconds=35));tap(wait_label("Abrir colección Lecturas QA"))
+def native_gc_flow():
+    assert a.native_combined and a.resume_native_combined and PACKAGE.endswith("27") and a.native_gc_kill!=a.native_gc_resume
+    wait_label("NATIVE_GAME_READY",seconds=90);wait_label("NATIVE_LEGACY_NO_IDB 0")
+    pid=adb("shell","pidof",PACKAGE);assert pid.isdecimal()
+    tap(wait_label("Reintentar limpieza QA"))
+    if a.native_gc_kill:
+        deadline=time.monotonic()+45
+        while time.monotonic()<deadline and adb("shell","pidof",PACKAGE,check=False):time.sleep(.7)
+        assert not adb("shell","pidof",PACKAGE,check=False),"Exact GC process death missing"
+        assert "gc-unlinked" in adb("logcat","-d","--pid="+pid,"-s","BH_GC_KILL"),"Exact GC failpoint missing"
+        report["gc_unlinked_kill"]="PASS";return
+    wait_label("GC QA DONE");report["gc_resumed"]="PASS"
+    tap(wait_label("GC QA DONE"));wait_label("GC QA DONE")
+    trace=adb("logcat","-d","--pid="+pid,"-s","BH_BRIDGE_TRACE")
+    assert trace.count("done libraryCollectRetired")>=2,"Missing native replay"
+    report["gc_replayed"]="PASS"
 def native_removal_flow():
     assert a.native_combined and a.resume_native_combined and PACKAGE.endswith("27")
     wait_label("NATIVE_GAME_READY",seconds=90);wait_label("NATIVE_LEGACY_NO_IDB 0")
@@ -437,7 +455,8 @@ try:
                     report[phase]={"pid":pid,"kill":"PASS"}
             adb("shell","am","start","-W","-n",COMPONENT);wait_label("NATIVE_GAME_READY",seconds=120 if a.legacy_kill else 90);report["boot"]="PASS"
         else:report["boot"]="PASS";report["existing_exact_apk"]="PASS"
-        if a.native_removal: native_removal_flow()
+        if a.native_gc_kill or a.native_gc_resume: native_gc_flow()
+        elif a.native_removal: native_removal_flow()
         elif a.native_combined: combined_native_flow()
         elif a.native_drive: mixed_drive_flow()
         elif a.legacy_fresh_proof:
@@ -520,7 +539,9 @@ finally:
     pathlib.Path(a.report).write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding="utf-8")
     print(json.dumps(report,ensure_ascii=False))
 required=["archive","manifest","signature"] if a.verify_only else ["archive","manifest","signature","boot","legacy_pdf","import_txt","import_pdf","marker","unfile","cold_pdf2","cold_marker"]
-if a.native_removal and not a.verify_only:
+if (a.native_gc_kill or a.native_gc_resume) and not a.verify_only:
+    required=["archive","manifest","signature","boot"]+(["gc_unlinked_kill"] if a.native_gc_kill else ["gc_resumed","gc_replayed"])
+elif a.native_removal and not a.verify_only:
     required=["archive","manifest","signature","boot","unrelated_cold_marker","retired_reimport_denied"]
     if not a.resume_native_removal:required.extend(["retired_ui","retired_absent_ui"])
 elif a.native_combined and not a.verify_only:

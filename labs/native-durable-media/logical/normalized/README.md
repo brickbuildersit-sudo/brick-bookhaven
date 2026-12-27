@@ -18,7 +18,7 @@ From labs/native-durable-media, existing verified ECJ/SDK paths:
 
     python3 logical/normalized/tests/sqlite_normalized_contract.py
     mkdir -p /tmp/bh-norm-jvm /tmp/bh-norm-android
-    java -jar "$ECJ_JAR" -17 -proc:none -d /tmp/bh-norm-jvm src/lab/bookhaven/MediaLab.java logical/src/lab/bookhaven/logical/LogicalRepository.java logical/src/lab/bookhaven/logical/Codec.java logical/src/lab/bookhaven/logical/CommandFacade.java logical/src/lab/bookhaven/logical/ProfileLimits.java logical/tests/LogicalRepositoryTest.java logical/normalized/tests/NormalizedManifestTest.java
+    java -jar "$ECJ_JAR" -17 -proc:none -d /tmp/bh-norm-jvm src/lab/bookhaven/MediaLab.java src/lab/bookhaven/LogicalOperationLock.java logical/src/lab/bookhaven/logical/LogicalRepository.java logical/src/lab/bookhaven/logical/Codec.java logical/src/lab/bookhaven/logical/CommandFacade.java logical/src/lab/bookhaven/logical/ProfileLimits.java logical/tests/LogicalRepositoryTest.java logical/normalized/tests/NormalizedManifestTest.java
     java -ea -cp /tmp/bh-norm-jvm lab.bookhaven.logical.LogicalRepositoryTest
     java -Xmx32m -ea -cp /tmp/bh-norm-jvm lab.bookhaven.logical.NormalizedManifestTest
     java -jar "$ECJ_JAR" -8 -proc:none -nowarn -classpath "$ANDROID_JAR" -d /tmp/bh-norm-android src/lab/bookhaven/*.java logical/src/lab/bookhaven/logical/*.java logical/normalized/src/lab/bookhaven/logical/*.java

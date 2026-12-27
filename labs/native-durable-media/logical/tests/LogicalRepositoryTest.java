@@ -89,7 +89,8 @@ public final class LogicalRepositoryTest {
         UUID activeOwner=api.readCapability(ok(),beforeRemove,b.id,shared.id);
         InputStream activeOwnerStream=resumed.range(session,"GET",ORIGIN+"/__native_book/"+activeOwner,false,0,4);
         check(activeOwnerStream.read()>=0,"Active owner read");
-        api.remove(ok(),beforeRemove,b.id,b.incarnation);
+        UUID removedB=UUID.randomUUID();Receipt removalB=new Receipt(removedB,b.id,b.incarnation,beforeRemove,sha256(bytes("remove-b")),"remove");resumed.removeReceipt(removalB);
+        rejects(()->resumed.retiredRefForCollection(db.read().revision,removedB,b.id,b.incarnation,shared.id));
         rejects(()->activeOwnerStream.read());activeOwnerStream.close();
         rejects(()->resumed.respondRange(session,"GET",ORIGIN+"/__native_book/"+staleOwner,false,"bytes=0-3"));
         check(db.read().retired.containsKey(b.id)&&blobs.verify(shared),"Shared/retired source loss");
@@ -121,6 +122,12 @@ public final class LogicalRepositoryTest {
         check(resumed.removeReceipt(removal).matches(removal)&&db.read().revision==removeRevision+1,"Exact removal replay");
         rejects(()->resumed.removeReceipt(new Receipt(removalOp,c.id,c.incarnation,removeRevision,sha256(bytes("other-remove")),"remove")));
         check(db.read().retired.get(a.id).page==20&&db.read().retired.get(a.id).refs.get("source").id.equals(shared.id)&&blobs.verify(shared),"Retired source retained");
+        check(resumed.retiredRefForCollection(db.read().revision,removalOp,a.id,a.incarnation,shared.id).equals(shared),"Last owner eligible but no deletion");
+        rejects(()->resumed.retiredRefForCollection(db.read().revision,removalOp,a.id,UUID.randomUUID(),shared.id));
+        rejects(()->resumed.retiredRefForCollection(db.read().revision,deltaOp,a.id,a.incarnation,shared.id));
+        rejects(()->resumed.retiredRefForCollection(removeRevision,removalOp,a.id,a.incarnation,shared.id));
+        rejects(()->resumed.retiredRefForCollection(db.read().revision,removalOp,a.id,a.incarnation,newRef.id));
+        check(blobs.verify(shared),"Eligibility must not delete");
         System.out.println("PASS receipt rollback, lost ACK, exact retry, removal/shared-reference retention and collision (in-memory store model)");
         System.out.println("PASS synthetic migration/typed commands: immutable metadata/hash parity, interrupted replay, explicit activation/failed CAS, shared refs, source token, commit receipt, CAS progress, remove mark, exact repair, origin/frame/replay and bounded revocable range.");
     }

@@ -54,6 +54,48 @@ public final class AndroidCatalog implements MediaLab.Catalog {
             } catch (IOException | RuntimeException e) { d.close(); throw new IOException("Cannot open lab authority", e); }
         });
     }
+    private static final String GC_DDL="CREATE TABLE gc_intents(generation TEXT PRIMARY KEY NOT NULL REFERENCES generations(generation) ON DELETE RESTRICT,media_id TEXT NOT NULL REFERENCES entries(entry_id) ON DELETE RESTRICT,removal_op TEXT NOT NULL,owner TEXT NOT NULL,incarnation TEXT NOT NULL,after_revision INTEGER NOT NULL CHECK(after_revision>0),receipt_digest TEXT NOT NULL CHECK(length(receipt_digest)=64),sha256 TEXT NOT NULL CHECK(length(sha256)=64),format TEXT NOT NULL,size INTEGER NOT NULL CHECK(size>0),phase TEXT NOT NULL CHECK(phase IN ('prepared','done')))";
+    /** Explicit lab profile, append-only intent proof. Keep generation metadata and tombstone. */
+    public void enableGc()throws IOException{
+        db.beginTransaction();try{
+            String existing=null;try(Cursor c=db.rawQuery("SELECT sql FROM sqlite_master WHERE type='table' AND name='gc_intents'",null)){if(c.moveToFirst())existing=c.getString(0);}
+            if(existing==null)db.execSQL(GC_DDL);else if(!GC_DDL.equals(existing))throw new IOException("GC schema mismatch");
+            db.setTransactionSuccessful();
+        }catch(RuntimeException failure){throw new IOException("GC schema unavailable",failure);}finally{db.endTransaction();}
+    }
+    private void exactGcGeneration(GcIntent g)throws IOException{
+        MediaLab.Entry live=entry(g.media);
+        if(live==null||!live.generation.equals(g.generation)||!live.hash.equals(g.hash)||!live.format.equals(g.kind)||live.size!=g.size)throw new IOException("GC generation changed");
+        try(Cursor c=db.rawQuery("SELECT count(*) FROM entries WHERE generation=?",new String[]{g.generation.toString()})){if(!c.moveToFirst()||c.getInt(0)!=1)throw new IOException("GC shared vault generation");}
+        for(MediaLab.Intent i:pending())if(i.entry.equals(g.media)||g.generation.equals(i.prior)||g.generation.equals(i.generation))throw new IOException("GC pending generation");
+    }
+    private String gcPhase(GcIntent g)throws IOException{
+        try(Cursor c=db.rawQuery("SELECT media_id,removal_op,owner,incarnation,after_revision,receipt_digest,sha256,format,size,phase FROM gc_intents WHERE generation=?",new String[]{g.generation.toString()})){
+            if(!c.moveToFirst())return null;
+            if(!g.media.toString().equals(c.getString(0))||!g.removal.toString().equals(c.getString(1))||!g.owner.toString().equals(c.getString(2))||!g.incarnation.toString().equals(c.getString(3))||g.after!=c.getLong(4)||!g.receiptDigest.equals(c.getString(5))||!g.hash.equals(c.getString(6))||!g.kind.equals(c.getString(7))||g.size!=c.getLong(8))throw new IOException("GC intent collision");
+            return c.getString(9);
+        }
+    }
+    public String prepareGc(GcIntent g,boolean exactFilePresent)throws IOException{
+        db.beginTransaction();try{
+            exactGcGeneration(g);String phase=gcPhase(g);
+            if(phase==null){
+                if(!exactFilePresent)throw new IOException("No prior GC intent for missing generation");
+                ContentValues v=new ContentValues();v.put("generation",g.generation.toString());v.put("media_id",g.media.toString());v.put("removal_op",g.removal.toString());v.put("owner",g.owner.toString());v.put("incarnation",g.incarnation.toString());v.put("after_revision",g.after);v.put("receipt_digest",g.receiptDigest);v.put("sha256",g.hash);v.put("format",g.kind);v.put("size",g.size);v.put("phase","prepared");
+                db.insertOrThrow("gc_intents",null,v);phase="prepared";
+            }
+            db.setTransactionSuccessful();return phase;
+        }catch(RuntimeException failure){throw new IOException("GC intent unavailable",failure);}finally{db.endTransaction();}
+    }
+    public void completeGc(GcIntent g)throws IOException{
+        db.beginTransaction();try{
+            exactGcGeneration(g);String phase=gcPhase(g);
+            if(!"prepared".equals(phase))throw new IOException("No prepared GC intent");
+            ContentValues change=new ContentValues();change.put("phase","done");
+            if(db.update("gc_intents",change,"generation=? AND phase='prepared'",new String[]{g.generation.toString()})!=1)throw new IOException("GC CAS");
+            db.setTransactionSuccessful();
+        }catch(RuntimeException failure){throw new IOException("GC completion unavailable",failure);}finally{db.endTransaction();}
+    }
     public static long availableSpace(Path dir) throws IOException {
         try {
             android.os.StatFs stats = new android.os.StatFs(dir.toString());

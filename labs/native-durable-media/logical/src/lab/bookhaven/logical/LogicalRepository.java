@@ -160,6 +160,21 @@ public final class LogicalRepository {
         ((ReceiptStore)store).compareAndSetReceipt(s.revision,new State(s.revision+1,s.mode,s.exportDigest,books,s.pending,retired),requested);
         return requested;
     }
+    /** Eligibility witness only, not deletion authority. Caller must hold logical-owner
+     * until media generation/lease and durable intent are checked under the vault lock. */
+    static final class CollectionWitness{
+        final Ref ref;final Receipt receipt;final Object lockToken;private CollectionWitness(Ref ref,Receipt receipt){this.ref=ref;this.receipt=receipt;lockToken=lab.bookhaven.LogicalOperationLock.token();}
+    }
+    Ref retiredRefForCollection(long rev,UUID operation,UUID entry,UUID incarnation,UUID media)throws IOException{return collectionWitness(rev,operation,entry,incarnation,media).ref;}
+    CollectionWitness collectionWitness(long rev,UUID operation,UUID entry,UUID incarnation,UUID media)throws IOException{
+        State s=checked(rev);require(s.pending.isEmpty()&&store instanceof ReceiptStore,"Collection busy or missing receipts");
+        Receipt r=((ReceiptStore)store).receipt(operation);
+        require(r!=null&&"remove".equals(r.kind)&&r.entry.equals(entry)&&r.incarnation.equals(incarnation)&&r.after<=rev,"Collection receipt mismatch");
+        Book retired=s.retired.get(entry);require(retired!=null&&retired.incarnation.equals(incarnation),"Retired owner mismatch");
+        Ref ref=findRef(retired,media);require(ref!=null,"Media not owned by retired entry");
+        require(!allRefs(s.books.values(),s.pending.values()).containsKey(media),"Media still live or pending");
+        return new CollectionWitness(ref,r);
+    }
     void progress(long rev,UUID id,UUID incarnation,int page,String reader)throws IOException{
         State s=writable(rev);Book b=s.books.get(id);require(b!=null&&b.incarnation.equals(incarnation),"Stale book");
         Map<UUID,Book> books=new LinkedHashMap<>(s.books);books.put(id,b.progress(page,reader));

@@ -26,7 +26,7 @@ Actual Dot Linux run: exact native core blobs above; OpenJDK21 + existing verifi
 Commands from `labs/native-durable-media` after applying patch to exact base:
 ```sh
 mkdir -p /tmp/bh-logical-java /tmp/bh-logical-android
-java -jar "$ECJ_JAR" -17 -proc:none -d /tmp/bh-logical-java src/lab/bookhaven/MediaLab.java logical/src/lab/bookhaven/logical/LogicalRepository.java logical/src/lab/bookhaven/logical/Codec.java logical/src/lab/bookhaven/logical/CommandFacade.java logical/tests/LogicalRepositoryTest.java
+java -jar "$ECJ_JAR" -17 -proc:none -d /tmp/bh-logical-java src/lab/bookhaven/MediaLab.java src/lab/bookhaven/LogicalOperationLock.java logical/src/lab/bookhaven/logical/LogicalRepository.java logical/src/lab/bookhaven/logical/Codec.java logical/src/lab/bookhaven/logical/CommandFacade.java logical/src/lab/bookhaven/logical/ProfileLimits.java logical/tests/LogicalRepositoryTest.java
 java -ea -cp /tmp/bh-logical-java lab.bookhaven.logical.LogicalRepositoryTest
 java -jar "$ECJ_JAR" -8 -proc:none -nowarn -classpath "$ANDROID_JAR" -d /tmp/bh-logical-android src/lab/bookhaven/*.java logical/src/lab/bookhaven/logical/*.java
 ```

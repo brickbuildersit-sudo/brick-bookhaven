@@ -3,6 +3,7 @@
 import {readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {stageNativeRemoval} from './stage-native-removal.mjs';
+import {stageNativeGcLocks} from './stage-native-gc-locks.mjs';
 function patch(file,changes){let s=readFileSync(file,'utf8');for(const [a,b] of changes){if(s.split(a).length!==2)throw Error('Combined preimage '+file+' '+a.slice(0,80));s=s.replace(a,b);}writeFileSync(file,s);}
 export function stageCombinedNative(out){
  const proto=join(out,'assets/prototype'),logical=join(out,'src/lab/bookhaven/logical'),target=join(out,'src/org/brick/bookhaven/r13');
@@ -44,5 +45,6 @@ export function stageCombinedNative(out){
   ['if(name.equals("legacy.txt")||name.equals("legacy.pdf"))','if(!name.equals("new.pdf"))']
  ]);
  if(process.env.BOOKHAVEN_NATIVE_REMOVALS==='1')stageNativeRemoval(out);
+ if(process.env.BOOKHAVEN_NATIVE_GC_LOCKS==='1'){if(process.env.BOOKHAVEN_NATIVE_REMOVALS!=='1')throw Error('Retirement receipts required');stageNativeGcLocks(out);}
  writeFileSync(join(out,'synthetic-native-combined-enabled'),'1');
 }
