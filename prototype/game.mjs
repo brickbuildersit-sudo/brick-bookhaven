@@ -156,15 +156,26 @@ cv.addEventListener('keydown',e=>{
 $('openbook').onclick=()=>openReader();$('listen').onclick=()=>openReader(true);$('popup').onclick=story;
 const backgroundRegions=[...document.querySelectorAll('.app > .room-scroll')];
 const sheetInert=()=>backgroundRegions.forEach(el=>el.inert=!$('sheet').hidden);
-new MutationObserver(()=>{sheetInert();if($('sheet').hidden)roomAudio.setScene({scene:'room',narrating:false});}).observe($('sheet'),{attributes:true,attributeFilter:['hidden']});
+let sheetReturnFocus=null;
+function rememberSheetOpener(){
+ const panel=$('sheet'),focused=document.activeElement;
+ if(panel.hidden||!panel.contains(focused)&&focused!==document.body)sheetReturnFocus=focused;
+}
+function restoreSheetOpener(){
+ const panel=$('sheet'),focused=document.activeElement,opener=sheetReturnFocus;
+ sheetReturnFocus=null;
+ if(!opener||focused!==document.body&&!panel.contains(focused))return;
+ (opener!==document.body&&opener.isConnected&&!opener.closest('[hidden],[inert]')?opener:cv).focus({preventScroll:true});
+}
+new MutationObserver(()=>{sheetInert();if($('sheet').hidden){roomAudio.setScene({scene:'room',narrating:false});restoreSheetOpener();}}).observe($('sheet'),{attributes:true,attributeFilter:['hidden']});
 function sheet(title){
-  decorEditor?.close();
+  rememberSheetOpener();decorEditor?.close();
   libraryNavEpoch++;libraryCamera?.cancel();libraryCamera=null;
   if(!['Lectura','Audiolibro','PDF original','Biblioteca'].includes(title))readerReturnLibrary=false;
   contextMenu.close();stopVoice();closeShelf?.();closeShelf=null;
   const panel=$('sheet');
   panel.dataset.panel=title==='Vestuario de Massiel'?'wardrobe':title==='Biblioteca'?'library':(['Lectura','Audiolibro','PDF original'].includes(title)?'reader':'short');
-  $('sheetTitle').textContent=title;$('sheetBody').replaceChildren();panel.hidden=false;sheetInert();panel.scrollTop=0;roomAudio.setScene({scene:panel.dataset.panel==='reader'?'reader':panel.dataset.panel==='library'?'library':title==='Vestuario de Massiel'?'wardrobe':'menu',narrating:false});
+  $('sheetTitle').textContent=title;$('sheetBody').replaceChildren();panel.hidden=false;sheetInert();panel.scrollTop=0;panel.focus({preventScroll:true});roomAudio.setScene({scene:panel.dataset.panel==='reader'?'reader':panel.dataset.panel==='library'?'library':title==='Vestuario de Massiel'?'wardrobe':'menu',narrating:false});
   return $('sheetBody');
 }
 function el(tag,txt,cls){let n=document.createElement(tag);if(txt!=null)n.textContent=txt;if(cls)n.className=cls;return n;}

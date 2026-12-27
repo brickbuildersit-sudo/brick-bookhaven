@@ -89,6 +89,7 @@ run('Browser update UI (synthetic bridge; not Android installation)',process.exe
 run('Catalog selection UI and download command',process.execPath,['android-build/tests/library-download-dialog-browser.cjs']);
 run('Actual shelf presentation controls (synthetic art)',process.execPath,['android-build/tests/library-shelf-presentation-browser.cjs']);
 run('Library cross-context mutation and owner close',process.execPath,['android-build/tests/library-mutation-browser.cjs']);
+run('Accessibility keyboard and real touch (synthetic actual game)',process.execPath,['android-build/tests/g13-accessibility-browser.cjs']);
 run('Reader pane lifecycle (real reader, synthetic document)',process.execPath,['android-build/tests/reader-panes-browser.cjs']);
 run('Text reader session: fixed source and speech events',process.execPath,['android-build/tests/reader-session-browser.cjs']);
 run('Graphical reader session: actual local image pages',process.execPath,['android-build/tests/graphic-reader-session-browser.cjs']);
