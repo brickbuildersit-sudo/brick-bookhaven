@@ -207,7 +207,7 @@ def native_removal_flow():
         root=find(("BookHaven QA Synthetic",),seconds=20,packages=system)
         if root:tap(root)
         item=find(("new.pdf",),seconds=20,packages=system)
-    tap(item);wait_label("1 error",exact=False,seconds=45);report["retired_reimport_denied"]="PASS"
+    tap(item);wait_label("0 nuevo(s) · 1 con error",seconds=45);wait_label("STORAGE_OPERATION_FAILED");report["retired_reimport_denied"]="PASS"
 def combined_native_flow():
     assert a.legacy_derived and a.native_drive and a.saf and PACKAGE.endswith("27")
     if a.combined_catalog_diagnostic:
