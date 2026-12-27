@@ -7,6 +7,7 @@ import {stageImportKill} from './stage-import-kill.mjs';
 import {stageImportFault,stageQuotaStore} from './stage-import-fault.mjs';
 import {stageSafActivity} from './stage-saf.mjs';
 import {stageNativeDrive} from './stage-native-drive.mjs';
+import {stageCombinedNative} from './stage-native-combined.mjs';
 import {makeFixtures} from './mock-native-authority.mjs';
 import {reflowFixture} from './reflow-epub-fixture.mjs';
 const [root,vendor,out]=process.argv.slice(2).map(x=>resolve(x));
@@ -70,7 +71,7 @@ if(process.env.BOOKHAVEN_NATIVE_CBR){
  writeFileSync(join(out,'synthetic-cbr-enabled'),'1');console.log('Synthetic CBR pair; existing pinned runtime only');
 }
 if(process.env.BOOKHAVEN_NATIVE_LEGACY_DERIVED==='1'){
- if(process.env.BOOKHAVEN_NATIVE_SAF||process.env.BOOKHAVEN_NATIVE_EPUB||process.env.BOOKHAVEN_NATIVE_CBR||process.env.BOOKHAVEN_NATIVE_CBZ||process.env.BOOKHAVEN_NATIVE_TRANSCRIPT)throw Error('Separate derived migration lab');
+ if((process.env.BOOKHAVEN_NATIVE_SAF&&process.env.BOOKHAVEN_NATIVE_COMBINED!=='1')||process.env.BOOKHAVEN_NATIVE_EPUB||process.env.BOOKHAVEN_NATIVE_CBR||process.env.BOOKHAVEN_NATIVE_CBZ||process.env.BOOKHAVEN_NATIVE_TRANSCRIPT)throw Error('Separate derived migration lab');
  const fixtures=[['new.cbz',process.env.BOOKHAVEN_LEGACY_CBZ,'1f150aaaf14152b846943346239b1dc0304db2bfd0da4bbc81fbbc1204f7d2c1'],['new.epub',process.env.BOOKHAVEN_LEGACY_EPUB_FILE,'b4c26049c630d218404daea27f7fa4ff80df5b2b449f29e875725cb1c1e9d1fc'],['small4.cbr',join(process.env.BOOKHAVEN_LEGACY_CBR,'small4.cbr'),'ea39ef567139853449f2f9723beff8be452b04f0c9ed1e786e4753c9b3fc2a26'],['small5.cbr',join(process.env.BOOKHAVEN_LEGACY_CBR,'small5.cbr'),'e27b86896cd781b2a045565b9f4ba03d9d77463171d967a9067277b974d5120d']];
  for(const [name,path,sha] of fixtures){const raw=readFileSync(path);if(createHash('sha256').update(raw).digest('hex')!==sha)throw Error('Exact synthetic historical fixture');writeFileSync(join(assets,'fixtures',name),raw);}
  const fflate=join(vendor,'../fflate/index.mjs');await reflowFixture(fflate);mkdirSync(join(prototype,'vendor/fflate'),{recursive:true});copyFileSync(fflate,join(prototype,'vendor/fflate/index.mjs'));copyFileSync(join(vendor,'../fflate/LICENSE'),join(prototype,'vendor/fflate/LICENSE'));
@@ -215,7 +216,7 @@ public final class NativeGameLabActivity extends Activity {
 }`);
  writeFileSync(join(out,'synthetic-multiwriter-enabled'),'1');
 }
-if(process.env.BOOKHAVEN_NATIVE_DRIVE==='1'){if(process.env.BOOKHAVEN_NATIVE_LEGACY_DERIVED!=='1'||process.env.BOOKHAVEN_NATIVE_SAF||process.env.BOOKHAVEN_NATIVE_LEGACY_KILL)throw Error('Separate mixed Drive profile');stageNativeDrive(root,out);}
+if(process.env.BOOKHAVEN_NATIVE_DRIVE==='1'){if(process.env.BOOKHAVEN_NATIVE_LEGACY_DERIVED!=='1'||(process.env.BOOKHAVEN_NATIVE_SAF&&process.env.BOOKHAVEN_NATIVE_COMBINED!=='1')||process.env.BOOKHAVEN_NATIVE_LEGACY_KILL)throw Error('Separate mixed Drive profile');stageNativeDrive(root,out);if(process.env.BOOKHAVEN_NATIVE_COMBINED==='1')stageCombinedNative(out);}
 console.log('PASS staged actual game + native SQLite source (not runtime)');
 
 mkdirSync(join(assets,'motion-assets'),{recursive:true});writeFileSync(join(assets,'motion-assets/flow-manifest.json'),'{"schema":1,"clips":{}}');

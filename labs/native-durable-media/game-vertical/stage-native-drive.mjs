@@ -33,7 +33,7 @@ export function stageNativeDrive(root,out){
   ['case "librarySnapshot":case "libraryStartSelection":return n==0;','case "librarySnapshot":case "libraryStartSelection":case "libraryDriveConnect":case "libraryDriveCancel":case "libraryDriveDisconnect":return n==0;\n            case "libraryDrivePage":return n==2;case "libraryDriveStart":case "libraryDriveClaim":return n==4;case "libraryDrivePoll":return n==1;']
  ]);
  patch(join(target,'NativeGameLabActivity.java'),[
-  ['if(path.startsWith("/__native_book/")){','if(path.startsWith("/__native_book/")||path.startsWith("/__native_drive/")){'],
+  [process.env.BOOKHAVEN_NATIVE_COMBINED==='1'?'if(path.startsWith("/__native_book/")||path.startsWith("/__native_selected/")){':'if(path.startsWith("/__native_book/")){',process.env.BOOKHAVEN_NATIVE_COMBINED==='1'?'if(path.startsWith("/__native_book/")||path.startsWith("/__native_selected/")||path.startsWith("/__native_drive/")){':'if(path.startsWith("/__native_book/")||path.startsWith("/__native_drive/")){'],
   ['return new WebResourceResponse(res.mime,null,res.status,"Partial Content",res.headers,lease.body);','boolean remote=path.startsWith("/__native_drive/");return new WebResourceResponse(res.mime,null,remote?200:res.status,remote?"OK":"Partial Content",res.headers,lease.body);']
  ]);
  patch(join(proto,'game-native-authority.mjs'),[
@@ -50,7 +50,7 @@ export function stageNativeDrive(root,out){
   ["await activate(secure,localStorage);authority=","await activate(secure,localStorage);secure=serialStorageTransport(secure);const drive=installNativeDrive(secure);window.addEventListener('pagehide',()=>drive.close(),{once:true});authority="]
  ]);
  // The local fixture chooser is intentionally disabled in this remote-only synthetic profile.
- writeFileSync(join(proto,'android-fixture-chooser.mjs'),"export function installChooser(){ }\n");
+ if(process.env.BOOKHAVEN_NATIVE_COMBINED!=='1')writeFileSync(join(proto,'android-fixture-chooser.mjs'),"export function installChooser(){ }\n");
  if(process.env.BOOKHAVEN_NATIVE_DRIVE_PROOF==='1'){
   copyFileSync(join(lab,'native-drive-proof.mjs'),join(proto,'native-drive-proof.mjs'));
   patch(join(proto,'native-game-composition.mjs'),[["secure=serialStorageTransport(secure);const drive=installNativeDrive(secure);","secure=serialStorageTransport(secure);await (await import('./native-drive-proof.mjs')).proveNativeDrive(secure);const drive=installNativeDrive(secure);"]]);

@@ -18,6 +18,9 @@ p.add_argument("--legacy-kill",action="store_true",help="Exact lab23 three contr
 p.add_argument("--native-drive-existing-book",action="store_true",help="Exact QA25 existing committed source, skip vanished progress toast")
 p.add_argument("--resume-native-drive",action="store_true",help="Continue exact installed QA25 after harness-only failure")
 p.add_argument("--native-drive-kill",action="store_true",help="Exact QA26 interruption and direct native negatives")
+p.add_argument("--combined-catalog-diagnostic",action="store_true",help="Same synthetic QA27 preserved DB after trace build, cold catalog test")
+p.add_argument("--resume-native-combined",action="store_true",help="Resume exact QA27 visible PDF page2 after physical arrow proof")
+p.add_argument("--native-combined",action="store_true",help="Same host legacy originals, derived migration, local SAF and Drive")
 p.add_argument("--native-drive",action="store_true",help="Exact mixed historical-derived plus native fixture Drive lab25")
 p.add_argument("--legacy-derived",action="store_true",help="Exact four historical derived fixtures lab22")
 p.add_argument("--transcript-kill",action="store_true",help="Exact lab21 page1 durable commit before ACK kill")
@@ -27,7 +30,7 @@ p.add_argument("--cbr",action="store_true",help="Exact synthetic RAR4/5 original
 p.add_argument("--cbz",action="store_true",help="Exact synthetic original CBZ lab17")
 p.add_argument("--epub",action="store_true",help="Exact reflow synthetic EPUB lab16")
 p.add_argument("--adb");p.add_argument("--adb-port",type=int);p.add_argument("--serial");p.add_argument("--avd-name")
-p.add_argument("--package-name",choices=["org.brick.bookhaven.nativegamelab","org.brick.bookhaven.nativegamelab2","org.brick.bookhaven.nativegamelab3","org.brick.bookhaven.nativegamelab4","org.brick.bookhaven.nativegamelab5","org.brick.bookhaven.nativegamelab6","org.brick.bookhaven.nativegamelab7","org.brick.bookhaven.nativegamelab8","org.brick.bookhaven.nativegamelab9","org.brick.bookhaven.nativegamelab10","org.brick.bookhaven.nativegamelab11","org.brick.bookhaven.nativegamelab12","org.brick.bookhaven.nativegamelab13","org.brick.bookhaven.nativegamelab14","org.brick.bookhaven.nativegamelab15","org.brick.bookhaven.nativegamelab16","org.brick.bookhaven.nativegamelab17","org.brick.bookhaven.nativegamelab18","org.brick.bookhaven.nativegamelab19","org.brick.bookhaven.nativegamelab20","org.brick.bookhaven.nativegamelab21","org.brick.bookhaven.nativegamelab22","org.brick.bookhaven.nativegamelab23","org.brick.bookhaven.nativegamelab24","org.brick.bookhaven.nativegamelab25","org.brick.bookhaven.nativegamelab26"],default=PACKAGE)
+p.add_argument("--package-name",choices=["org.brick.bookhaven.nativegamelab","org.brick.bookhaven.nativegamelab2","org.brick.bookhaven.nativegamelab3","org.brick.bookhaven.nativegamelab4","org.brick.bookhaven.nativegamelab5","org.brick.bookhaven.nativegamelab6","org.brick.bookhaven.nativegamelab7","org.brick.bookhaven.nativegamelab8","org.brick.bookhaven.nativegamelab9","org.brick.bookhaven.nativegamelab10","org.brick.bookhaven.nativegamelab11","org.brick.bookhaven.nativegamelab12","org.brick.bookhaven.nativegamelab13","org.brick.bookhaven.nativegamelab14","org.brick.bookhaven.nativegamelab15","org.brick.bookhaven.nativegamelab16","org.brick.bookhaven.nativegamelab17","org.brick.bookhaven.nativegamelab18","org.brick.bookhaven.nativegamelab19","org.brick.bookhaven.nativegamelab20","org.brick.bookhaven.nativegamelab21","org.brick.bookhaven.nativegamelab22","org.brick.bookhaven.nativegamelab23","org.brick.bookhaven.nativegamelab24","org.brick.bookhaven.nativegamelab25","org.brick.bookhaven.nativegamelab26","org.brick.bookhaven.nativegamelab27"],default=PACKAGE)
 a=p.parse_args()
 PACKAGE=a.package_name;COMPONENT=PACKAGE+"/org.brick.bookhaven.r13.NativeGameLabActivity"
 report={"package":PACKAGE,"apk_sha256":a.sha256.lower(),"source_checkpoint":"66adc5630e9bfc4135b9dc353aa27a30ca246896","archive":"NOT_RUN","manifest":"NOT_RUN","signature":"NOT_RUN","boot":"NOT_RUN","legacy_pdf":"NOT_RUN","import_txt":"NOT_RUN","import_pdf":"NOT_RUN","marker":"NOT_RUN","note":"NOT_RUN","unfile":"NOT_RUN","cold_pdf2":"NOT_RUN","cold_marker":"NOT_RUN","cold_note":"NOT_RUN"}
@@ -80,8 +83,8 @@ def preflight():
     assert adb("emu","avd","name").splitlines()[0].strip()==a.avd_name,"Wrong AVD"
     assert adb("shell","getprop","sys.boot_completed")=="1" and adb("shell","getprop","ro.build.version.sdk")=="35","AVD not ready/API"
     installed_path=adb("shell","pm","path",PACKAGE,check=False)
-    if a.resume_transcript or a.resume_legacy_derived or a.resume_native_drive:
-        assert ((a.resume_native_drive and a.native_drive and PACKAGE.endswith("25")) or (a.transcript and PACKAGE.endswith("20")) or (a.legacy_derived and PACKAGE.endswith("23" if a.legacy_cover_recovery else "22"))) and installed_path.startswith("package:") and "\n" not in installed_path
+    if a.resume_transcript or a.resume_legacy_derived or a.resume_native_drive or a.resume_native_combined:
+        assert ((a.resume_native_combined and a.native_combined and PACKAGE.endswith("27")) or (a.resume_native_drive and a.native_drive and PACKAGE.endswith("25")) or (a.transcript and PACKAGE.endswith("20")) or (a.legacy_derived and PACKAGE.endswith("23" if a.legacy_cover_recovery else "22"))) and installed_path.startswith("package:") and "\n" not in installed_path
         assert adb("shell","sha256sum",installed_path.removeprefix("package:")).split()[0]==a.sha256.lower(),"Installed APK identity"
     else:assert "package:" not in installed_path,"Preexisting lab data"
 def find(labels,seconds=30,exact=True,button=False,packages=None):
@@ -178,6 +181,40 @@ def open_drive():
         vacant=None if button else label("Añadir un libro en este espacio",seconds=3)
         if not button:tap(vacant or wait_label("Luna del librero"));button=wait_label("Importar desde Drive","Actualizar catálogo Drive")
     tap(button);wait_label("Catálogo Drive");tap(wait_label("Abrir colección Archivo QA",seconds=35));tap(wait_label("Abrir colección Lecturas QA"))
+def combined_native_flow():
+    assert a.legacy_derived and a.native_drive and a.saf and PACKAGE.endswith("27")
+    if a.combined_catalog_diagnostic:
+        assert a.resume_native_combined;wait_label("NATIVE_GAME_READY",seconds=90);wait_label("NATIVE_LEGACY_NO_IDB 0")
+    elif a.resume_native_combined:
+        ready_page(2);report["saf_pdf_page2"]="PASS";close_reader()
+    else:
+        search("legacy PDF fixture");ready_page(2);report["mixed_legacy_pdf2"]="PASS";close_reader()
+        library();tap(wait_label("Elegir archivo QA"))
+        system=("com.android.documentsui","com.google.android.documentsui")
+        item=find(("new.pdf",),seconds=20,packages=system)
+        if not item:
+            menu=find(("Show roots","Mostrar raíces","Abrir desde"),seconds=5,packages=system)
+            if menu:tap(menu)
+            root=find(("BookHaven QA Synthetic",),seconds=20,packages=system)
+            if root:tap(root)
+            item=find(("new.pdf",),seconds=20,packages=system)
+        tap(item);report["saf_selected_pdf"]="PASS"
+        search("new PDF fixture");ready_page(1);tap(wait_label("Página siguiente"));ready_page(2);report["saf_pdf_page2"]="PASS";close_reader()
+    # Return to room and recreate root library; a closed cabinet needs one moon gesture.
+    if not a.combined_catalog_diagnostic:tap(wait_label("Sala"))
+    tap(wait_label("Biblioteca"));moon=wait_label("Luna del librero");tap(moon)
+    tap(wait_label("Importar desde Drive",seconds=40));wait_label("Catálogo Drive")
+    tap(wait_label("Abrir colección Archivo QA",seconds=45));tap(wait_label("Abrir colección Lecturas QA"))
+    tap(wait_label("Seleccionar TXT Drive QA"));tap(wait_label("Descargar seleccionados"))
+    wait_label("Abrir ficha de TXT Drive QA","Abrir librero: TXT Drive QA",seconds=90);report["same_host_drive_import"]="PASS"
+    search("TXT Drive QA");text=label("Párrafo",exact=False,seconds=8)
+    if not text:
+        wait_label("Lectura");assert "786x1704" in adb("shell","wm","size");adb("shell","input","tap","350","320");text=wait_label("Párrafo",exact=False)
+    report["same_host_drive_reader"]="PASS";marker=label("Mis marcadores",seconds=2)
+    if not marker:tap(text);marker=wait_label("Mis marcadores")
+    tap(marker);tap(wait_label("Guardar marcador aquí"));wait_label("Guardado");report["same_host_drive_marker"]="PASS"
+    cold();wait_label("NATIVE_LEGACY_NO_IDB 0");search("new PDF fixture");ready_page(2);report["cold_saf_pdf2"]="PASS"
+    wait_label("NATIVE_LEGACY_NO_IDB 0");report["legacy_idb_reads_zero"]="PASS"
 def mixed_drive_flow():
     assert a.legacy_derived and PACKAGE.endswith("26" if a.native_drive_kill else "25") and not a.saf
     if not (a.resume_native_drive or a.native_drive_kill):
@@ -360,7 +397,7 @@ try:
     verify_apk()
     if not a.verify_only:
         preflight()
-        if not (a.resume_transcript or a.resume_legacy_derived or a.resume_native_drive):
+        if not (a.resume_transcript or a.resume_legacy_derived or a.resume_native_drive or a.resume_native_combined):
             assert "Success" in adb("install",a.apk);installed=True
             if a.legacy_kill:
                 assert a.legacy_derived and PACKAGE.endswith("24" if a.legacy_fresh_proof else "23")
@@ -373,7 +410,8 @@ try:
                     report[phase]={"pid":pid,"kill":"PASS"}
             adb("shell","am","start","-W","-n",COMPONENT);wait_label("NATIVE_GAME_READY",seconds=120 if a.legacy_kill else 90);report["boot"]="PASS"
         else:report["boot"]="PASS";report["existing_exact_apk"]="PASS"
-        if a.native_drive: mixed_drive_flow()
+        if a.native_combined: combined_native_flow()
+        elif a.native_drive: mixed_drive_flow()
         elif a.legacy_fresh_proof:
             assert a.legacy_derived and a.legacy_kill and PACKAGE.endswith("24")
             wait_label("NATIVE_LEGACY_NO_IDB 0");report["native_receipt_recovery"]="PASS"
@@ -454,7 +492,11 @@ finally:
     pathlib.Path(a.report).write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding="utf-8")
     print(json.dumps(report,ensure_ascii=False))
 required=["archive","manifest","signature"] if a.verify_only else ["archive","manifest","signature","boot","legacy_pdf","import_txt","import_pdf","marker","unfile","cold_pdf2","cold_marker"]
-if a.native_drive and not a.verify_only:
+if a.native_combined and not a.verify_only:
+    required=["archive","manifest","signature","boot","saf_pdf_page2","same_host_drive_import","same_host_drive_reader","same_host_drive_marker","cold_saf_pdf2","legacy_idb_reads_zero"]
+    if a.combined_catalog_diagnostic:required.remove("saf_pdf_page2")
+    elif not a.resume_native_combined:required.extend(["mixed_legacy_pdf2","saf_selected_pdf"])
+elif a.native_drive and not a.verify_only:
     required=["archive","manifest","signature","boot","drive_import","drive_reader","drive_marker","cold_drive_marker","duplicate_disabled","mixed_legacy_cbr5","legacy_idb_reads_zero"]
     if a.native_drive_kill:required.extend(["direct_native_negatives","RESERVED_BEFORE_INGEST","COMMITTED_BEFORE_ACK"])
     elif not a.resume_native_drive:required.extend(["nested_catalog","invalid_range_denied","cancelled"])
