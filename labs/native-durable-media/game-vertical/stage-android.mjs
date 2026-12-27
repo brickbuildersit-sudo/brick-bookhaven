@@ -4,6 +4,7 @@ import {resolve,join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {stagedSource} from './stage.mjs';
 import {stageImportKill} from './stage-import-kill.mjs';
+import {stageImportFault,stageQuotaStore} from './stage-import-fault.mjs';
 import {stageSafActivity} from './stage-saf.mjs';
 import {makeFixtures} from './mock-native-authority.mjs';
 const [root,vendor,out]=process.argv.slice(2).map(x=>resolve(x));
@@ -23,7 +24,7 @@ if(process.env.BOOKHAVEN_NATIVE_PROOF==='1'){
  if(source.split(anchor).length!==2)throw Error('Proof anchor');
  source=source.replace(anchor,"await activate(secure,localStorage);await (await import('./native-android-proof.mjs')).runNativeAndroidProof(secure);authority=");writeFileSync(composition,source);
 }
-if(process.env.BOOKHAVEN_NATIVE_IMPORT_KILL==='1'){
+if(process.env.BOOKHAVEN_NATIVE_IMPORT_KILL==='1'||process.env.BOOKHAVEN_NATIVE_IMPORT_FAULT==='1'){
  const name='native-import-recovery-proof.mjs';copyFileSync(join(lab,name),join(prototype,name));
  const composition=join(prototype,'native-game-composition.mjs');let source=readFileSync(composition,'utf8');const anchor="window.addEventListener('pagehide',()=>authority?.close(),{once:true});";
  if(source.split(anchor).length!==2)throw Error('Recovery proof anchor');
@@ -46,6 +47,11 @@ for(const dir of ['src/lab/bookhaven','logical/src/lab/bookhaven/logical','logic
 }
 if(process.env.BOOKHAVEN_NATIVE_IMPORT_KILL==='1'){
  const file=join(out,'src/lab/bookhaven/logical/VerticalStoragePort.java');writeFileSync(file,stageImportKill(readFileSync(file,'utf8')));
+}
+if(process.env.BOOKHAVEN_NATIVE_IMPORT_FAULT==='1'){
+ if(process.env.BOOKHAVEN_NATIVE_IMPORT_KILL==='1')throw Error('Choose one fault profile');
+ const file=join(out,'src/lab/bookhaven/logical/VerticalStoragePort.java');writeFileSync(file,stageImportFault(readFileSync(file,'utf8')));
+ const store=join(out,'src/lab/bookhaven/logical/NormalizedStateStore.java');writeFileSync(store,stageQuotaStore(readFileSync(store,'utf8')));
 }
 const admissionPath=join(g17,'src/SecureAdmission.java'),admission=readFileSync(admissionPath,'utf8').replaceAll('\r\n','\n');
 const admissionAnchor='if(isReading(operation)&&!reading.take(now))return false;';

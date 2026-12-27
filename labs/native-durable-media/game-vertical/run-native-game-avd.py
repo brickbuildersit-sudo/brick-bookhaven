@@ -7,9 +7,10 @@ p=argparse.ArgumentParser()
 for k in ("apk","sha256","aapt2","apksigner","signer-sha256","report"):p.add_argument("--"+k,required=True)
 p.add_argument("--verify-only",action="store_true")
 p.add_argument("--import-kill",action="store_true")
+p.add_argument("--import-fault",action="store_true",help="Exact lab13 I/O and SQLite quota")
 p.add_argument("--saf",action="store_true",help="Exact synthetic system chooser lab10")
 p.add_argument("--adb");p.add_argument("--adb-port",type=int);p.add_argument("--serial");p.add_argument("--avd-name")
-p.add_argument("--package-name",choices=["org.brick.bookhaven.nativegamelab","org.brick.bookhaven.nativegamelab2","org.brick.bookhaven.nativegamelab3","org.brick.bookhaven.nativegamelab4","org.brick.bookhaven.nativegamelab5","org.brick.bookhaven.nativegamelab6","org.brick.bookhaven.nativegamelab7","org.brick.bookhaven.nativegamelab8","org.brick.bookhaven.nativegamelab9","org.brick.bookhaven.nativegamelab10","org.brick.bookhaven.nativegamelab11","org.brick.bookhaven.nativegamelab12"],default=PACKAGE)
+p.add_argument("--package-name",choices=["org.brick.bookhaven.nativegamelab","org.brick.bookhaven.nativegamelab2","org.brick.bookhaven.nativegamelab3","org.brick.bookhaven.nativegamelab4","org.brick.bookhaven.nativegamelab5","org.brick.bookhaven.nativegamelab6","org.brick.bookhaven.nativegamelab7","org.brick.bookhaven.nativegamelab8","org.brick.bookhaven.nativegamelab9","org.brick.bookhaven.nativegamelab10","org.brick.bookhaven.nativegamelab11","org.brick.bookhaven.nativegamelab12","org.brick.bookhaven.nativegamelab13"],default=PACKAGE)
 a=p.parse_args()
 PACKAGE=a.package_name;COMPONENT=PACKAGE+"/org.brick.bookhaven.r13.NativeGameLabActivity"
 report={"package":PACKAGE,"apk_sha256":a.sha256.lower(),"source_checkpoint":"66adc5630e9bfc4135b9dc353aa27a30ca246896","archive":"NOT_RUN","manifest":"NOT_RUN","signature":"NOT_RUN","boot":"NOT_RUN","legacy_pdf":"NOT_RUN","import_txt":"NOT_RUN","import_pdf":"NOT_RUN","marker":"NOT_RUN","note":"NOT_RUN","unfile":"NOT_RUN","cold_pdf2":"NOT_RUN","cold_marker":"NOT_RUN","cold_note":"NOT_RUN"}
@@ -142,7 +143,7 @@ def kill_import(fixture,phase,next_count):
     if a.saf:
         tap(wait_label("Elegir archivo QA"))
         system=("com.android.documentsui","com.google.android.documentsui")
-        name="new.txt" if phase=="PREPARED_TXT" else "new.pdf"
+        name="new.txt" if phase in ("PREPARED_TXT","PARTIAL_IO_TXT") else "new.pdf"
         item=find((name,),seconds=15,packages=system)
         if not item:
             menu=find(("Show roots","Mostrar raíces","Abrir desde"),seconds=4,packages=system)
@@ -155,10 +156,12 @@ def kill_import(fixture,phase,next_count):
     else:tap(wait_label(fixture))
     deadline=time.monotonic()+40
     while time.monotonic()<deadline:
-        if "READY_"+phase in adb("logcat","-d","--pid="+pid,"-s","BH_IMPORT_KILL"):break
+        marker=phase if a.import_fault else "READY_"+phase
+        if marker in adb("logcat","-d","--pid="+pid,"-s","BH_IMPORT_FAULT" if a.import_fault else "BH_IMPORT_KILL"):break
         time.sleep(.3)
     else:raise RuntimeError("No exact native kill boundary: "+phase)
     assert adb("shell","pidof",PACKAGE)==pid
+    if a.import_fault:wait_label("Guardado no confirmado",exact=False,seconds=45)
     report[phase]={"pid":int(pid),"boundary":"OBSERVED","stop":"NOT_RUN","cold":"NOT_RUN"}
     adb("shell","am","force-stop",PACKAGE)
     assert not adb("shell","pidof",PACKAGE,check=False)
@@ -169,9 +172,13 @@ def kill_import(fixture,phase,next_count):
     report[phase]["cold"]="PASS"
 
 def import_kill_flow():
-    assert PACKAGE in ("org.brick.bookhaven.nativegamelab8","org.brick.bookhaven.nativegamelab9","org.brick.bookhaven.nativegamelab10","org.brick.bookhaven.nativegamelab11","org.brick.bookhaven.nativegamelab12")
-    assert a.saf==(PACKAGE.endswith(("10","11","12"))),"Exact SAF profile"
+    assert PACKAGE in ("org.brick.bookhaven.nativegamelab8","org.brick.bookhaven.nativegamelab9","org.brick.bookhaven.nativegamelab10","org.brick.bookhaven.nativegamelab11","org.brick.bookhaven.nativegamelab12","org.brick.bookhaven.nativegamelab13")
+    assert a.saf==(PACKAGE.endswith(("10","11","12","13"))),"Exact SAF profile"
     wait_label("NATIVE_IMPORT_RECOVERY_2",seconds=90)
+    if a.import_fault:
+        assert PACKAGE.endswith("13") and a.saf and not a.import_kill
+        kill_import("TXT sintético","PARTIAL_IO_TXT",3);kill_import("PDF sintético","SQLITE_FULL_PDF",4)
+        search("new PDF fixture");ready_page(1);report["recovered_reader"]="PASS";return
     if PACKAGE.endswith("12"):
         library();pid=adb("shell","pidof",PACKAGE);tap(wait_label("Elegir archivo QA"))
         assert find(("new.txt",),seconds=30,packages=("com.android.documentsui","com.google.android.documentsui")),"System picker not visible"
@@ -184,6 +191,7 @@ def import_kill_flow():
     report["recovered_reader"]="PASS"
 
 if a.import_kill:report["source_checkpoint"]="34017d24d6c086aef5b41fd2f976809dcd9cb949" if PACKAGE.endswith("8") else (("e2b85963b6a07e56f81120d144e7676ca027cd3e + native selected-source capability" if PACKAGE.endswith("12") else "b59838b8d6776a47bf5145f25f4ee8ad4e2b0c17 + synthetic SAF cut") if a.saf else "2ec6ff19710a593e0b29e963b49b61e8eaf797ec + native pending recovery cut")
+if a.import_fault:report["source_checkpoint"]="3aff6552c642b95ce3e56791d465623bfc43c2de + native I/O and SQLite quota fault profile"
 installed=False
 try:
     verify_apk()
@@ -191,7 +199,7 @@ try:
         preflight()
         assert "Success" in adb("install",a.apk);installed=True
         adb("shell","am","start","-W","-n",COMPONENT);wait_label("NATIVE_GAME_READY",seconds=90);report["boot"]="PASS"
-        if a.import_kill:import_kill_flow()
+        if a.import_kill or a.import_fault:import_kill_flow()
         else:
             search("legacy PDF fixture");ready_page(2);report["legacy_pdf"]="PASS";close_reader()
             library();tap(wait_label("TXT sintético"));wait_label("Fuente entregada al importador")
@@ -221,8 +229,8 @@ finally:
     pathlib.Path(a.report).write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding="utf-8")
     print(json.dumps(report,ensure_ascii=False))
 required=["archive","manifest","signature"] if a.verify_only else ["archive","manifest","signature","boot","legacy_pdf","import_txt","import_pdf","marker","unfile","cold_pdf2","cold_marker"]
-if a.import_kill and not a.verify_only:
+if (a.import_kill or a.import_fault) and not a.verify_only:
     required=["archive","manifest","signature","boot","recovered_reader"]
-    if any(report.get(phase,{}).get("cold")!="PASS" for phase in ("PREPARED_TXT","COMMITTED_PDF")):raise SystemExit(1)
+    if any(report.get(phase,{}).get("cold")!="PASS" for phase in (("PARTIAL_IO_TXT","SQLITE_FULL_PDF") if a.import_fault else ("PREPARED_TXT","COMMITTED_PDF"))):raise SystemExit(1)
 if not a.verify_only and report["note"]=="PASS":required.append("cold_note")
 if any(report[k]!="PASS" for k in required):raise SystemExit(1)

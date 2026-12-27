@@ -1,0 +1,156 @@
+{
+  "sourceBase": "3aff6552c642b95ce3e56791d465623bfc43c2de",
+  "actualRuntime": {
+    "package": "org.brick.bookhaven.nativegamelab13",
+    "apk_sha256": "3d25db8a51de4a2bcd59f00061b33799ebb15ea3fd237cc35ae80b49b96d932d",
+    "source_checkpoint": "3aff6552c642b95ce3e56791d465623bfc43c2de + native I/O and SQLite quota fault profile",
+    "archive": "PASS",
+    "manifest": "PASS",
+    "signature": "PASS",
+    "boot": "PASS",
+    "legacy_pdf": "NOT_RUN",
+    "import_txt": "NOT_RUN",
+    "import_pdf": "NOT_RUN",
+    "marker": "NOT_RUN",
+    "note": "NOT_RUN",
+    "unfile": "NOT_RUN",
+    "cold_pdf2": "NOT_RUN",
+    "cold_marker": "NOT_RUN",
+    "cold_note": "NOT_RUN",
+    "zip_entries": 393,
+    "fixtures": [
+      "assets/fixtures/legacy.pdf",
+      "assets/fixtures/legacy.txt",
+      "assets/fixtures/new.pdf",
+      "assets/fixtures/new.txt"
+    ],
+    "PARTIAL_IO_TXT_SAF": "USER_SELECTED",
+    "PARTIAL_IO_TXT": {
+      "pid": 1779,
+      "boundary": "OBSERVED",
+      "stop": "PASS",
+      "cold": "PASS"
+    },
+    "SQLITE_FULL_PDF_SAF": "USER_SELECTED",
+    "SQLITE_FULL_PDF": {
+      "pid": 2335,
+      "boundary": "OBSERVED",
+      "stop": "PASS",
+      "cold": "PASS"
+    },
+    "recovered_reader": "PASS",
+    "cleanup": "Package and synthetic data retained; no uninstall or emulator shutdown by runner"
+  },
+  "apkSignerSha256": "c5c7f5f2b0bd5e839de3960bd36c7e02895f6fe2f0aa5f6ee9a3f7872403d4bb",
+  "diagnostic": {
+    "logicalSha256": "516bd151252fad24c2fef96a48efc7999d1bbac74aaf8881227d5c19ed3bc87a",
+    "vaultSha256": "1c77c04726c86265ad58535ce43cfc3dd0ce3ea85bd5997eefd6935898aaba60",
+    "integrity": "ok both; no FK violations",
+    "authority": [
+      [
+        6,
+        "ACTIVE"
+      ]
+    ],
+    "entries": [
+      [
+        "legacy",
+        "LIVE",
+        0
+      ],
+      [
+        "legacy PDF fixture",
+        "LIVE",
+        1
+      ],
+      [
+        "new",
+        "LIVE",
+        2
+      ],
+      [
+        "new PDF fixture",
+        "LIVE",
+        3
+      ]
+    ],
+    "refs": [
+      [
+        "legacy",
+        "txt",
+        78,
+        "4aa54505e01c9b03b2f3b2e428b457a46d0bc1569bf89b887bdb6bfeb2577268"
+      ],
+      [
+        "legacy PDF fixture",
+        "pdf",
+        955,
+        "70f874f2dcc7e1a5fa6056186686e5d7625cda9a688a0cd25058d170728457d1"
+      ],
+      [
+        "new",
+        "txt",
+        10519,
+        "799e45afabd1656d81a11d2e780d776f5452ba9e1c0b02fa90847f44222e9e46"
+      ],
+      [
+        "new PDF fixture",
+        "pdf",
+        946,
+        "449c6bcbbb36d5da66da51c5ec3b5f9c94d6a8a82cfeec52d86b884ff0338496"
+      ]
+    ],
+    "quotaProbeTableAbsent": true,
+    "notes": 1,
+    "bookmarks": 1,
+    "intents": [
+      [
+        "abandoned",
+        "txt",
+        10519,
+        "799e45afabd1656d81a11d2e780d776f5452ba9e1c0b02fa90847f44222e9e46",
+        1
+      ],
+      [
+        "done",
+        "pdf",
+        946,
+        "449c6bcbbb36d5da66da51c5ec3b5f9c94d6a8a82cfeec52d86b884ff0338496",
+        1
+      ],
+      [
+        "done",
+        "pdf",
+        955,
+        "70f874f2dcc7e1a5fa6056186686e5d7625cda9a688a0cd25058d170728457d1",
+        1
+      ],
+      [
+        "done",
+        "txt",
+        78,
+        "4aa54505e01c9b03b2f3b2e428b457a46d0bc1569bf89b887bdb6bfeb2577268",
+        1
+      ],
+      [
+        "done",
+        "txt",
+        10519,
+        "799e45afabd1656d81a11d2e780d776f5452ba9e1c0b02fa90847f44222e9e46",
+        1
+      ]
+    ],
+    "mediaSizes": {
+      "bin": [
+        955,
+        10519,
+        946,
+        78
+      ],
+      "stage": [
+        4096
+      ]
+    }
+  },
+  "scope": "Synthetic actual API35 app. I/O exception injected after 4096 bytes; genuine SQLiteFullException with capped isolated DB inside transaction; physical ENOSPC NOT_RUN."
+}
