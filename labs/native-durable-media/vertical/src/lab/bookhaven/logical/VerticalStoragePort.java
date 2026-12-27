@@ -45,6 +45,7 @@ public final class VerticalStoragePort implements AutoCloseable {
         if("legacy.pdf".equals(name)||"new.pdf".equals(name))return "pdf";
         if("new.epub".equals(name))return "epub";
         if("new.cbz".equals(name))return "cbz";
+        if("small4.cbr".equals(name)||"small5.cbr".equals(name))return "cbr";
         throw new IOException("Unlisted fixture");
     }
     private Fixture inspect(String name)throws IOException{
@@ -89,15 +90,16 @@ public final class VerticalStoragePort implements AutoCloseable {
     private static void strictMetadata(JSONObject record,Fixture f)throws IOException,JSONException{
         keys(record,"title","format","metadata","warnings","contentHash","entryId","incarnation","identityVersion","pdfKey","textKey","comicKey","hasStructure","collectionPathOverride","legacyReaderIdentity");
         require(whole(record.get("identityVersion"),1)==1,"Identity version");
-        String expected="epub".equals(f.kind)?"QA EPUB reflow":f.name.substring(0,f.name.lastIndexOf('.'))+("pdf".equals(f.kind)?" PDF fixture":"");
+        String expected="cbr".equals(f.kind)?("small4.cbr".equals(f.name)?"QA RAR4":"QA RAR5"):"epub".equals(f.kind)?"QA EPUB reflow":f.name.substring(0,f.name.lastIndexOf('.'))+("pdf".equals(f.kind)?" PDF fixture":"");
         require(expected.equals(text(record.get("title"),200)),"Fixture title mismatch");
-        JSONObject metadata=obj(record.get("metadata"));keys(metadata,"pages","title","author","language","chapters","direction");
+        JSONObject metadata=obj(record.get("metadata"));keys(metadata,"pages","title","author","language","chapters","direction","series");
         if("pdf".equals(f.kind)){
             require(whole(metadata.get("pages"),2)==2&&expected.equals(text(metadata.get("title"),200)),"PDF metadata mismatch");
             for(String name:new String[]{"author","language"})if(metadata.has(name))require(text(metadata.get(name),200).isEmpty(),"Unexpected synthetic metadata");
         }else if("epub".equals(f.kind)){
             require(metadata.length()==4&&expected.equals(text(metadata.get("title"),200))&&"BookHaven Lab".equals(text(metadata.get("author"),200))&&"es".equals(text(metadata.get("language"),36))&&whole(metadata.get("chapters"),2)==2,"Exact reflow EPUB metadata required");
         }else if("cbz".equals(f.kind)){require(metadata.length()==3&&whole(metadata.get("pages"),2)==2&&text(metadata.get("author"),200).isEmpty()&&"ltr".equals(text(metadata.get("direction"),8)),"Exact CBZ metadata required");}
+        else if("cbr".equals(f.kind)){require(metadata.length()==5&&whole(metadata.get("pages"),2)==2&&text(metadata.get("author"),200).isEmpty()&&"ltr".equals(text(metadata.get("direction"),8))&&"Fixture".equals(text(metadata.get("series"),140))&&expected.equals(text(metadata.get("title"),200)),"Exact CBR metadata required");}
         else require(metadata.length()==0,"Unexpected TXT metadata");
         Object warns=record.get("warnings");require(warns instanceof JSONArray,"Warning schema");JSONArray warnings=(JSONArray)warns;
         require(warnings.length()<=8,"Warning bound");for(int i=0;i<warnings.length();i++)text(warnings.get(i),384);
@@ -108,11 +110,11 @@ public final class VerticalStoragePort implements AutoCloseable {
     }
     private Book book(JSONObject record,Fixture fixture,int page)throws IOException,JSONException {
         if(strictGame())strictMetadata(record,fixture);
-        text(record.toString(),MAX_RECORD);require(fixture.kind.equals("pdf")?page>=1&&page<=2:fixture.kind.equals("cbz")?page==0:page<=1200,"Source page bound");
+        text(record.toString(),MAX_RECORD);require(fixture.kind.equals("pdf")?page>=1&&page<=2:(fixture.kind.equals("cbz")||fixture.kind.equals("cbr"))?page==0:page<=1200,"Source page bound");
         require((!record.has("content")||"".equals(record.opt("content")))&&(!record.has("structure")||record.isNull("structure"))&&!record.has("coverFront")&&!record.has("coverBack"),"Unsupported legacy refs");
         UUID id=uuid(record.get("entryId")),inc=uuid(record.get("incarnation"));
         String kind=text(record.get("format"),4);require(fixture.kind.equals(kind)&&fixture.hash.equals(record.optString("contentHash")),"Source hash/kind mismatch");
-        String key=kind.equals("pdf")?"pdfKey":kind.equals("cbz")?"comicKey":"textKey";for(String other:new String[]{"pdfKey","comicKey","textKey"})if(!other.equals(key))require(!record.has(other),"Multiple sources");
+        String key=kind.equals("pdf")?"pdfKey":(kind.equals("cbz")||kind.equals("cbr"))?"comicKey":"textKey";for(String other:new String[]{"pdfKey","comicKey","textKey"})if(!other.equals(key))require(!record.has(other),"Multiple sources");
         Ref ref=new Ref(uuid(record.get(key)),fixture.hash,kind,fixture.size);
         List<String> aliases=new ArrayList<>();if(record.has("legacyReaderIdentity")){String alias=text(record.get("legacyReaderIdentity"),512);if(strictGame())require(alias.equals(fixture.hash)||alias.equals(ref.id.toString()),"Unsupported fixture alias");aliases.add(alias);}
         JSONArray path=record.optJSONArray("collectionPathOverride");require(!record.has("collectionPathOverride")||path!=null,"Collection path");List<String> collections=path==null?Collections.emptyList():collectionPath(path);
@@ -192,7 +194,7 @@ public final class VerticalStoragePort implements AutoCloseable {
     }
     private void admitSource(Fixture f)throws IOException{
         if(selection==null)return;
-        require(strictGame()&&(f.name.equals("new.txt")||f.name.equals("new.pdf")||f.name.equals("new.epub")||f.name.equals("new.cbz")),"Only new SAF source");
+        require(strictGame()&&(f.name.equals("new.txt")||f.name.equals("new.pdf")||f.name.equals("new.epub")||f.name.equals("new.cbz")||f.name.equals("small4.cbr")||f.name.equals("small5.cbr")),"Only new SAF source");
         if(picker!=null&&selection.consume(f.name)){State selected=store.read();require(selected.mode==Mode.ACTIVE&&selected.pending.isEmpty()&&selected.revision==selectedRevision,"Selection revision changed");return;}
         if(picker==null&&selection.consume(f.name))return;
         State state=store.read();require(state.mode==Mode.ACTIVE&&state.pending.size()==1,"No selected SAF source");
@@ -207,7 +209,7 @@ public final class VerticalStoragePort implements AutoCloseable {
         arity(a,1);long rev=whole(a.get(0),MAX_REVISION-1);State s=store.read();
         require(strictGame()&&s.mode==Mode.ACTIVE&&s.revision==rev&&rev>0&&s.pending.size()==1&&s.books.size()<MAX_BOOKS,"No exact pending operation");
         Map.Entry<UUID,Book> operation=s.pending.entrySet().iterator().next();Book b=operation.getValue();Ref ref=b.refs.get("source");
-        Fixture f="cbz".equals(ref.kind)?inspect("new.cbz"):"epub".equals(ref.kind)?inspect("new.epub"):"txt".equals(ref.kind)?inspect("new.txt"):"pdf".equals(ref.kind)?inspect("new.pdf"):null;
+        Fixture f="cbr".equals(ref.kind)?inspect(ref.sha.equals("ea39ef567139853449f2f9723beff8be452b04f0c9ed1e786e4753c9b3fc2a26")?"small4.cbr":"small5.cbr"):"cbz".equals(ref.kind)?inspect("new.cbz"):"epub".equals(ref.kind)?inspect("new.epub"):"txt".equals(ref.kind)?inspect("new.txt"):"pdf".equals(ref.kind)?inspect("new.pdf"):null;
         require(f!=null&&ref.sha.equals(f.hash)&&ref.size==f.size&&ref.kind.equals(f.kind),"Pending source mismatch");
         JSONObject record=projectedRecord(b);require(exactBook(b,book(record,f,b.page)),"Pending metadata mismatch");
         Set<UUID> ids=new HashSet<>();Set<String> hashes=new HashSet<>();for(Book live:s.books.values())distinctBook(ids,hashes,live);distinctBook(ids,hashes,b);
@@ -224,7 +226,7 @@ public final class VerticalStoragePort implements AutoCloseable {
             require(current.revision==rev+1&&current.pending.size()==1&&reserved!=null&&exactBook(reserved,b),"Pending intent mismatch");
         }else{
             require(current.revision==rev&&current.pending.isEmpty(),"Stale or unresolved pending");
-            if(strictGame()){Set<UUID> ids=new HashSet<>();Set<String> hashes=new HashSet<>();for(Book existing:current.books.values())distinctBook(ids,hashes,existing);distinctBook(ids,hashes,b);require(f.name.equals("new.txt")||f.name.equals("new.pdf")||f.name.equals("new.epub")||f.name.equals("new.cbz"),"Only new fixture import");}
+            if(strictGame()){Set<UUID> ids=new HashSet<>();Set<String> hashes=new HashSet<>();for(Book existing:current.books.values())distinctBook(ids,hashes,existing);distinctBook(ids,hashes,b);require(f.name.equals("new.txt")||f.name.equals("new.pdf")||f.name.equals("new.epub")||f.name.equals("new.cbz")||f.name.equals("small4.cbr")||f.name.equals("small5.cbr"),"Only new fixture import");}
             repo.begin(rev,op,b);
         }
         authorizedOperation=op;authorizedMedia=ref.id;authorizedToken=token;authorizedFixture=f;

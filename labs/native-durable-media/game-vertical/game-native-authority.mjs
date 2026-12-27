@@ -14,12 +14,12 @@ const MAX=4*1024*1024;
 const MAX_REPLY=192*1024,MAX_RECORD=8192;
 const SETTINGS='bh-native-game-lab-settings',IMPORT_INTENT='bh-native-game-import-intent-v1';
 const settingsKeys=['motion','fire','window','windowOpen','chair','telescope','decorItems','packSettings','chispas'];
-const fixtureNames=new Set(['legacy.txt','legacy.pdf','new.txt','new.pdf','new.epub','new.cbz']);
+const fixtureNames=new Set(['legacy.txt','legacy.pdf','new.txt','new.pdf','new.epub','new.cbz','small4.cbr','small5.cbr']);
 const fail=(message)=>{throw Error(message);};
 const require=(v,m)=>{if(!v)fail(m);};
 const copy=v=>structuredClone(v);
 const mediaKey=b=>b.pdfKey||b.textKey||b.comicKey;
-const sourceMime=kind=>kind==='pdf'?'application/pdf':kind==='epub'?'application/epub+zip':kind==='cbz'?'application/vnd.comicbook+zip':'text/plain';
+const sourceMime=kind=>kind==='pdf'?'application/pdf':kind==='epub'?'application/epub+zip':kind==='cbz'?'application/vnd.comicbook+zip':kind==='cbr'?'application/vnd.comicbook-rar':'text/plain';
 const integer=(n,max=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(n)&&n>=0&&n<=max;
 function record(book){const result={...book};for(const key of ['content','structure','nativeSha','nativeSize','textUnavailable','hasStructure'])delete result[key];return result;}
 function canon(value){if(Array.isArray(value))return value.map(canon);if(value&&typeof value==='object')return Object.fromEntries(Object.keys(value).sort().map(k=>[k,canon(value[k])]));return value;}
@@ -32,7 +32,7 @@ function settingsProjection(state){return Object.fromEntries(settingsKeys.filter
 function readSettings(storage){try{return JSON.parse(storage.getItem(SETTINGS)||'{}');}catch{return {};}}
 function checkedRow(row){
  const b=row?.record;require(b&&UUID.test(b.entryId)&&UUID.test(b.incarnation)&&UUID.test(mediaKey(b)),'Bad native identity');
- require(['txt','pdf','epub','cbz'].includes(b.format)&&HASH.test(row.hash)&&b.contentHash===row.hash&&(b.format==='pdf'?UUID.test(b.pdfKey)&&!b.textKey&&!b.comicKey:b.format==='cbz'?UUID.test(b.comicKey)&&!b.pdfKey&&!b.textKey:UUID.test(b.textKey)&&!b.pdfKey&&!b.comicKey),'Bad native source');
+ require(['txt','pdf','epub','cbz','cbr'].includes(b.format)&&HASH.test(row.hash)&&b.contentHash===row.hash&&(b.format==='pdf'?UUID.test(b.pdfKey)&&!b.textKey&&!b.comicKey:['cbz','cbr'].includes(b.format)?UUID.test(b.comicKey)&&!b.pdfKey&&!b.textKey:UUID.test(b.textKey)&&!b.pdfKey&&!b.comicKey),'Bad native source');
  require(integer(row.size,MAX)&&row.size>0&&integer(row.page,1200),'Bad native size/page');
  require(row.reader&&typeof row.reader==='object'&&!Array.isArray(row.reader)&&Object.keys(row.reader).every(k=>['text','graphic'].includes(k)),'Bad reader record');
  require(new TextEncoder().encode(JSON.stringify(b)).length<=MAX_RECORD&&new TextEncoder().encode(JSON.stringify(row.reader||{})).length<=MAX_RECORD,'Bounded row exceeded');
@@ -179,14 +179,14 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
   }catch(error){await secure.call('libraryCancelSelection',request).catch(()=>{});throw error;}
  }
  async function readSelectedSource(grant){
-  require(['new.txt','new.pdf','new.epub','new.cbz'].includes(grant.name)&&['txt','pdf','epub','cbz'].includes(grant.kind)&&grant.name.endsWith('.'+grant.kind)&&UUID.test(grant.token)&&HASH.test(grant.hash)&&integer(grant.size,MAX)&&grant.size>0,'Invalid selected source');
+  require(['new.txt','new.pdf','new.epub','new.cbz','small4.cbr','small5.cbr'].includes(grant.name)&&['txt','pdf','epub','cbz','cbr'].includes(grant.kind)&&grant.name.endsWith('.'+grant.kind)&&UUID.test(grant.token)&&HASH.test(grant.hash)&&integer(grant.size,MAX)&&grant.size>0,'Invalid selected source');
   const response=await fetcher('/__native_selected/'+grant.token,{headers:{Range:`bytes=0-${grant.size-1}`},cache:'no-store'});
   require(response.status===206&&response.headers.get('Content-Range')===`bytes 0-${grant.size-1}/${grant.size}`,'Selected range missing');
   const blob=await boundedBody(response,grant.size);verifyOpen();const file=new File([blob],grant.name,{type:sourceMime(grant.kind)});
   require(await contentFingerprint(file)===grant.hash,'Selected source hash mismatch');verifyOpen();return file;
  }
  const hydrator=createBookHydrator(async books=>{for(const b of books){if(b.comicKey)continue;const file=await loadFile(b);if(b.format==='pdf'){b.content='';continue;}const parsed=await readLocalBook(file);b.content=parsed.content;b.structure=parsed.structure;}return books;});
- const services={readLocalBook,storePdf:async(file,key)=>key,storeBookText:async(content,structure,key)=>key,persistPdfCoverPair:async()=>({warnings:['Cubiertas no habilitadas en este laboratorio.']}),importComic:async(file,key)=>{require(file.name==='new.cbz','Only exact synthetic CBZ');const {pages,record}=await decodeComic(file);require(pages.length===2,'Synthetic comic page bound');delete record.embeddedCover;return {...record,comicKey:key};},importImageEpub:async file=>{require(file.name==='new.epub','Only exact synthetic reflow EPUB');return null;}};
+ const services={readLocalBook,storePdf:async(file,key)=>key,storeBookText:async(content,structure,key)=>key,persistPdfCoverPair:async()=>({warnings:['Cubiertas no habilitadas en este laboratorio.']}),importComic:async(file,key)=>{require(['new.cbz','small4.cbr','small5.cbr'].includes(file.name),'Only exact synthetic archive');const {pages,record}=await decodeComic(file);require(pages.length===2,'Synthetic comic page bound');delete record.embeddedCover;return {...record,comicKey:key};},importImageEpub:async file=>{require(file.name==='new.epub','Only exact synthetic reflow EPUB');return null;}};
  function createImporter(options){
   const journal={begin:()=>({keys:{pdfKey:crypto.randomUUID(),textKey:crypto.randomUUID(),comicKey:crypto.randomUUID()}}),inspect:()=> 'unknown',retain:()=>{},finish:()=>true};
   const importer=createBookImporter({...options,services,journal,mutate:runMutation,onUncertainCommit:failClosed});
@@ -208,6 +208,6 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
  }
  function readReader(b,kind){return copy(findRow(snapshot,b).reader?.[kind]||null);}
  const readerStorage={text:b=>readReader(b,'text'),graphic:b=>readReader(b,'graphic'),saveText:(b,v)=>saveReader(b,'text',v),saveGraphic:(b,v)=>saveReader(b,'graphic',v),preferences:prefs.preferences,saveOptions:prefs.saveOptions,motion:prefs.motion};
- const pdfPorts={getPdf:key=>loadFile(snapshot.books.find(row=>row.record.pdfKey===key)?.record),openPdf:openPdfBlob,getComic:async key=>{const row=snapshot.books.find(r=>r.record.comicKey===key);require(row?.record.format==='cbz','Unknown native comic');const {pages,record}=await decodeComic(await loadFile(row.record));require(pages.length===2&&same(record.metadata,row.record.metadata),'Native comic metadata mismatch');return pages;},getPreparation:async()=>null,prepare:async()=>fail('LAB preparation disabled')};
+ const pdfPorts={getPdf:key=>loadFile(snapshot.books.find(row=>row.record.pdfKey===key)?.record),openPdf:openPdfBlob,getComic:async key=>{const row=snapshot.books.find(r=>r.record.comicKey===key);require(['cbz','cbr'].includes(row?.record.format),'Unknown native comic');const {pages,record}=await decodeComic(await loadFile(row.record));require(pages.length===2&&same(record.metadata,row.record.metadata),'Native comic metadata mismatch');return pages;},getPreparation:async()=>null,prepare:async()=>fail('LAB preparation disabled')};
  return {initial:projection(snapshot,settings),pickSyntheticFile,damaged:false,get recoveryRequired(){return blocked?.message||null;},hydrateBook:hydrator.hydrate,runMutation,persist,persistProjection:getState=>runMutation(token=>persist(getState(),token)),blockWrites:failClosed,stageImport:planImportCommit,stageRemoval:()=>fail('LAB removal disabled'),collectRemoved:async()=>false,prepareCover:()=>fail('LAB cover assignment disabled'),createImporter,readerStorage,pdfPorts,loadFile,close:()=>{closed=true;secure.close?.();},snapshot:()=>copy(snapshot)};
 }

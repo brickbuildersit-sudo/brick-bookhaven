@@ -1,6 +1,7 @@
 package org.brick.bookhaven.r13;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
@@ -13,6 +14,20 @@ public final class RangeLeaseTest {
     static void unavailable(RangeLease<Resource> lease)throws Exception{
         try{lease.begin();throw new AssertionError("Unexpected range lease");}catch(IOException expected){}
     }
+    private static final class Probe extends InputStream {
+        int remaining=3,closed;
+        public int read()throws IOException{if(closed!=0)throw new IOException("closed");return remaining-->0?7:-1;}
+        public int available()throws IOException{if(closed!=0)throw new IOException("closed");return Math.max(0,remaining);}
+        public void close(){closed++;}
+    }
+    static void bounded()throws Exception{
+        Probe raw=new Probe();BoundedRangeInput in=new BoundedRangeInput(raw,2,raw::close);
+        check(in.available()==2,"Unbounded available");byte[] b=new byte[4];check(in.read(b,0,4)==2,"Exceeded declared range");
+        check(raw.closed==1&&in.available()==0&&in.read()==-1&&in.skip(1)==0,"Closed EOF availability");in.close();check(raw.closed==1,"Repeated close");
+        Probe revoked=new Probe();BoundedRangeInput other=new BoundedRangeInput(revoked,2,revoked::close);revoked.close();
+        try{other.available();throw new AssertionError("Revocation concealed");}catch(IOException expected){}
+        try{other.read();throw new AssertionError("Revoked read");}catch(IOException expected){}
+    }
     public static void main(String[] args)throws Exception{
         RangeLease<Resource> lease=new RangeLease<>();RangeLease<Resource>.Ticket first=lease.begin();unavailable(lease);
         try{first.await(1,TimeUnit.MILLISECONDS);throw new AssertionError("Expected timeout");}catch(TimeoutException expected){}
@@ -21,6 +36,7 @@ public final class RangeLeaseTest {
         second.cancel();second.cancel();check(open.closes==1,"Double close");
         RangeLease<Resource>.Ticket third=lease.begin();lease.retire();Resource retired=new Resource();third.publish(retired);check(retired.closes==1,"Close during open");unavailable(lease);
         RangeLease<Resource> failed=new RangeLease<>();RangeLease<Resource>.Ticket ticket=failed.begin();ticket.fail(new IOException("open failed"));failed.begin();
-        System.out.println("PASS one active lease, timeout before publication, close late resource, idempotent release, retired generation and failed open");
+        bounded();
+        System.out.println("PASS bounded EOF availability and active revocation; one active lease, timeout before publication, close late resource, idempotent release, retired generation and failed open");
     }
 }

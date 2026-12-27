@@ -25,11 +25,11 @@ if(process.env.BOOKHAVEN_NATIVE_PROOF==='1'){
  if(source.split(anchor).length!==2)throw Error('Proof anchor');
  source=source.replace(anchor,"await activate(secure,localStorage);await (await import('./native-android-proof.mjs')).runNativeAndroidProof(secure);authority=");writeFileSync(composition,source);
 }
-if(process.env.BOOKHAVEN_NATIVE_IMPORT_KILL==='1'||process.env.BOOKHAVEN_NATIVE_IMPORT_FAULT==='1'||process.env.BOOKHAVEN_NATIVE_EPUB==='1'||process.env.BOOKHAVEN_NATIVE_CBZ){
+if(process.env.BOOKHAVEN_NATIVE_IMPORT_KILL==='1'||process.env.BOOKHAVEN_NATIVE_IMPORT_FAULT==='1'||process.env.BOOKHAVEN_NATIVE_EPUB==='1'||process.env.BOOKHAVEN_NATIVE_CBZ||process.env.BOOKHAVEN_NATIVE_CBR){
  const name='native-import-recovery-proof.mjs';copyFileSync(join(lab,name),join(prototype,name));
  const composition=join(prototype,'native-game-composition.mjs');let source=readFileSync(composition,'utf8');const anchor="window.addEventListener('pagehide',()=>authority?.close(),{once:true});";
  if(source.split(anchor).length!==2)throw Error('Recovery proof anchor');
- source=source.replace(anchor,anchor+"\n  await (await import('./native-import-recovery-proof.mjs')).verifyRecoveredNativeImport(secure,"+(process.env.BOOKHAVEN_NATIVE_CBZ?"'cbz'":process.env.BOOKHAVEN_NATIVE_EPUB==='1'?"'epub'":"'txt'")+");");writeFileSync(composition,source);
+ source=source.replace(anchor,anchor+"\n  await (await import('./native-import-recovery-proof.mjs')).verifyRecoveredNativeImport(secure,"+(process.env.BOOKHAVEN_NATIVE_CBR?"'cbr'":process.env.BOOKHAVEN_NATIVE_CBZ?"'cbz'":process.env.BOOKHAVEN_NATIVE_EPUB==='1'?"'epub'":"'txt'")+");");writeFileSync(composition,source);
 }
 writeFileSync(join(prototype,'native-game-bootstrap.mjs'),"import {startNativeGame} from './native-game-composition.mjs';\nimport {installChooser} from './android-fixture-chooser.mjs';\nstartNativeGame().then(installChooser).catch(()=>{});\n");
 const g17=join(root,'android-build/lab/g17-real-adapter');
@@ -54,6 +54,19 @@ if(process.env.BOOKHAVEN_NATIVE_CBZ){
  const fflate=join(vendor,'../fflate/index.mjs');await reflowFixture(fflate); // same pinned public decoder input
  mkdirSync(join(prototype,'vendor/fflate'),{recursive:true});copyFileSync(fflate,join(prototype,'vendor/fflate/index.mjs'));copyFileSync(join(vendor,'../fflate/LICENSE'),join(prototype,'vendor/fflate/LICENSE'));
  writeFileSync(join(assets,'fixtures/new.cbz'),fixture);writeFileSync(join(out,'synthetic-cbz-enabled'),'1');console.log('Synthetic CBZ '+fixture.length+' '+hash);
+}
+if(process.env.BOOKHAVEN_NATIVE_CBR){
+ if(process.env.BOOKHAVEN_NATIVE_EPUB==='1'||process.env.BOOKHAVEN_NATIVE_CBZ||process.env.BOOKHAVEN_NATIVE_SAF!=='1')throw Error('Separate CBR SAF profile');
+ for(const [name,size,sha] of [['small4.cbr',850,'ea39ef567139853449f2f9723beff8be452b04f0c9ed1e786e4753c9b3fc2a26'],['small5.cbr',816,'e27b86896cd781b2a045565b9f4ba03d9d77463171d967a9067277b974d5120d']]){
+  const bytes=readFileSync(join(process.env.BOOKHAVEN_NATIVE_CBR,name));if(bytes.length!==size||createHash('sha256').update(bytes).digest('hex')!==sha)throw Error('Exact synthetic CBR input');writeFileSync(join(assets,'fixtures',name),bytes);
+ }
+ const rar=join(vendor,'../libarchive-r49'),wasm=readFileSync(join(rar,'bsdtar-core.wasm'));
+ if(wasm.length!==789597||createHash('sha256').update(wasm).digest('hex')!=='32a805935a2034b8c5be67eea61349c2861669b3a5ec803e710578bc660ada66')throw Error('Exact existing runtime RAR WASM');
+ const worker=readFileSync(join(root,'prototype/rar-worker-r49.js'),'utf8').replaceAll('\r\n','\n');
+ if(createHash('sha1').update('blob '+Buffer.byteLength(worker)+'\0').update(worker).digest('hex')!=='238034d8574ee030b35a777ba3460c837d9e05e4')throw Error('Exact existing runtime RAR worker');
+ writeFileSync(join(prototype,'rar-worker-r49.js'),worker);const target=join(prototype,'vendor/libarchive-r49');mkdirSync(target,{recursive:true});
+ for(const name of ['bsdtar-core.wasm','LICENSE','LICENSE.wasm-zoo.txt','BUILDINFO.txt','provenance.json','sbom.cdx.json'])copyFileSync(join(rar,name),join(target,name));
+ writeFileSync(join(out,'synthetic-cbr-enabled'),'1');console.log('Synthetic CBR pair; existing pinned runtime only');
 }
 for(const dir of ['src/lab/bookhaven','logical/src/lab/bookhaven/logical','logical/normalized/src/lab/bookhaven/logical','logical/derived/src/lab/bookhaven/logical','vertical/src/lab/bookhaven/logical']){
  const dest=join(out,'src/lab/bookhaven',dir.endsWith('/logical')?'logical':'');mkdirSync(dest,{recursive:true});
@@ -91,13 +104,19 @@ const eventStart=channel.indexOf('    void event(String name,Object detail){'),e
 if(eventStart<0||eventEnd<eventStart)throw Error('Event method anchor');
 channel=channel.slice(0,eventStart)+channel.slice(eventEnd);
 writeFileSync(join(target,'SecureNativeChannel.java'),channel);
-for(const name of ['GameStorageOwner.java','NativeGameLabActivity.java','RangeLease.java','StrictJson.java'])copyFileSync(join(lab,name),join(target,name));
+for(const name of ['GameStorageOwner.java','NativeGameLabActivity.java','RangeLease.java','BoundedRangeInput.java','StrictJson.java'])copyFileSync(join(lab,name),join(target,name));
 if(process.env.BOOKHAVEN_NATIVE_SAF==='1'){
  const host=join(target,'NativeGameLabActivity.java');writeFileSync(host,stageSafActivity(readFileSync(host,'utf8')));
  copyFileSync(join(lab,'SyntheticDocumentsProvider.java'),join(target,'SyntheticDocumentsProvider.java'));
- if(process.env.BOOKHAVEN_NATIVE_EPUB==='1'||process.env.BOOKHAVEN_NATIVE_CBZ){
+ if(process.env.BOOKHAVEN_NATIVE_EPUB==='1'||process.env.BOOKHAVEN_NATIVE_CBZ||process.env.BOOKHAVEN_NATIVE_CBR){
   const provider=join(target,'SyntheticDocumentsProvider.java'),source=readFileSync(provider,'utf8'),anchor='FILES={"new.txt","new.pdf"}';
-  if(source.split(anchor).length!==2)throw Error('EPUB provider preimage');writeFileSync(provider,source.replace(anchor,process.env.BOOKHAVEN_NATIVE_CBZ?'FILES={"new.txt","new.pdf","new.cbz"}':'FILES={"new.txt","new.pdf","new.epub"}'));
+  if(source.split(anchor).length!==2)throw Error('EPUB provider preimage');writeFileSync(provider,source.replace(anchor,process.env.BOOKHAVEN_NATIVE_CBR?'FILES={"new.txt","new.pdf","small4.cbr","small5.cbr"}':process.env.BOOKHAVEN_NATIVE_CBZ?'FILES={"new.txt","new.pdf","new.cbz"}':'FILES={"new.txt","new.pdf","new.epub"}'));
+ }
+ if(process.env.BOOKHAVEN_NATIVE_CBR){
+  const hostSource=readFileSync(host,'utf8'),anchor="script-src 'self'; worker-src";
+  if(hostSource.split(anchor).length!==2)throw Error('Worker CSP preimage');
+  // Only the exact classic worker response needs WASM compilation, never the app document.
+  writeFileSync(host,hostSource.replace(anchor,`script-src 'self'"+(path.equals("/prototype/rar-worker-r49.js")?" 'wasm-unsafe-eval'":"")+"; worker-src`));
  }
  copyFileSync(join(lab,'android-saf-chooser.mjs'),join(prototype,'android-fixture-chooser.mjs'));
  writeFileSync(join(out,'synthetic-saf-enabled'),'1');

@@ -1,0 +1,245 @@
+{
+  "apk": {
+    "package": "org.brick.bookhaven.nativegamelab18",
+    "sha256": "1a235fc0815b2fbb06ece904611e85e6e4fca8e4f75c35e63b27967abb015935",
+    "bytes": 4468724,
+    "signerSha256": "fcac2408023be554c7b235eb5dd421647b184eebdaed7ddd01dd2efa1a171800",
+    "sdk": "35",
+    "permissions": [],
+    "compile": "PASS",
+    "runtime": "NOT_RUN"
+  },
+  "initial": {
+    "package": "org.brick.bookhaven.nativegamelab18",
+    "apk_sha256": "1a235fc0815b2fbb06ece904611e85e6e4fca8e4f75c35e63b27967abb015935",
+    "source_checkpoint": "7821424c9adfe12f05f8c654dc9f57509c90604d + native original CBR4/5 and EOF fix",
+    "archive": "PASS",
+    "manifest": "PASS",
+    "signature": "PASS",
+    "boot": "PASS",
+    "legacy_pdf": "NOT_RUN",
+    "import_txt": "NOT_RUN",
+    "import_pdf": "NOT_RUN",
+    "marker": "NOT_RUN",
+    "note": "NOT_RUN",
+    "unfile": "NOT_RUN",
+    "cold_pdf2": "NOT_RUN",
+    "cold_marker": "NOT_RUN",
+    "cold_note": "NOT_RUN",
+    "zip_entries": 401,
+    "fixtures": [
+      "assets/fixtures/legacy.pdf",
+      "assets/fixtures/legacy.txt",
+      "assets/fixtures/new.pdf",
+      "assets/fixtures/new.txt",
+      "assets/fixtures/small4.cbr",
+      "assets/fixtures/small5.cbr"
+    ],
+    "COMMITTED_CBR4_SAF": "USER_SELECTED",
+    "COMMITTED_CBR4": {
+      "pid": 1775,
+      "boundary": "OBSERVED",
+      "stop": "PASS",
+      "cold": "PASS"
+    },
+    "error": "RuntimeError: Missing expected UI label: Buscar un libro",
+    "cleanup": "Package and synthetic data retained; no uninstall or emulator shutdown by runner"
+  },
+  "resume1": {
+    "package": "org.brick.bookhaven.nativegamelab18",
+    "apk_sha256": "1a235fc0815b2fbb06ece904611e85e6e4fca8e4f75c35e63b27967abb015935",
+    "source_checkpoint": "66adc5630e9bfc4135b9dc353aa27a30ca246896",
+    "archive": "PASS",
+    "manifest": "PASS",
+    "signature": "PASS",
+    "boot": "NOT_RUN",
+    "legacy_pdf": "NOT_RUN",
+    "import_txt": "NOT_RUN",
+    "import_pdf": "NOT_RUN",
+    "marker": "NOT_RUN",
+    "note": "NOT_RUN",
+    "unfile": "NOT_RUN",
+    "cold_pdf2": "NOT_RUN",
+    "cold_marker": "NOT_RUN",
+    "cold_note": "NOT_RUN",
+    "zip_entries": 401,
+    "fixtures": [
+      "assets/fixtures/legacy.pdf",
+      "assets/fixtures/legacy.txt",
+      "assets/fixtures/new.pdf",
+      "assets/fixtures/new.txt",
+      "assets/fixtures/small4.cbr",
+      "assets/fixtures/small5.cbr"
+    ],
+    "cbr4_reader": "PASS",
+    "error": "RuntimeError: Missing expected UI label: Cerrar libro/Cerrar PDF"
+  },
+  "resume2": {
+    "package": "org.brick.bookhaven.nativegamelab18",
+    "apk_sha256": "1a235fc0815b2fbb06ece904611e85e6e4fca8e4f75c35e63b27967abb015935",
+    "source_checkpoint": "66adc5630e9bfc4135b9dc353aa27a30ca246896",
+    "archive": "PASS",
+    "manifest": "PASS",
+    "signature": "PASS",
+    "boot": "NOT_RUN",
+    "legacy_pdf": "NOT_RUN",
+    "import_txt": "NOT_RUN",
+    "import_pdf": "NOT_RUN",
+    "marker": "NOT_RUN",
+    "note": "NOT_RUN",
+    "unfile": "NOT_RUN",
+    "cold_pdf2": "NOT_RUN",
+    "cold_marker": "NOT_RUN",
+    "cold_note": "NOT_RUN",
+    "zip_entries": 401,
+    "fixtures": [
+      "assets/fixtures/legacy.pdf",
+      "assets/fixtures/legacy.txt",
+      "assets/fixtures/new.pdf",
+      "assets/fixtures/new.txt",
+      "assets/fixtures/small4.cbr",
+      "assets/fixtures/small5.cbr"
+    ],
+    "cbr4_reader": "PASS",
+    "COMMITTED_CBR5_SAF": "USER_SELECTED",
+    "COMMITTED_CBR5": {
+      "pid": 2360,
+      "boundary": "OBSERVED",
+      "stop": "PASS",
+      "cold": "PASS"
+    },
+    "cbr5_reader": "PASS",
+    "cbr5_cold": "PASS",
+    "error": "RuntimeError: Missing expected UI label: Buscar un libro"
+  },
+  "finalCold4": "PASS: actual complete cold page2 after exact visible collection action; runner stdout CBR4 COLD PAGE2 PASS, exit0",
+  "diagnostic": {
+    "authority": [
+      [
+        8,
+        "ACTIVE"
+      ]
+    ],
+    "entries": [
+      [
+        "QA RAR4",
+        "cbr",
+        850,
+        "ea39ef567139853449f2f9723beff8be452b04f0c9ed1e786e4753c9b3fc2a26",
+        "f89895d7-5707-4069-967a-574662c1c87f",
+        "66d91d29-31fa-4958-9823-b9daf82f57e9",
+        "LIVE",
+        0
+      ],
+      [
+        "QA RAR5",
+        "cbr",
+        816,
+        "e27b86896cd781b2a045565b9f4ba03d9d77463171d967a9067277b974d5120d",
+        "c2d68f67-0efb-4f0b-85d4-49c8795bc9e7",
+        "cdae3a93-f56f-42eb-bde4-6abe5b2e31cc",
+        "LIVE",
+        0
+      ],
+      [
+        "legacy",
+        "txt",
+        78,
+        "4aa54505e01c9b03b2f3b2e428b457a46d0bc1569bf89b887bdb6bfeb2577268",
+        "2a69183f-3d1b-4202-bd4a-f0e9ffb2af8e",
+        "58965e48-07ab-4441-8a71-36946b7167d8",
+        "LIVE",
+        0
+      ],
+      [
+        "legacy PDF fixture",
+        "pdf",
+        955,
+        "70f874f2dcc7e1a5fa6056186686e5d7625cda9a688a0cd25058d170728457d1",
+        "a54c85c1-a743-4e66-aa1e-bcdc8f87ab3e",
+        "15cbc3a9-81f6-4576-a35d-006de5b9caaf",
+        "LIVE",
+        2
+      ]
+    ],
+    "comicGraphic": {
+      "QA RAR4": {
+        "index": 1,
+        "mode": "ltr",
+        "double": false,
+        "brightness": 1,
+        "margin": false
+      },
+      "QA RAR5": {
+        "index": 1,
+        "mode": "ltr",
+        "double": false,
+        "brightness": 1,
+        "margin": false
+      }
+    },
+    "receipts": [
+      [
+        "f89895d7-5707-4069-967a-574662c1c87f",
+        "66d91d29-31fa-4958-9823-b9daf82f57e9",
+        4,
+        5,
+        "graphic"
+      ],
+      [
+        "c2d68f67-0efb-4f0b-85d4-49c8795bc9e7",
+        "cdae3a93-f56f-42eb-bde4-6abe5b2e31cc",
+        7,
+        8,
+        "graphic"
+      ]
+    ],
+    "vaultIntents": [
+      [
+        "cbr",
+        850,
+        "ea39ef567139853449f2f9723beff8be452b04f0c9ed1e786e4753c9b3fc2a26",
+        "done"
+      ],
+      [
+        "cbr",
+        816,
+        "e27b86896cd781b2a045565b9f4ba03d9d77463171d967a9067277b974d5120d",
+        "done"
+      ],
+      [
+        "pdf",
+        955,
+        "70f874f2dcc7e1a5fa6056186686e5d7625cda9a688a0cd25058d170728457d1",
+        "done"
+      ],
+      [
+        "txt",
+        78,
+        "4aa54505e01c9b03b2f3b2e428b457a46d0bc1569bf89b887bdb6bfeb2577268",
+        "done"
+      ]
+    ],
+    "integrity": "both OK; no foreign-key violations",
+    "sqliteHashes": [
+      "7f48959f6178b546c3fdafd67d65b0873b5f343120f03c5390d20634a00d1624",
+      "9bd3539d2f5d8f8a2092bf0b082d19ac5155f7341334fd88bde6a14cc6a130d3"
+    ]
+  },
+  "screenshot": {
+    "sha256": "249be552269528ee9b8b60d7948cf9d838502b7d4511ff7ca1e54e3e9f9d797c",
+    "observed": "Actual green QA RAR4 page2/2, after cold reopen"
+  },
+  "sourceGate": {
+    "exitCode": 0,
+    "sha256": "e8b6124f30cc0e1318765cc5c3b0a631d908fcc0bd94da38736ddaf052632cb6"
+  },
+  "postEOFLogOccurrences": {
+    "1775": 0,
+    "2360": 0,
+    "3618": 0,
+    "4372": 0
+  },
+  "EOFJVM": "PASS bounded read and available; after exhaustion available=0 read=-1; close idempotent; active external revocation throws; previous RangeLease scenarios PASS",
+  "scope": "Actual API35 synthetic original RAR4/5 with existing pinned RAR engine; no vendor swap, no general streaming, no derived or production. Original full runner failed due actual collection/close labels; exact same APK used in subsequent continuation scripts, no reinstall. Corrected combined runner not rerun end-to-end."
+}

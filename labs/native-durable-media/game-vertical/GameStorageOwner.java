@@ -7,7 +7,6 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.io.FilterInputStream;
 import java.io.InputStream;
 import java.io.IOException;
 import java.util.concurrent.TimeUnit;
@@ -57,14 +56,7 @@ final class GameStorageOwner {
         final RangeResponse response;final InputStream body;
         LeasedRange(RangeResponse response,RangeLease<RangeResponse>.Ticket ticket){
             this.response=response;
-            body=new FilterInputStream(response.body){
-                long remaining=Long.parseLong(response.headers.get("Content-Length"));
-                private void consumed(long n){remaining-=n;if(remaining==0)close();}
-                @Override public int read()throws IOException{try{if(remaining==0)return -1;int n=super.read();if(n<0)close();else consumed(1);return n;}catch(IOException failure){close();throw failure;}}
-                @Override public int read(byte[] b,int off,int len)throws IOException{try{if(len==0)return 0;if(remaining==0)return -1;int n=super.read(b,off,len);if(n<0)close();else consumed(n);return n;}catch(IOException failure){close();throw failure;}}
-                @Override public long skip(long n)throws IOException{try{if(remaining==0)return 0;long skipped=super.skip(n);consumed(skipped);return skipped;}catch(IOException failure){close();throw failure;}}
-                @Override public void close(){remaining=0;ticket.cancel();}
-            };
+            body=new BoundedRangeInput(response.body,Long.parseLong(response.headers.get("Content-Length")),ticket::cancel);
         }
     }
     private synchronized RangeLease<RangeResponse>.Ticket openRange(String method,String url,boolean frame,String header)throws IOException{
