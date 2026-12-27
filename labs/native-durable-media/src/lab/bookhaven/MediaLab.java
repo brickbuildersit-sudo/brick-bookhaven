@@ -49,6 +49,7 @@ public final class MediaLab {
         @Override void close() throws IOException;
     }
     @FunctionalInterface public interface DirectorySync { void force(Path dir) throws IOException; }
+    @FunctionalInterface public interface SpaceProbe { long available(Path dir) throws IOException; }
     @FunctionalInterface public interface Fault { void hit(String phase) throws IOException; }
     @FunctionalInterface public interface Work<T> { T run() throws IOException; }
     public interface Source { InputStream open() throws IOException; }
@@ -56,12 +57,16 @@ public final class MediaLab {
     private final Catalog db;
     private final DirectorySync sync;
     private final Fault fault;
+    private final SpaceProbe space;
 
     public MediaLab(Path root, Catalog db, DirectorySync sync, Fault fault) throws IOException {
+        this(root, db, sync, fault, dir -> Files.getFileStore(dir).getUsableSpace());
+    }
+    public MediaLab(Path root, Catalog db, DirectorySync sync, Fault fault, SpaceProbe space) throws IOException {
         this.root = directory(root);
         this.media = directory(this.root.resolve("media"));
         this.db = Objects.requireNonNull(db); this.sync = Objects.requireNonNull(sync);
-        this.fault = Objects.requireNonNull(fault);
+        this.fault = Objects.requireNonNull(fault); this.space = Objects.requireNonNull(space);
         this.sync.force(this.root);
     }
     private static Path directory(Path path) throws IOException {
@@ -156,7 +161,7 @@ public final class MediaLab {
     private static void checkCancelled(BooleanSupplier cancelled) throws Cancelled { if(cancelled.getAsBoolean())throw new Cancelled(); }
     private Entry stage(Intent i, Source source, BooleanSupplier cancelled) throws IOException {
         validate(i.hash, i.format, i.size);
-        if (Files.getFileStore(media).getUsableSpace() < i.size + HEADROOM)
+        if (space.available(media) < i.size + HEADROOM)
             throw new IOException("Insufficient free space");
         checkCancelled(cancelled);
         db.reserve(i); fault.hit("reserved");

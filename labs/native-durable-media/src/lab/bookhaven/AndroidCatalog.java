@@ -48,6 +48,16 @@ public final class AndroidCatalog implements MediaLab.Catalog {
             } catch (IOException | RuntimeException e) { d.close(); throw new IOException("Cannot open lab authority", e); }
         });
     }
+    public static long availableSpace(Path dir) throws IOException {
+        try {
+            android.os.StatFs stats = new android.os.StatFs(dir.toString());
+            long blocks = stats.getAvailableBlocksLong(), blockSize = stats.getBlockSizeLong();
+            if (blocks < 0 || blockSize <= 0) throw new IOException("Invalid filesystem capacity");
+            return Math.multiplyExact(blocks, blockSize);
+        } catch (RuntimeException failure) {
+            throw new IOException("Cannot establish available filesystem capacity", failure);
+        }
+    }
     public static void forceDirectory(Path dir) throws IOException {
         FileDescriptor fd = null;
         try { fd = Os.open(dir.toString(), OsConstants.O_RDONLY | OsConstants.O_NOFOLLOW, 0); if(!OsConstants.S_ISDIR(Os.fstat(fd).st_mode))throw new IOException("Not a directory"); Os.fsync(fd); }

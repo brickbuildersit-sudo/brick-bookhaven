@@ -57,6 +57,15 @@ public final class MediaLabTest {
     static void run(Path root)throws Exception{
         for(String p:Arrays.asList("reserved","chunk","staged","rename-before-directory-sync","renamed","committed"))
             killTest(root.resolve(p),p,!p.equals("reserved")&&!p.equals("chunk"));
+        Path capacityRoot=root.resolve("capacity");Files.createDirectories(capacityRoot);
+        Port capacityPort=new Port(capacityRoot);
+        UUID noCapacity=UUID.randomUUID();
+        MediaLab.Source mustNotOpen=()->{throw new AssertionError("Probe failed after source open");};
+        for(MediaLab.SpaceProbe probe:Arrays.asList((MediaLab.SpaceProbe)dir->0L,dir->-1L,dir->{throw new IOException("Cannot probe");})){
+            MediaLab boundedCapacity=new MediaLab(capacityRoot,capacityPort,MediaLab::forceDirectory,x->{},probe);
+            fails(()->boundedCapacity.importNew(noCapacity,"pdf",hashUnchecked(DATA),DATA.length,mustNotOpen,()->false),"Unavailable space accepted");
+            check(capacityPort.entry(noCapacity)==null&&capacityPort.pending().isEmpty(),"Probe failure reserved metadata");
+        }
         Path shared=root.resolve("shared");Files.createDirectories(shared);
         Port p=new Port(shared);MediaLab m=lab(shared,p,x->{});
         UUID id=UUID.randomUUID(),alias=UUID.randomUUID();
