@@ -1,0 +1,151 @@
+{
+  "package": "org.brick.bookhaven.nativegamelab16",
+  "apk_sha256": "a139ebc805179f7ea6ae9e6c02368b495ed6fe25f441873541aab3cc1d9675f0",
+  "source_checkpoint": "c1e75758386aac292a13e7820cc21576e6e12721 + native original reflow EPUB",
+  "archive": "PASS",
+  "manifest": "PASS",
+  "signature": "PASS",
+  "boot": "PASS",
+  "legacy_pdf": "NOT_RUN",
+  "import_txt": "NOT_RUN",
+  "import_pdf": "NOT_RUN",
+  "marker": "NOT_RUN",
+  "note": "NOT_RUN",
+  "unfile": "NOT_RUN",
+  "cold_pdf2": "NOT_RUN",
+  "cold_marker": "NOT_RUN",
+  "cold_note": "NOT_RUN",
+  "zip_entries": 396,
+  "fixtures": [
+    "assets/fixtures/legacy.pdf",
+    "assets/fixtures/legacy.txt",
+    "assets/fixtures/new.epub",
+    "assets/fixtures/new.pdf",
+    "assets/fixtures/new.txt"
+  ],
+  "COMMITTED_EPUB_SAF": "USER_SELECTED",
+  "COMMITTED_EPUB": {
+    "pid": 1759,
+    "boundary": "OBSERVED",
+    "stop": "PASS",
+    "cold": "PASS"
+  },
+  "epub_recovered_reader": "PASS",
+  "epub_marker": "PASS",
+  "epub_note": "NOT_RUN",
+  "error": "RuntimeError: Missing expected UI label: Párrafo EPUB",
+  "cleanup": "Package and synthetic data retained; no uninstall or emulator shutdown by runner",
+  "followup": {
+    "coldReaderVisible": "PASS",
+    "coldMarker": "PASS: Capítulo QA 1",
+    "actualNote": "PASS: selected word, typed in EditText, Guardado",
+    "coldNote": "PASS: NotaEPUBQA button after force-stop and new process",
+    "runner_initial_failure": "Preserved: hidden reader accessibility tree omitted visible content; marker actually anchored heading; runner KeyError on missing result. Followup used body tap, observed exact heading and real note controls. Corrected runner not rerun end-to-end.",
+    "diagnostic": {
+      "authority": [
+        [
+          6,
+          "ACTIVE"
+        ]
+      ],
+      "entries": [
+        [
+          "QA EPUB reflow",
+          "epub",
+          4443,
+          "b4c26049c630d218404daea27f7fa4ff80df5b2b449f29e875725cb1c1e9d1fc",
+          "817e3903-ac73-4bb4-bc11-c3c4e186fa2d",
+          "07d9b2af-7e24-436e-b819-346012139f45",
+          "LIVE",
+          0
+        ],
+        [
+          "legacy",
+          "txt",
+          78,
+          "4aa54505e01c9b03b2f3b2e428b457a46d0bc1569bf89b887bdb6bfeb2577268",
+          "c324b7ab-9151-4a37-a230-cbed5f24abf1",
+          "965f04b7-665b-4c10-a333-559f96bbccd9",
+          "LIVE",
+          0
+        ],
+        [
+          "legacy PDF fixture",
+          "pdf",
+          955,
+          "70f874f2dcc7e1a5fa6056186686e5d7625cda9a688a0cd25058d170728457d1",
+          "e250e940-559f-48f0-9162-ffcb83139af6",
+          "1e6bf03e-611c-448f-b082-195949f1acbf",
+          "LIVE",
+          2
+        ]
+      ],
+      "epubMark": [
+        {
+          "block": "b0",
+          "offset": 0
+        }
+      ],
+      "epubNote": {
+        "block": "b1",
+        "start": 0,
+        "end": 7,
+        "text": "NotaEPUBQA"
+      },
+      "receipts": [
+        [
+          "817e3903-ac73-4bb4-bc11-c3c4e186fa2d",
+          "07d9b2af-7e24-436e-b819-346012139f45",
+          4,
+          5,
+          "text"
+        ],
+        [
+          "817e3903-ac73-4bb4-bc11-c3c4e186fa2d",
+          "07d9b2af-7e24-436e-b819-346012139f45",
+          5,
+          6,
+          "text"
+        ]
+      ],
+      "vaultIntents": [
+        [
+          "epub",
+          4443,
+          "b4c26049c630d218404daea27f7fa4ff80df5b2b449f29e875725cb1c1e9d1fc",
+          "done"
+        ],
+        [
+          "pdf",
+          955,
+          "70f874f2dcc7e1a5fa6056186686e5d7625cda9a688a0cd25058d170728457d1",
+          "done"
+        ],
+        [
+          "txt",
+          78,
+          "4aa54505e01c9b03b2f3b2e428b457a46d0bc1569bf89b887bdb6bfeb2577268",
+          "done"
+        ]
+      ],
+      "integrity": "both OK; no foreign-key violations",
+      "sqliteHashes": [
+        "bfacfcf27c4fea9146a94b69c8367800d4695bf836507c7c8f416c342daa0b2c",
+        "2d7cdba452a6751b9de0306bdbaaab7d8f6ad40a88bb6a563d4793e7aab56a14"
+      ]
+    },
+    "sourceGate": {
+      "exitCode": 0,
+      "sha256": "afd237efd334ee31decca97cc561d756e580ab0c16b0bbb0101d7c06b97b9618"
+    },
+    "browserMockRegression": {
+      "exitCode": 0,
+      "sha256": "0d3029b1ebb0b2e52e92869fe1f42074757b642e8d3c44a328cadd62651cc6f2"
+    },
+    "AVD": "BookHavenLab35 API35 private; package retained, emulator stopped",
+    "limitations": [
+      "Only original synthetic reflow EPUB, 4443 bytes, two chapters",
+      "No fixed/image EPUB, CBZ/CBR, derived media, large-source streaming, full migration or production"
+    ]
+  }
+}

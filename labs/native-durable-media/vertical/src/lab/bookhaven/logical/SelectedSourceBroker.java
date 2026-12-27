@@ -23,7 +23,7 @@ public final class SelectedSourceBroker {
     }
     public synchronized void complete(UUID id,String selected){
         expire();if(closed||!id.equals(request)||stage!=Stage.PENDING)return;
-        if(!"new.txt".equals(selected)&&!"new.pdf".equals(selected)){stage=Stage.CANCELLED;return;}
+        if(!"new.txt".equals(selected)&&!"new.pdf".equals(selected)&&!"new.epub".equals(selected)){stage=Stage.CANCELLED;return;}
         name=selected;stage=Stage.READY;since=clock.getAsLong();
     }
     synchronized Claim claim(UUID id)throws IOException{

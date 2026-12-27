@@ -7,6 +7,7 @@ import {stageImportKill} from './stage-import-kill.mjs';
 import {stageImportFault,stageQuotaStore} from './stage-import-fault.mjs';
 import {stageSafActivity} from './stage-saf.mjs';
 import {makeFixtures} from './mock-native-authority.mjs';
+import {reflowFixture} from './reflow-epub-fixture.mjs';
 const [root,vendor,out]=process.argv.slice(2).map(x=>resolve(x));
 const lab=join(root,'labs/native-durable-media/game-vertical'),base=join(root,'labs/native-durable-media');
 const assets=join(out,'assets'),prototype=join(assets,'prototype'),target=join(out,'src/org/brick/bookhaven/r13');
@@ -24,11 +25,11 @@ if(process.env.BOOKHAVEN_NATIVE_PROOF==='1'){
  if(source.split(anchor).length!==2)throw Error('Proof anchor');
  source=source.replace(anchor,"await activate(secure,localStorage);await (await import('./native-android-proof.mjs')).runNativeAndroidProof(secure);authority=");writeFileSync(composition,source);
 }
-if(process.env.BOOKHAVEN_NATIVE_IMPORT_KILL==='1'||process.env.BOOKHAVEN_NATIVE_IMPORT_FAULT==='1'){
+if(process.env.BOOKHAVEN_NATIVE_IMPORT_KILL==='1'||process.env.BOOKHAVEN_NATIVE_IMPORT_FAULT==='1'||process.env.BOOKHAVEN_NATIVE_EPUB==='1'){
  const name='native-import-recovery-proof.mjs';copyFileSync(join(lab,name),join(prototype,name));
  const composition=join(prototype,'native-game-composition.mjs');let source=readFileSync(composition,'utf8');const anchor="window.addEventListener('pagehide',()=>authority?.close(),{once:true});";
  if(source.split(anchor).length!==2)throw Error('Recovery proof anchor');
- source=source.replace(anchor,anchor+"\n  await (await import('./native-import-recovery-proof.mjs')).verifyRecoveredNativeImport(secure);");writeFileSync(composition,source);
+ source=source.replace(anchor,anchor+"\n  await (await import('./native-import-recovery-proof.mjs')).verifyRecoveredNativeImport(secure,"+(process.env.BOOKHAVEN_NATIVE_EPUB==='1'?'true':'false')+");");writeFileSync(composition,source);
 }
 writeFileSync(join(prototype,'native-game-bootstrap.mjs'),"import {startNativeGame} from './native-game-composition.mjs';\nimport {installChooser} from './android-fixture-chooser.mjs';\nstartNativeGame().then(installChooser).catch(()=>{});\n");
 const g17=join(root,'android-build/lab/g17-real-adapter');
@@ -41,6 +42,11 @@ const pageFlip=join(vendor,'../page-flip/page-flip.mjs');
 if(createHash('sha256').update(readFileSync(pageFlip)).digest('hex')!=='6e05b18ba5f8f11b83001de22bf6ebe5835d8eb2872e573a8d4c6ad9f3ee511f')throw Error('PageFlip vendor preimage');
 mkdirSync(join(prototype,'vendor/page-flip'),{recursive:true});copyFileSync(pageFlip,join(prototype,'vendor/page-flip/page-flip.mjs'));
 mkdirSync(join(assets,'fixtures'),{recursive:true});for(const f of makeFixtures().values())writeFileSync(join(assets,'fixtures',f.name),f.bytes);
+if(process.env.BOOKHAVEN_NATIVE_EPUB==='1'){
+ const fflate=join(vendor,'../fflate/index.mjs'),fixture=await reflowFixture(fflate);
+ mkdirSync(join(prototype,'vendor/fflate'),{recursive:true});copyFileSync(fflate,join(prototype,'vendor/fflate/index.mjs'));copyFileSync(join(vendor,'../fflate/LICENSE'),join(prototype,'vendor/fflate/LICENSE'));
+ writeFileSync(join(assets,'fixtures',fixture.name),fixture.bytes);writeFileSync(join(out,'synthetic-epub-enabled'),'1');console.log('Synthetic EPUB '+fixture.size+' '+fixture.hash);
+}
 for(const dir of ['src/lab/bookhaven','logical/src/lab/bookhaven/logical','logical/normalized/src/lab/bookhaven/logical','logical/derived/src/lab/bookhaven/logical','vertical/src/lab/bookhaven/logical']){
  const dest=join(out,'src/lab/bookhaven',dir.endsWith('/logical')?'logical':'');mkdirSync(dest,{recursive:true});
  for(const name of readdirSync(join(base,dir)))if(name.endsWith('.java'))copyFileSync(join(base,dir,name),join(dest,name));
@@ -81,6 +87,10 @@ for(const name of ['GameStorageOwner.java','NativeGameLabActivity.java','RangeLe
 if(process.env.BOOKHAVEN_NATIVE_SAF==='1'){
  const host=join(target,'NativeGameLabActivity.java');writeFileSync(host,stageSafActivity(readFileSync(host,'utf8')));
  copyFileSync(join(lab,'SyntheticDocumentsProvider.java'),join(target,'SyntheticDocumentsProvider.java'));
+ if(process.env.BOOKHAVEN_NATIVE_EPUB==='1'){
+  const provider=join(target,'SyntheticDocumentsProvider.java'),source=readFileSync(provider,'utf8'),anchor='FILES={"new.txt","new.pdf"}';
+  if(source.split(anchor).length!==2)throw Error('EPUB provider preimage');writeFileSync(provider,source.replace(anchor,'FILES={"new.txt","new.pdf","new.epub"}'));
+ }
  copyFileSync(join(lab,'android-saf-chooser.mjs'),join(prototype,'android-fixture-chooser.mjs'));
  writeFileSync(join(out,'synthetic-saf-enabled'),'1');
 }

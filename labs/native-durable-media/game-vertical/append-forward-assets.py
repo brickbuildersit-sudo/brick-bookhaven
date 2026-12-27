@@ -11,7 +11,9 @@ assert not out.exists(),"New output required"
 with zipfile.ZipFile(base) as z:
     assert all("\\" not in e.orig_filename and not e.filename.startswith("assets/") for e in z.infolist()),"Resource-only ZIP required"
 fixtures={p.name for p in (stage/"assets/fixtures").iterdir() if p.is_file()}
-assert fixtures=={"legacy.txt","legacy.pdf","new.txt","new.pdf"},"Only named synthetic fixtures"
+expected={"legacy.txt","legacy.pdf","new.txt","new.pdf"}
+if (stage/"synthetic-epub-enabled").exists():expected.add("new.epub")
+assert fixtures==expected,"Only named synthetic fixtures"
 shutil.copyfile(base,out)
 with zipfile.ZipFile(out,"a",compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:
     names=set(z.namelist())

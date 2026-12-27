@@ -8,9 +8,10 @@ for k in ("apk","sha256","aapt2","apksigner","signer-sha256","report"):p.add_arg
 p.add_argument("--verify-only",action="store_true")
 p.add_argument("--import-kill",action="store_true")
 p.add_argument("--import-fault",action="store_true",help="Exact lab13 I/O and SQLite quota")
-p.add_argument("--saf",action="store_true",help="Exact synthetic system chooser lab10")
+p.add_argument("--saf",action="store_true",help="Exact synthetic system chooser")
+p.add_argument("--epub",action="store_true",help="Exact reflow synthetic EPUB lab16")
 p.add_argument("--adb");p.add_argument("--adb-port",type=int);p.add_argument("--serial");p.add_argument("--avd-name")
-p.add_argument("--package-name",choices=["org.brick.bookhaven.nativegamelab","org.brick.bookhaven.nativegamelab2","org.brick.bookhaven.nativegamelab3","org.brick.bookhaven.nativegamelab4","org.brick.bookhaven.nativegamelab5","org.brick.bookhaven.nativegamelab6","org.brick.bookhaven.nativegamelab7","org.brick.bookhaven.nativegamelab8","org.brick.bookhaven.nativegamelab9","org.brick.bookhaven.nativegamelab10","org.brick.bookhaven.nativegamelab11","org.brick.bookhaven.nativegamelab12","org.brick.bookhaven.nativegamelab13","org.brick.bookhaven.nativegamelab14","org.brick.bookhaven.nativegamelab15"],default=PACKAGE)
+p.add_argument("--package-name",choices=["org.brick.bookhaven.nativegamelab","org.brick.bookhaven.nativegamelab2","org.brick.bookhaven.nativegamelab3","org.brick.bookhaven.nativegamelab4","org.brick.bookhaven.nativegamelab5","org.brick.bookhaven.nativegamelab6","org.brick.bookhaven.nativegamelab7","org.brick.bookhaven.nativegamelab8","org.brick.bookhaven.nativegamelab9","org.brick.bookhaven.nativegamelab10","org.brick.bookhaven.nativegamelab11","org.brick.bookhaven.nativegamelab12","org.brick.bookhaven.nativegamelab13","org.brick.bookhaven.nativegamelab14","org.brick.bookhaven.nativegamelab15","org.brick.bookhaven.nativegamelab16"],default=PACKAGE)
 a=p.parse_args()
 PACKAGE=a.package_name;COMPONENT=PACKAGE+"/org.brick.bookhaven.r13.NativeGameLabActivity"
 report={"package":PACKAGE,"apk_sha256":a.sha256.lower(),"source_checkpoint":"66adc5630e9bfc4135b9dc353aa27a30ca246896","archive":"NOT_RUN","manifest":"NOT_RUN","signature":"NOT_RUN","boot":"NOT_RUN","legacy_pdf":"NOT_RUN","import_txt":"NOT_RUN","import_pdf":"NOT_RUN","marker":"NOT_RUN","note":"NOT_RUN","unfile":"NOT_RUN","cold_pdf2":"NOT_RUN","cold_marker":"NOT_RUN","cold_note":"NOT_RUN"}
@@ -23,7 +24,9 @@ def verify_zip(path):
         assert "assets/prototype/vendor/page-flip/page-flip.mjs" in names,"Static PageFlip dependency missing"
         assert hashlib.sha256(z.read("assets/prototype/vendor/page-flip/page-flip.mjs")).hexdigest()=="6e05b18ba5f8f11b83001de22bf6ebe5835d8eb2872e573a8d4c6ad9f3ee511f","PageFlip dependency hash mismatch"
         fixtures={n for n in names if n.startswith("assets/fixtures/") and not n.endswith("/")}
-        assert fixtures=={"assets/fixtures/legacy.txt","assets/fixtures/legacy.pdf","assets/fixtures/new.txt","assets/fixtures/new.pdf"}, "Unexpected fixture"
+        expected={"assets/fixtures/legacy.txt","assets/fixtures/legacy.pdf","assets/fixtures/new.txt","assets/fixtures/new.pdf"}
+        if a.epub:expected.add("assets/fixtures/new.epub")
+        assert fixtures==expected, "Unexpected fixture"
         ranges=[]
         for e in entries:
             assert not e.filename.startswith("/") and "\\" not in e.filename and ".." not in e.filename.split("/"), "Unsafe ZIP name"
@@ -143,7 +146,7 @@ def kill_import(fixture,phase,next_count):
     if a.saf:
         tap(wait_label("Elegir archivo QA"))
         system=("com.android.documentsui","com.google.android.documentsui")
-        name="new.txt" if phase in ("PREPARED_TXT","PARTIAL_IO_TXT") else "new.pdf"
+        name="new.epub" if phase=="COMMITTED_EPUB" else "new.txt" if phase in ("PREPARED_TXT","PARTIAL_IO_TXT") else "new.pdf"
         item=find((name,),seconds=15,packages=system)
         if not item:
             menu=find(("Show roots","Mostrar raíces","Abrir desde"),seconds=4,packages=system)
@@ -172,9 +175,31 @@ def kill_import(fixture,phase,next_count):
     report[phase]["cold"]="PASS"
 
 def import_kill_flow():
-    assert PACKAGE in ("org.brick.bookhaven.nativegamelab8","org.brick.bookhaven.nativegamelab9","org.brick.bookhaven.nativegamelab10","org.brick.bookhaven.nativegamelab11","org.brick.bookhaven.nativegamelab12","org.brick.bookhaven.nativegamelab13")
-    assert a.saf==(PACKAGE.endswith(("10","11","12","13"))),"Exact SAF profile"
+    assert PACKAGE in ("org.brick.bookhaven.nativegamelab8","org.brick.bookhaven.nativegamelab9","org.brick.bookhaven.nativegamelab10","org.brick.bookhaven.nativegamelab11","org.brick.bookhaven.nativegamelab12","org.brick.bookhaven.nativegamelab13","org.brick.bookhaven.nativegamelab16")
+    assert a.saf==(PACKAGE.endswith(("10","11","12","13","16"))),"Exact SAF profile"
     wait_label("NATIVE_IMPORT_RECOVERY_2",seconds=90)
+    if a.epub:
+        assert PACKAGE.endswith("16") and a.saf and a.import_kill and not a.import_fault
+        kill_import("EPUB sintético","COMMITTED_EPUB",3)
+        search("QA EPUB reflow");text=wait_label("Párrafo EPUB",exact=False);report["epub_recovered_reader"]="PASS"
+        tap(text);tap(wait_label("Mis marcadores"));tap(wait_label("Guardar marcador aquí"));wait_label("Guardado");report["epub_marker"]="PASS"
+        tap(wait_label("Ocultar panel"));report["epub_note"]="NOT_RUN"
+        # Select the first rendered word, not the middle of a multi-line block.
+        x,y,z,w=text;adb("shell","input","swipe",str(x+60),str(y+24),str(x+60),str(y+24),"1000")
+        if label("Anotación",seconds=15):
+            dump="/sdcard/bh-nativegame-66adc.xml";adb("shell","uiautomator","dump",dump)
+            nodes=ET.fromstring(adb("shell","cat",dump)).iter("node")
+            fields=[tuple(map(int,re.findall(r"\d+",node.get("bounds","")))) for node in nodes if node.get("package")==PACKAGE and node.get("class")=="android.widget.EditText"]
+            if len(fields)==1 and len(fields[0])==4:
+                tap(fields[0]);adb("shell","input","text","NotaEPUBQA");adb("shell","input","keyevent","BACK")
+                tap(wait_label("Guardar nota"));wait_label("Guardado");report["epub_note"]="PASS"
+        cold();search("QA EPUB reflow")
+        # Hidden reader has no paragraph accessible node until its controls are opened.
+        if not label("Mis marcadores",seconds=3):tap(wait_label("Lectura"))
+        wait_label("Párrafo EPUB",exact=False);tap(wait_label("Mis marcadores"))
+        wait_label("Capítulo QA 1",button=True);report["epub_cold_marker"]="PASS"
+        if report["epub_note"]=="PASS":wait_label("NotaEPUBQA",exact=False,button=True);report["epub_cold_note"]="PASS"
+        return
     if a.import_fault:
         assert PACKAGE.endswith("13") and a.saf and not a.import_kill
         kill_import("TXT sintético","PARTIAL_IO_TXT",3);kill_import("PDF sintético","SQLITE_FULL_PDF",4)
@@ -191,6 +216,7 @@ def import_kill_flow():
     report["recovered_reader"]="PASS"
 
 if a.import_kill:report["source_checkpoint"]="34017d24d6c086aef5b41fd2f976809dcd9cb949" if PACKAGE.endswith("8") else (("e2b85963b6a07e56f81120d144e7676ca027cd3e + native selected-source capability" if PACKAGE.endswith("12") else "b59838b8d6776a47bf5145f25f4ee8ad4e2b0c17 + synthetic SAF cut") if a.saf else "2ec6ff19710a593e0b29e963b49b61e8eaf797ec + native pending recovery cut")
+if a.epub:report["source_checkpoint"]="c1e75758386aac292a13e7820cc21576e6e12721 + native original reflow EPUB"
 if a.import_fault:report["source_checkpoint"]="3aff6552c642b95ce3e56791d465623bfc43c2de + native I/O and SQLite quota fault profile"
 installed=False
 try:
@@ -229,8 +255,12 @@ finally:
     pathlib.Path(a.report).write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding="utf-8")
     print(json.dumps(report,ensure_ascii=False))
 required=["archive","manifest","signature"] if a.verify_only else ["archive","manifest","signature","boot","legacy_pdf","import_txt","import_pdf","marker","unfile","cold_pdf2","cold_marker"]
-if (a.import_kill or a.import_fault) and not a.verify_only:
+if a.epub and not a.verify_only:
+    required=["archive","manifest","signature","boot","epub_recovered_reader","epub_marker","epub_cold_marker"]
+    if report.get("COMMITTED_EPUB",{}).get("cold")!="PASS":raise SystemExit(1)
+    if report.get("epub_note")=="PASS":required.append("epub_cold_note")
+elif (a.import_kill or a.import_fault) and not a.verify_only:
     required=["archive","manifest","signature","boot","recovered_reader"]
     if any(report.get(phase,{}).get("cold")!="PASS" for phase in (("PARTIAL_IO_TXT","SQLITE_FULL_PDF") if a.import_fault else ("PREPARED_TXT","COMMITTED_PDF"))):raise SystemExit(1)
 if not a.verify_only and report["note"]=="PASS":required.append("cold_note")
-if any(report[k]!="PASS" for k in required):raise SystemExit(1)
+if any(report.get(k)!="PASS" for k in required):raise SystemExit(1)

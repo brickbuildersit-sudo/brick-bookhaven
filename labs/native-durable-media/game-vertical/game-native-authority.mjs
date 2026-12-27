@@ -13,11 +13,12 @@ const MAX=4*1024*1024;
 const MAX_REPLY=192*1024,MAX_RECORD=8192;
 const SETTINGS='bh-native-game-lab-settings',IMPORT_INTENT='bh-native-game-import-intent-v1';
 const settingsKeys=['motion','fire','window','windowOpen','chair','telescope','decorItems','packSettings','chispas'];
-const fixtureNames=new Set(['legacy.txt','legacy.pdf','new.txt','new.pdf']);
+const fixtureNames=new Set(['legacy.txt','legacy.pdf','new.txt','new.pdf','new.epub']);
 const fail=(message)=>{throw Error(message);};
 const require=(v,m)=>{if(!v)fail(m);};
 const copy=v=>structuredClone(v);
 const mediaKey=b=>b.pdfKey||b.textKey;
+const sourceMime=kind=>kind==='pdf'?'application/pdf':kind==='epub'?'application/epub+zip':'text/plain';
 const integer=(n,max=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(n)&&n>=0&&n<=max;
 function record(book){const result={...book};for(const key of ['content','structure','nativeSha','nativeSize','textUnavailable','hasStructure'])delete result[key];return result;}
 function canon(value){if(Array.isArray(value))return value.map(canon);if(value&&typeof value==='object')return Object.fromEntries(Object.keys(value).sort().map(k=>[k,canon(value[k])]));return value;}
@@ -30,7 +31,7 @@ function settingsProjection(state){return Object.fromEntries(settingsKeys.filter
 function readSettings(storage){try{return JSON.parse(storage.getItem(SETTINGS)||'{}');}catch{return {};}}
 function checkedRow(row){
  const b=row?.record;require(b&&UUID.test(b.entryId)&&UUID.test(b.incarnation)&&UUID.test(mediaKey(b)),'Bad native identity');
- require(['txt','pdf'].includes(b.format)&&HASH.test(row.hash)&&b.contentHash===row.hash&&(b.format==='pdf'?UUID.test(b.pdfKey)&&!b.textKey:UUID.test(b.textKey)&&!b.pdfKey),'Bad native source');
+ require(['txt','pdf','epub'].includes(b.format)&&HASH.test(row.hash)&&b.contentHash===row.hash&&(b.format==='pdf'?UUID.test(b.pdfKey)&&!b.textKey:UUID.test(b.textKey)&&!b.pdfKey),'Bad native source');
  require(integer(row.size,MAX)&&row.size>0&&integer(row.page,1200),'Bad native size/page');
  require(row.reader&&typeof row.reader==='object'&&!Array.isArray(row.reader)&&Object.keys(row.reader).every(k=>['text','graphic'].includes(k)),'Bad reader record');
  require(new TextEncoder().encode(JSON.stringify(b)).length<=MAX_RECORD&&new TextEncoder().encode(JSON.stringify(row.reader||{})).length<=MAX_RECORD,'Bounded row exceeded');
@@ -160,7 +161,7 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
   const response=await fetcher('/__native_book/'+grant.token,{headers:{Range:`bytes=0-${row.size-1}`},cache:'no-store'});
   require(response.status===206&&response.headers.get('Content-Range')===`bytes 0-${row.size-1}/${row.size}`,'Native range missing');
   const blob=await boundedBody(response,row.size);verifyOpen();
-  const file=new File([blob],b.title+'.'+b.format,{type:b.format==='pdf'?'application/pdf':'text/plain'});
+  const file=new File([blob],b.title+'.'+b.format,{type:sourceMime(b.format)});
   require(await contentFingerprint(file)===row.hash,'Native source hash mismatch');verifyOpen();return file;
  }
  async function pickSyntheticFile(){
@@ -177,14 +178,14 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
   }catch(error){await secure.call('libraryCancelSelection',request).catch(()=>{});throw error;}
  }
  async function readSelectedSource(grant){
-  require(['new.txt','new.pdf'].includes(grant.name)&&['txt','pdf'].includes(grant.kind)&&grant.name.endsWith('.'+grant.kind)&&UUID.test(grant.token)&&HASH.test(grant.hash)&&integer(grant.size,MAX)&&grant.size>0,'Invalid selected source');
+  require(['new.txt','new.pdf','new.epub'].includes(grant.name)&&['txt','pdf','epub'].includes(grant.kind)&&grant.name.endsWith('.'+grant.kind)&&UUID.test(grant.token)&&HASH.test(grant.hash)&&integer(grant.size,MAX)&&grant.size>0,'Invalid selected source');
   const response=await fetcher('/__native_selected/'+grant.token,{headers:{Range:`bytes=0-${grant.size-1}`},cache:'no-store'});
   require(response.status===206&&response.headers.get('Content-Range')===`bytes 0-${grant.size-1}/${grant.size}`,'Selected range missing');
-  const blob=await boundedBody(response,grant.size);verifyOpen();const file=new File([blob],grant.name,{type:grant.kind==='pdf'?'application/pdf':'text/plain'});
+  const blob=await boundedBody(response,grant.size);verifyOpen();const file=new File([blob],grant.name,{type:sourceMime(grant.kind)});
   require(await contentFingerprint(file)===grant.hash,'Selected source hash mismatch');verifyOpen();return file;
  }
  const hydrator=createBookHydrator(async books=>{for(const b of books){const file=await loadFile(b);if(b.format==='pdf'){b.content='';continue;}const parsed=await readLocalBook(file);b.content=parsed.content;b.structure=parsed.structure;}return books;});
- const services={readLocalBook,storePdf:async(file,key)=>key,storeBookText:async(content,structure,key)=>key,persistPdfCoverPair:async()=>({warnings:['Cubiertas no habilitadas en este laboratorio.']}),importComic:async()=>fail('LAB TXT/PDF only'),importImageEpub:async()=>fail('LAB TXT/PDF only')};
+ const services={readLocalBook,storePdf:async(file,key)=>key,storeBookText:async(content,structure,key)=>key,persistPdfCoverPair:async()=>({warnings:['Cubiertas no habilitadas en este laboratorio.']}),importComic:async()=>fail('LAB TXT/PDF only'),importImageEpub:async file=>{require(file.name==='new.epub','Only exact synthetic reflow EPUB');return null;}};
  function createImporter(options){
   const journal={begin:()=>({keys:{pdfKey:crypto.randomUUID(),textKey:crypto.randomUUID()}}),inspect:()=> 'unknown',retain:()=>{},finish:()=>true};
   const importer=createBookImporter({...options,services,journal,mutate:runMutation,onUncertainCommit:failClosed});

@@ -62,9 +62,9 @@ final class ReaderDelta {
     }
     static String merge(String prior,String format,int page,String kind,Object delta)throws IOException,JSONException{
         JSONObject reader=new JSONObject(prior);keys(reader,"text","graphic");
-        require("txt".equals(format)?page>=0&&page<=1200:"pdf".equals(format)&&page>=1&&page<=2,"Page bound");
+        boolean reflow="txt".equals(format)||"epub".equals(format);require(reflow?page>=0&&page<=1200:"pdf".equals(format)&&page>=1&&page<=2,"Page bound");
         if("page".equals(kind)){require(delta==JSONObject.NULL,"Page delta must be null");return prior;}
-        require("text".equals(kind)&&"txt".equals(format)||"graphic".equals(kind)&&"pdf".equals(format),"Reader kind/source mismatch");
+        require("text".equals(kind)&&reflow||"graphic".equals(kind)&&"pdf".equals(format),"Reader kind/source mismatch");
         JSONObject value=object(delta);
         if("text".equals(kind))textRecord(reader.has("text")?object(reader.get("text")):new JSONObject(),value);else graphicRecord(value,page);
         reader.put(kind,value);return text(reader.toString(),MAX_BYTES);
