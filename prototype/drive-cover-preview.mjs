@@ -81,18 +81,10 @@ export function createDriveCoverPreview({host=window,canRun=()=>true}={}){
     const url=URL.createObjectURL(blob),revoke=()=>URL.revokeObjectURL(url);
     img.onload=()=>{revoke();if(w.container.isConnected)w.container.hidden=false;};img.onerror=revoke;img.src=url;w.container.replaceChildren(img);
   }
-  host.addEventListener('bh-original-library',async ({detail:d})=>{
-    if(d?.state==='disconnected')return clear();
-    if(d?.state==='connected'||d?.state==='catalog'){connected=true;queueMicrotask(tick);return;}
-    const marker=active;
-    if(!marker||marker.id!==d?.id||marker.epoch!==epoch||!['rangeReady','previewReady','previewError'].includes(d.state))return;
-    if(d.state==='previewError')return finish(marker);
-    controller=new AbortController();
-    try{
-      let images;
-      if(d.state==='rangeReady'){
+  function isCurrent(marker){return marker===active&&marker.epoch===epoch;}
+  async function renderRangePreview(d){
         if(typeof d.url!=='string'||!/^\/__native_drive_range\/[a-f0-9]{32}$/.test(d.url))throw Error('Invalid range path');
-        images=await renderPdfCovers(null,[false,true],{signal:controller.signal,rangeSource:{
+        return renderPdfCovers(null,[false,true],{signal:controller.signal,rangeSource:{
           length:d.size,fetch:async(start,end,signal)=>{
             const response=await host.fetch(d.url+'/'+start+'/'+end,{signal,credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
             if(!response.ok||!/^application\/octet-stream(?:;|$)/i.test(response.headers.get('content-type')||''))throw Error('PDF range unavailable');
@@ -101,12 +93,28 @@ export function createDriveCoverPreview({host=window,canRun=()=>true}={}){
             return bytes;
           }
         }});
-      }else{
+  }
+  async function renderFullPreview(d,marker){
         const pdf=await readDrivePreview(d.url,host.fetch.bind(host),controller.signal);
-        if(marker!==active||marker.epoch!==epoch)return;
-        images=await renderPdfCovers(pdf,[false,true],{signal:controller.signal});
-      }
-      if(marker!==active||marker.epoch!==epoch)return;
+        if(!isCurrent(marker))return null;
+        return renderPdfCovers(pdf,[false,true],{signal:controller.signal});
+  }
+  function renderPreview(d,marker){return d.state==='rangeReady'?renderRangePreview(d):renderFullPreview(d,marker);}
+  function matchingPreview(d){
+    if(d?.state==='disconnected'){clear();return null;}
+    if(d?.state==='connected'||d?.state==='catalog'){connected=true;queueMicrotask(tick);return null;}
+    const marker=active;
+    if(!marker||marker.id!==d?.id||marker.epoch!==epoch||!['rangeReady','previewReady','previewError'].includes(d.state))return null;
+    return marker;
+  }
+  host.addEventListener('bh-original-library',async ({detail:d})=>{
+    const marker=matchingPreview(d);if(!marker)return;
+    if(d.state==='previewError')return finish(marker);
+    controller=new AbortController();
+    try{
+      const images=await renderPreview(d,marker);
+      if(images===null)return;
+      if(!isCurrent(marker))return;
       marker.succeeded=cache(marker.id,images);
       const recipients=new Set(marker.entries);
       for(const w of watches)if(w.id===marker.id)recipients.add(w);
@@ -140,13 +148,11 @@ export function createDriveCoverPreview({host=window,canRun=()=>true}={}){
     clearTimeout(timeout);controller?.abort();controller=null;active=null;
     try{host.BookhavenAndroid?.cancelOriginalPreview?.();}catch{}
   }
-  function requestExplicit(parent,id,{rear=false,rearParent=null}={}){
-    if(!connected||!canRun()||typeof id!=='string'||!idRule.test(id)||!parent?.isConnected||
-       typeof host.BookhavenAndroid?.previewOriginalPdfExplicit!=='function')return false;
-    if(ready.has(id)){mount(parent,id,{rear});if(rearParent)mount(rearParent,id,{rear:true});return true;}
-    const existing=active?.id===id?active:null;
-    if(!existing&&manualAttempts.has(id))return false;
-    if(!existing)pause();
+  function canRequestExplicit(parent,id){
+    return !(!connected||!canRun()||typeof id!=='string'||!idRule.test(id)||!parent?.isConnected||
+       typeof host.BookhavenAndroid?.previewOriginalPdfExplicit!=='function');
+  }
+  function appendExplicitViews(parent,id,rear,rearParent,existing){
     const container=document.createElement('span');container.className='book-covers';container.hidden=true;parent.append(container);
     const w={container,rear},marker=existing||{id,epoch,entries:new Set(),explicit:true};
     marker.entries.add(w);
@@ -154,6 +160,15 @@ export function createDriveCoverPreview({host=window,canRun=()=>true}={}){
       const extra=document.createElement('span');extra.className='book-covers';extra.hidden=true;rearParent.append(extra);
       marker.entries.add({container:extra,rear:true});
     }
+    return marker;
+  }
+  function requestExplicit(parent,id,{rear=false,rearParent=null}={}){
+    if(!canRequestExplicit(parent,id))return false;
+    if(ready.has(id)){mount(parent,id,{rear});if(rearParent)mount(rearParent,id,{rear:true});return true;}
+    const existing=active?.id===id?active:null;
+    if(!existing&&manualAttempts.has(id))return false;
+    if(!existing)pause();
+    const marker=appendExplicitViews(parent,id,rear,rearParent,existing);
     if(existing)return true;
     active=marker;manualAttempts.add(id);
     arm(marker);

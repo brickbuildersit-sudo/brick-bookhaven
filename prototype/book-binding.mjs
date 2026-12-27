@@ -11,13 +11,19 @@ export const WIZARD_BINDING=Object.freeze({
 const filename=/^[a-z0-9][a-z0-9-]*\.(?:png|webp|jpg)$/i;
 const id=/^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const hex=/^#[a-f0-9]{6}$/i;
-export function validateBinding(value,packId){
- if(!value||!id.test(packId)||value.id!==packId)throw Error('Invalid binding identifier');
+function validateBindingAppearance(value){
  for(const key of ['front','back','spine','paper'])if(!filename.test(value[key]??''))throw Error('Invalid binding texture');
  for(const key of ['color','edge','text','rib'])if(!hex.test(value[key]??''))throw Error('Invalid binding colour');
+}
+function validateBindingGeometry(value){
  if(!Array.isArray(value.inset)||value.inset.length!==4||!value.inset.every(x=>Number.isFinite(x)&&x>=0&&x<=22))throw Error('Invalid cover margins');
  if(typeof value.ring!=='string'||value.ring.length>1500||!/^polygon\(evenodd, [0-9.% ,]+\)$/.test(value.ring))throw Error('Invalid binding mask');
  if(!Number.isFinite(value.aspect)||value.aspect<1.1||value.aspect>2||!Number.isFinite(value.thickness)||value.thickness<.08||value.thickness>.3)throw Error('Invalid binding geometry');
+}
+export function validateBinding(value,packId){
+ if(!value||!id.test(packId)||value.id!==packId)throw Error('Invalid binding identifier');
+ validateBindingAppearance(value);
+ validateBindingGeometry(value);
  return Object.freeze({...value,inset:Object.freeze([...value.inset])});
 }
 export function resolveBinding(pack){

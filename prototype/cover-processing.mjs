@@ -8,8 +8,7 @@ function nearWhite(data,i){
   return a<20||(Math.min(r,g,b)>=236&&Math.max(r,g,b)-Math.min(r,g,b)<=18);
 }
 const luminance=(r,g,b)=>(r*0.2126+g*0.7152+b*0.0722);
-export function inspectCoverPixels(data,width,height){
-  if(!Number.isInteger(width)||!Number.isInteger(height)||width<2||height<2||data?.length!==width*height*4)return {x:0,y:0,width,height,color:fallback,artRatio:0,chromaRatio:0};
+function cropEdges(data,width,height){
   const rowWhite=(y,left,right)=>{
     let white=0;for(let x=left;x<right;x++)if(nearWhite(data,(y*width+x)*4))white++;
     return white>=Math.ceil((right-left)*.985);
@@ -29,8 +28,9 @@ export function inspectCoverPixels(data,width,height){
   if(croppedArea<width*height*.44||right-left<width*.55||bottom-top<height*.55){
     left=top=0;right=width;bottom=height;
   }
-  // Robust dark art swatch: sample real pixels and select a dark non-white
-  // quantile (12th percentile), not a single possibly noisy black pixel.
+  return {left,right,top,bottom};
+}
+function sampleDarkSwatch(data,width,{left,right,top,bottom}){
   const values=[];let nonwhite=0,chroma=0,samples=0;
   const step=Math.max(1,Math.floor(Math.sqrt((right-left)*(bottom-top)/18000)));
   for(let y=top;y<bottom;y+=step)for(let x=left;x<right;x+=step){
@@ -44,6 +44,14 @@ export function inspectCoverPixels(data,width,height){
     values.sort((a,b)=>a.l-b.l);
     const d=values[Math.floor((values.length-1)*.12)];color='#'+HEX(d.r)+HEX(d.g)+HEX(d.b);
   }
+  return {color,nonwhite,chroma,samples};
+}
+export function inspectCoverPixels(data,width,height){
+  if(!Number.isInteger(width)||!Number.isInteger(height)||width<2||height<2||data?.length!==width*height*4)return {x:0,y:0,width,height,color:fallback,artRatio:0,chromaRatio:0};
+  const {left,right,top,bottom}=cropEdges(data,width,height);
+  // Robust dark art swatch: sample real pixels and select a dark non-white
+  // quantile (12th percentile), not a single possibly noisy black pixel.
+  const {color,nonwhite,chroma,samples}=sampleDarkSwatch(data,width,{left,right,top,bottom});
   return {x:left,y:top,width:right-left,height:bottom-top,color,artRatio:nonwhite/Math.max(1,samples),chromaRatio:chroma/Math.max(1,samples)};
 }
 const explicitBack=/^\s*(?:contraportada|cubierta posterior|back\s*cover|quatrième de couverture|rückseite)\b/i;

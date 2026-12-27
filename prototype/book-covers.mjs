@@ -37,7 +37,7 @@ async function renderPdf(key,rear){
   const file=await getStoredPdf(key);if(!file)return null;
   return renderPdfCovers(file,[rear]).then(images=>images[0]);
 }
-export async function renderPdfCovers(file,sides=[false,true],{signal,rangeSource=null,timeoutMs=COVER_LIMITS.timeoutMs,withMetadata=false}={}){
+async function preparePdfCoverRange(rangeSource,signal){
   let range=null,length=null,rangeAbort=null,rangeFailure=null;
   if(rangeSource){
     const pdfjs=await pdfModule();
@@ -72,17 +72,25 @@ export async function renderPdfCovers(file,sides=[false,true],{signal,rangeSourc
     }
     range=new NativeRange(length,new Uint8Array(0),true);
   }
+  return {range,length,rangeAbort,rangeFailure};
+}
+async function coverPageQualifies(page,doc,n,rear,normalized){
+        let content='',label='';
+        try{
+          const t=await page.getTextContent();content=t.items.map(i=>String(i.str||'')+(i.hasEOL?'\n':' ')).join('').slice(0,16000);
+          const labels=await doc.getPageLabels?.();label=labels?.[n-1]||'';
+        }catch{}
+        const qualifies=rear?qualifiesAsBack:qualifiesAsFront;
+        return qualifies({pageCount:doc.numPages,text:content,label,artRatio:normalized.artRatio,chromaRatio:normalized.chromaRatio});
+}
+export async function renderPdfCovers(file,sides=[false,true],{signal,rangeSource=null,timeoutMs=COVER_LIMITS.timeoutMs,withMetadata=false}={}){
+  const {range,length,rangeAbort,rangeFailure}=rangeSource?await preparePdfCoverRange(rangeSource,signal):{range:null,length:null,rangeAbort:null,rangeFailure:null};
   if(signal?.aborted)return [];
   const opened=range?await openLocalPdfDocument(undefined,{forCover:true,range,length}):await openPdfBlob(file,{signal});
   const {task}=opened;
   let deadline,page,job,canvas,abort;
   const images=[];
-  try{
-    const work=(async()=>{
-      const doc=await task.promise;
-      for(const rear of sides){
-      const n=coverPage(doc.numPages,rear);if(!n||signal?.aborted)return images.slice();
-      if(rear&&doc.numPages<=1){images.push(null);continue;}
+  async function renderSide(doc,n,rear){
       try{
       page=await doc.getPage(n);
       const base=page.getViewport({scale:1});
@@ -93,19 +101,23 @@ export async function renderPdfCovers(file,sides=[false,true],{signal,rangeSourc
       canvas.width=Math.max(1,Math.ceil(viewport.width));canvas.height=Math.max(1,Math.ceil(viewport.height));
       job=page.render({canvas,viewport,background:'#ffffff'});await job.promise;
       const normalized=normalizeCoverCanvas(canvas,{maxWidth:COVER_LIMITS.width,maxHeight:COVER_LIMITS.height});
-      {
-        let content='',label='';
-        try{
-          const t=await page.getTextContent();content=t.items.map(i=>String(i.str||'')+(i.hasEOL?'\n':' ')).join('').slice(0,16000);
-          const labels=await doc.getPageLabels?.();label=labels?.[n-1]||'';
-        }catch{}
-        const qualifies=rear?qualifiesAsBack:qualifiesAsFront;
-        if(!qualifies({pageCount:doc.numPages,text:content,label,artRatio:normalized.artRatio,chromaRatio:normalized.chromaRatio})){images.push(null);continue;}
-      }
+      if(!await coverPageQualifies(page,doc,n,rear,normalized)){images.push(null);return;}
       const blob=await new Promise(resolve=>normalized.canvas.toBlob(resolve,'image/jpeg',.72));
       images.push(blob?.size<=COVER_LIMITS.entryBytes?(withMetadata?{blob,color:normalized.color}:blob):null);
       }catch{images.push(null);}
       finally{try{page?.cleanup();}catch{}if(canvas)canvas.width=canvas.height=0;page=job=canvas=null;}
+  }
+  async function disposeRender(){
+    clearTimeout(deadline);signal?.removeEventListener('abort',abort);if(rangeAbort){signal?.removeEventListener('abort',rangeAbort);rangeAbort();}try{job?.cancel();}catch{}try{page?.cleanup();}catch{}
+    if(opened.dispose)await opened.dispose();else await task.destroy().catch(()=>{});if(canvas)canvas.width=canvas.height=0;
+  }
+  try{
+    const work=(async()=>{
+      const doc=await task.promise;
+      for(const rear of sides){
+      const n=coverPage(doc.numPages,rear);if(!n||signal?.aborted)return images.slice();
+      if(rear&&doc.numPages<=1){images.push(null);continue;}
+      await renderSide(doc,n,rear);
       }
       return images;
     })();
@@ -115,8 +127,7 @@ export async function renderPdfCovers(file,sides=[false,true],{signal,rangeSourc
       if(signal?.aborted)abort();else signal?.addEventListener('abort',abort,{once:true});
     })]);
   }finally{
-    clearTimeout(deadline);signal?.removeEventListener('abort',abort);if(rangeAbort){signal?.removeEventListener('abort',rangeAbort);rangeAbort();}try{job?.cancel();}catch{}try{page?.cleanup();}catch{}
-    if(opened.dispose)await opened.dispose();else await task.destroy().catch(()=>{});if(canvas)canvas.width=canvas.height=0;
+    await disposeRender();
   }
 }
 /** Save PDF first/last images from the actual imported file, independent of the
@@ -140,10 +151,27 @@ export async function forgetPdfCoverPair(record){
   await Promise.all(['coverFront','coverBack'].map(key=>record?.[key]?forgetAssignedCover(record[key]).catch(()=>{}):null));
 }
 const cover=createCoverQueue(renderPdf);
-export function mountBookCovers(parent,book,{rear=false}={}){
+function assignedCoverFor(book,rear){
   const legacyRear=rear&&(book?.coverBackKind==='pdf-last-page'||(!!book?.pdfKey&&!['assigned','pdf-back-cover'].includes(book.coverBackKind)));
   const legacyFront=!rear&&book?.coverFrontKind==='pdf-page'&&!book.coverFrontColor&&!!book.pdfKey;
   const assigned=rear?(legacyRear?null:book?.coverBack):(legacyFront?null:book?.coverFront);
+  return assigned;
+}
+function coverAltText(book,rear,manual){
+  return manual?(rear?(book.coverBackKind==='pdf-back-cover'?'Contraportada del PDF':'Contraportada asignada'):(book.coverFrontKind==='embedded'?'Portada integrada del EPUB':book.coverFrontKind==='pdf-page'?'Primera página del PDF':'Portada asignada')):(rear?'Contraportada del PDF':'Primera página del PDF');
+}
+async function resolvedCoverArtwork(answer,book,rear,manual){
+    let art=answer,color=rear?book.coverBackColor:book.coverFrontColor;
+    try{
+      if(typeof color!=='string'||!/^#[0-9a-f]{6}$/i.test(color)){
+        if(manual){const processed=await normalizeCoverBlob(answer);art=processed.blob;color=processed.color;}
+        else color=await inspectCoverBlob(answer);
+      }
+    }catch{}
+  return {art,color};
+}
+export function mountBookCovers(parent,book,{rear=false}={}){
+  const assigned=assignedCoverFor(book,rear);
   // A rear can be generated only from verified evidence in the original PDF.
   // Legacy last-page blobs are ignored; no source means no fallback image.
   if(!assigned&&typeof book?.pdfKey!=='string')return ()=>{};
@@ -156,17 +184,11 @@ export function mountBookCovers(parent,book,{rear=false}={}){
     const manual=assigned?await getAssignedCover(assigned).catch(()=>null):null;
     const answer=manual||(book.pdfKey?await cover(book.pdfKey,rear):null);
     if(!active||!wrapper.isConnected||!answer)return;
-    let art=answer,color=rear?book.coverBackColor:book.coverFrontColor;
-    try{
-      if(typeof color!=='string'||!/^#[0-9a-f]{6}$/i.test(color)){
-        if(manual){const processed=await normalizeCoverBlob(answer);art=processed.blob;color=processed.color;}
-        else color=await inspectCoverBlob(answer);
-      }
-    }catch{}
+    const {art,color}=await resolvedCoverArtwork(answer,book,rear,manual);
     if(!active||!wrapper.isConnected)return;
     if(typeof color==='string'&&/^#[0-9a-f]{6}$/i.test(color)){wrapper.style.backgroundColor=color;wrapper.style.setProperty('--cover-matte',color);}
     const picture=document.createElement('img');picture.className=rear?'book-cover-rear':'book-cover-front';
-    picture.alt=manual?(rear?(book.coverBackKind==='pdf-back-cover'?'Contraportada del PDF':'Contraportada asignada'):(book.coverFrontKind==='embedded'?'Portada integrada del EPUB':book.coverFrontKind==='pdf-page'?'Primera página del PDF':'Portada asignada')):(rear?'Contraportada del PDF':'Primera página del PDF');picture.decoding='async';
+    picture.alt=coverAltText(book,rear,manual);picture.decoding='async';
     url=URL.createObjectURL(art);
     const revoke=()=>{if(url)URL.revokeObjectURL(url);url=null;};
     picture.onload=()=>{revoke();if(active&&wrapper.isConnected)wrapper.hidden=false;};
