@@ -13,7 +13,9 @@ import static lab.bookhaven.logical.LogicalRepository.*;
 public final class VerticalStoragePort implements AutoCloseable {
     private static final int MAX_BOOKS=4,MAX_BYTES=4*1024*1024,MAX_RECORD=8192;
     private static final long MAX_REVISION=9007199254740991L;
-    private final AssetManager assets; private final AndroidCatalog vault;private final NormalizedStateStore store;private final LogicalRepository repo;
+    public interface Source { InputStream open(String name)throws IOException; }
+    public interface Selection { boolean consume(String name); }
+    private final Source source;private final Selection selection; private final AndroidCatalog vault;private final NormalizedStateStore store;private final LogicalRepository repo;
     private final NativeBlobPort blobs;private final Session session;private final String phase;
     private final SourceTickets<Fixture> tickets=new SourceTickets<>();private volatile boolean revoked;
     private UUID authorizedOperation,authorizedMedia,authorizedToken;private Fixture authorizedFixture;
@@ -22,7 +24,10 @@ public final class VerticalStoragePort implements AutoCloseable {
         Fixture(String name,String kind,String hash,int size){this.name=name;this.kind=kind;this.hash=hash;this.size=size;}
     }
     public VerticalStoragePort(Path root,AssetManager assets,String nonce,String phase)throws IOException{
-        this.assets=assets;this.phase=phase;session=new Session(nonce);
+        this(root,name->assets.open("fixtures/"+name),null,nonce,phase);
+    }
+    public VerticalStoragePort(Path root,Source source,Selection selection,String nonce,String phase)throws IOException{
+        this.source=source;this.selection=selection;this.phase=phase;session=new Session(nonce);
         vault=AndroidCatalog.open(root,true);store=NormalizedStateStore.open(root,p->{});blobs=new NativeBlobPort(root,vault,new StrictDerivedPolicy(),p->{},()->revoked);
         repo=new LogicalRepository(store,blobs,(token,operation,media)->{
             if(!operation.equals(authorizedOperation)||!media.equals(authorizedMedia)||!token.equals(authorizedToken)||authorizedFixture==null||revoked)throw new IOException("Unauthorized source");
@@ -30,7 +35,7 @@ public final class VerticalStoragePort implements AutoCloseable {
         });
     }
     private static void require(boolean ok,String message)throws IOException{if(!ok)throw new IOException(message);}
-    private InputStream open(Fixture f)throws IOException{return assets.open("fixtures/"+f.name);}
+    private InputStream open(Fixture f)throws IOException{return source.open(f.name);}
     private static String type(String name)throws IOException{
         if("legacy.txt".equals(name)||"new.txt".equals(name))return "txt";
         if("legacy.pdf".equals(name)||"new.pdf".equals(name))return "pdf";
@@ -38,7 +43,7 @@ public final class VerticalStoragePort implements AutoCloseable {
     }
     private Fixture inspect(String name)throws IOException{
         String kind=type(name);
-        try(InputStream in=assets.open("fixtures/"+name)){
+        try(InputStream in=source.open(name)){
             MessageDigest digest=MessageDigest.getInstance("SHA-256");byte[] buf=new byte[65536];int bytes=0,n;
             while((n=in.read(buf))!=-1){if(n==0||n>MAX_BYTES-bytes)throw new IOException("Fixture size");bytes+=n;digest.update(buf,0,n);}
             require(bytes>0,"Empty fixture");StringBuilder hash=new StringBuilder();for(byte b:digest.digest())hash.append(String.format(Locale.ROOT,"%02x",b&255));
@@ -176,6 +181,14 @@ public final class VerticalStoragePort implements AutoCloseable {
             require(exactBook(stored,verified),"Shadow metadata mismatch");distinctBook(ids,hashes,stored);
         }
     }
+    private void admitSource(Fixture f)throws IOException{
+        if(selection==null)return;
+        require(strictGame()&&(f.name.equals("new.txt")||f.name.equals("new.pdf")),"Only new SAF source");
+        if(selection.consume(f.name))return;
+        State state=store.read();require(state.mode==Mode.ACTIVE&&state.pending.size()==1,"No selected SAF source");
+        Ref ref=state.pending.values().iterator().next().refs.get("source");
+        require(ref.sha.equals(f.hash)&&ref.size==f.size&&ref.kind.equals(f.kind),"Unrelated recovery source");
+    }
     private static boolean exactBook(Book first,Book second)throws IOException{
         return new LegacyExport(Collections.singletonList(first)).digest.equals(new LegacyExport(Collections.singletonList(second)).digest);
     }
@@ -214,7 +227,7 @@ public final class VerticalStoragePort implements AutoCloseable {
         switch(op){
             case "librarySnapshot":arity(a,0);return snapshot();
             case "libraryFixture":{
-                arity(a,1);Fixture f=inspect(text(a.get(0),16));UUID token=tickets.issue(f);
+                arity(a,1);Fixture f=inspect(text(a.get(0),16));admitSource(f);UUID token=tickets.issue(f);
                 return new JSONObject().put("token",token.toString()).put("kind",f.kind).put("size",f.size).put("hash",f.hash);
             }
             case "libraryReleaseFixture":arity(a,1);tickets.release(uuid(a.get(0)));return JSONObject.NULL;

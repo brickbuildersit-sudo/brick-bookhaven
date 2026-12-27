@@ -1,0 +1,63 @@
+{
+  "base": "b59838b8d6776a47bf5145f25f4ee8ad4e2b0c17",
+  "scope": "isolated synthetic SAF; no production, real provider, user data",
+  "attempt1": {
+    "package": "org.brick.bookhaven.nativegamelab10",
+    "apk_sha256": "e96775b98f4c4b49e7272a7e73045662739a20fe01c31ef1694e4b25afe49405",
+    "source_checkpoint": "b59838b8d6776a47bf5145f25f4ee8ad4e2b0c17 + synthetic SAF cut",
+    "archive": "PASS",
+    "manifest": "PASS",
+    "signature": "PASS",
+    "boot": "PASS",
+    "legacy_pdf": "NOT_RUN",
+    "import_txt": "NOT_RUN",
+    "import_pdf": "NOT_RUN",
+    "marker": "NOT_RUN",
+    "note": "NOT_RUN",
+    "unfile": "NOT_RUN",
+    "cold_pdf2": "NOT_RUN",
+    "cold_marker": "NOT_RUN",
+    "cold_note": "NOT_RUN",
+    "zip_entries": 393,
+    "fixtures": [
+      "assets/fixtures/legacy.pdf",
+      "assets/fixtures/legacy.txt",
+      "assets/fixtures/new.pdf",
+      "assets/fixtures/new.txt"
+    ],
+    "PREPARED_TXT_SAF": "USER_SELECTED",
+    "error": "RuntimeError: No exact native kill boundary: PREPARED_TXT",
+    "cleanup": "Package and synthetic data retained; no uninstall or emulator shutdown by runner"
+  },
+  "attempt1_observed": "Exact own URI selected; import rejected named bounded guard before reserve; provider pipe used. File metadata not measured.",
+  "attempt2": {
+    "package": "org.brick.bookhaven.nativegamelab11",
+    "apk_sha256": "5a4589a1284e96e02ed98d4916ebc5c476d1e1d481bb9dc47109c15a28145bc4",
+    "source_checkpoint": "b59838b8d6776a47bf5145f25f4ee8ad4e2b0c17 + synthetic SAF cut",
+    "archive": "PASS",
+    "manifest": "PASS",
+    "signature": "PASS",
+    "boot": "PASS",
+    "legacy_pdf": "NOT_RUN",
+    "import_txt": "NOT_RUN",
+    "import_pdf": "NOT_RUN",
+    "marker": "NOT_RUN",
+    "note": "NOT_RUN",
+    "unfile": "NOT_RUN",
+    "cold_pdf2": "NOT_RUN",
+    "cold_marker": "NOT_RUN",
+    "cold_note": "NOT_RUN",
+    "zip_entries": 393,
+    "fixtures": [
+      "assets/fixtures/legacy.pdf",
+      "assets/fixtures/legacy.txt",
+      "assets/fixtures/new.pdf",
+      "assets/fixtures/new.txt"
+    ],
+    "PREPARED_TXT_SAF": "USER_SELECTED",
+    "error": "RuntimeError: No exact native kill boundary: PREPARED_TXT",
+    "cleanup": "Package and synthetic data retained; no uninstall or emulator shutdown by runner"
+  },
+  "attempt2_observed": "Own URI selected; native trace nameMatch=true size=10519 source=false busy=false; File read permission error visibly rejected before reserve. Seekable bounded synthetic spool used. WebView content/file access remained disabled.",
+  "outcome": "PARTIAL picker; import FAILED; process-kill SAF NOT_RUN; no broad permission fallback"
+}

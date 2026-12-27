@@ -42,6 +42,9 @@ for artifact in lock['artifacts']:
  if artifact['runtime']:runtime.append(jar)
 manifest=(lab/'AndroidManifest.xml').read_text(encoding='utf8')
 assert manifest.count('package="org.brick.bookhaven.nativegamelab"')==1
+if (stage/'synthetic-saf-enabled').exists():
+ provider=' <provider android:name="org.brick.bookhaven.r13.SyntheticDocumentsProvider" android:authorities="'+a.package+'.synthetic" android:exported="true" android:grantUriPermissions="true" android:permission="android.permission.MANAGE_DOCUMENTS"><intent-filter><action android:name="android.content.action.DOCUMENTS_PROVIDER"/></intent-filter></provider>'
+ assert manifest.count('</application>')==1;manifest=manifest.replace('</application>',provider+'\n </application>')
 (stage/'AndroidManifest.xml').write_text(manifest.replace('package="org.brick.bookhaven.nativegamelab"','package="'+a.package+'"'),encoding='utf8')
 activity=stage/'src/org/brick/bookhaven/r13/NativeGameLabActivity.java'
 text=activity.read_text(encoding='utf8');anchor='PACKAGE="org.brick.bookhaven.nativegamelab"'

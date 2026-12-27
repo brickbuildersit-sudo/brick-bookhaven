@@ -4,6 +4,7 @@ import {resolve,join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {stagedSource} from './stage.mjs';
 import {stageImportKill} from './stage-import-kill.mjs';
+import {stageSafActivity} from './stage-saf.mjs';
 import {makeFixtures} from './mock-native-authority.mjs';
 const [root,vendor,out]=process.argv.slice(2).map(x=>resolve(x));
 const lab=join(root,'labs/native-durable-media/game-vertical'),base=join(root,'labs/native-durable-media');
@@ -71,6 +72,15 @@ if(eventStart<0||eventEnd<eventStart)throw Error('Event method anchor');
 channel=channel.slice(0,eventStart)+channel.slice(eventEnd);
 writeFileSync(join(target,'SecureNativeChannel.java'),channel);
 for(const name of ['GameStorageOwner.java','NativeGameLabActivity.java','RangeLease.java','StrictJson.java'])copyFileSync(join(lab,name),join(target,name));
+if(process.env.BOOKHAVEN_NATIVE_SAF==='1'){
+ const host=join(target,'NativeGameLabActivity.java');writeFileSync(host,stageSafActivity(readFileSync(host,'utf8')));
+ copyFileSync(join(lab,'SyntheticDocumentsProvider.java'),join(target,'SyntheticDocumentsProvider.java'));
+ copyFileSync(join(lab,'android-saf-chooser.mjs'),join(prototype,'android-fixture-chooser.mjs'));
+ const authority=join(prototype,'game-native-authority.mjs');let source=readFileSync(authority,'utf8');const admission="verifyOpen();require(!staged&&fixtureNames.has(file.name)&&!opts.source&&file.size>0&&file.size<=MAX,'Only named bounded offline synthetic fixtures');";
+ if(source.split(admission).length!==2)throw Error('SAF diagnostic preimage');
+ source=source.replace(admission,"verifyOpen();console.info('BH_SAF_FILE nameMatch='+fixtureNames.has(file.name)+' size='+file.size+' source='+Boolean(opts.source)+' busy='+Boolean(staged));"+admission.slice('verifyOpen();'.length));writeFileSync(authority,source);
+ writeFileSync(join(out,'synthetic-saf-enabled'),'1');
+}
 console.log('PASS staged actual game + native SQLite source (not runtime)');
 
 mkdirSync(join(assets,'motion-assets'),{recursive:true});writeFileSync(join(assets,'motion-assets/flow-manifest.json'),'{"schema":1,"clips":{}}');

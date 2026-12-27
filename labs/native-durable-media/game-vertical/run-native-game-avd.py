@@ -7,8 +7,9 @@ p=argparse.ArgumentParser()
 for k in ("apk","sha256","aapt2","apksigner","signer-sha256","report"):p.add_argument("--"+k,required=True)
 p.add_argument("--verify-only",action="store_true")
 p.add_argument("--import-kill",action="store_true")
+p.add_argument("--saf",action="store_true",help="Exact synthetic system chooser lab10")
 p.add_argument("--adb");p.add_argument("--adb-port",type=int);p.add_argument("--serial");p.add_argument("--avd-name")
-p.add_argument("--package-name",choices=["org.brick.bookhaven.nativegamelab","org.brick.bookhaven.nativegamelab2","org.brick.bookhaven.nativegamelab3","org.brick.bookhaven.nativegamelab4","org.brick.bookhaven.nativegamelab5","org.brick.bookhaven.nativegamelab6","org.brick.bookhaven.nativegamelab7","org.brick.bookhaven.nativegamelab8","org.brick.bookhaven.nativegamelab9"],default=PACKAGE)
+p.add_argument("--package-name",choices=["org.brick.bookhaven.nativegamelab","org.brick.bookhaven.nativegamelab2","org.brick.bookhaven.nativegamelab3","org.brick.bookhaven.nativegamelab4","org.brick.bookhaven.nativegamelab5","org.brick.bookhaven.nativegamelab6","org.brick.bookhaven.nativegamelab7","org.brick.bookhaven.nativegamelab8","org.brick.bookhaven.nativegamelab9","org.brick.bookhaven.nativegamelab10","org.brick.bookhaven.nativegamelab11"],default=PACKAGE)
 a=p.parse_args()
 PACKAGE=a.package_name;COMPONENT=PACKAGE+"/org.brick.bookhaven.r13.NativeGameLabActivity"
 report={"package":PACKAGE,"apk_sha256":a.sha256.lower(),"source_checkpoint":"66adc5630e9bfc4135b9dc353aa27a30ca246896","archive":"NOT_RUN","manifest":"NOT_RUN","signature":"NOT_RUN","boot":"NOT_RUN","legacy_pdf":"NOT_RUN","import_txt":"NOT_RUN","import_pdf":"NOT_RUN","marker":"NOT_RUN","note":"NOT_RUN","unfile":"NOT_RUN","cold_pdf2":"NOT_RUN","cold_marker":"NOT_RUN","cold_note":"NOT_RUN"}
@@ -56,7 +57,7 @@ def preflight():
     assert adb("emu","avd","name").splitlines()[0].strip()==a.avd_name,"Wrong AVD"
     assert adb("shell","getprop","sys.boot_completed")=="1" and adb("shell","getprop","ro.build.version.sdk")=="35","AVD not ready/API"
     assert "package:" not in adb("shell","pm","path",PACKAGE,check=False),"Preexisting lab data"
-def find(labels,seconds=30,exact=True,button=False):
+def find(labels,seconds=30,exact=True,button=False,packages=None):
     deadline=time.monotonic()+seconds
     while time.monotonic()<deadline:
         time.sleep(.7)
@@ -65,7 +66,7 @@ def find(labels,seconds=30,exact=True,button=False):
             if "dumped to" not in adb("shell","uiautomator","dump",dump):continue
             xml=adb("shell","cat",dump)
             for n in ET.fromstring(xml).iter("node"):
-                if n.get("package")!=PACKAGE:continue
+                if n.get("package") not in (packages or (PACKAGE,)):continue
                 if button and "Button" not in n.get("class",""):continue
                 values=(n.get("text",""),n.get("content-desc",""))
                 if not any(label==v if exact else label in v for label in labels for v in values):continue
@@ -83,11 +84,12 @@ def wait_label(*names,exact=True,seconds=30,button=False):
     if not box:raise RuntimeError("Missing expected UI label: "+"/".join(names))
     return box
 def library():
-    if not label("TXT sintético",seconds=2):
+    chooser="Elegir archivo QA" if a.saf else "TXT sintético"
+    if not label(chooser,seconds=2):
         room=label("Interactuar con Librero",seconds=3)
         if room:tap(room);tap(wait_label("Abrir biblioteca"))
         else:tap(wait_label("Biblioteca"))
-    wait_label("TXT sintético")
+    wait_label(chooser)
 def search(title,read=True):
     library()
     direct=label("Abrir ficha de "+title,seconds=3)
@@ -137,7 +139,20 @@ def kill_import(fixture,phase,next_count):
     library()
     pid=adb("shell","pidof",PACKAGE)
     assert pid.isdecimal()
-    tap(wait_label(fixture))
+    if a.saf:
+        tap(wait_label("Elegir archivo QA"))
+        system=("com.android.documentsui","com.google.android.documentsui")
+        name="new.txt" if phase=="PREPARED_TXT" else "new.pdf"
+        item=find((name,),seconds=15,packages=system)
+        if not item:
+            menu=find(("Show roots","Mostrar raíces","Abrir desde"),seconds=4,packages=system)
+            if menu:tap(menu)
+            root=find(("BookHaven QA Synthetic",),seconds=15,packages=system)
+            if root:tap(root)
+            item=find((name,),seconds=15,packages=system)
+        tap(item)
+        report[phase+"_SAF"]="USER_SELECTED"
+    else:tap(wait_label(fixture))
     deadline=time.monotonic()+40
     while time.monotonic()<deadline:
         if "READY_"+phase in adb("logcat","-d","--pid="+pid,"-s","BH_IMPORT_KILL"):break
@@ -154,14 +169,15 @@ def kill_import(fixture,phase,next_count):
     report[phase]["cold"]="PASS"
 
 def import_kill_flow():
-    assert PACKAGE in ("org.brick.bookhaven.nativegamelab8","org.brick.bookhaven.nativegamelab9")
+    assert PACKAGE in ("org.brick.bookhaven.nativegamelab8","org.brick.bookhaven.nativegamelab9","org.brick.bookhaven.nativegamelab10","org.brick.bookhaven.nativegamelab11")
+    assert a.saf==(PACKAGE.endswith(("10","11"))),"Exact SAF profile"
     wait_label("NATIVE_IMPORT_RECOVERY_2",seconds=90)
     kill_import("TXT sintético","PREPARED_TXT",3)
     kill_import("PDF sintético","COMMITTED_PDF",4)
     search("new PDF fixture");ready_page(1)
     report["recovered_reader"]="PASS"
 
-if a.import_kill:report["source_checkpoint"]="34017d24d6c086aef5b41fd2f976809dcd9cb949" if PACKAGE.endswith("8") else "2ec6ff19710a593e0b29e963b49b61e8eaf797ec + native pending recovery cut"
+if a.import_kill:report["source_checkpoint"]="34017d24d6c086aef5b41fd2f976809dcd9cb949" if PACKAGE.endswith("8") else ("b59838b8d6776a47bf5145f25f4ee8ad4e2b0c17 + synthetic SAF cut" if a.saf else "2ec6ff19710a593e0b29e963b49b61e8eaf797ec + native pending recovery cut")
 installed=False
 try:
     verify_apk()

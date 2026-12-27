@@ -21,12 +21,13 @@ final class GameStorageOwner {
     private static final Set<String> OPS=new HashSet<>(Arrays.asList("librarySnapshot","libraryFixture","libraryReleaseFixture","libraryShadow","libraryActivate","libraryImport","libraryResumeImport","libraryPendingImport","libraryReaderDelta","libraryMove","libraryRead"));
     private final ExecutorService queue=Executors.newSingleThreadExecutor();
     private final Path root;
-    private final AssetManager assets;
+    private final AssetManager assets;private final VerticalStoragePort.Source source;private final VerticalStoragePort.Selection selection;
     private volatile VerticalStoragePort port;
     private volatile boolean closed;
     private final RangeLease<RangeResponse> ranges=new RangeLease<>();
     private String nonce;
-    GameStorageOwner(Path path,AssetManager manager){root=path;assets=manager;}
+    GameStorageOwner(Path path,AssetManager manager){this(path,manager,null,null);}
+    GameStorageOwner(Path path,AssetManager manager,VerticalStoragePort.Source source,VerticalStoragePort.Selection selection){root=path;assets=manager;this.source=source;this.selection=selection;}
     synchronized void bind(String value){if(nonce!=null||closed)throw new IllegalStateException("Bound");nonce=value;}
     synchronized void submit(String op,JSONArray args,Reply reply){
         if(closed||nonce==null||!OPS.contains(op)||!arity(op,args.length())){reply.done(false,"STORAGE_DENIED");return;}
@@ -45,7 +46,7 @@ final class GameStorageOwner {
     private void execute(String op,JSONArray args,Reply reply){
         try{
             if(closed)return;
-            if(port==null)port=new VerticalStoragePort(root,assets,nonce,"actual-game");
+            if(port==null)port=source==null?new VerticalStoragePort(root,assets,nonce,"actual-game"):new VerticalStoragePort(root,source,selection,nonce,"actual-game");
             if(closed){port.revoke();return;}
             Object value=port.invoke(op,args);
             if(!closed)reply.done(true,value);
