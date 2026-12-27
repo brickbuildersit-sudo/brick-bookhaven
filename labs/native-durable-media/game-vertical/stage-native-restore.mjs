@@ -1,6 +1,7 @@
 // Exact retired original PDF restoration, additive synthetic mixed host only.
 import {readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
+import {stageNativeRepair} from './stage-native-repair.mjs';
 function patch(file,changes){let s=readFileSync(file,'utf8');for(const [a,b] of changes){if(s.split(a).length!==2)throw Error('Restore preimage '+file+' '+a.slice(0,80));s=s.replace(a,b);}writeFileSync(file,s);}
 export function stageNativeRestore(out){
  const logical=join(out,'src/lab/bookhaven/logical'),target=join(out,'src/org/brick/bookhaven/r13'),proto=join(out,'assets/prototype');
@@ -75,4 +76,5 @@ export function stageNativeRestore(out){
  ['document.body.append(gc);','document.body.append(gc);const restore=document.createElement("button");restore.textContent="Restaurar PDF QA";restore.style.cssText="position:fixed;top:82px;left:4px;z-index:99999;font-size:12px;background:white;color:black;padding:4px";restore.onclick=async()=>{restore.disabled=true;try{restore.textContent=await authority.restoreRetired()?"RESTORE QA DONE":"RESTORE QA CANCELLED";}catch(error){restore.textContent="RESTORE QA BLOCKED";}finally{restore.disabled=false;}};document.body.append(restore);']
  ]);
  writeFileSync(join(out,'synthetic-native-restore-enabled'),'1');
+ if(process.env.BOOKHAVEN_NATIVE_REPAIR==='1')stageNativeRepair(out);
 }

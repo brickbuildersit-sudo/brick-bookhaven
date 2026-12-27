@@ -19,6 +19,9 @@ p.add_argument("--native-drive-existing-book",action="store_true",help="Exact QA
 p.add_argument("--resume-native-drive",action="store_true",help="Continue exact installed QA25 after harness-only failure")
 p.add_argument("--native-drive-kill",action="store_true",help="Exact QA26 interruption and direct native negatives")
 p.add_argument("--resume-native-removal",action="store_true",help="Continue QA27 after independently verified retirement receipt; do not remove again")
+p.add_argument("--native-repair-damage",action="store_true",help="Exact QA27 explicit reversible synthetic generation fault")
+p.add_argument("--native-repair-recover",action="store_true",help="Exact damaged QA27 cold blocked, cancel and explicit SAF repair")
+p.add_argument("--native-repair-cold",action="store_true",help="Actual QA27 repaired PDF cold page2 and guard")
 p.add_argument("--native-restore-marker",action="store_true",help="Resume exact QA27 after reader success; unrelated marker and duplicate restoration")
 p.add_argument("--native-restore-cold",action="store_true",help="Exact restored QA27: render original PDF page2 twice after pending process death")
 p.add_argument("--native-gc-kill",action="store_true",help="Exact QA27 retired PDF: stop after gc-unlinked process death")
@@ -187,6 +190,30 @@ def open_drive():
         vacant=None if button else label("Añadir un libro en este espacio",seconds=3)
         if not button:tap(vacant or wait_label("Luna del librero"));button=wait_label("Importar desde Drive","Actualizar catálogo Drive")
     tap(button);wait_label("Catálogo Drive");tap(wait_label("Abrir colección Archivo QA",seconds=35));tap(wait_label("Abrir colección Lecturas QA"))
+def native_repair_damage():
+    assert a.native_combined and a.resume_native_combined and PACKAGE.endswith("27")
+    wait_label("NATIVE_GAME_READY",seconds=90);tap(wait_label("Simular fallo PDF QA"))
+    wait_label("REPAIR QA FAULT READY");report["repair_quarantine"]="PASS"
+def native_repair_recover():
+    assert a.native_combined and a.resume_native_combined and PACKAGE.endswith("27")
+    button=wait_label("Reparar PDF QA",seconds=90);assert not label("NATIVE_GAME_READY",seconds=3)
+    report["missing_boot_blocked"]="PASS";tap(button);system=("com.android.documentsui","com.google.android.documentsui")
+    assert find(("new.pdf","BookHaven QA Synthetic","Show roots","Mostrar raíces","Abrir desde"),seconds=25,packages=system)
+    adb("shell","input","keyevent","BACK");button=wait_label("Reparar PDF QA");assert not label("NATIVE_GAME_READY",seconds=3)
+    report["cancel_blocked"]="PASS";tap(button);item=find(("new.pdf",),seconds=20,packages=system)
+    if not item:
+        menu=find(("Show roots","Mostrar raíces","Abrir desde"),seconds=5,packages=system)
+        if menu:tap(menu)
+        root=find(("BookHaven QA Synthetic",),seconds=20,packages=system)
+        if root:tap(root)
+        item=find(("new.pdf",),seconds=20,packages=system)
+    tap(item);wait_label("NATIVE_GAME_READY",seconds=90);wait_label("NATIVE_LEGACY_NO_IDB 0")
+    report["repair_exact_source"]="PASS"
+def native_repair_cold():
+    assert a.native_combined and a.resume_native_combined and PACKAGE.endswith("27")
+    wait_label("NATIVE_GAME_READY",seconds=90);wait_label("NATIVE_LEGACY_NO_IDB 0")
+    assert not label("Reparar PDF QA",seconds=3),"Unexpected repeated recovery prompt"
+    search("new PDF fixture");ready_page(2);report["repaired_cold_page2"]="PASS"
 def native_restore_cold():
     assert a.native_combined and a.resume_native_combined and PACKAGE.endswith("27")
     wait_label("NATIVE_GAME_READY",seconds=90);wait_label("NATIVE_LEGACY_NO_IDB 0")
@@ -485,7 +512,10 @@ try:
                     report[phase]={"pid":pid,"kill":"PASS"}
             adb("shell","am","start","-W","-n",COMPONENT);wait_label("NATIVE_GAME_READY",seconds=120 if a.legacy_kill else 90);report["boot"]="PASS"
         else:report["boot"]="PASS";report["existing_exact_apk"]="PASS"
-        if a.native_restore_marker: native_restore_marker();native_restore_duplicate()
+        if a.native_repair_damage: native_repair_damage()
+        elif a.native_repair_recover: native_repair_recover()
+        elif a.native_repair_cold: native_repair_cold()
+        elif a.native_restore_marker: native_restore_marker();native_restore_duplicate()
         elif a.native_restore_cold: native_restore_cold()
         elif a.native_gc_kill or a.native_gc_resume: native_gc_flow()
         elif a.native_removal: native_removal_flow()
@@ -571,7 +601,13 @@ finally:
     pathlib.Path(a.report).write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding="utf-8")
     print(json.dumps(report,ensure_ascii=False))
 required=["archive","manifest","signature"] if a.verify_only else ["archive","manifest","signature","boot","legacy_pdf","import_txt","import_pdf","marker","unfile","cold_pdf2","cold_marker"]
-if a.native_restore_marker and not a.verify_only:
+if a.native_repair_damage and not a.verify_only:
+    required=["archive","manifest","signature","boot","repair_quarantine"]
+elif a.native_repair_recover and not a.verify_only:
+    required=["archive","manifest","signature","boot","missing_boot_blocked","cancel_blocked","repair_exact_source"]
+elif a.native_repair_cold and not a.verify_only:
+    required=["archive","manifest","signature","boot","repaired_cold_page2"]
+elif a.native_restore_marker and not a.verify_only:
     required=["archive","manifest","signature","boot","unrelated_cold_marker","duplicate_restore_denied"]
 elif a.native_restore_cold and not a.verify_only:
     required=["archive","manifest","signature","boot","restored_page2","restored_cold_page2","unrelated_cold_marker"]

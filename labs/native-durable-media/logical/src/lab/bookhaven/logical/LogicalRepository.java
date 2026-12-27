@@ -251,6 +251,10 @@ public final class LogicalRepository {
         Map<UUID,Book> books=new LinkedHashMap<>(s.books);books.put(id,b.move(path));
         save(s,s.next(s.mode,s.exportDigest,books,s.pending));
     }
+    void repairExact(long rev,UUID entry,UUID incarnation,UUID media,UUID token)throws IOException{
+        State s=checked(rev);Book b=s.books.get(entry);require(s.pending.isEmpty()&&b!=null&&b.incarnation.equals(incarnation),"Stale repair owner");
+        repair(rev,entry,media,token);
+    }
     void repair(long rev,UUID entry,UUID media,UUID token)throws IOException{
         State s=checked(rev);Book b=s.books.get(entry);require(b!=null,"Missing record");Ref ref=findRef(b,media);require(ref!=null&&!blobs.verify(ref),"No damaged reference");
         blobs.repair(ref,sources.consume(token,entry,media));require(blobs.verify(ref),"Repair not verified");

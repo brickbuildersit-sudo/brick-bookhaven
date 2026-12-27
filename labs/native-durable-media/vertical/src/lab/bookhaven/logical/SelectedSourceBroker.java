@@ -30,6 +30,12 @@ public final class SelectedSourceBroker {
         check(id);if(stage==Stage.PENDING)return new Claim("PENDING",null);if(stage==Stage.CANCELLED)return new Claim("CANCELLED",null);
         if(stage!=Stage.READY)throw new IOException("Selection already claimed");stage=Stage.ISSUED;return new Claim("READY",name);
     }
+    /** Explicit native-only repair flow. No preview bytes or URI leave the native resolver. */
+    synchronized Claim claimNativeRepair(UUID id,String expected)throws IOException{
+        check(id);if(stage==Stage.PENDING)return new Claim("PENDING",null);if(stage==Stage.CANCELLED)return new Claim("CANCELLED",null);
+        if(stage!=Stage.READY||!expected.equals(name))throw new IOException("Wrong selected repair source");
+        stage=Stage.DONE;name=null;return new Claim("READY",expected);
+    }
     synchronized void read(UUID id,String selected)throws IOException{check(id);if(stage!=Stage.ISSUED||!selected.equals(name))throw new IOException("Invalid preview");stage=Stage.READING;}
     synchronized void checkStream(UUID id,String selected)throws IOException{check(id);if(stage!=Stage.READING||!selected.equals(name))throw new IOException("Preview revoked");}
     synchronized void finished(UUID id,String selected)throws IOException{checkStream(id,selected);stage=Stage.READ;}

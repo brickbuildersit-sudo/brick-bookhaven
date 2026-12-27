@@ -66,6 +66,7 @@ public final class NormalizedStateStore implements ListingStore,RestoreStore,Aut
     }
     @Override public RestoreRecord restore(UUID op)throws IOException{return readRestore("op_id=?",key(op));}
     @Override public RestoreRecord restorationForRemoval(UUID op)throws IOException{return readRestore("removal_op=?",key(op));}
+    RestoreRecord restorationForEntry(UUID entry)throws IOException{return readRestore("new_entry=?",key(entry));}
     @Override public RestoreRecord pendingRestore()throws IOException{return readRestore("phase='pending'",null);}
     private void writeRestore(RestoreRecord r,State next)throws IOException{
         if(!restoresEnabled)throw new IOException("Restore profile disabled");

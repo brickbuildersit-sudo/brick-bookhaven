@@ -60,20 +60,20 @@ public final class NativeBlobPort implements Blobs {
             }
         });
     }
-    private boolean exactExistingFile(Path file,GcIntent intent)throws IOException{
+    private boolean exactExistingFile(Path file,String hash,long size)throws IOException{
         if(Files.notExists(file,LinkOption.NOFOLLOW_LINKS))return false;
-        if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)||Files.size(file)!=intent.size)throw new IOException("GC file mismatch");
+        if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)||Files.size(file)!=size)throw new IOException("GC file mismatch");
         try(InputStream input=Files.newInputStream(file,LinkOption.NOFOLLOW_LINKS)){
             MessageDigest md=MessageDigest.getInstance("SHA-256");byte[] buf=new byte[MediaLab.BUFFER];int n;long bytes=0;
-            while((n=input.read(buf))!=-1){if(n==0||n>intent.size-bytes)throw new IOException("GC byte bounds");bytes+=n;md.update(buf,0,n);}
+            while((n=input.read(buf))!=-1){if(n==0||n>size-bytes)throw new IOException("GC byte bounds");bytes+=n;md.update(buf,0,n);}
             StringBuilder hex=new StringBuilder();for(byte b:md.digest())hex.append(String.format(Locale.ROOT,"%02x",b&255));
-            if(bytes!=intent.size||!intent.hash.equals(hex.toString()))throw new IOException("GC content mismatch");
+            if(bytes!=size||!hash.equals(hex.toString()))throw new IOException("GC content mismatch");
             return true;
         }catch(java.security.NoSuchAlgorithmException impossible){throw new IOException(impossible);}
     }
     private boolean collectGeneration(GcIntent intent)throws IOException{
         Path directory=root.resolve("media"),file=directory.resolve(intent.generation+".bin");
-        boolean present=exactExistingFile(file,intent);String phase=db.prepareGc(intent,present);
+        boolean present=exactExistingFile(file,intent.hash,intent.size);String phase=db.prepareGc(intent,present);
         if("done".equals(phase)){if(present)throw new IOException("GC resurrection");return true;}
         if(!"prepared".equals(phase))throw new IOException("GC phase denied");
         fault.hit("gc-prepared");
@@ -82,6 +82,21 @@ public final class NativeBlobPort implements Blobs {
         AndroidCatalog.forceDirectory(directory);
         fault.hit("gc-synced");
         db.completeGc(intent);fault.hit("gc-done");return true;
+    }
+    /** Lab fault injection only. Move exact original bytes to evidence, never delete them. */
+    void quarantineForRepairTest(Ref ref)throws IOException{
+        LogicalOperationLock.assertHeld(root);if(!leaseProtection||!"pdf".equals(ref.kind))throw new IOException("Repair fault profile denied");
+        MediaLab.locked(root,()->{
+            MediaLab.Entry e=db.entry(ref.id);if(!exact(e,ref)||db.intentionallyCollected(e))throw new IOException("Repair fault source mismatch");
+            try(GenerationLease lease=GenerationLease.acquire(root,e.generation,false)){
+                Path media=root.resolve("media"),evidence=root.resolve("repair-evidence");Files.createDirectories(evidence);
+                if(!Files.isDirectory(evidence,LinkOption.NOFOLLOW_LINKS))throw new IOException("Repair evidence path");
+                Path source=media.resolve(e.generation+".bin"),target=evidence.resolve(e.generation+".bin");
+                if(!exactExistingFile(source,ref.sha,ref.size)||!Files.notExists(target,LinkOption.NOFOLLOW_LINKS))throw new IOException("Repair evidence collision");
+                Files.move(source,target,StandardCopyOption.ATOMIC_MOVE);
+                AndroidCatalog.forceDirectory(media);AndroidCatalog.forceDirectory(evidence);return null;
+            }
+        });
     }
     @Override public InputStream range(Ref ref,long start,long length)throws IOException{
         supported(ref);if(start<0||length<1||length>MAX_RANGE||start>ref.size-length)throw new IOException("Range bounds");

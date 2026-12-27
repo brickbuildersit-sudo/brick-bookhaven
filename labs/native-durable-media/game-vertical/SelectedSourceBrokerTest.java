@@ -20,6 +20,11 @@ public final class SelectedSourceBrokerTest {
         UUID d=broker.begin();broker.cancel(d);broker.complete(d,"new.txt");verify("CANCELLED".equals(broker.claim(d).status));
         UUID e=broker.begin();now.addAndGet(120_000_000_000L);broker.complete(e,"new.txt");verify("CANCELLED".equals(broker.claim(e).status));
         UUID f=broker.begin();SelectedSourceBroker other=new SelectedSourceBroker(now::get,x->{});other.begin();rejects(()->other.claim(f));broker.close();rejects(()->broker.claim(f));rejects(()->broker.begin());
+        SelectedSourceBroker repair=new SelectedSourceBroker(now::get,x->{});UUID g=repair.begin();
+        rejects(()->repair.claimNativeRepair(UUID.randomUUID(),"new.pdf"));verify("PENDING".equals(repair.claimNativeRepair(g,"new.pdf").status));
+        repair.complete(g,"new.txt");rejects(()->repair.claimNativeRepair(g,"new.pdf"));repair.cancel(g);
+        UUID h=repair.begin();repair.complete(h,"new.pdf");verify("READY".equals(repair.claimNativeRepair(h,"new.pdf").status));rejects(()->repair.claimNativeRepair(h,"new.pdf"));verify(!repair.consume("new.pdf"));
+        UUID stale=repair.begin();repair.complete(stale,"new.pdf");now.addAndGet(30_000_000_000L);verify("CANCELLED".equals(repair.claimNativeRepair(stale,"new.pdf").status));
         System.out.println("PASS selected-source broker owner, foreign, cancellation, replay, complete stream, expiry and close");
     }
 }

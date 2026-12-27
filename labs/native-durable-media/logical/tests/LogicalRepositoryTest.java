@@ -155,6 +155,13 @@ public final class LogicalRepositoryTest {
         rejects(()->resumed.begin(db.read().revision,restoreOp,wrong));
         Receipt crossKind=new Receipt(restoreOp,restored.id,restored.incarnation,db.read().revision,sha256(bytes("wrong reuse")),"page");
         rejects(()->resumed.progressReceipt(crossKind,4,"{}"));
+        long repairRev=db.read().revision;blobs.data.remove(newSource.id);
+        rejects(()->resumed.repairExact(repairRev,restored.id,b.incarnation,newSource.id,broker.issue(restored.id,newSource.id,original)));
+        rejects(()->resumed.repairExact(repairRev,restored.id,restored.incarnation,newSource.id,broker.issue(restored.id,newSource.id,different)));
+        rejects(()->resumed.repairExact(repairRev,b.id,b.incarnation,shared.id,broker.issue(b.id,shared.id,original)));
+        resumed.repairExact(repairRev,restored.id,restored.incarnation,newSource.id,broker.issue(restored.id,newSource.id,original));
+        check(db.read().revision==repairRev&&db.read().books.get(restored.id).readerRecord.equals(retiredB.readerRecord)&&db.read().books.get(restored.id).page==retiredB.page&&blobs.verify(newSource),"Exact live repair changed identity/reader");
+        System.out.println("PASS exact live repair stale incarnation, wrong hash, retired denial and unchanged reader");
         System.out.println("PASS restoration exact hash, fresh identity, old tombstone, notes/progress, reservation and commit replay");
         System.out.println("PASS receipt rollback, lost ACK, exact retry, removal/shared-reference retention and collision (in-memory store model)");
         System.out.println("PASS synthetic migration/typed commands: immutable metadata/hash parity, interrupted replay, explicit activation/failed CAS, shared refs, source token, commit receipt, CAS progress, remove mark, exact repair, origin/frame/replay and bounded revocable range.");
