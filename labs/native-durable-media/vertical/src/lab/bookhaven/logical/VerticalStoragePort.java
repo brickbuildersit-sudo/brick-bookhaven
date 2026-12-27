@@ -131,12 +131,24 @@ public final class VerticalStoragePort implements AutoCloseable {
         for(Map.Entry<UUID,Fixture> s:sources.entrySet())repo.copyShadow(export.digest,s.getKey(),()->open(s.getValue()));
         return new JSONObject().put("digest",export.digest).put("mode","SHADOW").put("count",books.size());
     }
-    private Object importBook(JSONArray a)throws IOException,JSONException{
-        arity(a,4);long rev=whole(a.get(0),MAX_REVISION-2);UUID token=uuid(a.get(2));Fixture f=tickets.get(token);require(f!=null,"Expired source");
-        State current=store.read();require(current.mode==Mode.ACTIVE&&current.revision==rev&&current.books.size()<MAX_BOOKS&&current.pending.isEmpty(),"Stale or unresolved pending");
-        Book b=book(obj(a.get(1)),f,(int)whole(a.get(3),1200));UUID op=UUID.randomUUID();Ref ref=b.refs.get("source");
-        repo.begin(rev,op,b);tickets.remove(token);authorizedOperation=op;authorizedMedia=ref.id;authorizedToken=token;authorizedFixture=f;
-        try{repo.ingest(rev+1,op,ref.id,token);repo.commit(rev+1,op);}
+    private static boolean exactBook(Book first,Book second)throws IOException{
+        return new LegacyExport(Collections.singletonList(first)).digest.equals(new LegacyExport(Collections.singletonList(second)).digest);
+    }
+    private Object importBook(JSONArray a,boolean resume)throws IOException,JSONException{
+        require(resume?a.length()==5:a.length()==4||a.length()==5,"Import arity");
+        long rev=whole(a.get(0),MAX_REVISION-2);UUID token=uuid(a.get(2)),op=a.length()==5?uuid(a.get(4)):UUID.randomUUID();
+        Fixture f=tickets.get(token);require(f!=null,"Expired source");
+        State current=store.read();require(current.mode==Mode.ACTIVE&&current.books.size()<MAX_BOOKS,"Inactive or catalog full");
+        Book b=book(obj(a.get(1)),f,(int)whole(a.get(3),1200));Ref ref=b.refs.get("source");
+        if(resume){
+            Book reserved=current.pending.get(op);
+            require(current.revision==rev+1&&current.pending.size()==1&&reserved!=null&&exactBook(reserved,b),"Pending intent mismatch");
+        }else{
+            require(current.revision==rev&&current.pending.isEmpty(),"Stale or unresolved pending");
+            repo.begin(rev,op,b);
+        }
+        tickets.remove(token);authorizedOperation=op;authorizedMedia=ref.id;authorizedToken=token;authorizedFixture=f;
+        try{if(!blobs.verify(ref))repo.ingest(rev+1,op,ref.id,token);repo.commit(rev+1,op);}
         finally{authorizedFixture=null;authorizedOperation=authorizedMedia=authorizedToken=null;}
         return snapshot();
     }
@@ -150,7 +162,8 @@ public final class VerticalStoragePort implements AutoCloseable {
             }
             case "libraryShadow":arity(a,1);require(a.get(0) instanceof JSONArray,"Rows");return shadow(a.getJSONArray(0));
             case "libraryActivate":arity(a,1);repo.activate(text(a.get(0),64),true);return snapshot();
-            case "libraryImport":return importBook(a);
+            case "libraryImport":return importBook(a,false);
+            case "libraryResumeImport":return importBook(a,true);
             case "libraryProgress":return progress(a);
             case "libraryReaderDelta":return readerDelta(a);
             case "libraryMove":return move(a);

@@ -10,7 +10,7 @@ const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const HASH=/^[0-9a-f]{64}$/;
 const MAX=4*1024*1024;
 const MAX_REPLY=192*1024,MAX_RECORD=8192;
-const SETTINGS='bh-native-game-lab-settings';
+const SETTINGS='bh-native-game-lab-settings',IMPORT_INTENT='bh-native-game-import-intent-v1';
 const settingsKeys=['motion','fire','window','windowOpen','chair','telescope','decorItems','packSettings','chispas'];
 const fixtureNames=new Set(['legacy.txt','legacy.pdf','new.txt','new.pdf']);
 const fail=(message)=>{throw Error(message);};
@@ -54,10 +54,37 @@ async function boundedBody(response,size){
 }
 function pageFor(state,b,index){return b.pdfKey?(state.pdfPositions[b.pdfKey]??1):(state.positions[index]??0);}
 
+function checkImportResult(next,intent){
+ const b=intent.record,prior=intent.prior,actual=findRow(next,b);
+ require(next.revision===intent.revision+2&&same(actual.record,b)&&actual.page===intent.page&&actual.hash===intent.hash&&actual.size===intent.size&&same(actual.reader,{})&&next.books.length===prior.length+1,'Import canonical result mismatch');
+ require(prior.every(row=>same(row,findRow(next,row.record))),'Import changed unrelated entry');
+ return next;
+}
+function checkedIntent(raw){
+ const x=JSON.parse(raw);require(x?.version===1&&UUID.test(x.opId)&&fixtureNames.has(x.name)&&HASH.test(x.hash)&&integer(x.revision)&&integer(x.size,MAX)&&x.size>0,'Invalid import intent');
+ checkedRow({record:x.record,reader:{},hash:x.hash,size:x.size,page:x.page});
+ require(Array.isArray(x.prior)&&x.prior.length<4&&x.prior.every(checkedRow),'Invalid previous catalog');
+ return x;
+}
+async function recoverImport(secure,storage){
+ const current=await secure.call('librarySnapshot'),raw=storage.getItem(IMPORT_INTENT);
+ if(!raw)return checkedSnapshot(current);
+ const intent=checkedIntent(raw);
+ if(current.mode==='ACTIVE'&&current.pending===0&&current.revision===intent.revision+2){
+  const result=checkImportResult(checkedSnapshot(current),intent);storage.removeItem(IMPORT_INTENT);return result;
+ }
+ require(current.mode==='ACTIVE'&&current.books.length===intent.prior.length&&intent.prior.every(row=>same(row,findRow(current,row.record))),'Pending import unrelated mutation');
+ require(current.pending===1&&current.revision===intent.revision+1||current.pending===0&&current.revision===intent.revision,'Unknown pending revision');
+ const fixture=await secure.call('libraryFixture',intent.name);
+ require(UUID.test(fixture.token)&&fixture.hash===intent.hash&&fixture.size===intent.size,'Pending source mismatch');
+ const next=checkedSnapshot(await secure.call(current.pending?'libraryResumeImport':'libraryImport',intent.revision,intent.record,fixture.token,intent.page,intent.opId));
+ checkImportResult(next,intent);storage.removeItem(IMPORT_INTENT);return next;
+}
+
 export async function createNativeGameAuthority({secure,storage,locks=globalThis.navigator?.locks,fetcher=fetch,notify=()=>{},writeState=()=>{}}){
  require(typeof secure?.call==='function'&&storage,'Explicit LAB transport required');
  const coordinator=createMutationCoordinator(locks),prefs=createReaderStorage(storage);
- let snapshot=checkedSnapshot(await secure.call('librarySnapshot')),settings=readSettings(storage),blocked=null,staged=null,closed=false,pendingReader=0;
+ let snapshot=await coordinator.run(()=>recoverImport(secure,storage)),settings=readSettings(storage),blocked=null,staged=null,closed=false,pendingReader=0;
  function verifyOpen(){if(closed||blocked)throw blocked||Error('Native lab closed');}
  function adopt(r,expected){verifyOpen();const next=checkedSnapshot(r);require(next.revision===expected,'Unexpected native revision');snapshot=next;return next;}
  async function command(op,args){verifyOpen();const revision=snapshot.revision;const next=await secure.call(op,revision,...args);return adopt(next,revision+(op==='libraryImport'?2:1));}
@@ -81,9 +108,10 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
  async function importChange(state){
   const b=state.books.at(-1);require(staged&&b.contentHash===staged.fixture.hash,'Synthetic source fingerprint mismatch');
   require(state.books.slice(0,-1).every((book,i)=>same(record(book),snapshot.books[i].record)),'Import changed an existing book');
-  const prior=snapshot.books.slice(),page=pageFor(state,b,state.books.length-1);
-  await command('libraryImport',[record(b),staged.fixture.token,page]);
-  const actual=findRow(snapshot,b);require(same(actual.record,record(b))&&actual.page===page&&snapshot.books.length===prior.length+1&&prior.every(row=>same(row,findRow(snapshot,row.record))),'Import canonical receipt mismatch');
+  const intent={version:1,opId:crypto.randomUUID(),revision:snapshot.revision,prior:copy(snapshot.books),page:pageFor(state,b,state.books.length-1),record:record(b),hash:staged.fixture.hash,size:staged.fixture.size,name:staged.file.name};
+  require(!storage.getItem(IMPORT_INTENT),'Pending import intent exists');storage.setItem(IMPORT_INTENT,JSON.stringify(intent));
+  const next=checkedSnapshot(await secure.call('libraryImport',intent.revision,intent.record,staged.fixture.token,intent.page,intent.opId));
+  verifyOpen();checkImportResult(next,intent);snapshot=next;storage.removeItem(IMPORT_INTENT);
  }
  async function existingChange(state){
   require(state.books.length===snapshot.books.length,'Unsupported native removal');

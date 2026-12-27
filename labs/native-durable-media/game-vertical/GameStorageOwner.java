@@ -16,7 +16,7 @@ import lab.bookhaven.logical.LogicalRepository.RangeResponse;
 /** One document, one owner, one background queue. No arbitrary or legacy bridge. */
 final class GameStorageOwner {
     interface Reply {void done(boolean success,Object value);}
-    private static final Set<String> OPS=new HashSet<>(Arrays.asList("librarySnapshot","libraryFixture","libraryShadow","libraryActivate","libraryImport","libraryReaderDelta","libraryMove","libraryRead"));
+    private static final Set<String> OPS=new HashSet<>(Arrays.asList("librarySnapshot","libraryFixture","libraryShadow","libraryActivate","libraryImport","libraryResumeImport","libraryReaderDelta","libraryMove","libraryRead"));
     private final ExecutorService queue=Executors.newSingleThreadExecutor();
     private final Path root;
     private final AssetManager assets;
@@ -34,7 +34,8 @@ final class GameStorageOwner {
         switch(op){
             case "librarySnapshot":return n==0;
             case "libraryFixture":case "libraryShadow":case "libraryActivate":return n==1;
-            case "libraryImport":case "libraryMove":case "libraryRead":return n==4;
+            case "libraryImport":case "libraryResumeImport":return n==5;
+            case "libraryMove":case "libraryRead":return n==4;
             case "libraryReaderDelta":return n==7;
             default:return false;
         }

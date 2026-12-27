@@ -51,8 +51,15 @@ try{
  assert.deepEqual(await page.evaluate(()=>[localStorage.getItem('bookhaven.reader.v2'),localStorage.getItem('bookhaven.comic.reader.v1')]),interruptedRaw.slice(0,2));
  console.log('PASS shadow and activation ACK loss recover exact legacy sources, page, reader records');
  const old=await page.evaluate(()=>localStorage.getItem('bh-native-game-legacy-proof'));assert(old);
- await library();await importFile('new.txt',3);console.log('PASS actual TXT import through library input',mock.get().revision);
- await importFile('new.pdf',4);console.log('PASS actual PDF import through library input',mock.get().revision);
+ await library();mock.failNext('importReserved');const interruptedImport=importFile('new.txt',3).catch(()=>{});
+ await waitNative(s=>s.pending===1);const importRaw=await page.evaluate(()=>localStorage.getItem('bh-native-game-import-intent-v1'));assert(importRaw);
+ const reserved=mock.get();await page.evaluate(raw=>{const x=JSON.parse(raw);x.opId=crypto.randomUUID();localStorage.setItem('bh-native-game-import-intent-v1',JSON.stringify(x));},importRaw);
+ await assert.rejects(boot());assert.deepEqual(mock.get(),reserved);
+ await page.evaluate(raw=>localStorage.setItem('bh-native-game-import-intent-v1',raw),importRaw);await boot();await interruptedImport;
+ assert.equal(mock.get().books.length,3);assert.equal(mock.get().pending,0);console.log('PASS actual TXT reserved import exact operation replay; altered op rejected',mock.get().revision);
+ await library();mock.failNext('afterCommit');const lostImport=importFile('new.pdf',4).catch(()=>{});await waitNative(s=>s.pending===0&&s.books.length===4);await lostImport;await boot();
+ assert.equal(mock.get().books.length,4);assert.equal(await page.evaluate(()=>localStorage.getItem('bh-native-game-import-intent-v1')),null);console.log('PASS actual PDF import lost ACK exact canonical reconciliation',mock.get().revision);
+ await library();
  const txt=mock.get().books.find(x=>x.hash===mock.fixtures.get('new.txt').hash),pdf=mock.get().books.find(x=>x.hash===mock.fixtures.get('new.pdf').hash);assert(txt&&pdf);
  await searchBook(txt.record.title);await page.locator('.rv2-text').waitFor();await page.waitForFunction(()=>document.querySelector('.rv2-text')?.innerText?.includes('Párrafo'),{timeout:10000});assert.match(await page.locator('.rv2-text').innerText(),/Párrafo/);console.log('PASS actual TXT reader');await page.locator('.rv2-text').click({force:true});await page.waitForFunction(()=>document.querySelector('.rv2')?.dataset.chrome==='true');await page.getByRole('button',{name:'Mis marcadores',exact:true}).click({force:true});await page.getByRole('button',{name:'Guardar marcador aquí',exact:true}).click({force:true});await waitNative(s=>s.books.find(x=>x.record.entryId===txt.record.entryId)?.reader?.text?.marks?.length===1);console.log('PASS actual TXT marker durable mock ACK');await page.getByRole('button',{name:'Ocultar panel',exact:true}).click({force:true});
  const line=await page.locator('.rv2-text [data-block]').first().evaluate(element=>{const walker=document.createTreeWalker(element,NodeFilter.SHOW_TEXT);const node=walker.nextNode();const range=document.createRange();range.setStart(node,0);range.setEnd(node,Math.min(node.length,15));const r=range.getClientRects()[0];return {from:r.left+1,to:r.right-1,y:r.y+r.height/2};});
