@@ -56,13 +56,40 @@ for variant in plain; do
  # Every enabled codec macro blocks. Evidence also preserved in configure log.
  if grep -E '^#define[[:space:]]+HAVE_LIB(JPEG|PNG|TIFF|GIF|WEBP|JP2K|Z)[[:space:]]+1' "$lept_config";then die 'codec unexpectedly enabled';fi
  cp "$lept_config" "$root/lept-config.h"
+ # CI 52057423173 installed this target package, but the Emscripten sysroot-only
+ # lookup did not include the private build prefix. Point at its config explicitly;
+ # keep cross root modes ONLY (never widen to native host libraries).
+ lept_dir="$prefix/lib/cmake/leptonica"
+ for f in LeptonicaConfig.cmake LeptonicaConfig-version.cmake LeptonicaTargets.cmake LeptonicaTargets-release.cmake; do
+  [[ -s "$lept_dir/$f" ]] || die "missing built Leptonica package file: $f"
+ done
+ [[ -s "$prefix/lib/libleptonica.a" && -s "$prefix/include/leptonica/allheaders.h" ]] || die 'incomplete target Leptonica install'
+ printf 'Target package: %s\n' "$lept_dir"
+ sha256sum "$lept_dir/LeptonicaConfig.cmake" "$lept_dir/LeptonicaTargets-release.cmake" "$prefix/lib/libleptonica.a"
+ # Emscripten 3.1.38 defaults to x86 as a bitness hint; Tesseract treats that
+ # as a native ISA and falsely accepted AVX2/AVX512/FMA in the failed run.
+ # The documented processor override selects Tesseract's generic fallback.
  emcmake cmake -S "$TESS_SOURCE" -B "$root/tess" \
   -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_PREFIX_PATH="$prefix" -DCMAKE_BUILD_TYPE=Release \
+  -DLeptonica_DIR:PATH="$lept_dir" -DCMAKE_FIND_ROOT_PATH="$prefix" \
+  -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ONLY -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY \
+  -DCMAKE_FIND_USE_PACKAGE_REGISTRY=FALSE -DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=FALSE -DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig=TRUE \
+  -DEMSCRIPTEN_SYSTEM_PROCESSOR=wasm32 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
   -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags" -DBUILD_SHARED_LIBS=OFF \
   -DOPENMP_BUILD=OFF -DBUILD_TRAINING_TOOLS=OFF -DBUILD_TESTS=OFF -DGRAPHICS_DISABLED=ON \
   -DENABLE_NATIVE=OFF -DENABLE_CCACHE=OFF -DENABLE_UNITY_BUILD=OFF -DENABLE_PRECOMPILED_HEADERS=OFF -DDISABLED_LEGACY_ENGINE=ON -DDISABLE_ARCHIVE=ON -DDISABLE_CURL=ON -DDISABLE_TIFF=ON \
   -DCMAKE_DISABLE_FIND_PACKAGE_TIFF=TRUE -DCMAKE_DISABLE_FIND_PACKAGE_LibArchive=TRUE \
   -DCMAKE_DISABLE_FIND_PACKAGE_CURL=TRUE 2>&1 | tee "$root/tess-configure.log"
+ # Confirm the successful configure used our actual package, and didn't route
+ # through a host fallback or host-native architecture flags before compiling.
+ grep -Fx "Leptonica_DIR:PATH=$lept_dir" "$root/tess/CMakeCache.txt" || die 'wrong Leptonica config selected'
+ grep -F 'CMAKE_SYSTEM_PROCESSOR=<wasm32>' "$root/tess-configure.log" || die 'wrong target processor'
+ for feature in AVX AVX2 AVX512F AVX512VNNI FMA SSE4_1 NEON; do
+  grep -Fx -- "-- HAVE_$feature: FALSE" "$root/tess-configure.log" || die "unexpected ISA feature: $feature"
+ done
+ [[ -s "$root/tess/compile_commands.json" ]] || die 'missing Tesseract compile inventory'
+ if grep -E -- '(^|[[:space:]"\\])(-m(avx[^[:space:]"]*|sse[^[:space:]"]*|fma|fpu=[^[:space:]"]*|simd128|relaxed-simd)|-march=native|-mtune=native|-fopenmp-simd|-DHAVE_(AVX[^[:space:]"]*|FMA|SSE4_1|NEON)|-DOPENMP_SIMD)([[:space:]"\\]|$)' "$root/tess/compile_commands.json";then die 'host ISA or SIMD compiler flags in plain target';fi
+ printf 'Verified target Leptonica config, generic wasm32, no host ISA or SIMD compile flags.\n'
  cmake --build "$root/tess" --target install --parallel 3 2>&1 | tee "$root/tess-build.log"
  tess_a=$(find "$prefix" -name 'libtesseract.a' -print -quit)
  lept_a=$(find "$prefix" \( -name 'liblept.a' -o -name 'libleptonica.a' \) -print -quit)
