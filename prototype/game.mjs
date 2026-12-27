@@ -350,7 +350,8 @@ const libraryUseCases=createLibraryUseCases({repository:libraryRepository,getSta
 const libraryImporter=libraryRepository.createImporter({
  getBooks:()=>books,driveIndex:(...args)=>driveIndex(...args),save:token=>libraryRepository.persist(getLibraryState(),token),commit:libraryUseCases.commitImport
 });
-if(!libraryRepository.damaged)void libraryImporter.recover(books);
+if(libraryRepository.recoveryRequired)msg(libraryRepository.recoveryRequired);
+else if(!libraryRepository.damaged)void libraryImporter.recover(books);
 async function importBook(file,options){
  const result=await libraryImporter.importBook(file,options);
  if(!result.duplicate)meta();

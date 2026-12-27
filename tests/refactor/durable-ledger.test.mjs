@@ -308,3 +308,15 @@ test('cover receipt limits transition to selected cover and proves exact previou
   assert.equal((await a.confirmed(token)).state.books[0].coverFront,replacement.coverFront);
  });
 });
+
+test('complete authority/ledger loss cannot silently adopt an existing revision',async()=>{
+ const storage=kv(),c=createMutationCoordinator(navigator.locks);
+ const original={...shelfState([{title:'fixture PDF',pdfKey:crypto.randomUUID(),entryId:crypto.randomUUID(),incarnation:crypto.randomUUID()}]),mutationRevision:1};
+ // Simulate a positively versioned projection left behind after the whole IDB was removed.
+ storage.setItem(SHELF_KEY,JSON.stringify(original));
+ const raw=storage.getItem(SHELF_KEY),empty=mockStrictStore(),recover=createShelfAuthority(storage,c,{store:empty});
+ await assert.rejects(c.run(token=>recover.recover(token)),/Falta el registro durable/);
+ assert.equal(storage.getItem(SHELF_KEY),raw);assert.equal(await empty.get('authority','shelf'),undefined);assert.deepEqual(await empty.all('operations'),[]);
+ await assert.rejects(c.run(token=>recover.recover(token)),/Falta el registro durable/);
+ assert.equal(storage.getItem(SHELF_KEY),raw);
+});

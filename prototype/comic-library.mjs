@@ -10,6 +10,7 @@ const comicInfo=n=>/(^|\/)ComicInfo\.xml$/i.test(n);
 function imageName(n){return safe(n)&&!n.split('/').some(p=>p.startsWith('.')||p==='__MACOSX')&&ext.test(n);}
 async function db(){return new Promise((ok,no)=>{const r=indexedDB.open(DB,1);r.onupgradeneeded=()=>r.result.createObjectStore(STORE);r.onsuccess=()=>ok(r.result);r.onerror=()=>no(Error('No se pudo abrir el almacén de cómics.'));});}
 async function io(mode,fn){const d=await db();try{return await new Promise((ok,no)=>{const tx=storageTransaction(d,STORE,mode);const r=fn(tx.objectStore(STORE));tx.oncomplete=()=>ok(r.result);tx.onerror=tx.onabort=()=>no(Error('No se pudo guardar o abrir el cómic.'));});}finally{d.close();}}
+export async function hasStoredComic(key){return (await io('readonly',s=>s.getKey(key)))!==undefined;}
 export function getComic(key){return io('readonly',s=>s.get(key));}
 export function forgetComic(key){return io('readwrite',s=>s.delete(key));}
 async function rar(bytes){

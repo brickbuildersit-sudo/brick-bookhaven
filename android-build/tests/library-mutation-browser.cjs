@@ -48,7 +48,8 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
   const a=await page(),b=await page();
   assert.ok(await b.evaluate(async id=>!!(await ledger.read()).find(row=>row.id===id&&row.phase==='done'),priorId));
   const first=await a.evaluate(async()=>{
-   const book={title:'Original A',format:'txt',entryId:crypto.randomUUID(),incarnation:crypto.randomUUID(),textKey:crypto.randomUUID()};
+   const {storeBookText}=await import('/prototype/book-content.mjs');
+   const book={title:'Original A',format:'txt',entryId:crypto.randomUUID(),incarnation:crypto.randomUUID(),textKey:await storeBookText('Original synthetic text')};
    await repo.persistProjection(()=>snapshot([book]));return book;
   });
   assert.match(await b.evaluate(async()=>{try{await repo.persistProjection(()=>snapshot([]));return 'wrong';}catch(e){return e.message;}}),/otra instancia/);
@@ -273,6 +274,26 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
   }
   assert.deepEqual(await interrupt(false),[]);
   assert.deepEqual(await interrupt(true),['Projected before close']);
+  const lossPage=await page();
+  const loss=await lossPage.evaluate(async()=>{
+   const {storePdf,forgetPdf}=await import('/prototype/pdf-library.mjs');
+   const {createLibraryRepository}=await import('/prototype/library-repository.mjs');
+   const key=await storePdf(new Blob(['%PDF-1.4 synthetic only'],{type:'application/pdf'}));
+   const book={title:'Lost synthetic PDF',format:'pdf',entryId:crypto.randomUUID(),incarnation:crypto.randomUUID(),pdfKey:key};
+   await repo.persistProjection(()=>snapshot([book]));const raw=localStorage.getItem('bookhaven-lab-state');
+   await forgetPdf(key); // Fault injection: source store disappeared outside cooperating repository.
+   const recovered=await createLibraryRepository(localStorage);let blocked=false;
+   try{await recovered.persistProjection(()=>snapshot([]));}catch{blocked=true;}
+   const beforeReset={blocked,warning:recovered.recoveryRequired,unchanged:raw===localStorage.getItem('bookhaven-lab-state')};
+   await new Promise((resolve,reject)=>{const r=indexedDB.deleteDatabase('bookhaven-mutations-v3');r.onsuccess=resolve;r.onerror=r.onblocked=reject;});
+   const lost=await createLibraryRepository(localStorage);let resetBlocked=false;
+   try{await lost.persistProjection(()=>snapshot([]));}catch{resetBlocked=true;}
+   return {beforeReset,resetBlocked,resetWarning:lost.recoveryRequired,unchanged:raw===localStorage.getItem('bookhaven-lab-state'),sameEntry:lost.initial.books[0].entryId===book.entryId};
+  });
+  assert.equal(loss.beforeReset.blocked,true);assert.match(loss.beforeReset.warning,/archivos locales no disponibles/);assert.equal(loss.beforeReset.unchanged,true);
+  assert.equal(loss.resetBlocked,true);assert.match(loss.resetWarning,/Falta el registro durable/);assert.equal(loss.unchanged,true);assert.equal(loss.sameEntry,true);
+  await lossPage.close();
+  console.log('PASS actual source loss then full ledger reset fail closed, preserve exact shelf bytes and entry identity.');
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
   console.log('PASS two pages real Web Locks: stale revision rejected; owner close releases lock; actual strict IDB ledger/staged media, legacy quarantine, shared source guard, five actual owned media deletions after final ref, tombstones, strict authority recovery, two interrupted owner phases, actual collision rejection and deletion retry.');
  }finally{await browser.close();}

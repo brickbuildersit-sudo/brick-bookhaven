@@ -42,6 +42,7 @@ export function createShelfAuthority(storage,coordinator,{store=createStrictLedg
   const current=await snapshot(storage.getItem(SHELF_KEY));
   let record=await get();
   if(!record){
+   if(revision(current.raw)>0)throw Error('Falta el registro durable de una biblioteca existente. Recuperación pendiente.');
    if((await store.all('operations')).length||(await store.all('tombstones')).length)throw Error('Falta autoridad de biblioteca con mutaciones existentes. Recuperación pendiente.');
    record={schema:1,committed:current,pending:null,history:[]};await store.add(STORE,KEY,record);return;
   }

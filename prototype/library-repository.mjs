@@ -9,11 +9,12 @@ import {mediaReferences} from './library-mutation-ledger.mjs';
 import {createDurableMutationLedger} from './durable-mutation-ledger.mjs';
 import {createShelfAuthority} from './shelf-authority.mjs';
 import {createOwnedMediaCollector} from './owned-media-collector.mjs';
+import {verifyShelfMedia} from './shelf-media-integrity.mjs';
 import {forgetPdfPreparation} from './pdf-audio.mjs';
 
 // Logical repository boundary; the R50.5 storage keys, IndexedDB databases and
 // native position store are unchanged. No schema migration is performed here.
-export async function createLibraryRepository(storage, {locks=globalThis.navigator?.locks,ledgerFactory=createDurableMutationLedger,authorityFactory=ledgerFactory===createDurableMutationLedger?createShelfAuthority:null,media=bookImportServices,forgetPreparation=forgetPdfPreparation}={}) {
+export async function createLibraryRepository(storage, {locks=globalThis.navigator?.locks,ledgerFactory=createDurableMutationLedger,authorityFactory=ledgerFactory===createDurableMutationLedger?createShelfAuthority:null,media=bookImportServices,forgetPreparation=forgetPdfPreparation,verifyMedia=ledgerFactory===createDurableMutationLedger?verifyShelfMedia:null}={}) {
   const coordinator=createMutationCoordinator(locks);
   const ledger=ledgerFactory(storage,coordinator),authority=authorityFactory?.(storage,coordinator);
   let blockedWrite;
@@ -24,9 +25,13 @@ export async function createLibraryRepository(storage, {locks=globalThis.navigat
     catch(error){blockedWrite=error;throw error;}
     return plan.state;
   }
+  async function checkInitialMedia(shelf){
+    if(!shelf.damaged&&!blockedWrite&&verifyMedia)try{await verifyMedia(shelf.initial.books);}catch(error){blockedWrite=error;}
+  }
   const initialize=async token=>{
     if(coordinator.supported)try{await ledger.initialize?.(token);await authority?.recover(token);}catch(error){blockedWrite=error;}
     const shelf=createShelfStorage(storage);
+    await checkInitialMedia(shelf);
     if(coordinator.supported&&!shelf.damaged&&!blockedWrite){
       const state=planIdentityMigration(shelf.initial);
       const books=(state.books||[]).map(book=>book.format&&!isEntryId(book.incarnation)?{...book,incarnation:crypto.randomUUID()}:book);
@@ -81,6 +86,7 @@ export async function createLibraryRepository(storage, {locks=globalThis.navigat
   return {
     initial: shelf.initial,
     get damaged() { return shelf.damaged; },
+    get recoveryRequired(){return blockedWrite?.message||null;},
     hydrateBook: hydrator.hydrate,
     persist,
     runMutation,

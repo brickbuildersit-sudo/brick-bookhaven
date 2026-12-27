@@ -21,6 +21,7 @@ export async function storeBookText(content,structure=null,key=crypto.randomUUID
  if(typeof content!=='string'||content.length>900000)throw Error('Texto demasiado grande.');
  if(!KEY.test(key))throw Error('Identificador inválido.');await run('readwrite',s=>s.add(structure?{content,structure}:content,key));return key;
 }
+export async function hasStoredBookText(key){return (await run('readonly',s=>s.getKey(key))).result!==undefined;}
 export async function forgetBookText(key){if(KEY.test(key||''))await run('readwrite',s=>s.delete(key));}
 export function metadataOnly(books){return books.map(book=>{
  if(!book.textKey)return book;

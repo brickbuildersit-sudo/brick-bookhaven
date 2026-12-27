@@ -16,4 +16,5 @@ export async function storeValidatedCover(blob,key=crypto.randomUUID()){
 export async function storeCoverWithColor(file,key){const {blob,color}=await normalize(file);return {key:await storeValidatedCover(blob,key),color};}
 export async function storeAssignedCover(file){return (await storeCoverWithColor(file)).key;}
 export async function getAssignedCover(key){if(typeof key!=='string'||!KEY.test(key))return null;const b=await tx('readonly',s=>s.get(key));return b instanceof Blob&&b.size>0&&b.size<=350*1024&&b.type==='image/jpeg'?b:null;}
+export async function hasStoredCover(key){return (await tx('readonly',s=>s.getKey(key)))!==undefined;}
 export async function forgetAssignedCover(key){if(typeof key==='string'&&KEY.test(key))await tx('readwrite',s=>s.delete(key));}
