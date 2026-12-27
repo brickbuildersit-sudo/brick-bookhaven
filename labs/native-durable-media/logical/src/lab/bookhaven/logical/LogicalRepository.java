@@ -209,27 +209,29 @@ public final class LogicalRepository {
     }
     /** Main-frame admission evidence must originate from real WebKit callback, not parsed request fields. */
     private static final class ReadGrant {
-        final UUID entry,incarnation;final Ref ref;
-        ReadGrant(Book book,Ref ref){entry=book.id;incarnation=book.incarnation;this.ref=ref;}
+        final UUID entry,incarnation;final Ref ref;final long issued;
+        ReadGrant(Book book,Ref ref,long issued){entry=book.id;incarnation=book.incarnation;this.ref=ref;this.issued=issued;}
         boolean matches(Book book){return book!=null&&entry.equals(book.id)&&incarnation.equals(book.incarnation)&&book.refs.containsValue(ref);}
     }
     public static final class Session {
-        private final String navigation;private boolean active=true;private final Set<String> seen=new HashSet<>();
+        private final String navigation;private final java.util.function.LongSupplier clock;private boolean active=true;private final Set<String> seen=new HashSet<>();
         private final Map<UUID,ReadGrant> reads=new LinkedHashMap<>();
-        public Session(String navigation){if(navigation==null||!navigation.matches("[a-f0-9-]{36}"))throw new IllegalArgumentException();this.navigation=navigation;}
+        public Session(String navigation){this(navigation,System::nanoTime);}
+        Session(String navigation,java.util.function.LongSupplier clock){if(navigation==null||!navigation.matches("[a-f0-9-]{36}"))throw new IllegalArgumentException();this.navigation=navigation;this.clock=Objects.requireNonNull(clock);}
         public synchronized void admit(boolean feature,boolean owned,boolean mainFrame,String origin,String nativeNavigation,String requestId,int bytes)throws IOException{
             require(active&&feature&&owned&&mainFrame&&ORIGIN.equals(origin)&&navigation.equals(nativeNavigation),"Denied transport");
             require(requestId!=null&&requestId.matches("[A-Za-z0-9_-]{1,32}")&&bytes>=1&&bytes<=8192&&seen.size()<128&&seen.add(requestId),"Denied request");
         }
-        synchronized void grant(UUID token,ReadGrant grant)throws IOException{require(active&&reads.size()<16,"Read capability limit");reads.put(token,grant);}
-        synchronized ReadGrant take(UUID token){return active?reads.remove(token):null;}
+        synchronized void grant(UUID token,Book book,Ref ref)throws IOException{reads.values().removeIf(g->!valid(g));require(active&&reads.size()<16,"Read capability limit");reads.put(token,new ReadGrant(book,ref,clock.getAsLong()));}
+        synchronized boolean valid(ReadGrant grant){return active&&clock.getAsLong()-grant.issued<30_000_000_000L;}
+        synchronized ReadGrant take(UUID token){ReadGrant grant=reads.remove(token);return grant!=null&&valid(grant)?grant:null;}
         public synchronized void revoke(){active=false;seen.clear();reads.clear();}
         synchronized boolean active(){return active;}
     }
     /** Exact local origin and UUID capability: no direct FS path or arbitrary URL. One bounded request. */
     UUID readCapability(long rev,UUID entry,UUID media,Session session)throws IOException{
         State s=checked(rev);Book book=s.books.get(entry);require(book!=null,"No entry");Ref ref=findRef(book,media);require(ref!=null&&blobs.verify(ref),"No verified media");
-        UUID token=UUID.randomUUID();session.grant(token,new ReadGrant(book,ref));return token;
+        UUID token=UUID.randomUUID();session.grant(token,book,ref);return token;
     }
     private RangeResponse grantRange(Session session,String method,String url,boolean mainFrame,long start,long length)throws IOException{
         require(!mainFrame&&"GET".equals(method)&&url!=null&&url.matches("https://appassets\\.androidplatform\\.net/__native_book/[a-f0-9-]{36}"),"Invalid request route");
@@ -240,15 +242,16 @@ public final class LogicalRepository {
         State s=store.read();require(s.mode==Mode.ACTIVE&&grant.matches(s.books.get(grant.entry))&&blobs.verify(ref),"Reference revoked or missing");
         InputStream body=new FilterInputStream(blobs.range(ref,start,length)) {
             long remaining=length;
-            private void check()throws IOException{if(!session.active())throw new IOException("Revoked route");}
+            private void check()throws IOException{if(!session.valid(grant))throw new IOException("Revoked or expired route");State latest=store.read();require(latest.mode==Mode.ACTIVE&&grant.matches(latest.books.get(grant.entry)),"Read owner removed");}
             @Override public int read()throws IOException{check();if(remaining==0)return -1;int value=super.read();if(value<0)throw new EOFException("Incomplete range");remaining--;return value;}
             @Override public int read(byte[] b,int off,int len)throws IOException{check();if(len==0)return 0;if(remaining==0)return -1;int n=super.read(b,off,(int)Math.min(remaining,len));if(n<0)throw new EOFException("Incomplete range");remaining-=n;return n;}
             @Override public long skip(long n)throws IOException{check();long skipped=super.skip(Math.min(remaining,Math.max(0,n)));remaining-=skipped;return skipped;}
         };
         return new RangeResponse(ref,start,length,body);
     }
-    public static final class RangeResponse {
+    public static final class RangeResponse implements AutoCloseable {
         public final int status=206;public final String mime;public final Map<String,String> headers;public final InputStream body;
+        @Override public void close()throws IOException{body.close();}
         RangeResponse(Ref ref,long start,long length,InputStream body){
             this.body=body;this.mime=mimeFor(ref.kind);
             Map<String,String> h=new LinkedHashMap<>();h.put("Cache-Control","no-store");h.put("X-Content-Type-Options","nosniff");

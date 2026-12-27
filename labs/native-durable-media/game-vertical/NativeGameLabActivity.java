@@ -35,16 +35,16 @@ public final class NativeGameLabActivity extends Activity {
             });
             if(!channel.install(false))throw new IOException("Secure transport unavailable");
             setContentView(web);web.loadUrl(channel.url());
-        }catch(Exception e){android.util.Log.e("BH_VERTICAL","FAIL native setup",e);TextView t=new TextView(this);t.setText("LAB failed closed");setContentView(t);}
+        }catch(Exception e){if(channel!=null)channel.close();else if(port!=null)port.close();android.util.Log.e("BH_VERTICAL","FAIL native setup",e);TextView t=new TextView(this);t.setText("LAB failed closed");setContentView(t);}
     }
     private WebResourceResponse resource(WebResourceRequest r){
-        Uri u=r.getUrl();String path=u.getPath();
+        Uri u=r.getUrl();String path=u.getPath();if(path==null||!path.equals(u.getEncodedPath()))return denied();
         if(!"GET".equals(r.getMethod())||!"https".equals(u.getScheme())||!"appassets.androidplatform.net".equals(u.getHost())||u.getUserInfo()!=null||(u.getPort()!=-1&&u.getPort()!=443))return denied();
         try{
             if(path.startsWith("/__native_book/")){
-                String range=r.getRequestHeaders().get("Range");if(range==null)range=r.getRequestHeaders().get("range");
-                RangeResponse res=port.range(r.getMethod(),u.toString(),r.isForMainFrame(),range);
-                return new WebResourceResponse(res.mime,null,res.status,"Partial Content",res.headers,res.body);
+                String range=null;for(Map.Entry<String,String> header:r.getRequestHeaders().entrySet())if("Range".equalsIgnoreCase(header.getKey())){if(range!=null||header.getValue()==null)return denied();range=header.getValue();}
+                GameStorageOwner.LeasedRange lease=port.range(r.getMethod(),u.toString(),r.isForMainFrame(),range);RangeResponse res=lease.response;
+                return new WebResourceResponse(res.mime,null,res.status,"Partial Content",res.headers,lease.body);
             }
             if(!path.matches("/(?:prototype|fixtures|assets|motion-assets)/[A-Za-z0-9_./-]+")||path.contains("..")||path.contains("//")||u.getFragment()!=null)return denied();
             if(u.getQuery()!=null&&!channel.url().equals(u.toString()))return denied();

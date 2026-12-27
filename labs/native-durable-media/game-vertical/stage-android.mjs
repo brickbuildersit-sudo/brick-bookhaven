@@ -12,7 +12,7 @@ for(const filename of readdirSync(join(root,'prototype'))){
  if(!/\.(mjs|js|html|css|json)$/.test(filename))continue;
  const staged=stagedSource(root,filename);if(staged!==null)writeFileSync(join(prototype,filename),staged);else copyFileSync(join(root,'prototype',filename),join(prototype,filename));
 }
-for(const filename of ['native-game-bootstrap.mjs','native-game-composition.mjs','game-native-authority.mjs','android-fixture-chooser.mjs'])copyFileSync(join(lab,filename),join(prototype,filename));
+for(const filename of ['native-game-bootstrap.mjs','native-game-composition.mjs','game-native-authority.mjs','android-fixture-chooser.mjs','serial-storage-transport.mjs'])copyFileSync(join(lab,filename),join(prototype,filename));
 writeFileSync(join(prototype,'native-game-bootstrap.mjs'),"import {startNativeGame} from './native-game-composition.mjs';\nimport {installChooser} from './android-fixture-chooser.mjs';\nstartNativeGame().then(installChooser).catch(()=>{});\n");
 const g17=join(root,'android-build/lab/g17-real-adapter');
 copyFileSync(join(g17,'assets/prototype/secure-native.mjs'),join(prototype,'secure-native.mjs'));
@@ -25,7 +25,10 @@ for(const dir of ['src/lab/bookhaven','logical/src/lab/bookhaven/logical','logic
  const dest=join(out,'src/lab/bookhaven',dir.endsWith('/logical')?'logical':'');mkdirSync(dest,{recursive:true});
  for(const name of readdirSync(join(base,dir)))if(name.endsWith('.java'))copyFileSync(join(base,dir,name),join(dest,name));
 }
-for(const name of ['SecureAdmission.java'])copyFileSync(join(g17,'src',name),join(target,name));
+const admissionPath=join(g17,'src/SecureAdmission.java'),admission=readFileSync(admissionPath,'utf8').replaceAll('\r\n','\n');
+const admissionAnchor='if(isReading(operation)&&!reading.take(now))return false;';
+if(admission.split(admissionAnchor).length!==2)throw Error('Admission preimage drift');
+writeFileSync(join(target,'SecureAdmission.java'),admission.replace('private final Bucket reading=new Bucket(8,4);','private final Bucket reading=new Bucket(8,4);\n    private final Bucket library=new Bucket(16,8);').replace(admissionAnchor,admissionAnchor+'\n        if(operation.startsWith("library")&&!library.take(now))return false;'));
 const canonical=readFileSync(join(g17,'src/SecureNativeChannel.java'),'utf8').replaceAll('\r\n','\n');
 const hash=createHash('sha1').update('blob '+Buffer.byteLength(canonical)+'\0').update(canonical).digest('hex');
 if(hash!=='37920b1ac711ef242a0f84649c799183828bcaff')throw Error('Exact channel source mismatch');
@@ -45,7 +48,7 @@ const eventStart=channel.indexOf('    void event(String name,Object detail){'),e
 if(eventStart<0||eventEnd<eventStart)throw Error('Event method anchor');
 channel=channel.slice(0,eventStart)+channel.slice(eventEnd);
 writeFileSync(join(target,'SecureNativeChannel.java'),channel);
-for(const name of ['GameStorageOwner.java','NativeGameLabActivity.java'])copyFileSync(join(lab,name),join(target,name));
+for(const name of ['GameStorageOwner.java','NativeGameLabActivity.java','RangeLease.java'])copyFileSync(join(lab,name),join(target,name));
 console.log('PASS staged actual game + native SQLite source (not runtime)');
 
 mkdirSync(join(assets,'motion-assets'),{recursive:true});writeFileSync(join(assets,'motion-assets/flow-manifest.json'),'{"schema":1,"clips":{}}');

@@ -79,13 +79,23 @@ async function activate(secure,storage){return createMutationCoordinator(navigat
 let authority;
 export function nativeGameAuthority(){assert(authority,'No explicit native LAB authority');return authority;}
 function notify(error){const p=document.getElementById('native-authority-state');if(p){p.hidden=false;p.textContent='Guardado no confirmado: '+String(error.message||error).slice(0,160);p.dataset.state='error';}}
+async function readyFrame(){
+ const deadline=performance.now()+15000;
+ while(performance.now()<deadline){
+  const canvas=document.querySelector('canvas'),rect=canvas?.getBoundingClientRect();
+  if(window.bookhavenQA?.ready&&window.bookhavenQA.snapshot().frames>1&&rect?.width>0&&rect.height>0)return;
+  await new Promise(resolve=>setTimeout(resolve,100));
+ }
+ throw Error('Native game frame not ready');
+}
 export async function startNativeGame(){
+ const main=document.querySelector('main');if(main)main.inert=true;
  assert(window.top===window&&window.location.origin==='https://appassets.androidplatform.net','Untrusted LAB origin');
  let secure;try{secure=createSecureNative(window.BookhavenSecureNative,new URL(location.href).searchParams.get('nav'),{timeout:5000,maxPending:8});}catch(error){notify(error);document.documentElement.dataset.nativeAuthority='blocked';throw error;}
  try{
   await activate(secure,localStorage);authority=await createNativeGameAuthority({secure,storage:localStorage,notify,writeState:state=>{const p=document.getElementById("native-authority-state");if(p){p.hidden=false;p.dataset.state=state;p.textContent=state==="pending"?"Guardando…":"Guardado";}}});
   window.addEventListener('pagehide',()=>authority?.close(),{once:true});
   await import('./game.mjs');await import('./ui-effects.mjs');
-  document.documentElement.dataset.nativeAuthority='ready';
+  await readyFrame();if(main)main.inert=false;const status=document.getElementById('native-authority-state');if(status){status.hidden=false;status.textContent='NATIVE_GAME_READY';}document.documentElement.dataset.nativeAuthority='ready';
  }catch(error){secure.close();notify(error);document.documentElement.dataset.nativeAuthority='blocked';throw error;}
 }

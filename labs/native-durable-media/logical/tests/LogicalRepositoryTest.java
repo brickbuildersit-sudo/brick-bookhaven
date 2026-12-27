@@ -86,7 +86,11 @@ public final class LogicalRepositoryTest {
         Book moved=db.read().books.get(a.id);check(moved.page==beforeMove.page&&moved.readerRecord.equals(beforeMove.readerRecord)&&moved.legacyMetadata.equals(beforeMove.legacyMetadata)&&moved.refs.equals(beforeMove.refs)&&moved.collections.equals(Arrays.asList("Collection B")),"Move preserves canonical book");
         rejects(()->resumed.move(changed,a.id,a.incarnation,Collections.emptyList()));
         long beforeRemove=db.read().revision;UUID staleOwner=api.readCapability(ok(),beforeRemove,b.id,shared.id);
+        UUID activeOwner=api.readCapability(ok(),beforeRemove,b.id,shared.id);
+        InputStream activeOwnerStream=resumed.range(session,"GET",ORIGIN+"/__native_book/"+activeOwner,false,0,4);
+        check(activeOwnerStream.read()>=0,"Active owner read");
         api.remove(ok(),beforeRemove,b.id,b.incarnation);
+        rejects(()->activeOwnerStream.read());activeOwnerStream.close();
         rejects(()->resumed.respondRange(session,"GET",ORIGIN+"/__native_book/"+staleOwner,false,"bytes=0-3"));
         check(db.read().retired.containsKey(b.id)&&blobs.verify(shared),"Shared/retired source loss");
         blobs.data.remove(shared.id);long missing=db.read().revision;
@@ -94,6 +98,12 @@ public final class LogicalRepositoryTest {
         rejects(()->api.repair(ok(),missing,a.id,shared.id,broker.issue(a.id,shared.id,different)));
         api.repair(ok(),missing,a.id,shared.id,broker.issue(a.id,shared.id,original));
         check(db.read().books.get(a.id).page==19&&blobs.verify(shared),"Repair metadata drift");
+        final long[] clock={0};Session ttl=new Session(NAV,()->clock[0]);
+        UUID expired=resumed.readCapability(missing,a.id,shared.id,ttl);clock[0]=30_000_000_000L;
+        rejects(()->resumed.range(ttl,"GET",ORIGIN+"/__native_book/"+expired,false,0,4));
+        UUID timed=resumed.readCapability(missing,a.id,shared.id,ttl);
+        InputStream expiring=resumed.range(ttl,"GET",ORIGIN+"/__native_book/"+timed,false,0,4);
+        clock[0]+=30_000_000_000L;rejects(()->expiring.read());expiring.close();
         UUID finalCap=api.readCapability(ok(),missing,a.id,shared.id);InputStream open=resumed.range(session,"GET",ORIGIN+"/__native_book/"+finalCap,false,0,4);session.revoke();rejects(()->open.read());open.close();
         rejects(()->api.list(ok(),-1,0));
         long prior=db.read().revision;UUID deltaOp=UUID.randomUUID();Receipt deltaReceipt=new Receipt(deltaOp,a.id,a.incarnation,prior,sha256(bytes("delta-1")),"text");

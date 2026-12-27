@@ -7,7 +7,9 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
+import java.io.FilterInputStream;
+import java.io.InputStream;
+import java.io.IOException;
 import java.util.concurrent.TimeUnit;
 import org.json.JSONArray;
 import lab.bookhaven.logical.VerticalStoragePort;
@@ -22,7 +24,7 @@ final class GameStorageOwner {
     private final AssetManager assets;
     private volatile VerticalStoragePort port;
     private volatile boolean closed;
-    private boolean rangePending;
+    private final RangeLease<RangeResponse> ranges=new RangeLease<>();
     private String nonce;
     GameStorageOwner(Path path,AssetManager manager){root=path;assets=manager;}
     synchronized void bind(String value){if(nonce!=null||closed)throw new IllegalStateException("Bound");nonce=value;}
@@ -49,21 +51,38 @@ final class GameStorageOwner {
             if(!closed)reply.done(true,value);
         }catch(Exception failure){if(!closed){android.util.Log.i("BH_NATIVE_GAME","STORAGE_FAILURE "+failure.getClass().getSimpleName());reply.done(false,"STORAGE_OPERATION_FAILED");}}
     }
-    private synchronized Future<RangeResponse> openRange(String method,String url,boolean frame,String header)throws java.io.IOException{
-        if(closed||port==null||rangePending)throw new java.io.IOException("Storage unavailable");
-        rangePending=true;
-        return queue.submit(()->{if(closed)throw new java.io.IOException("Closed");return port.range(method,url,frame,header);});
+    static final class LeasedRange {
+        final RangeResponse response;final InputStream body;
+        LeasedRange(RangeResponse response,RangeLease<RangeResponse>.Ticket ticket){
+            this.response=response;
+            body=new FilterInputStream(response.body){
+                long remaining=Long.parseLong(response.headers.get("Content-Length"));
+                private void consumed(long n){remaining-=n;if(remaining==0)close();}
+                @Override public int read()throws IOException{try{if(remaining==0)return -1;int n=super.read();if(n<0)close();else consumed(1);return n;}catch(IOException failure){close();throw failure;}}
+                @Override public int read(byte[] b,int off,int len)throws IOException{try{if(len==0)return 0;if(remaining==0)return -1;int n=super.read(b,off,len);if(n<0)close();else consumed(n);return n;}catch(IOException failure){close();throw failure;}}
+                @Override public long skip(long n)throws IOException{try{if(remaining==0)return 0;long skipped=super.skip(n);consumed(skipped);return skipped;}catch(IOException failure){close();throw failure;}}
+                @Override public void close(){remaining=0;ticket.cancel();}
+            };
+        }
     }
-    RangeResponse range(String method,String url,boolean frame,String header)throws java.io.IOException{
-        Future<RangeResponse> future=openRange(method,url,frame,header);
-        try{return future.get(5,TimeUnit.SECONDS);}
-        catch(Exception failed){future.cancel(true);throw new java.io.IOException("Range unavailable",failed);}
-        finally{synchronized(this){rangePending=false;}}
+    private synchronized RangeLease<RangeResponse>.Ticket openRange(String method,String url,boolean frame,String header)throws IOException{
+        if(closed||port==null)throw new IOException("Storage unavailable");
+        RangeLease<RangeResponse>.Ticket ticket=ranges.begin();
+        queue.execute(()->{
+            try{if(closed)throw new IOException("Closed");ticket.publish(port.range(method,url,frame,header));}
+            catch(Exception failure){ticket.fail(failure);}
+        });
+        return ticket;
+    }
+    LeasedRange range(String method,String url,boolean frame,String header)throws IOException{
+        RangeLease<RangeResponse>.Ticket ticket=openRange(method,url,frame,header);
+        try{RangeResponse response=ticket.await(5,TimeUnit.SECONDS);if(closed)throw new IOException("Closed");return new LeasedRange(response,ticket);}
+        catch(Exception failed){ticket.cancel();throw new IOException("Range unavailable",failed);}
     }
     synchronized void close(){
         if(closed)return;closed=true;
         if(port!=null)port.revoke();
-        queue.execute(()->{if(port!=null)try{port.close();}catch(Exception ignored){}});
+        queue.execute(()->{ranges.retire();if(port!=null)try{port.close();}catch(Exception ignored){}});
         queue.shutdown();
     }
 }

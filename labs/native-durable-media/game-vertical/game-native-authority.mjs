@@ -6,6 +6,7 @@ import {readLocalBook,openPdfBlob} from './local-books.mjs';
 import {createBookHydrator} from './book-hydrator.mjs';
 import {contentFingerprint} from './content-fingerprint.mjs';
 import {createReaderStorage} from './reader-storage-port.mjs';
+import {serialStorageTransport} from './serial-storage-transport.mjs';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const HASH=/^[0-9a-f]{64}$/;
 const MAX=4*1024*1024;
@@ -82,7 +83,7 @@ async function recoverImport(secure,storage){
 }
 
 export async function createNativeGameAuthority({secure,storage,locks=globalThis.navigator?.locks,fetcher=fetch,notify=()=>{},writeState=()=>{}}){
- require(typeof secure?.call==='function'&&storage,'Explicit LAB transport required');
+ require(typeof secure?.call==='function'&&storage,'Explicit LAB transport required');secure=serialStorageTransport(secure);
  const coordinator=createMutationCoordinator(locks),prefs=createReaderStorage(storage);
  let snapshot=await coordinator.run(()=>recoverImport(secure,storage)),settings=readSettings(storage),blocked=null,staged=null,closed=false,pendingReader=0;
  function verifyOpen(){if(closed||blocked)throw blocked||Error('Native lab closed');}
