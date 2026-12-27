@@ -72,6 +72,19 @@ for(const dir of ['src/lab/bookhaven','logical/src/lab/bookhaven/logical','logic
  const dest=join(out,'src/lab/bookhaven',dir.endsWith('/logical')?'logical':'');mkdirSync(dest,{recursive:true});
  for(const name of readdirSync(join(base,dir)))if(name.endsWith('.java'))copyFileSync(join(base,dir,name),join(dest,name));
 }
+if(process.env.BOOKHAVEN_NATIVE_TRANSCRIPT==='1'){
+ if(process.env.BOOKHAVEN_NATIVE_SAF!=='1'||process.env.BOOKHAVEN_NATIVE_COVER||process.env.BOOKHAVEN_NATIVE_CBR||process.env.BOOKHAVEN_NATIVE_CBZ)throw Error('Independent transcript SAF profile');
+ for(const file of [join(out,'src/lab/bookhaven/logical/VerticalStoragePort.java'),join(prototype,'game-native-authority.mjs')]){const source=readFileSync(file,'utf8');if(source.split('DERIVED_TRANSCRIPT=false').length!==2)throw Error('Transcript preimage');writeFileSync(file,source.replace('DERIVED_TRANSCRIPT=false','DERIVED_TRANSCRIPT=true'));}
+ const prepared=join(prototype,'pdf-prepared-reader.mjs'),source=readFileSync(prepared,'utf8'),anchor="import {preparedPagePorts} from './graphic-document-platform.mjs';";
+ if(source.split(anchor).length!==2)throw Error('Prepared reader preimage');writeFileSync(prepared,source.replace(anchor,"import {nativeGameAuthority} from './native-game-composition.mjs';\nconst preparedPagePorts=nativeGameAuthority().preparedPorts;"));
+ const delta=join(out,'src/lab/bookhaven/logical/ReaderDelta.java'),d=readFileSync(delta,'utf8'),readerKind='"text".equals(kind)&&reflow||';if(d.split(readerKind).length!==2)throw Error('Transcript reader delta preimage');writeFileSync(delta,d.replace(readerKind,'"text".equals(kind)&&(reflow||"pdf".equals(format))||'));
+ if(process.env.BOOKHAVEN_NATIVE_TRANSCRIPT_PROOF==='1'){
+  const proof='native-transcript-proof.mjs';copyFileSync(join(lab,proof),join(prototype,proof));
+  const composition=join(prototype,'native-game-composition.mjs'),source=readFileSync(composition,'utf8'),anchor='await activate(secure,localStorage);authority=';
+  if(source.split(anchor).length!==2)throw Error('Transcript proof preimage');writeFileSync(composition,source.replace(anchor,"await activate(secure,localStorage);await (await import('./native-transcript-proof.mjs')).proveTranscript(secure);authority="));
+ }
+ writeFileSync(join(out,'synthetic-transcript-enabled'),'1');
+}
 if(process.env.BOOKHAVEN_NATIVE_COVER==='1'){
  if(!process.env.BOOKHAVEN_NATIVE_CBZ||process.env.BOOKHAVEN_NATIVE_CBR||process.env.BOOKHAVEN_NATIVE_IMPORT_KILL!=='1')throw Error('Exact derived cover CBZ profile');
  const port=join(out,'src/lab/bookhaven/logical/VerticalStoragePort.java'),p=readFileSync(port,'utf8');if(p.split('DERIVED_COVER=false').length!==2)throw Error('Native cover preimage');writeFileSync(port,p.replace('DERIVED_COVER=false','DERIVED_COVER=true'));

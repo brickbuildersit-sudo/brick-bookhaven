@@ -11,7 +11,7 @@ import static lab.bookhaven.logical.LogicalRepository.*;
 
 /** Explicit synthetic-only fixture source. Native storage is actual normalized repo+vault. */
 public final class VerticalStoragePort implements AutoCloseable {
-    private static final boolean DERIVED_COVER=false;
+    private static final boolean DERIVED_COVER=false,DERIVED_TRANSCRIPT=false;
     private static final int MAX_BOOKS=4,MAX_BYTES=4*1024*1024,MAX_RECORD=8192;
     private static final long MAX_REVISION=9007199254740991L;
     public interface Source { InputStream open(String name)throws IOException; }
@@ -33,7 +33,7 @@ public final class VerticalStoragePort implements AutoCloseable {
     }
     public VerticalStoragePort(Path root,Source source,Selection selection,SelectedSourceBroker picker,String nonce,String phase)throws IOException{
         this.source=source;this.selection=selection;this.picker=picker;this.phase=phase;session=new Session(nonce);
-        vault=AndroidCatalog.open(root,true);store=NormalizedStateStore.open(root,p->{});blobs=new NativeBlobPort(root,vault,new StrictDerivedPolicy(),p->{},()->revoked);
+        vault=AndroidCatalog.open(root,true);store=NormalizedStateStore.open(root,p->{});if(DERIVED_TRANSCRIPT)store.enableTranscript();blobs=new NativeBlobPort(root,vault,new StrictDerivedPolicy(),p->{},()->revoked);
         repo=new LogicalRepository(store,blobs,(token,operation,media)->{
             if(!operation.equals(authorizedOperation)||!media.equals(authorizedMedia)||!token.equals(authorizedToken)||(authorizedFixture==null&&authorizedCover==null)||revoked)throw new IOException("Unauthorized source");
             if(authorizedCover!=null){byte[] page=authorizedCover;authorizedCover=null;return ()->new ByteArrayInputStream(page);}
@@ -158,6 +158,12 @@ public final class VerticalStoragePort implements AutoCloseable {
     }
     private static JSONObject receiptJson(Receipt r)throws JSONException{
         return new JSONObject().put("opId",r.op.toString()).put("entryId",r.entry.toString()).put("incarnation",r.incarnation.toString()).put("revision",r.after).put("kind",r.kind);
+    }
+    private Object transcript(JSONArray a,boolean commit)throws IOException,JSONException{
+        require(DERIVED_TRANSCRIPT&&strictGame(),"Transcript profile denied");arity(a,commit?8:6);
+        long rev=whole(a.get(0),MAX_REVISION-2);UUID entry=uuid(a.get(1)),inc=uuid(a.get(2)),media=uuid(a.get(3));String hash=text(a.get(4),64);require(hash.matches("[0-9a-f]{64}"),"Source hash");int page=(int)whole(a.get(5),2);
+        if(!commit)return store.transcriptRead(rev,entry,inc,media,hash,page);
+        require(page>0,"Page required");return store.transcriptCommit(rev,entry,inc,media,hash,page,obj(a.get(6)),obj(a.get(7)));
     }
     private JSONObject readerDelta(JSONArray a)throws IOException,JSONException{
         arity(a,7);long rev=whole(a.get(0),MAX_REVISION-2);UUID entry=uuid(a.get(1)),inc=uuid(a.get(2)),op=uuid(a.get(6));int page=(int)whole(a.get(3),1200);
@@ -292,6 +298,8 @@ public final class VerticalStoragePort implements AutoCloseable {
             case "libraryPendingImport":return pendingImport(a);
             case "libraryProgress":return progress(a);
             case "libraryReaderDelta":return readerDelta(a);
+            case "libraryTranscriptRead":return transcript(a,false);
+            case "libraryTranscriptCommit":return transcript(a,true);
             case "libraryMove":return move(a);
             case "libraryRead":return read(a);
             case "libraryTestReport":arity(a,1);String result=text(a.get(0),160);require(result.matches("(PASS|FAIL) [a-zA-Z0-9 _=:-]{1,150}"),"Proof schema");android.util.Log.i("BH_VERTICAL",result);return JSONObject.NULL;

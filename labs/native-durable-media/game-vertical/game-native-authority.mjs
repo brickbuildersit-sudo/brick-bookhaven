@@ -2,6 +2,8 @@
 import {createMutationCoordinator} from './library-mutation.mjs';
 import {createBookImporter} from './library-import.mjs';
 import {planImportCommit} from './shelf-storage.mjs';
+import {createPdfPreparationRunner} from './pdf-audio.mjs';
+import {searchDocument} from './reader-document.mjs';
 import {readLocalBook,openPdfBlob} from './local-books.mjs';
 import {decodeComic} from './comic-library.mjs';
 import {inspectCoverBlob} from './cover-processing.mjs';
@@ -11,7 +13,7 @@ import {createReaderStorage} from './reader-storage-port.mjs';
 import {serialStorageTransport,readGrantWithRetry} from './serial-storage-transport.mjs';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const HASH=/^[0-9a-f]{64}$/;
-const MAX=4*1024*1024,DERIVED_COVER=false;
+const MAX=4*1024*1024,DERIVED_COVER=false,DERIVED_TRANSCRIPT=false;
 const COVER_HASH='933678b10b7964e1771ef4ba9964846c8ac3ee07485b1865784935ce32c53c6a',COVER_SIZE=57153;
 const MAX_REPLY=192*1024,MAX_RECORD=8192;
 const SETTINGS='bh-native-game-lab-settings',IMPORT_INTENT='bh-native-game-import-intent-v1';
@@ -225,6 +227,22 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
  }
  function readReader(b,kind){return copy(findRow(snapshot,b).reader?.[kind]||null);}
  const readerStorage={text:b=>readReader(b,'text'),graphic:b=>readReader(b,'graphic'),saveText:(b,v)=>saveReader(b,'text',v),saveGraphic:(b,v)=>saveReader(b,'graphic',v),preferences:prefs.preferences,saveOptions:prefs.saveOptions,motion:prefs.motion};
- const pdfPorts={getPdf:key=>loadFile(snapshot.books.find(row=>row.record.pdfKey===key)?.record),openPdf:openPdfBlob,getComic:async key=>{const row=snapshot.books.find(r=>r.record.comicKey===key);require(['cbz','cbr'].includes(row?.record.format),'Unknown native comic');const {pages,record}=await decodeComic(await loadFile(row.record));require(pages.length===2&&same(record.metadata,row.record.metadata),'Native comic metadata mismatch');return pages;},getPreparation:async()=>null,prepare:async()=>fail('LAB preparation disabled')};
- return {initial:projection(snapshot,settings),getCover,pickSyntheticFile,damaged:false,get recoveryRequired(){return blocked?.message||null;},hydrateBook:hydrator.hydrate,runMutation,persist,persistProjection:getState=>runMutation(token=>persist(getState(),token)),blockWrites:failClosed,stageImport:planImportCommit,stageRemoval:()=>fail('LAB removal disabled'),collectRemoved:async()=>false,prepareCover:()=>fail('LAB cover assignment disabled'),createImporter,readerStorage,pdfPorts,loadFile,close:()=>{closed=true;secure.close?.();},snapshot:()=>copy(snapshot)};
+ function transcriptArgs(key,page){
+  require(DERIVED_TRANSCRIPT,'Native transcript disabled');verifyOpen();const row=snapshot.books.find(r=>r.record.pdfKey===key);require(row&&row.record.format==='pdf','Unknown PDF source');
+  return [snapshot.revision,row.record.entryId,row.record.incarnation,key,row.hash,page];
+ }
+ async function transcriptRead(key,page){return runMutation(async()=>{const result=await secure.call('libraryTranscriptRead',...transcriptArgs(key,page));verifyOpen();return result;});}
+ async function transcriptMetadata(key){const found=await transcriptRead(key,0);if(!found)return null;require(HASH.test(found.digest),'Transcript receipt');return {...found.metadata,status:found.metadata.status==='preparing'?'paused':found.metadata.status};}
+ const nativePreparation=createPdfPreparationRunner(async(key,file)=>{
+  const row=snapshot.books.find(r=>r.record.pdfKey===key);require(row&&row.hash===await contentFingerprint(file),'Wrong transcript source');
+  return {getMeta:()=>transcriptMetadata(key),writeMeta:async()=>{},close:async()=>{},commitPage:(page,document,metadata)=>runMutation(async()=>{
+   const args=transcriptArgs(key,page);let receipt;
+   try{receipt=await secure.call('libraryTranscriptCommit',...args,document,metadata);}catch(error){if(error.message!=='BRIDGE_TIMEOUT')throw error;receipt=await secure.call('libraryTranscriptRead',...args);}
+   verifyOpen();require(HASH.test(receipt?.digest)&&same(receipt.document,document)&&same(receipt.metadata,metadata),'Transcript commit unconfirmed');
+  })};
+ });
+ async function preparedPage(key,page){const r=await transcriptRead(key,page);require(r&&HASH.test(r.digest)&&r.document.sourcePage===page&&r.metadata.done===page,'Missing transcript page');return r.document;}
+ const preparedPorts={getPage:preparedPage,search:async(key,meta,query,{signal}={})=>{const results=[];for(const n of meta.textPages){if(signal?.aborted)throw Error('Cancelled');results.push(...searchDocument(await preparedPage(key,n),query));if(results.length>=100)break;}return results.slice(0,100);}};
+ const pdfPorts={getPdf:key=>loadFile(snapshot.books.find(row=>row.record.pdfKey===key)?.record),openPdf:openPdfBlob,getComic:async key=>{const row=snapshot.books.find(r=>r.record.comicKey===key);require(['cbz','cbr'].includes(row?.record.format),'Unknown native comic');const {pages,record}=await decodeComic(await loadFile(row.record));require(pages.length===2&&same(record.metadata,row.record.metadata),'Native comic metadata mismatch');return pages;},getPreparation:DERIVED_TRANSCRIPT?transcriptMetadata:async()=>null,prepare:DERIVED_TRANSCRIPT?nativePreparation:async()=>fail('LAB preparation disabled')};
+ return {initial:projection(snapshot,settings),getCover,pickSyntheticFile,damaged:false,get recoveryRequired(){return blocked?.message||null;},hydrateBook:hydrator.hydrate,runMutation,persist,persistProjection:getState=>runMutation(token=>persist(getState(),token)),blockWrites:failClosed,stageImport:planImportCommit,stageRemoval:()=>fail('LAB removal disabled'),collectRemoved:async()=>false,prepareCover:()=>fail('LAB cover assignment disabled'),createImporter,readerStorage,pdfPorts,preparedPorts,loadFile,close:()=>{closed=true;secure.close?.();},snapshot:()=>copy(snapshot)};
 }

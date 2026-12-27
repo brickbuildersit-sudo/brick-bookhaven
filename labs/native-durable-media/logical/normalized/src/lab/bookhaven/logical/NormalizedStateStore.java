@@ -36,6 +36,35 @@ public final class NormalizedStateStore implements ListingStore,ReceiptStore,Aut
             }catch(IOException|RuntimeException failure){db.close();throw new IOException("Logical authority unavailable",failure);}
         });
     }
+    // LAB profile only; bounded per-page semantic text, not original media bytes.
+    public void enableTranscript()throws IOException{
+        try{db.execSQL("CREATE TABLE IF NOT EXISTS lab_transcript_pages(entry_id TEXT NOT NULL,incarnation TEXT NOT NULL,source_id TEXT NOT NULL,source_hash TEXT NOT NULL,page INTEGER NOT NULL CHECK(page BETWEEN 1 AND 2),document TEXT NOT NULL,metadata TEXT NOT NULL,digest TEXT NOT NULL,PRIMARY KEY(entry_id,incarnation,source_id,page))");}catch(RuntimeException e){throw new IOException("Transcript schema",e);}
+    }
+    private Book transcriptOwner(long rev,UUID entry,UUID inc,UUID media,String hash)throws IOException{
+        State s=readLocked();Book b=s.books.get(entry);Ref ref=b==null?null:b.refs.get("source");
+        if(s.mode!=Mode.ACTIVE||s.revision!=rev||!s.pending.isEmpty()||b==null||!b.incarnation.equals(inc)||!"pdf".equals(b.format)||ref==null||!ref.id.equals(media)||!ref.sha.equals(hash))throw new IOException("Stale transcript owner");return b;
+    }
+    private JSONObject transcriptRow(UUID entry,UUID inc,UUID media,String hash,int page)throws JSONException,IOException{
+        try(Cursor c=db.rawQuery("SELECT document,metadata,digest,source_hash FROM lab_transcript_pages WHERE entry_id=? AND incarnation=? AND source_id=? AND page=?",new String[]{entry.toString(),inc.toString(),media.toString(),Integer.toString(page)})){
+            if(!c.moveToFirst())return null;JSONObject d=new JSONObject(c.getString(0)),m=new JSONObject(c.getString(1));String digest=TranscriptPage.digest(d,m);
+            if(!hash.equals(c.getString(3))||!digest.equals(c.getString(2)))throw new IOException("Transcript integrity");return new JSONObject().put("document",d).put("metadata",m).put("digest",digest);
+        }
+    }
+    public Object transcriptRead(long rev,UUID entry,UUID inc,UUID media,String hash,int page)throws IOException,JSONException{
+        db.beginTransactionNonExclusive();try{transcriptOwner(rev,entry,inc,media,hash);JSONObject row=transcriptRow(entry,inc,media,hash,page==0?2:page);
+            if(page==0&&row==null)row=transcriptRow(entry,inc,media,hash,1);db.setTransactionSuccessful();return row==null?JSONObject.NULL:row;
+        }finally{db.endTransaction();}
+    }
+    public JSONObject transcriptCommit(long rev,UUID entry,UUID inc,UUID media,String hash,int page,JSONObject document,JSONObject metadata)throws IOException,JSONException{
+        db.beginTransaction();try{Book b=transcriptOwner(rev,entry,inc,media,hash);TranscriptPage.document(document,page);JSONObject existing=transcriptRow(entry,inc,media,hash,page);
+            String digest=TranscriptPage.digest(document,metadata);
+            if(existing!=null){if(!digest.equals(existing.getString("digest")))throw new IOException("Conflicting transcript replay");db.setTransactionSuccessful();return existing;}
+            JSONObject previous=page==1?null:transcriptRow(entry,inc,media,hash,page-1);if(page>1&&previous==null)throw new IOException("Missing prior page");
+            TranscriptPage.metadata(metadata,document,page,b.refs.get("source").size,previous==null?null:previous.getJSONObject("metadata"));
+            db.execSQL("INSERT INTO lab_transcript_pages VALUES(?,?,?,?,?,?,?,?)",new Object[]{entry.toString(),inc.toString(),media.toString(),hash,page,document.toString(),metadata.toString(),digest});
+            db.setTransactionSuccessful();return new JSONObject().put("document",document).put("metadata",metadata).put("digest",digest);
+        }finally{db.endTransaction();}
+    }
     private static final class Header {long rev;Mode mode;String digest;}
     private Header header()throws IOException{
         try(Cursor c=db.rawQuery("SELECT revision,mode,export_digest FROM authority WHERE singleton=1",null)){

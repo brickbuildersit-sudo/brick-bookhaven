@@ -9,12 +9,14 @@ p.add_argument("--verify-only",action="store_true")
 p.add_argument("--import-kill",action="store_true")
 p.add_argument("--import-fault",action="store_true",help="Exact lab13 I/O and SQLite quota")
 p.add_argument("--saf",action="store_true",help="Exact synthetic system chooser")
+p.add_argument("--resume-transcript",action="store_true",help="Resume exact installed lab20 without reinstall")
+p.add_argument("--transcript",action="store_true",help="Exact native digital PDF transcript lab20")
 p.add_argument("--cover",action="store_true",help="Exact original-page derived cover lab19")
 p.add_argument("--cbr",action="store_true",help="Exact synthetic RAR4/5 original CBR lab18")
 p.add_argument("--cbz",action="store_true",help="Exact synthetic original CBZ lab17")
 p.add_argument("--epub",action="store_true",help="Exact reflow synthetic EPUB lab16")
 p.add_argument("--adb");p.add_argument("--adb-port",type=int);p.add_argument("--serial");p.add_argument("--avd-name")
-p.add_argument("--package-name",choices=["org.brick.bookhaven.nativegamelab","org.brick.bookhaven.nativegamelab2","org.brick.bookhaven.nativegamelab3","org.brick.bookhaven.nativegamelab4","org.brick.bookhaven.nativegamelab5","org.brick.bookhaven.nativegamelab6","org.brick.bookhaven.nativegamelab7","org.brick.bookhaven.nativegamelab8","org.brick.bookhaven.nativegamelab9","org.brick.bookhaven.nativegamelab10","org.brick.bookhaven.nativegamelab11","org.brick.bookhaven.nativegamelab12","org.brick.bookhaven.nativegamelab13","org.brick.bookhaven.nativegamelab14","org.brick.bookhaven.nativegamelab15","org.brick.bookhaven.nativegamelab16","org.brick.bookhaven.nativegamelab17","org.brick.bookhaven.nativegamelab18","org.brick.bookhaven.nativegamelab19"],default=PACKAGE)
+p.add_argument("--package-name",choices=["org.brick.bookhaven.nativegamelab","org.brick.bookhaven.nativegamelab2","org.brick.bookhaven.nativegamelab3","org.brick.bookhaven.nativegamelab4","org.brick.bookhaven.nativegamelab5","org.brick.bookhaven.nativegamelab6","org.brick.bookhaven.nativegamelab7","org.brick.bookhaven.nativegamelab8","org.brick.bookhaven.nativegamelab9","org.brick.bookhaven.nativegamelab10","org.brick.bookhaven.nativegamelab11","org.brick.bookhaven.nativegamelab12","org.brick.bookhaven.nativegamelab13","org.brick.bookhaven.nativegamelab14","org.brick.bookhaven.nativegamelab15","org.brick.bookhaven.nativegamelab16","org.brick.bookhaven.nativegamelab17","org.brick.bookhaven.nativegamelab18","org.brick.bookhaven.nativegamelab19","org.brick.bookhaven.nativegamelab20"],default=PACKAGE)
 a=p.parse_args()
 PACKAGE=a.package_name;COMPONENT=PACKAGE+"/org.brick.bookhaven.r13.NativeGameLabActivity"
 report={"package":PACKAGE,"apk_sha256":a.sha256.lower(),"source_checkpoint":"66adc5630e9bfc4135b9dc353aa27a30ca246896","archive":"NOT_RUN","manifest":"NOT_RUN","signature":"NOT_RUN","boot":"NOT_RUN","legacy_pdf":"NOT_RUN","import_txt":"NOT_RUN","import_pdf":"NOT_RUN","marker":"NOT_RUN","note":"NOT_RUN","unfile":"NOT_RUN","cold_pdf2":"NOT_RUN","cold_marker":"NOT_RUN","cold_note":"NOT_RUN"}
@@ -65,7 +67,11 @@ def preflight():
     assert adb("shell","getprop","ro.kernel.qemu")=="1","Non-emulator"
     assert adb("emu","avd","name").splitlines()[0].strip()==a.avd_name,"Wrong AVD"
     assert adb("shell","getprop","sys.boot_completed")=="1" and adb("shell","getprop","ro.build.version.sdk")=="35","AVD not ready/API"
-    assert "package:" not in adb("shell","pm","path",PACKAGE,check=False),"Preexisting lab data"
+    installed_path=adb("shell","pm","path",PACKAGE,check=False)
+    if a.resume_transcript:
+        assert a.transcript and PACKAGE.endswith("20") and installed_path.startswith("package:") and "\n" not in installed_path
+        assert adb("shell","sha256sum",installed_path.removeprefix("package:")).split()[0]==a.sha256.lower(),"Installed APK identity"
+    else:assert "package:" not in installed_path,"Preexisting lab data"
 def find(labels,seconds=30,exact=True,button=False,packages=None):
     deadline=time.monotonic()+seconds
     while time.monotonic()<deadline:
@@ -254,6 +260,7 @@ def import_kill_flow():
     search("new PDF fixture");ready_page(1)
     report["recovered_reader"]="PASS"
 
+if a.transcript:report["source_checkpoint"]="577b707d11a5cd34b7644baaa10824f02227e0aa + native digital transcript cut"
 if a.import_kill:report["source_checkpoint"]="34017d24d6c086aef5b41fd2f976809dcd9cb949" if PACKAGE.endswith("8") else (("e2b85963b6a07e56f81120d144e7676ca027cd3e + native selected-source capability" if PACKAGE.endswith("12") else "b59838b8d6776a47bf5145f25f4ee8ad4e2b0c17 + synthetic SAF cut") if a.saf else "2ec6ff19710a593e0b29e963b49b61e8eaf797ec + native pending recovery cut")
 if a.cbr:report["source_checkpoint"]="7821424c9adfe12f05f8c654dc9f57509c90604d + native original CBR4/5 and EOF fix"
 if a.cbz:report["source_checkpoint"]="637974dc6cbc9062be52c92da57036843cc4ec9b + native original CBZ"
@@ -265,9 +272,22 @@ try:
     verify_apk()
     if not a.verify_only:
         preflight()
-        assert "Success" in adb("install",a.apk);installed=True
-        adb("shell","am","start","-W","-n",COMPONENT);wait_label("NATIVE_GAME_READY",seconds=90);report["boot"]="PASS"
-        if a.import_kill or a.import_fault:import_kill_flow()
+        if not a.resume_transcript:
+            assert "Success" in adb("install",a.apk);installed=True
+            adb("shell","am","start","-W","-n",COMPONENT);wait_label("NATIVE_GAME_READY",seconds=90);report["boot"]="PASS"
+        else:report["boot"]="PASS";report["existing_exact_apk"]="PASS"
+        if a.transcript:
+            assert PACKAGE.endswith("20") and a.saf and not a.import_kill
+            if not a.resume_transcript:
+                search("legacy PDF fixture");ready_page(2)
+                tap(wait_label("Preparar audiolibro"));report["headphones_demand"]="PASS"
+                ready=wait_label("Audiolibro preparado",seconds=90);report["prepared"]="PASS";tap(ready)
+            else:report["headphones_demand"]="PRIOR_RUN_INTERRUPTED";report["prepared"]="PASS"
+            wait_label("Texto completo de la página 2",seconds=35);wait_label("Pág. 2 / 2 (original)",seconds=35);report["prepared_page2"]="PASS"
+            tap(wait_label("Ver página original del PDF"));ready_page(2);report["original_page2"]="PASS"
+            cold();search("legacy PDF fixture");ready_page(2);tap(wait_label("Audiolibro preparado",seconds=35))
+            wait_label("Texto completo de la página 2",seconds=35);wait_label("Pág. 2 / 2 (original)",seconds=35);report["cold_prepared_page2"]="PASS"
+        elif a.import_kill or a.import_fault:import_kill_flow()
         else:
             search("legacy PDF fixture");ready_page(2);report["legacy_pdf"]="PASS";close_reader()
             library();tap(wait_label("TXT sintético"));wait_label("Fuente entregada al importador")
@@ -297,7 +317,10 @@ finally:
     pathlib.Path(a.report).write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding="utf-8")
     print(json.dumps(report,ensure_ascii=False))
 required=["archive","manifest","signature"] if a.verify_only else ["archive","manifest","signature","boot","legacy_pdf","import_txt","import_pdf","marker","unfile","cold_pdf2","cold_marker"]
-if a.cover and not a.verify_only:
+if a.transcript and not a.verify_only:
+    required=["archive","manifest","signature","boot","prepared","prepared_page2","original_page2","cold_prepared_page2"]
+    if not a.resume_transcript:required.append("headphones_demand")
+elif a.cover and not a.verify_only:
     required=["archive","manifest","signature","boot","derived_cover_visible","derived_source_reader","derived_cover_cold","derived_reader_cold"]
     if report.get("SOURCE_BEFORE_COVER",{}).get("cold")!="PASS":raise SystemExit(1)
 elif a.cbr and not a.verify_only:
