@@ -7,7 +7,7 @@ p=argparse.ArgumentParser()
 for k in ("apk","sha256","aapt2","apksigner","signer-sha256","report"):p.add_argument("--"+k,required=True)
 p.add_argument("--verify-only",action="store_true")
 p.add_argument("--adb");p.add_argument("--adb-port",type=int);p.add_argument("--serial");p.add_argument("--avd-name")
-p.add_argument("--package-name",choices=["org.brick.bookhaven.nativegamelab","org.brick.bookhaven.nativegamelab2","org.brick.bookhaven.nativegamelab3"],default=PACKAGE)
+p.add_argument("--package-name",choices=["org.brick.bookhaven.nativegamelab","org.brick.bookhaven.nativegamelab2","org.brick.bookhaven.nativegamelab3","org.brick.bookhaven.nativegamelab4","org.brick.bookhaven.nativegamelab5","org.brick.bookhaven.nativegamelab6","org.brick.bookhaven.nativegamelab7"],default=PACKAGE)
 a=p.parse_args()
 PACKAGE=a.package_name;COMPONENT=PACKAGE+"/org.brick.bookhaven.r13.NativeGameLabActivity"
 report={"package":PACKAGE,"apk_sha256":a.sha256.lower(),"source_checkpoint":"66adc5630e9bfc4135b9dc353aa27a30ca246896","archive":"NOT_RUN","manifest":"NOT_RUN","signature":"NOT_RUN","boot":"NOT_RUN","legacy_pdf":"NOT_RUN","import_txt":"NOT_RUN","import_pdf":"NOT_RUN","marker":"NOT_RUN","note":"NOT_RUN","unfile":"NOT_RUN","cold_pdf2":"NOT_RUN","cold_marker":"NOT_RUN","cold_note":"NOT_RUN"}

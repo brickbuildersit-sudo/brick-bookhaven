@@ -1,0 +1,23 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {stageNativeTouchGestures} from './stage-native-touch.mjs';
+const source=readFileSync(new URL('../../../prototype/text-reader-gestures.mjs',import.meta.url),'utf8').replaceAll('\r\n','\n');
+const {mountTextReaderGestures}=await import('data:text/javascript;base64,'+Buffer.from(stageNativeTouchGestures(source)).toString('base64'));
+const wait=()=>new Promise(resolve=>setTimeout(resolve,190));
+function rig(){
+ const events=[],body=new EventTarget(),host=new EventTarget(),doc=new EventTarget();body.ownerDocument=doc;
+ const block={dataset:{block:'b1',start:3}},foreign={dataset:{block:'outside',start:0}};body.contains=x=>x===block;
+ const makeSelection=(a,b,text='word')=>({isCollapsed:false,anchorNode:{parentElement:{closest:()=>a}},focusNode:{parentElement:{closest:()=>b}},toString:()=>text,getRangeAt:()=>({startContainer:{},startOffset:0})});
+ let selection=null;const emit=(target,type,fields={})=>target.dispatchEvent(Object.assign(new Event(type),fields));
+ const clear=mountTextReaderGestures({body,host,page:{},getCurl:()=>null,startCurl:()=>null,turn:()=>{},magicAdvance:()=>{},toggleChrome:()=>{},dismissHint:()=>{},getSelection:()=>selection,createRange:()=>({selectNodeContents(){},setEnd(){},toString:()=>''}),onSelection:m=>events.push(m)});
+ return {events,clear,block,foreign,select(a,b,text){selection=makeSelection(a,b,text);emit(doc,'selectionchange')},collapse(){selection=null;emit(doc,'selectionchange')},down(type){emit(body,'pointerdown',{clientX:1,clientY:1,pointerId:1,pointerType:type})},cancel(){emit(body,'pointercancel')},up(){emit(body,'pointerup',{clientX:1,clientY:1,pointerId:1})}};
+}
+test('late touch selection after native cancel: exact, deduplicated, outside/cross-block ignored, teardown cancels',async()=>{
+ const r=rig();r.down('touch');r.cancel();r.select(r.block,r.block);await wait();assert.deepEqual(r.events,[{block:'b1',start:3,end:7}]);r.select(r.block,r.block);await wait();assert.equal(r.events.length,1);r.select(r.foreign,r.foreign);await wait();r.select(r.block,r.foreign);await wait();assert.equal(r.events.length,1);r.collapse();await wait();r.select(r.block,r.block,'new');r.clear();await wait();assert.equal(r.events.length,1);
+});
+test('no early mouse/active pointer callback; original pointerup handles selection once',async()=>{
+ const r=rig();r.down('mouse');r.select(r.block,r.block);await wait();assert.equal(r.events.length,0);r.up();assert.equal(r.events.length,1);r.clear();
+});
+
+test('selection arrives before pointercancel, scheduler retries after cancel',async()=>{const r=rig();r.down('touch');r.select(r.block,r.block);await wait();assert.equal(r.events.length,0);r.cancel();await wait();assert.equal(r.events.length,1);r.clear();});
