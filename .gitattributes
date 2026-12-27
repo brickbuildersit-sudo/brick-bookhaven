@@ -1,0 +1,3 @@
+# Byte-pinned adapted public vendor modules; do not convert on Windows.
+prototype/rar-worker-r49.js text eol=lf
+prototype/vendor/page-flip/page-flip.mjs text eol=lf

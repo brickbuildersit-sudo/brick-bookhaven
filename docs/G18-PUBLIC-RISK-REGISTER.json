@@ -1,0 +1,1000 @@
+{
+  "dateUTC": "2026-12-27T00:28:30.365816+00:00",
+  "scope": "All observed OSV commit-query matches plus selected vendor-advisory review. No application exploitability or full coverage proof. Advisory IDs may be duplicate aliases or imperfect source ranges.",
+  "scanner": {
+    "version": "2.2.4",
+    "binarySha256": "7702cd1e5d9f5059dd9570f4ad967f27d3c5f5391b371ec937b384c238177f55",
+    "source": "https://github.com/google/osv-scanner/releases/tag/v2.2.4",
+    "database": "Live OSV queries, not reproducible immutable snapshot",
+    "npmPackagesActuallyScanned": 17,
+    "npmVulnerabilityMatches": 0,
+    "nonNpm": "Native and unknown rows not covered by scanner; separate OSV commit queries, 17 input records, 64 advisory matches."
+  },
+  "advisories": [
+    {
+      "component": "leptonica (OCR)",
+      "id": "CVE-2026-137063",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V4",
+          "score": "CVSS:4.0/AV:L/AC:L/AT:N/PR:N/UI:P/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2026-137063",
+      "disposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "reason": "Only app-generated bounded PNG or JPEG reaches OCR worker; no direct TIFF/WebP/GIF/metadata bytes seen. Codec build inputs and library strings are not per-function linkage or negative runtime proof."
+    },
+    {
+      "component": "libpng (OCR)",
+      "id": "CVE-2025-64505",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:L/I:N/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2025-64505",
+      "disposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "reason": "Only app-generated bounded PNG or JPEG reaches OCR worker; no direct TIFF/WebP/GIF/metadata bytes seen. Codec build inputs and library strings are not per-function linkage or negative runtime proof."
+    },
+    {
+      "component": "libpng (OCR)",
+      "id": "CVE-2025-64506",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:L/I:N/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2025-64506",
+      "disposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "reason": "Only app-generated bounded PNG or JPEG reaches OCR worker; no direct TIFF/WebP/GIF/metadata bytes seen. Codec build inputs and library strings are not per-function linkage or negative runtime proof."
+    },
+    {
+      "component": "libpng (OCR)",
+      "id": "CVE-2025-64720",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:N/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2025-64720",
+      "disposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "reason": "Only app-generated bounded PNG or JPEG reaches OCR worker; no direct TIFF/WebP/GIF/metadata bytes seen. Codec build inputs and library strings are not per-function linkage or negative runtime proof."
+    },
+    {
+      "component": "libpng (OCR)",
+      "id": "CVE-2025-65018",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:N/I:H/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2025-65018",
+      "disposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "reason": "Only app-generated bounded PNG or JPEG reaches OCR worker; no direct TIFF/WebP/GIF/metadata bytes seen. Codec build inputs and library strings are not per-function linkage or negative runtime proof."
+    },
+    {
+      "component": "libpng (OCR)",
+      "id": "CVE-2025-66293",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:N/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2025-66293",
+      "disposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "reason": "Only app-generated bounded PNG or JPEG reaches OCR worker; no direct TIFF/WebP/GIF/metadata bytes seen. Codec build inputs and library strings are not per-function linkage or negative runtime proof."
+    },
+    {
+      "component": "libpng (OCR)",
+      "id": "CVE-2026-22801",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2026-22801",
+      "disposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "reason": "Only app-generated bounded PNG or JPEG reaches OCR worker; no direct TIFF/WebP/GIF/metadata bytes seen. Codec build inputs and library strings are not per-function linkage or negative runtime proof."
+    },
+    {
+      "component": "libpng (OCR)",
+      "id": "CVE-2026-25646",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V4",
+          "score": "CVSS:4.0/AV:N/AC:H/AT:P/PR:N/UI:N/VC:L/VI:L/VA:H/SC:N/SI:N/SA:N"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2026-25646",
+      "disposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "reason": "Only app-generated bounded PNG or JPEG reaches OCR worker; no direct TIFF/WebP/GIF/metadata bytes seen. Codec build inputs and library strings are not per-function linkage or negative runtime proof."
+    },
+    {
+      "component": "libpng (OCR)",
+      "id": "CVE-2026-33416",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:H/I:H/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2026-33416",
+      "disposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "reason": "Only app-generated bounded PNG or JPEG reaches OCR worker; no direct TIFF/WebP/GIF/metadata bytes seen. Codec build inputs and library strings are not per-function linkage or negative runtime proof."
+    },
+    {
+      "component": "libpng (OCR)",
+      "id": "CVE-2026-33636",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2026-33636",
+      "disposition": "NATIVE_AARCH64_NEON_PATH_NOT_ESTABLISHED_IN_WASM",
+      "reason": "ARM NEON-specific issue; selected WASM core SIMD/nonsimd, no proof of vulnerable source routine retained or invoked."
+    },
+    {
+      "component": "libpng (OCR)",
+      "id": "CVE-2026-34757",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:N"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2026-34757",
+      "disposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "reason": "Only app-generated bounded PNG or JPEG reaches OCR worker; no direct TIFF/WebP/GIF/metadata bytes seen. Codec build inputs and library strings are not per-function linkage or negative runtime proof."
+    },
+    {
+      "component": "libpng (OCR)",
+      "id": "CVE-2026-3713",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V4",
+          "score": "CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:L/VI:L/VA:L/SC:N/SI:N/SA:N/E:P"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2026-3713",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2022-1355",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [],
+      "source": "https://osv.dev/vulnerability/CVE-2022-1355",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2022-2867",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [],
+      "source": "https://osv.dev/vulnerability/CVE-2022-2867",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2022-2868",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [],
+      "source": "https://osv.dev/vulnerability/CVE-2022-2868",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2022-2869",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [],
+      "source": "https://osv.dev/vulnerability/CVE-2022-2869",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2022-2953",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:N/I:N/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2022-2953",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2022-3597",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:N/I:N/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2022-3597",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2022-3599",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:N/I:N/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2022-3599",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2022-3626",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:N/I:N/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2022-3626",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2022-3627",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:N/I:N/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2022-3627",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2022-3970",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:L"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2022-3970",
+      "disposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "reason": "Only app-generated bounded PNG or JPEG reaches OCR worker; no direct TIFF/WebP/GIF/metadata bytes seen. Codec build inputs and library strings are not per-function linkage or negative runtime proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2022-40090",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [],
+      "source": "https://osv.dev/vulnerability/CVE-2022-40090",
+      "disposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "reason": "Only app-generated bounded PNG or JPEG reaches OCR worker; no direct TIFF/WebP/GIF/metadata bytes seen. Codec build inputs and library strings are not per-function linkage or negative runtime proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2022-48281",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:N/I:N/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2022-48281",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2023-0795",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2023-0795",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2023-0796",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2023-0796",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2023-0797",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2023-0797",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2023-0798",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2023-0798",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2023-0799",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2023-0799",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2023-0800",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2023-0800",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2023-0801",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2023-0801",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2023-0802",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2023-0802",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2023-0803",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2023-0803",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2023-0804",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2023-0804",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2023-1916",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [],
+      "source": "https://osv.dev/vulnerability/CVE-2023-1916",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2023-26965",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:N/I:N/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2023-26965",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2023-2731",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:N/I:N/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2023-2731",
+      "disposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "reason": "Only app-generated bounded PNG or JPEG reaches OCR worker; no direct TIFF/WebP/GIF/metadata bytes seen. Codec build inputs and library strings are not per-function linkage or negative runtime proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2023-2908",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:N/I:N/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2023-2908",
+      "disposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "reason": "Only app-generated bounded PNG or JPEG reaches OCR worker; no direct TIFF/WebP/GIF/metadata bytes seen. Codec build inputs and library strings are not per-function linkage or negative runtime proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2023-3164",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:N/I:N/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2023-3164",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2023-3576",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:N/I:N/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2023-3576",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2023-3618",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:N/I:N/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2023-3618",
+      "disposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "reason": "Only app-generated bounded PNG or JPEG reaches OCR worker; no direct TIFF/WebP/GIF/metadata bytes seen. Codec build inputs and library strings are not per-function linkage or negative runtime proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2023-40745",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:N/I:N/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2023-40745",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2023-41175",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:N/I:N/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2023-41175",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2023-52355",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2023-52355",
+      "disposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "reason": "Only app-generated bounded PNG or JPEG reaches OCR worker; no direct TIFF/WebP/GIF/metadata bytes seen. Codec build inputs and library strings are not per-function linkage or negative runtime proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2023-52356",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2023-52356",
+      "disposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "reason": "Only app-generated bounded PNG or JPEG reaches OCR worker; no direct TIFF/WebP/GIF/metadata bytes seen. Codec build inputs and library strings are not per-function linkage or negative runtime proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2024-13978",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V4",
+          "score": "CVSS:4.0/AV:L/AC:H/AT:N/PR:L/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N/E:X"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2024-13978",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2025-61143",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:N/I:N/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2025-61143",
+      "disposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "reason": "Only app-generated bounded PNG or JPEG reaches OCR worker; no direct TIFF/WebP/GIF/metadata bytes seen. Codec build inputs and library strings are not per-function linkage or negative runtime proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2025-61144",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2025-61144",
+      "disposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "reason": "Only app-generated bounded PNG or JPEG reaches OCR worker; no direct TIFF/WebP/GIF/metadata bytes seen. Codec build inputs and library strings are not per-function linkage or negative runtime proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2025-61145",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:N/I:N/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2025-61145",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2025-8176",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V4",
+          "score": "CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:L/VI:L/VA:L/SC:N/SI:N/SA:N/E:P"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2025-8176",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2025-9900",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2025-9900",
+      "disposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "reason": "Only app-generated bounded PNG or JPEG reaches OCR worker; no direct TIFF/WebP/GIF/metadata bytes seen. Codec build inputs and library strings are not per-function linkage or negative runtime proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2026-4775",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2026-4775",
+      "disposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "reason": "Only app-generated bounded PNG or JPEG reaches OCR worker; no direct TIFF/WebP/GIF/metadata bytes seen. Codec build inputs and library strings are not per-function linkage or negative runtime proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2026-52491",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2026-52491",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "libtiff (OCR)",
+      "id": "CVE-2026-52492",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2026-52492",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "zlib (OCR)",
+      "id": "CVE-2022-37434",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2022-37434",
+      "disposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "reason": "Potential gzip/CRC/streaming code path; exact function linkage and external input not proven. Fixed model gzip and canvas re-encoding reduce direct hostile metadata."
+    },
+    {
+      "component": "zlib (OCR)",
+      "id": "CVE-2023-45853",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2023-45853",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "zlib (OCR)",
+      "id": "CVE-2026-22184",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V4",
+          "score": "CVSS:4.0/AV:L/AC:L/AT:N/PR:N/UI:A/VC:L/VI:N/VA:L/SC:N/SI:N/SA:N"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2026-22184",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "zlib (OCR)",
+      "id": "CVE-2026-27171",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:L/AC:H/PR:N/UI:N/S:U/C:N/I:N/A:L"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2026-27171",
+      "disposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "reason": "Potential gzip/CRC/streaming code path; exact function linkage and external input not proven. Fixed model gzip and canvas re-encoding reduce direct hostile metadata."
+    },
+    {
+      "component": "zlib (OCR)",
+      "id": "CVE-2026-3381",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2026-3381",
+      "disposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "reason": "Advisory concerns standalone CLI, Minizip or Perl wrapper. Tesseract source statically links codec libraries; no app CLI invocation seen. No final export/whole-program proof."
+    },
+    {
+      "component": "zlib (OCR)",
+      "id": "CVE-2026-85091",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [
+        {
+          "type": "CVSS_V4",
+          "score": "CVSS:4.0/AV:N/AC:H/AT:N/PR:N/UI:N/VC:N/VI:H/VA:H/SC:N/SI:N/SA:N"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2026-85091",
+      "disposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "reason": "Potential gzip/CRC/streaming code path; exact function linkage and external input not proven. Fixed model gzip and canvas re-encoding reduce direct hostile metadata."
+    },
+    {
+      "component": "QuickJS",
+      "id": "OSV-2024-204",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [],
+      "source": "https://osv.dev/vulnerability/OSV-2024-204",
+      "disposition": "OSS_FUZZ_SOURCE_MATCH; QUICKJS_APP_REACHABILITY_UNKNOWN",
+      "reason": "Packaged QuickJS WASM but app does not use PDF.js viewer scripting manager; CSP and eval/XFA off. Verify no sandbox instantiate/fetch and prove reachability, or remove unused QuickJS only after parity tests."
+    },
+    {
+      "component": "QuickJS",
+      "id": "OSV-2024-207",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [],
+      "source": "https://osv.dev/vulnerability/OSV-2024-207",
+      "disposition": "OSS_FUZZ_SOURCE_MATCH; QUICKJS_APP_REACHABILITY_UNKNOWN",
+      "reason": "Packaged QuickJS WASM but app does not use PDF.js viewer scripting manager; CSP and eval/XFA off. Verify no sandbox instantiate/fetch and prove reachability, or remove unused QuickJS only after parity tests."
+    },
+    {
+      "component": "QuickJS",
+      "id": "OSV-2025-1018",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [],
+      "source": "https://osv.dev/vulnerability/OSV-2025-1018",
+      "disposition": "OSS_FUZZ_SOURCE_MATCH; QUICKJS_APP_REACHABILITY_UNKNOWN",
+      "reason": "Packaged QuickJS WASM but app does not use PDF.js viewer scripting manager; CSP and eval/XFA off. Verify no sandbox instantiate/fetch and prove reachability, or remove unused QuickJS only after parity tests."
+    },
+    {
+      "component": "QuickJS",
+      "id": "OSV-2025-1039",
+      "sourceStatus": "OSV_QUERY_MATCH",
+      "version": null,
+      "severity": [],
+      "source": "https://osv.dev/vulnerability/OSV-2025-1039",
+      "disposition": "OSS_FUZZ_SOURCE_MATCH; QUICKJS_APP_REACHABILITY_UNKNOWN",
+      "reason": "Packaged QuickJS WASM but app does not use PDF.js viewer scripting manager; CSP and eval/XFA off. Verify no sandbox instantiate/fetch and prove reachability, or remove unused QuickJS only after parity tests."
+    },
+    {
+      "component": "bzip2 (archive)",
+      "id": "CVE-2019-12900",
+      "sourceStatus": "VENDOR_RELEASE_NOTES",
+      "version": "1.0.6",
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2019-12900",
+      "disposition": "AFFECTED_VERSION; APP_REACHABILITY_UNKNOWN",
+      "reason": "Generic bsdtar input after only four-byte RAR check, all-filter behavior unknown; WASM isolation and timeout do not prove safety."
+    },
+    {
+      "component": "libwebp (OCR)",
+      "id": "CVE-2023-4863",
+      "sourceStatus": "VENDOR_RELEASE_NOTES",
+      "version": "1.2.2",
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2023-4863",
+      "disposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "reason": "Only app-generated bounded PNG or JPEG reaches OCR worker; no direct TIFF/WebP/GIF/metadata bytes seen. Codec build inputs and library strings are not per-function linkage or negative runtime proof."
+    },
+    {
+      "component": "zlib (archive)",
+      "id": "CVE-2026-85091",
+      "sourceStatus": "VENDOR_RELEASE_NOTES",
+      "version": "1.3.2",
+      "severity": [
+        {
+          "type": "CVSS_V4",
+          "score": "CVSS:4.0/AV:N/AC:H/AT:N/PR:N/UI:N/VC:N/VI:H/VA:H/SC:N/SI:N/SA:N"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/CVE-2026-85091",
+      "disposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "reason": "Potential gzip/CRC/streaming code path; exact function linkage and external input not proven. Fixed model gzip and canvas re-encoding reduce direct hostile metadata."
+    },
+    {
+      "component": "pdfjs-dist",
+      "id": "GHSA-wgrm-67xf-hhpq",
+      "sourceStatus": "VENDOR_ADVISORY_FIXED",
+      "version": "6.5.438",
+      "severity": [
+        {
+          "type": "CVSS_V3",
+          "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/GHSA-wgrm-67xf-hhpq",
+      "disposition": "UPSTREAM_FIXED_VERSION_LATER; NO_APP_EXPLOIT_TEST",
+      "reason": "PDF.js 6.5.438 later than vendor patched releases; app uses getDocument, no scripting viewer manager, eval/XFA off; verify no script sandbox activation."
+    },
+    {
+      "component": "pdfjs-dist",
+      "id": "GHSA-hq66-cqwq-w95j",
+      "sourceStatus": "VENDOR_ADVISORY_FIXED",
+      "version": "6.5.438",
+      "severity": [
+        {
+          "type": "CVSS_V4",
+          "score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:P/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"
+        }
+      ],
+      "source": "https://osv.dev/vulnerability/GHSA-hq66-cqwq-w95j",
+      "disposition": "UPSTREAM_FIXED_VERSION_LATER; NO_APP_EXPLOIT_TEST",
+      "reason": "PDF.js 6.5.438 later than vendor patched releases; app uses getDocument, no scripting viewer manager, eval/XFA off; verify no script sandbox activation."
+    }
+  ]
+}

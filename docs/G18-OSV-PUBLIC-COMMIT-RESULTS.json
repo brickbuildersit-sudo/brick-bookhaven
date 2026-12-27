@@ -1,0 +1,377 @@
+{
+  "queriedAt": "2026-12-27T00:28:30.365816+00:00",
+  "endpoint": "https://api.osv.dev/v1/querybatch",
+  "scope": "Public upstream metadata only; no private source, no exploit or reachability test; results are bounded to database current view",
+  "queries": [
+    {
+      "component": "giflib (OCR)",
+      "commit": "fa37672085ce4b3d62c51627ab3c8cf2dda8009a"
+    },
+    {
+      "component": "leptonica (OCR)",
+      "commit": "4af068b56a9674da915debea4ed7e1b9885b17e8"
+    },
+    {
+      "component": "libjpeg (OCR)",
+      "commit": "6c0fcb8ddee365e7abc4d332662b06900612e923"
+    },
+    {
+      "component": "libpng (OCR)",
+      "commit": "a37d4836519517bdce6cb9d956092321eca3e73b"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "commit": "b51bb157123264e26d34c09cc673d213aea61fc7"
+    },
+    {
+      "component": "libwebp (OCR)",
+      "commit": "20ef03ee351d4ff03fc5ff3ec4804a879d1b9d5c"
+    },
+    {
+      "component": "openlibm (OCR)",
+      "commit": "ae2d91698508701c83cab83714d42a1146dccf85"
+    },
+    {
+      "component": "tesseract (OCR)",
+      "commit": "5a21eebeacd77dd181eec17317de7e3a20b7b9fb"
+    },
+    {
+      "component": "zlib (OCR)",
+      "commit": "21767c654d31d2dccdde4330529775c6c5fd5389"
+    },
+    {
+      "component": "libarchive",
+      "commit": "68acf70c1fb6e490e45bbd0c29590945c29a069d"
+    },
+    {
+      "component": "OpenJPEG",
+      "commit": "8314119b067c0fc77834731168daaebd379fdb12"
+    },
+    {
+      "component": "QuickJS",
+      "commit": "3d5e064e9dd67c70f7962836505a7fa067bf0a4e"
+    },
+    {
+      "component": "qcms wrapper",
+      "commit": "2ae4ee72334782928210ba4050e3e77d9b2d35be"
+    },
+    {
+      "component": "PDFium JBIG2 subset",
+      "commit": "bb1f9f71e7b15afdd5937adf8cfe5807522b882f"
+    },
+    {
+      "component": "bzip2 source version",
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "bzip2"
+      },
+      "version": "1.0.6"
+    },
+    {
+      "component": "zlib source version",
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "zlib"
+      },
+      "version": "1.3.2"
+    },
+    {
+      "component": "libwebp source version",
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libwebp"
+      },
+      "version": "1.2.2"
+    }
+  ],
+  "results": [
+    {},
+    {
+      "vulns": [
+        {
+          "id": "CVE-2026-137063",
+          "modified": "2026-12-08T15:04:24.018768Z"
+        }
+      ]
+    },
+    {},
+    {
+      "vulns": [
+        {
+          "id": "CVE-2025-64505",
+          "modified": "2026-12-08T08:26:54.365567Z"
+        },
+        {
+          "id": "CVE-2025-64506",
+          "modified": "2026-12-08T08:26:58.347394Z"
+        },
+        {
+          "id": "CVE-2025-64720",
+          "modified": "2026-12-08T08:27:05.700243Z"
+        },
+        {
+          "id": "CVE-2025-65018",
+          "modified": "2026-12-08T08:27:02.771223Z"
+        },
+        {
+          "id": "CVE-2025-66293",
+          "modified": "2026-12-08T09:58:02.813373Z"
+        },
+        {
+          "id": "CVE-2026-22801",
+          "modified": "2026-12-08T10:15:38.037276Z"
+        },
+        {
+          "id": "CVE-2026-25646",
+          "modified": "2026-12-08T10:16:57.952616Z"
+        },
+        {
+          "id": "CVE-2026-33416",
+          "modified": "2026-12-08T10:21:05.534662Z"
+        },
+        {
+          "id": "CVE-2026-33636",
+          "modified": "2026-12-08T10:21:22.914892Z"
+        },
+        {
+          "id": "CVE-2026-34757",
+          "modified": "2026-12-08T10:22:10.630990Z"
+        },
+        {
+          "id": "CVE-2026-3713",
+          "modified": "2026-12-08T06:45:21.611808Z"
+        }
+      ]
+    },
+    {
+      "vulns": [
+        {
+          "id": "CVE-2022-1355",
+          "modified": "2026-12-08T05:45:52.833764Z"
+        },
+        {
+          "id": "CVE-2022-2867",
+          "modified": "2026-12-08T05:45:21.658968Z"
+        },
+        {
+          "id": "CVE-2022-2868",
+          "modified": "2026-12-08T05:46:03.755458Z"
+        },
+        {
+          "id": "CVE-2022-2869",
+          "modified": "2026-12-08T05:45:35.505878Z"
+        },
+        {
+          "id": "CVE-2022-2953",
+          "modified": "2026-12-08T05:46:13.710904Z"
+        },
+        {
+          "id": "CVE-2022-3597",
+          "modified": "2026-12-08T05:45:19.139835Z"
+        },
+        {
+          "id": "CVE-2022-3599",
+          "modified": "2026-12-08T05:45:45.970866Z"
+        },
+        {
+          "id": "CVE-2022-3626",
+          "modified": "2026-12-08T05:45:52.696654Z"
+        },
+        {
+          "id": "CVE-2022-3627",
+          "modified": "2026-12-08T05:45:19.012855Z"
+        },
+        {
+          "id": "CVE-2022-3970",
+          "modified": "2026-12-08T08:00:16.568819Z"
+        },
+        {
+          "id": "CVE-2022-40090",
+          "modified": "2026-12-08T05:45:47.867948Z"
+        },
+        {
+          "id": "CVE-2022-48281",
+          "modified": "2026-12-08T05:45:31.204243Z"
+        },
+        {
+          "id": "CVE-2023-0795",
+          "modified": "2026-12-08T05:46:15.061558Z"
+        },
+        {
+          "id": "CVE-2023-0796",
+          "modified": "2026-12-08T05:45:44.523960Z"
+        },
+        {
+          "id": "CVE-2023-0797",
+          "modified": "2026-12-08T05:46:09.667293Z"
+        },
+        {
+          "id": "CVE-2023-0798",
+          "modified": "2026-12-08T05:45:41.183019Z"
+        },
+        {
+          "id": "CVE-2023-0799",
+          "modified": "2026-12-08T05:45:50.182484Z"
+        },
+        {
+          "id": "CVE-2023-0800",
+          "modified": "2026-12-08T05:46:15.706731Z"
+        },
+        {
+          "id": "CVE-2023-0801",
+          "modified": "2026-12-08T05:46:05.491460Z"
+        },
+        {
+          "id": "CVE-2023-0802",
+          "modified": "2026-12-08T05:46:15.279854Z"
+        },
+        {
+          "id": "CVE-2023-0803",
+          "modified": "2026-12-08T05:46:03.511450Z"
+        },
+        {
+          "id": "CVE-2023-0804",
+          "modified": "2026-12-08T05:45:43.095730Z"
+        },
+        {
+          "id": "CVE-2023-1916",
+          "modified": "2026-12-08T05:46:04.345752Z"
+        },
+        {
+          "id": "CVE-2023-26965",
+          "modified": "2026-12-08T05:45:54.237965Z"
+        },
+        {
+          "id": "CVE-2023-2731",
+          "modified": "2026-12-08T08:04:20.345571Z"
+        },
+        {
+          "id": "CVE-2023-2908",
+          "modified": "2026-12-08T05:45:33.824540Z"
+        },
+        {
+          "id": "CVE-2023-3164",
+          "modified": "2026-12-08T05:45:42.581439Z"
+        },
+        {
+          "id": "CVE-2023-3576",
+          "modified": "2026-12-08T05:45:40.010348Z"
+        },
+        {
+          "id": "CVE-2023-3618",
+          "modified": "2026-12-08T05:45:53.176951Z"
+        },
+        {
+          "id": "CVE-2023-40745",
+          "modified": "2026-12-08T05:45:26.999142Z"
+        },
+        {
+          "id": "CVE-2023-41175",
+          "modified": "2026-12-08T05:45:23.028584Z"
+        },
+        {
+          "id": "CVE-2023-52355",
+          "modified": "2026-12-08T05:46:15.881832Z"
+        },
+        {
+          "id": "CVE-2023-52356",
+          "modified": "2026-12-08T05:45:41.290834Z"
+        },
+        {
+          "id": "CVE-2024-13978",
+          "modified": "2026-12-08T08:10:41.443556Z"
+        },
+        {
+          "id": "CVE-2025-61143",
+          "modified": "2026-12-08T05:45:16.345392Z"
+        },
+        {
+          "id": "CVE-2025-61144",
+          "modified": "2026-12-08T08:26:10.128810Z"
+        },
+        {
+          "id": "CVE-2025-61145",
+          "modified": "2026-12-08T05:45:40.146693Z"
+        },
+        {
+          "id": "CVE-2025-8176",
+          "modified": "2026-12-08T06:45:22.873143Z"
+        },
+        {
+          "id": "CVE-2025-9900",
+          "modified": "2026-12-08T06:45:58.783031Z"
+        },
+        {
+          "id": "CVE-2026-4775",
+          "modified": "2026-12-08T06:46:17.019873Z"
+        },
+        {
+          "id": "CVE-2026-52491",
+          "modified": "2026-12-08T10:30:21.877016Z"
+        },
+        {
+          "id": "CVE-2026-52492",
+          "modified": "2026-12-08T15:17:48.578354Z"
+        }
+      ]
+    },
+    {},
+    {},
+    {},
+    {
+      "vulns": [
+        {
+          "id": "CVE-2022-37434",
+          "modified": "2026-12-16T01:03:45.549985Z"
+        },
+        {
+          "id": "CVE-2023-45853",
+          "modified": "2026-12-11T01:13:02.419468Z"
+        },
+        {
+          "id": "CVE-2026-22184",
+          "modified": "2026-12-10T19:45:31.847279Z"
+        },
+        {
+          "id": "CVE-2026-27171",
+          "modified": "2026-12-10T19:45:38.362221Z"
+        },
+        {
+          "id": "CVE-2026-3381",
+          "modified": "2026-12-08T06:45:48.000666Z"
+        },
+        {
+          "id": "CVE-2026-85091",
+          "modified": "2026-12-11T01:01:24.347703Z"
+        }
+      ]
+    },
+    {},
+    {},
+    {
+      "vulns": [
+        {
+          "id": "OSV-2024-204",
+          "modified": "2026-10-19T15:00:00.211138Z"
+        },
+        {
+          "id": "OSV-2024-207",
+          "modified": "2026-10-19T15:00:29.301021Z"
+        },
+        {
+          "id": "OSV-2025-1018",
+          "modified": "2026-10-19T15:13:57.446465Z"
+        },
+        {
+          "id": "OSV-2025-1039",
+          "modified": "2026-10-19T15:14:40.266519Z"
+        }
+      ]
+    },
+    {},
+    {},
+    {},
+    {},
+    {}
+  ]
+}

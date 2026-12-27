@@ -1,0 +1,504 @@
+{
+  "schema": 1,
+  "revision": "85178e9f2ce6aac48c317c7b7806cb07948f2a1b",
+  "scope": "Public vendor source provenance; native gitlinks are declared inputs, not independently reproduced linked binaries; no private runtime assessment.",
+  "packageRegistry": {
+    "pdfjs-dist": "0a4153349dc473ba950fc17941c5ca7eda43c1de",
+    "tesseract.js": "9d9b666ad5d253451857f4085763e2a9586e984f",
+    "tesseract.js-core": "8135c61fadee753821cb6a9916e17e1309a6bbf7"
+  },
+  "pdfWasm": [
+    {
+      "path": "pdfjs/wasm/openjpeg.wasm",
+      "sha256": "7ea4b2b04613370ad4e9c1162da750cc88b4b176eac0d0c164b3caff23fc0a46",
+      "gitBlob": "f88bf82205e826ee030fdb830bf7e05846ede5d2",
+      "gitPath": "external/openjpeg/openjpeg.wasm",
+      "lastFileCommit": "0d5441e67d5a4606eab311ec9aa72053496432a3"
+    },
+    {
+      "path": "pdfjs/wasm/jbig2.wasm",
+      "sha256": "466f45c2a61a698152fb5400c27e56ff2ceb73dcb71fde3fc366a502308eaab0",
+      "gitBlob": "0f600760ccaa6e7cfee1ce406807a8c6f7a22cb9",
+      "gitPath": "external/jbig2/jbig2.wasm",
+      "lastFileCommit": "c3a2798726365a6a36f7dd78bcaa51dc298395f6"
+    },
+    {
+      "path": "pdfjs/wasm/qcms_bg.wasm",
+      "sha256": "663d86126d5f5fcb1c61490f94353e2a8375660b8c5498ab3ebab5a34b08800e",
+      "gitBlob": "ea1d07bc4439d034d5a188bb78ef317c33f56787",
+      "gitPath": "external/qcms/qcms_bg.wasm",
+      "lastFileCommit": "e7acffcef36eec7e77ade4f77e5e8ca0639c44d2"
+    },
+    {
+      "path": "pdfjs/wasm/quickjs-eval.wasm",
+      "sha256": "7bcacc9f22cacf7e9b23866d2a6d1639693d40c7f144e41b7c69ed37ba9cbe8f",
+      "gitBlob": "42980e94aa4d7359e4113c968c67800b45462764",
+      "gitPath": "external/quickjs/quickjs-eval.wasm",
+      "lastFileCommit": "7a7e4fd382481a76f55c6d735873f635c9178db1"
+    }
+  ],
+  "models": [
+    {
+      "path": "ocr/models/eng.traineddata.gz",
+      "sha256": "45b4cb346724ac1774f1c36f42f182b887bcdb28ebe63e6fff90ac41f3fcff91",
+      "uncompressedSha256": "5dc5d8d640a212c9d6184921ba103b186f50e0fed9ee716c53e6b312b400d747",
+      "embeddedMarker": "4.00.00alpha:eng:synth20170629:[1,36,0,1Ct3,3,16Mp3,3Lfys64Lfx96Lrx96Lfx512O1c1]"
+    },
+    {
+      "path": "ocr/models/spa.traineddata.gz",
+      "sha256": "40be52f97b5d4eb7460073dc1f94cd546b27150333c0bf854ed7e7132db6bceb",
+      "uncompressedSha256": "0062377729b81cc268b1822f09eb1c08c09f3f7f1c6b422540b51555a7eeea70",
+      "embeddedMarker": "4.00.00alpha:spa:synth20170629"
+    }
+  ],
+  "libarchive": {
+    "coreSha256": "b861f78fba222d268b46b1ff4eb02bc7295e80fc1bd8fc8ba05d525371481481",
+    "wasmSha256": "32a805935a2034b8c5be67eea61349c2861669b3a5ec803e710578bc660ada66",
+    "workerFactorySha256": "b861f78fba222d268b46b1ff4eb02bc7295e80fc1bd8fc8ba05d525371481481",
+    "workerSha256AtRevision": "6348f9c23ff4778102ccf3e0d5a161660fb82e92a4dfd3a10d628eede97574b7",
+    "manifestSha256": "c5c15484118a45b8f2987f28ddfbf598c4523f88ec5968fd1389c75d448fe614",
+    "provenanceSha256": "31e1f9e5356d9900e0182393665c837fab158f0aa0711870b7ace7956fe4e048",
+    "nestedSbomSha256": "a6abb47601169e9947b14e746601d889c9672d8fce0c3db56a62eef2ba16cb73",
+    "note": "Byte exact factory prefix with wrapper separation; upstream provenance statement is unsigned distributor metadata, not independently attested."
+  },
+  "linked": [
+    {
+      "parent": "pdfjs-dist",
+      "name": "OpenJPEG",
+      "version": "2.5.4",
+      "license": "BSD-2-Clause",
+      "source": "https://github.com/uclouvain/openjpeg/blob/8314119b067c0fc77834731168daaebd379fdb12/CMakeLists.txt",
+      "revision": "8314119b067c0fc77834731168daaebd379fdb12",
+      "status": "SOURCE_DECLARED",
+      "note": "PDF history declares update to this revision; later performance rebuild not independently reproduced."
+    },
+    {
+      "parent": "pdfjs-dist",
+      "name": "PDFium JBIG2/CCITT subset",
+      "version": null,
+      "license": "BSD-3-Clause",
+      "source": "https://github.com/mozilla/pdf.js/commit/c3a2798726365a6a36f7dd78bcaa51dc298395f6",
+      "revision": "bb1f9f71e7b15afdd5937adf8cfe5807522b882f",
+      "status": "SOURCE_DECLARED",
+      "note": "Identified exact source commit, no semver for subset; wrapper Apache-2.0."
+    },
+    {
+      "parent": "pdfjs-dist",
+      "name": "QuickJS",
+      "version": "2026-06-04",
+      "license": "MIT",
+      "source": "https://github.com/bellard/quickjs/blob/3d5e064e9dd67c70f7962836505a7fa067bf0a4e/VERSION",
+      "revision": "3d5e064e9dd67c70f7962836505a7fa067bf0a4e",
+      "status": "SOURCE_DECLARED",
+      "note": "Exact PDF history; no embedded custom build_info. Date version is source declaration, not binary rebuild."
+    },
+    {
+      "parent": "pdfjs-dist",
+      "name": "qcms",
+      "version": null,
+      "license": "MIT",
+      "source": "https://github.com/mozilla/pdf.js.qcms/blob/2ae4ee72334782928210ba4050e3e77d9b2d35be/Cargo.lock",
+      "revision": "2ae4ee72334782928210ba4050e3e77d9b2d35be",
+      "status": "INFERRED",
+      "note": "Wrapper lock qcms0.3.0/wasm-bindgen0.2.100, but WASM producers reports wasm-bindgen0.2.126, rustc1.97.1; cannot claim linked qcms version."
+    },
+    {
+      "parent": "pdfjs-dist",
+      "name": "Foxit standard fonts",
+      "version": null,
+      "license": "BSD-3-Clause",
+      "source": "pdfjs/standard_fonts/LICENSE_FOXIT",
+      "revision": null,
+      "status": "UNKNOWN_VERSION"
+    },
+    {
+      "parent": "pdfjs-dist",
+      "name": "Liberation Sans",
+      "version": "1.07.4",
+      "license": "GPL-2.0 with Liberation font exception and Red Hat terms (see bundled license)",
+      "source": "pdfjs/standard_fonts/LICENSE_LIBERATION",
+      "revision": null,
+      "status": "VERIFIED_FONT_NAME_TABLE",
+      "note": "All four TTF name table version records 1.07.4. Corresponding source/redistribution compliance not established. Not OFL."
+    },
+    {
+      "parent": "pdfjs-dist",
+      "name": "Adobe CMaps",
+      "version": null,
+      "license": "BSD-3-Clause",
+      "source": "pdfjs/cmaps/LICENSE",
+      "revision": null,
+      "status": "UNKNOWN_VERSION"
+    },
+    {
+      "parent": "pdfjs-dist",
+      "name": "ICC profile",
+      "version": null,
+      "license": "CC0-1.0",
+      "source": "pdfjs/iccs/LICENSE",
+      "revision": null,
+      "status": "UNKNOWN_VERSION"
+    },
+    {
+      "parent": "tesseract.js-core",
+      "name": "giflib",
+      "version": "5.1.4",
+      "license": "MIT",
+      "source": "https://github.com/mirrorer/giflib/blob/fa37672085ce4b3d62c51627ab3c8cf2dda8009a/lib/gif_lib.h",
+      "revision": "fa37672085ce4b3d62c51627ab3c8cf2dda8009a",
+      "status": "SOURCE_DECLARED",
+      "buildScript": "https://github.com/naptha/tesseract.js-core/blob/8135c61fadee753821cb6a9916e17e1309a6bbf7/build-scripts/build-giflib.sh",
+      "v7GitlinkUnchanged": true,
+      "note": "Pinned source input; static build scripts, not separate binary attestation of every object linked."
+    },
+    {
+      "parent": "tesseract.js-core",
+      "name": "Leptonica",
+      "version": "1.83.0",
+      "license": "BSD-2-Clause",
+      "source": "https://github.com/DanBloomberg/leptonica/blob/4af068b56a9674da915debea4ed7e1b9885b17e8/configure.ac",
+      "revision": "4af068b56a9674da915debea4ed7e1b9885b17e8",
+      "status": "SOURCE_DECLARED",
+      "buildScript": "https://github.com/naptha/tesseract.js-core/blob/8135c61fadee753821cb6a9916e17e1309a6bbf7/build-scripts/build-leptonica.sh",
+      "v7GitlinkUnchanged": true,
+      "note": "Pinned source input; static build scripts, not separate binary attestation of every object linked."
+    },
+    {
+      "parent": "tesseract.js-core",
+      "name": "IJG libjpeg",
+      "version": "9a",
+      "license": "IJG",
+      "source": "https://github.com/LuaDist/libjpeg/blob/6c0fcb8ddee365e7abc4d332662b06900612e923/jversion.h",
+      "revision": "6c0fcb8ddee365e7abc4d332662b06900612e923",
+      "status": "SOURCE_DECLARED",
+      "buildScript": "https://github.com/naptha/tesseract.js-core/blob/8135c61fadee753821cb6a9916e17e1309a6bbf7/build-scripts/build-libjpeg.sh",
+      "v7GitlinkUnchanged": true,
+      "note": "Pinned source input; static build scripts, not separate binary attestation of every object linked."
+    },
+    {
+      "parent": "tesseract.js-core",
+      "name": "libpng",
+      "version": "1.6.38.git",
+      "license": "libpng-2.0",
+      "source": "https://github.com/pnggroup/libpng/blob/a37d4836519517bdce6cb9d956092321eca3e73b/png.h",
+      "revision": "a37d4836519517bdce6cb9d956092321eca3e73b",
+      "status": "SOURCE_DECLARED",
+      "buildScript": "https://github.com/naptha/tesseract.js-core/blob/8135c61fadee753821cb6a9916e17e1309a6bbf7/build-scripts/build-libpng.sh",
+      "v7GitlinkUnchanged": true,
+      "note": "Pinned source input; static build scripts, not separate binary attestation of every object linked."
+    },
+    {
+      "parent": "tesseract.js-core",
+      "name": "libtiff",
+      "version": "4.3.0",
+      "license": "libtiff",
+      "source": "https://gitlab.com/libtiff/libtiff/-/raw/b51bb157123264e26d34c09cc673d213aea61fc7/VERSION",
+      "revision": "b51bb157123264e26d34c09cc673d213aea61fc7",
+      "status": "SOURCE_DECLARED",
+      "buildScript": "https://github.com/naptha/tesseract.js-core/blob/8135c61fadee753821cb6a9916e17e1309a6bbf7/build-scripts/build-libtiff.sh",
+      "v7GitlinkUnchanged": true,
+      "note": "Pinned source input; static build scripts, not separate binary attestation of every object linked."
+    },
+    {
+      "parent": "tesseract.js-core",
+      "name": "libwebp",
+      "version": "1.2.2",
+      "license": "BSD-3-Clause",
+      "source": "https://github.com/webmproject/libwebp/blob/20ef03ee351d4ff03fc5ff3ec4804a879d1b9d5c/configure.ac",
+      "revision": "20ef03ee351d4ff03fc5ff3ec4804a879d1b9d5c",
+      "status": "SOURCE_DECLARED",
+      "buildScript": "https://github.com/naptha/tesseract.js-core/blob/8135c61fadee753821cb6a9916e17e1309a6bbf7/build-scripts/build-libwebp.sh",
+      "v7GitlinkUnchanged": true,
+      "note": "Pinned source input; static build scripts, not separate binary attestation of every object linked."
+    },
+    {
+      "parent": "tesseract.js-core",
+      "name": "openlibm",
+      "version": "0.8.0",
+      "license": "Mixed upstream notices",
+      "source": "https://github.com/JuliaMath/openlibm/blob/ae2d91698508701c83cab83714d42a1146dccf85/Make.inc",
+      "revision": "ae2d91698508701c83cab83714d42a1146dccf85",
+      "status": "SOURCE_DECLARED",
+      "buildScript": "https://github.com/naptha/tesseract.js-core/blob/8135c61fadee753821cb6a9916e17e1309a6bbf7/build-scripts/build-openlibm.sh",
+      "v7GitlinkUnchanged": true,
+      "note": "Pinned source input; static build scripts, not separate binary attestation of every object linked."
+    },
+    {
+      "parent": "tesseract.js-core",
+      "name": "Tesseract fork",
+      "version": "5.3.0",
+      "license": "Apache-2.0",
+      "source": "https://github.com/Balearica/tesseract/blob/5a21eebeacd77dd181eec17317de7e3a20b7b9fb/VERSION",
+      "revision": "5a21eebeacd77dd181eec17317de7e3a20b7b9fb",
+      "status": "SOURCE_DECLARED",
+      "buildScript": "https://github.com/naptha/tesseract.js-core/blob/8135c61fadee753821cb6a9916e17e1309a6bbf7/build-scripts/build-tesseract.sh",
+      "v7GitlinkUnchanged": false,
+      "note": "Pinned source input; static build scripts, not separate binary attestation of every object linked."
+    },
+    {
+      "parent": "tesseract.js-core",
+      "name": "zlib",
+      "version": "1.2.12",
+      "license": "Zlib",
+      "source": "https://github.com/madler/zlib/blob/21767c654d31d2dccdde4330529775c6c5fd5389/zlib.h",
+      "revision": "21767c654d31d2dccdde4330529775c6c5fd5389",
+      "status": "SOURCE_DECLARED",
+      "buildScript": "https://github.com/naptha/tesseract.js-core/blob/8135c61fadee753821cb6a9916e17e1309a6bbf7/build-scripts/build-zlib.sh",
+      "v7GitlinkUnchanged": true,
+      "note": "Pinned source input; static build scripts, not separate binary attestation of every object linked."
+    },
+    {
+      "parent": "tesseract.js-core",
+      "name": "Emscripten runtime/toolchain",
+      "version": "3.1.38",
+      "license": "MIT AND NCSA",
+      "source": "https://github.com/naptha/tesseract.js-core/blob/8135c61fadee753821cb6a9916e17e1309a6bbf7/build-with-docker.sh",
+      "revision": null,
+      "status": "SOURCE_DECLARED",
+      "note": "toolchain declared by build script; exact deployed output not separately rebuilt."
+    },
+    {
+      "parent": "tesseract.js",
+      "name": "regenerator-runtime",
+      "version": "0.13.11",
+      "license": "MIT",
+      "source": "https://registry.npmjs.org/regenerator-runtime/-/regenerator-runtime-0.13.11.tgz",
+      "revision": null,
+      "status": "VERIFIED_SOURCE_MAP_MATCH",
+      "integrity": "sha512-kY1AZVr2Ra+t+piVaJ4gxaFaReZVH40AKNo7UCX6W+dEwBo/2oZJzqfuN1qLq1oL45o56cPaTXELwrTh8Fpggg==",
+      "npm": true,
+      "matches": [
+        {
+          "map": "package/dist/tesseract.esm.min.js.map",
+          "mapSha256": "b90e6734b6f835d5b619236e1d40b61accafe5b03cae5b813f0fec263ce6239e",
+          "source": "webpack:/Tesseract/node_modules/regenerator-runtime/runtime.js",
+          "member": "package/runtime.js",
+          "sha256": "e4fa2bcc7507e23fb226bad104bd3c526149ebc9891afbc4bb3a4a0c88afded3"
+        },
+        {
+          "map": "package/dist/worker.min.js.map",
+          "mapSha256": "51ea3f21d9c0ed195e7de3c4ac493dbb208368162f2674aa2286265495ec7377",
+          "source": "webpack://tesseract.js/./node_modules/regenerator-runtime/runtime.js",
+          "member": "package/runtime.js",
+          "sha256": "e4fa2bcc7507e23fb226bad104bd3c526149ebc9891afbc4bb3a4a0c88afded3"
+        }
+      ]
+    },
+    {
+      "parent": "tesseract.js",
+      "name": "zlibjs",
+      "version": "0.3.1",
+      "license": "MIT",
+      "source": "https://registry.npmjs.org/zlibjs/-/zlibjs-0.3.1.tgz",
+      "revision": null,
+      "status": "VERIFIED_SOURCE_MAP_MATCH",
+      "integrity": "sha512-+J9RrgTKOmlxFSDHo0pI1xM6BLVUv+o0ZT9ANtCxGkjIVCCUdx9alUF8Gm+dGLKbkkkidWIHFDZHDMpfITt4+w==",
+      "npm": true,
+      "matches": [
+        {
+          "map": "package/dist/worker.min.js.map",
+          "mapSha256": "51ea3f21d9c0ed195e7de3c4ac493dbb208368162f2674aa2286265495ec7377",
+          "source": "webpack://tesseract.js/./node_modules/zlibjs/bin/node-zlib.js",
+          "member": "package/bin/node-zlib.js",
+          "sha256": "29c696dd3a05fe913959064ec64d1e5808340d390f10698632efdca506edf1e9"
+        }
+      ]
+    },
+    {
+      "parent": "tesseract.js",
+      "name": "wasm-feature-detect",
+      "version": "1.8.0",
+      "license": "Apache-2.0",
+      "source": "https://registry.npmjs.org/wasm-feature-detect/-/wasm-feature-detect-1.8.0.tgz",
+      "revision": null,
+      "status": "VERIFIED_SOURCE_MAP_MATCH",
+      "integrity": "sha512-zksaLKM2fVlnB5jQQDqKXXwYHLQUVH9es+5TOOHwGOVJOCeRBCiPjwSg+3tN2AdTCzjgli4jijCH290kXb/zWQ==",
+      "npm": true,
+      "matches": [
+        {
+          "map": "package/dist/worker.min.js.map",
+          "mapSha256": "51ea3f21d9c0ed195e7de3c4ac493dbb208368162f2674aa2286265495ec7377",
+          "source": "webpack://tesseract.js/./node_modules/wasm-feature-detect/dist/cjs/index.cjs",
+          "member": "package/dist/cjs/index.cjs",
+          "sha256": "1393262b2d5327b4ff2ebe1ebc0cc00a82f88bde0521e59b39c626a11c5aae43"
+        }
+      ]
+    },
+    {
+      "parent": "tesseract.js",
+      "name": "bmp-js",
+      "version": "0.1.0",
+      "license": "MIT",
+      "source": "https://registry.npmjs.org/bmp-js/-/bmp-js-0.1.0.tgz",
+      "revision": null,
+      "status": "VERIFIED_SOURCE_MAP_MATCH",
+      "integrity": "sha512-vHdS19CnY3hwiNdkaqk93DvjVLfbEcI8mys4UjuWrlX1haDmroo8o4xCzh4wD6DGV6HxRCyauwhHRqMTfERtjw==",
+      "npm": true,
+      "matches": [
+        {
+          "map": "package/dist/worker.min.js.map",
+          "mapSha256": "51ea3f21d9c0ed195e7de3c4ac493dbb208368162f2674aa2286265495ec7377",
+          "source": "webpack://tesseract.js/./node_modules/bmp-js/lib/encoder.js",
+          "member": "package/lib/encoder.js",
+          "sha256": "54c54b0043868c436048ee5405d87956370acc0a9356811f50a123812735bef5"
+        },
+        {
+          "map": "package/dist/worker.min.js.map",
+          "mapSha256": "51ea3f21d9c0ed195e7de3c4ac493dbb208368162f2674aa2286265495ec7377",
+          "source": "webpack://tesseract.js/./node_modules/bmp-js/index.js",
+          "member": "package/index.js",
+          "sha256": "77ab01e2cb073a3a5d60d3f2ef1ed9ffd67d27985f03e528767dfb80dcf95aa8"
+        },
+        {
+          "map": "package/dist/worker.min.js.map",
+          "mapSha256": "51ea3f21d9c0ed195e7de3c4ac493dbb208368162f2674aa2286265495ec7377",
+          "source": "webpack://tesseract.js/./node_modules/bmp-js/lib/decoder.js",
+          "member": "package/lib/decoder.js",
+          "sha256": "4e941bb5d1b3ce9c67165fc98adc3dfe1850b0dc92b541c4e50862b6015d7ea5"
+        }
+      ]
+    },
+    {
+      "parent": "tesseract.js",
+      "name": "is-url",
+      "version": "1.2.4",
+      "license": "MIT",
+      "source": "https://registry.npmjs.org/is-url/-/is-url-1.2.4.tgz",
+      "revision": null,
+      "status": "VERIFIED_SOURCE_MAP_MATCH",
+      "integrity": "sha512-ITvGim8FhRiYe4IQ5uHSkj7pVaPDrCTkNd3yq3cV7iZAcJdHTUMPMEHcqSOy9xZ9qFenQCvi+2wjH9a1nXqHww==",
+      "npm": true,
+      "matches": [
+        {
+          "map": "package/dist/worker.min.js.map",
+          "mapSha256": "51ea3f21d9c0ed195e7de3c4ac493dbb208368162f2674aa2286265495ec7377",
+          "source": "webpack://tesseract.js/./node_modules/is-url/index.js",
+          "member": "package/index.js",
+          "sha256": "c7cb9f56300321d104c9772c054144d75e3bf280d184d547fab525f9fbf16e5c"
+        }
+      ]
+    },
+    {
+      "parent": "tesseract.js",
+      "name": "buffer",
+      "version": "6.0.3",
+      "license": "MIT",
+      "source": "https://registry.npmjs.org/buffer/-/buffer-6.0.3.tgz",
+      "revision": null,
+      "status": "VERIFIED_SOURCE_MAP_MATCH",
+      "integrity": "sha512-FTiCpNxtwiZZHEZbcbTIcZjERVICn9yq/pDFkTl95/AxzD1naBctN7YO68riM/gLSDY7sdrMby8hofADYuuqOA==",
+      "npm": true,
+      "matches": [
+        {
+          "map": "package/dist/worker.min.js.map",
+          "mapSha256": "51ea3f21d9c0ed195e7de3c4ac493dbb208368162f2674aa2286265495ec7377",
+          "source": "webpack://tesseract.js/./node_modules/buffer/index.js",
+          "member": "package/index.js",
+          "sha256": "c25853fd31addfce188b01061fe85bfe667d5fb6c7a7bbb1c83d0ddfd8627acc"
+        }
+      ]
+    },
+    {
+      "parent": "tesseract.js",
+      "name": "idb-keyval",
+      "version": "6.2.1",
+      "license": "Apache-2.0",
+      "source": "https://registry.npmjs.org/idb-keyval/-/idb-keyval-6.2.1.tgz",
+      "revision": null,
+      "status": "VERIFIED_SOURCE_MAP_MATCH",
+      "integrity": "sha512-8Sb3veuYCyrZL+VBt9LJfZjLUPWVvqn8tG28VqYNFCo43KHcKuq+b4EiXGeuaLAQWL2YmyDgMp2aSpH9JHsEQg==",
+      "npm": true,
+      "matches": [
+        {
+          "map": "package/dist/worker.min.js.map",
+          "mapSha256": "51ea3f21d9c0ed195e7de3c4ac493dbb208368162f2674aa2286265495ec7377",
+          "source": "webpack://tesseract.js/./node_modules/idb-keyval/dist/index.js",
+          "member": "package/dist/index.js",
+          "sha256": "541fcbcdaeb77fa87250844fd40e1ed0faf79be2e7f29be1aefb8b9ca19f7ce5"
+        }
+      ]
+    },
+    {
+      "parent": "tesseract.js",
+      "name": "base64-js",
+      "version": "1.5.1",
+      "license": "MIT",
+      "source": "https://registry.npmjs.org/base64-js/-/base64-js-1.5.1.tgz",
+      "revision": null,
+      "status": "VERIFIED_SOURCE_MAP_MATCH",
+      "integrity": "sha512-AKpaYlHn8t4SVbOHCy+b5+KKgvR4vrsD8vbvrbiQJps7fKDTkjkDry6ji0rUJjC0kzbNePLwzxq8iypo41qeWA==",
+      "npm": true,
+      "matches": [
+        {
+          "map": "package/dist/worker.min.js.map",
+          "mapSha256": "51ea3f21d9c0ed195e7de3c4ac493dbb208368162f2674aa2286265495ec7377",
+          "source": "webpack://tesseract.js/./node_modules/base64-js/index.js",
+          "member": "package/index.js",
+          "sha256": "829eadd8a1a441d25be0cb93b00e16a0d0c20fd294db95d8f2ed87e6954b7182"
+        }
+      ]
+    },
+    {
+      "parent": "tesseract.js",
+      "name": "ieee754",
+      "version": "1.2.1",
+      "license": "BSD-3-Clause",
+      "source": "https://registry.npmjs.org/ieee754/-/ieee754-1.2.1.tgz",
+      "revision": null,
+      "status": "VERIFIED_SOURCE_MAP_MATCH",
+      "integrity": "sha512-dcyqhDvX1C46lXZcVqCpK+FtMRQVdIMN6/Df5js2zouUsqG7I6sFxitIC+7KYK29KdXOLHdu9zL4sFnoVQnqaA==",
+      "npm": true,
+      "matches": [
+        {
+          "map": "package/dist/worker.min.js.map",
+          "mapSha256": "51ea3f21d9c0ed195e7de3c4ac493dbb208368162f2674aa2286265495ec7377",
+          "source": "webpack://tesseract.js/./node_modules/ieee754/index.js",
+          "member": "package/index.js",
+          "sha256": "fe3e2b20c1ebb57c3b390c8f685ad1e04e6f493517fa7e432f4351bb77a1a4d0"
+        }
+      ]
+    },
+    {
+      "parent": "@tesseract.js-data/eng",
+      "name": "Tessdata eng",
+      "version": "4.0.0_best_int / embedded 4.00.00alpha",
+      "license": "Apache-2.0",
+      "source": "https://github.com/tesseract-ocr/tessdata_best",
+      "revision": null,
+      "status": "VERIFIED_MARKER_ONLY",
+      "note": "Official package gzip locked, marker verifies language/model lineage; exact upstream training Git commit unknown."
+    },
+    {
+      "parent": "@tesseract.js-data/spa",
+      "name": "Tessdata spa",
+      "version": "4.0.0_best_int / embedded 4.00.00alpha",
+      "license": "Apache-2.0",
+      "source": "https://github.com/tesseract-ocr/tessdata_best",
+      "revision": null,
+      "status": "VERIFIED_MARKER_ONLY",
+      "note": "Official package gzip locked, marker verifies language/model lineage; exact upstream training Git commit unknown."
+    }
+  ],
+  "fontVersionFields": [
+    {
+      "path": "pdfjs/standard_fonts/LiberationSans-Bold.ttf",
+      "sha256": "361c61b82d575c5c35fd9157fda8b0194bcfcd0d88ea8521a4fb5dd53d33dddc",
+      "nameVersion": "Version 1.07.4"
+    },
+    {
+      "path": "pdfjs/standard_fonts/LiberationSans-BoldItalic.ttf",
+      "sha256": "a224075ac17495ad0a3af3bc0a419ac0704a8b3fd1095456201fb9b095fc281d",
+      "nameVersion": "Version 1.07.4"
+    },
+    {
+      "path": "pdfjs/standard_fonts/LiberationSans-Italic.ttf",
+      "sha256": "832b4406dbef23628800d3aaad21048534ac84d7e3ad955be83b8172ed8ef512",
+      "nameVersion": "Version 1.07.4"
+    },
+    {
+      "path": "pdfjs/standard_fonts/LiberationSans-Regular.ttf",
+      "sha256": "f8ace1f892b2bd9dc1792ba7f097fa7588f84fed48321480e04de5390828221f",
+      "nameVersion": "Version 1.07.4"
+    }
+  ]
+}

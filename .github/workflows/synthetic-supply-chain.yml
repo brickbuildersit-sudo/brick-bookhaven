@@ -40,6 +40,8 @@ jobs:
       - name: Reconstruct pinned public runtime and emit partial SBOM
         run: |
           python tools/restore-public-vendor.py --cache "$RUNNER_TEMP/bh-public-cache" --out "$RUNNER_TEMP/bh-public-vendor"
+          python tools/verify-linked-provenance.py --vendor "$RUNNER_TEMP/bh-public-vendor"
+          python tools/test-linked-provenance.py "$RUNNER_TEMP/bh-public-vendor"
           python tools/vendor-sbom.py --vendor "$RUNNER_TEMP/bh-public-vendor" --output "$RUNNER_TEMP/bh-evidence/public-runtime-sbom.cdx.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4 verified ref
         if: always()
