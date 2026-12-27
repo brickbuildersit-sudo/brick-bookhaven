@@ -1,0 +1,185 @@
+{
+  "spa": {
+    "text": "La niña leyó un libro. ¡Qué día tan hermoso! El corazón y la canción. España: cañón y pinguino.",
+    "regions": 1,
+    "blank": false,
+    "lines": [
+      {
+        "text": "La niña leyó un libro.",
+        "y": 487,
+        "size": 15.333333333333332,
+        "region": 0,
+        "paragraphGroup": "0:1:1:1",
+        "confidence": 96.44052579999999
+      },
+      {
+        "text": "¡Qué día tan hermoso!",
+        "y": 452.1666666666667,
+        "size": 15,
+        "region": 0,
+        "paragraphGroup": "0:1:1:1",
+        "confidence": 96.66831575
+      },
+      {
+        "text": "El corazón y la canción.",
+        "y": 417,
+        "size": 18,
+        "region": 0,
+        "paragraphGroup": "0:1:1:1",
+        "confidence": 96.34687360000001
+      },
+      {
+        "text": "España: cañón y pinguino.",
+        "y": 382,
+        "size": 15.333333333333332,
+        "region": 0,
+        "paragraphGroup": "0:1:2:1",
+        "confidence": 84.92511725
+      }
+    ],
+    "confidence": 93
+  },
+  "eng": {
+    "text": "The clever reader smiles. This is an English sentence. A quiet room, a good book.",
+    "regions": 1,
+    "blank": false,
+    "lines": [
+      {
+        "text": "The clever reader smiles.",
+        "y": 488.5,
+        "size": 11.666666666666666,
+        "region": 0,
+        "paragraphGroup": "0:1:1:1",
+        "confidence": 93.00070375
+      },
+      {
+        "text": "This is an English sentence.",
+        "y": 451.83333333333337,
+        "size": 15,
+        "region": 0,
+        "paragraphGroup": "0:1:1:1",
+        "confidence": 94.18160259999999
+      },
+      {
+        "text": "A quiet room, a good book.",
+        "y": 416.83333333333337,
+        "size": 15,
+        "region": 0,
+        "paragraphGroup": "0:1:2:1",
+        "confidence": 96.83593483333334
+      }
+    ],
+    "confidence": 94
+  },
+  "spread": {
+    "text": "Primera hoja a la izquierda. El árbol tiene raíces. Una canción para mamá. El niño leyó y escribió. Second page on the right. The stars shine at night. A gentle breeze arrives. Open the book and read.",
+    "regions": 2,
+    "blank": false,
+    "lines": [
+      {
+        "text": "Primera hoja a la izquierda.",
+        "y": 436.8333333333333,
+        "size": 15,
+        "region": 0,
+        "paragraphGroup": "0:1:1:1",
+        "confidence": 95.78835440000002
+      },
+      {
+        "text": "El árbol tiene raíces.",
+        "y": 403.6666666666667,
+        "size": 12,
+        "region": 0,
+        "paragraphGroup": "0:1:1:1",
+        "confidence": 96.674059
+      },
+      {
+        "text": "Una canción para mamá.",
+        "y": 367,
+        "size": 15.333333333333332,
+        "region": 0,
+        "paragraphGroup": "0:1:1:1",
+        "confidence": 96.6145175
+      },
+      {
+        "text": "El niño leyó y escribió.",
+        "y": 332,
+        "size": 15.333333333333332,
+        "region": 0,
+        "paragraphGroup": "0:1:2:1",
+        "confidence": 96.71153260000001
+      },
+      {
+        "text": "Second page on the right.",
+        "y": 436.8333333333333,
+        "size": 15,
+        "region": 1,
+        "paragraphGroup": "1:1:1:1",
+        "confidence": 96.6505128
+      },
+      {
+        "text": "The stars shine at night.",
+        "y": 401.83333333333337,
+        "size": 15,
+        "region": 1,
+        "paragraphGroup": "1:1:1:1",
+        "confidence": 96.64006040000001
+      },
+      {
+        "text": "A gentle breeze arrives.",
+        "y": 366.83333333333337,
+        "size": 15,
+        "region": 1,
+        "paragraphGroup": "1:1:1:1",
+        "confidence": 93.78252975
+      },
+      {
+        "text": "Open the book and read.",
+        "y": 331.83333333333337,
+        "size": 15,
+        "region": 1,
+        "paragraphGroup": "1:1:2:1",
+        "confidence": 96.4942992
+      }
+    ],
+    "confidence": 95
+  },
+  "color": {
+    "text": "La poesía es azul. Red roses and violet skies. Palabras con tinta de color.",
+    "regions": 1,
+    "blank": false,
+    "lines": [
+      {
+        "text": "La poesía es azul.",
+        "y": 487,
+        "size": 15.333333333333332,
+        "region": 0,
+        "paragraphGroup": "0:1:1:1",
+        "confidence": 96.32437675
+      },
+      {
+        "text": "Red roses and violet skies.",
+        "y": 453.5,
+        "size": 11.666666666666666,
+        "region": 0,
+        "paragraphGroup": "0:1:1:1",
+        "confidence": 94.7491564
+      },
+      {
+        "text": "Palabras con tinta de color.",
+        "y": 418.5,
+        "size": 11.666666666666666,
+        "region": 0,
+        "paragraphGroup": "0:1:2:1",
+        "confidence": 96.620546
+      }
+    ],
+    "confidence": 95
+  },
+  "blank": {
+    "text": "",
+    "regions": 0,
+    "blank": true,
+    "lines": [],
+    "confidence": null
+  }
+}
