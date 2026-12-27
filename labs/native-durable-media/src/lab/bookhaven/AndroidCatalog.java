@@ -1,0 +1,131 @@
+package lab.bookhaven;
+
+import android.content.ContentValues;
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.system.Os;
+import android.system.OsConstants;
+import android.system.ErrnoException;
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+
+/** Not linked into app. Separate no-backup lab root, API26+ adapter. */
+public final class AndroidCatalog implements MediaLab.Catalog {
+    private final SQLiteDatabase db;
+    private AndroidCatalog(SQLiteDatabase db) { this.db = db; }
+    public static Path labRoot(Context c) {
+        return c.getNoBackupFilesDir().toPath().resolve("native-durable-media-lab-v1");
+    }
+    public static AndroidCatalog open(Path root) throws IOException {
+        return MediaLab.locked(root, () -> {
+            Path database = root.resolve("authority.sqlite"), media = root.resolve("media");
+            // Do not silently bootstrap a catalog after authority loss.
+            boolean exists = Files.isRegularFile(database, LinkOption.NOFOLLOW_LINKS);
+            if (!exists && Files.exists(database, LinkOption.NOFOLLOW_LINKS))
+                throw new IOException("Invalid authority path");
+            if (!exists && Files.isDirectory(media, LinkOption.NOFOLLOW_LINKS)) {
+                try (DirectoryStream<Path> files = Files.newDirectoryStream(media)) {
+                    if (files.iterator().hasNext()) throw new IOException("Missing authority, existing media: read-only");
+                }
+            }
+            SQLiteDatabase d = SQLiteDatabase.openOrCreateDatabase(database.toFile(), null);
+            try {
+                d.setForeignKeyConstraintsEnabled(true);
+                try (Cursor ignored = d.rawQuery("PRAGMA journal_mode=DELETE", null)) { if (!ignored.moveToFirst() || !"delete".equalsIgnoreCase(ignored.getString(0))) throw new IOException("Journal mode unavailable"); }
+                d.execSQL("PRAGMA synchronous=FULL");
+                try (Cursor c = d.rawQuery("PRAGMA synchronous", null)) { if (!c.moveToFirst() || c.getInt(0) != 2) throw new IOException("FULL synchronous unavailable"); }
+                if (!exists) {
+                    d.beginTransaction();
+                    try { for (String sql : Schema.DDL) d.execSQL(sql); d.setVersion(1); d.setTransactionSuccessful(); }
+                    finally { d.endTransaction(); }
+                }
+                if (d.getVersion() != 1) throw new IOException("Authority schema mismatch");
+                try (Cursor c = d.rawQuery("PRAGMA quick_check", null)) { if (!c.moveToFirst() || !"ok".equals(c.getString(0))) throw new IOException("Authority integrity failure"); }
+                try (Cursor c = d.rawQuery("PRAGMA foreign_key_check", null)) { if (c.moveToFirst()) throw new IOException("Authority reference failure"); }
+                return new AndroidCatalog(d);
+            } catch (IOException | RuntimeException e) { d.close(); throw new IOException("Cannot open lab authority", e); }
+        });
+    }
+    public static void forceDirectory(Path dir) throws IOException {
+        FileDescriptor fd = null;
+        try { fd = Os.open(dir.toString(), OsConstants.O_RDONLY | OsConstants.O_NOFOLLOW, 0); if(!OsConstants.S_ISDIR(Os.fstat(fd).st_mode))throw new IOException("Not a directory"); Os.fsync(fd); }
+        catch (ErrnoException e) { throw new IOException("Directory sync failed", e); }
+        finally { if (fd != null) try { Os.close(fd); } catch (ErrnoException e) { throw new IOException("Directory close failed", e); } }
+    }
+    private static MediaLab.Entry entryFrom(Cursor c) {
+        return new MediaLab.Entry(UUID.fromString(c.getString(0)), UUID.fromString(c.getString(1)), c.getString(2), c.getString(3), c.getLong(4), c.getInt(5));
+    }
+    @Override public MediaLab.Entry entry(UUID id) {
+        try (Cursor c = db.rawQuery(Schema.ENTRY_SELECT + " WHERE e.entry_id=?", new String[]{id.toString()})) {
+            return c.moveToFirst() ? entryFrom(c) : null;
+        }
+    }
+    @Override public List<MediaLab.Entry> entries() {
+        List<MediaLab.Entry> rows = new ArrayList<>();
+        try (Cursor c = db.rawQuery(Schema.ENTRY_SELECT, null)) { while (c.moveToNext()) rows.add(entryFrom(c)); }
+        return rows;
+    }
+    private static MediaLab.Intent intentFrom(Cursor c) {
+        return new MediaLab.Intent(UUID.fromString(c.getString(0)), UUID.fromString(c.getString(1)), c.isNull(2)?null:UUID.fromString(c.getString(2)), c.getString(3), c.getString(4), c.getLong(5));
+    }
+    private static final String INTENT_SELECT = "SELECT generation,entry_id,prior_generation,sha256,format,size FROM intents";
+    @Override public List<MediaLab.Intent> pending() {
+        List<MediaLab.Intent> rows = new ArrayList<>();
+        try (Cursor c = db.rawQuery(INTENT_SELECT+" WHERE phase='prepared'", null)) { while (c.moveToNext()) rows.add(intentFrom(c)); }
+        return rows;
+    }
+    private void checkTarget(MediaLab.Intent i) throws IOException {
+        MediaLab.Entry e = entry(i.entry);
+        if (i.prior == null) { if (e != null) throw new IOException("Entry already exists"); return; }
+        if (e == null || !i.prior.equals(e.generation) || !i.hash.equals(e.hash) || !i.format.equals(e.format) || i.size != e.size)
+            throw new IOException("Reimport identity mismatch");
+    }
+    private static boolean same(MediaLab.Intent a, MediaLab.Intent b) {
+        return a != null && a.generation.equals(b.generation) && a.entry.equals(b.entry) && Objects.equals(a.prior,b.prior) && a.hash.equals(b.hash) && a.format.equals(b.format) && a.size == b.size;
+    }
+    @Override public void reserve(MediaLab.Intent i) throws IOException {
+        db.beginTransaction();
+        try {
+            checkTarget(i);
+            ContentValues v = new ContentValues();
+            v.put("generation",i.generation.toString()); v.put("entry_id",i.entry.toString());
+            if(i.prior==null)v.putNull("prior_generation");else v.put("prior_generation",i.prior.toString());
+            v.put("sha256",i.hash);v.put("format",i.format);v.put("size",i.size);v.put("phase","prepared");
+            db.insertOrThrow("intents",null,v);db.setTransactionSuccessful();
+        } catch (RuntimeException e) { throw new IOException("Reserve transaction failed",e); }
+        finally { db.endTransaction(); }
+    }
+    @Override public void abandon(MediaLab.Intent i) throws IOException {
+        db.beginTransaction();
+        try {
+            MediaLab.Intent row;
+            try (Cursor c=db.rawQuery(INTENT_SELECT+" WHERE generation=? AND phase='prepared'",new String[]{i.generation.toString()})) { row=c.moveToFirst()?intentFrom(c):null; }
+            if(!same(row,i))throw new IOException("Missing or conflicting durable intent");
+            ContentValues cancelled=new ContentValues();cancelled.put("phase","abandoned");
+            if(db.update("intents",cancelled,"generation=? AND phase='prepared'",new String[]{i.generation.toString()})!=1)throw new IOException("Intent changed");
+            db.setTransactionSuccessful();
+        } catch(RuntimeException e){throw new IOException("Cancellation receipt failed",e);}
+        finally{db.endTransaction();}
+    }
+    @Override public void complete(MediaLab.Intent i) throws IOException {
+        db.beginTransaction();
+        try {
+            MediaLab.Intent row;
+            try (Cursor c=db.rawQuery(INTENT_SELECT+" WHERE generation=? AND phase='prepared'",new String[]{i.generation.toString()})) { row=c.moveToFirst()?intentFrom(c):null; }
+            if(!same(row,i))throw new IOException("Missing or conflicting durable intent");
+            checkTarget(i);
+            ContentValues g=new ContentValues();g.put("generation",i.generation.toString());g.put("sha256",i.hash);g.put("format",i.format);g.put("size",i.size);
+            db.insertOrThrow("generations",null,g);
+            ContentValues ref=new ContentValues();ref.put("generation",i.generation.toString());
+            if(i.prior==null){ref.put("entry_id",i.entry.toString());db.insertOrThrow("entries",null,ref);}
+            else if(db.update("entries",ref,"entry_id=? AND generation=?",new String[]{i.entry.toString(),i.prior.toString()})!=1)throw new IOException("Entry generation changed");
+            ContentValues done=new ContentValues();done.put("phase","done");
+            if(db.update("intents",done,"generation=? AND phase='prepared'",new String[]{i.generation.toString()})!=1)throw new IOException("Intent changed");
+            db.setTransactionSuccessful();
+        } catch (RuntimeException e) { throw new IOException("Commit transaction failed",e); }
+        finally { db.endTransaction(); }
+    }
+    @Override public void close() { db.close(); }
+}

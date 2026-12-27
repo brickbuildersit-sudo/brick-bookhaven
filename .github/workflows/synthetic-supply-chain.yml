@@ -29,6 +29,14 @@ jobs:
           mkdir -p "$RUNNER_TEMP/bh-evidence"
           python -m unittest discover -s android-build/lab -p 'test_zip_assets.py' -v
           python android-build/lab/reproducible.py --cache "$RUNNER_TEMP/bh-public-cache" --report "$RUNNER_TEMP/bh-evidence/synthetic-android-repro.json" --java-runtime '21.0.13+9'
+      - name: Native durable media synthetic crash/recovery laboratory (desktop SQLite)
+        run: |
+          cd "$RUNNER_TEMP/bh-public-cache"
+          printf '%s\n' '0988cacad01b38a18a47bac14a0695f246bc76c1b06c0eeb8eb0dc825ab0c8e0  platform-35_r02.zip' '05cc22a24e7982970f63a405fc6c820bc80b806f27f3c5a6236fc475f8f7152b  ecj-3.40.0.jar' | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bh-media-sdk"
+          unzip -q platform-35_r02.zip -d "$RUNNER_TEMP/bh-media-sdk"
+          cd "$GITHUB_WORKSPACE"
+          ECJ_JAR="$RUNNER_TEMP/bh-public-cache/ecj-3.40.0.jar" ANDROID_JAR="$RUNNER_TEMP/bh-media-sdk/android-35/android.jar" bash labs/native-durable-media/run-lab.sh
       - name: Reconstruct pinned public runtime and emit partial SBOM
         run: |
           python tools/restore-public-vendor.py --cache "$RUNNER_TEMP/bh-public-cache" --out "$RUNNER_TEMP/bh-public-vendor"
