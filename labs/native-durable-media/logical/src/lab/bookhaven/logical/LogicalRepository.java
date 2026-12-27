@@ -70,6 +70,21 @@ public final class LogicalRepository {
     /** CAS must be one SQLite transaction and return only after durable completion. */
     public interface Store { State read()throws IOException;void compareAndSet(long expected,State next)throws IOException; }
     public interface ListingStore extends Store { Listing listPage(long revision,int offset)throws IOException; }
+    public static final class Receipt {
+        public final UUID op,entry,incarnation;
+        public final long before,after;
+        public final String digest,kind;
+        public Receipt(UUID op,UUID entry,UUID incarnation,long before,String digest,String kind){
+            this.op=Objects.requireNonNull(op);this.entry=Objects.requireNonNull(entry);this.incarnation=Objects.requireNonNull(incarnation);
+            if(before<0||before>=9007199254740991L||!digest.matches("[0-9a-f]{64}")||!Arrays.asList("page","text","graphic").contains(kind))throw new IllegalArgumentException("Receipt bounds");
+            this.before=before;this.after=before+1;this.digest=digest;this.kind=kind;
+        }
+        boolean matches(Receipt other){return op.equals(other.op)&&entry.equals(other.entry)&&incarnation.equals(other.incarnation)&&before==other.before&&digest.equals(other.digest)&&kind.equals(other.kind);}
+    }
+    public interface ReceiptStore extends Store {
+        Receipt receipt(UUID operation)throws IOException;
+        void compareAndSetReceipt(long expected,State next,Receipt receipt)throws IOException;
+    }
     public interface Blobs {
         boolean verify(Ref ref)throws IOException;
         void ingest(Ref ref,MediaLab.Source source)throws IOException;
@@ -131,6 +146,20 @@ public final class LogicalRepository {
         State s=writable(rev);Book b=s.books.get(id);require(b!=null&&b.incarnation.equals(incarnation),"Stale book");
         Map<UUID,Book> books=new LinkedHashMap<>(s.books);books.put(id,b.progress(page,reader));
         save(s,s.next(s.mode,s.exportDigest,books,s.pending));
+    }
+    Receipt priorReceipt(Receipt requested)throws IOException{
+        require(store instanceof ReceiptStore,"Receipt store required");
+        Receipt found=((ReceiptStore)store).receipt(requested.op);
+        require(found==null||found.matches(requested),"Operation ID collision");
+        return found;
+    }
+    Receipt progressReceipt(Receipt requested,int page,String reader)throws IOException{
+        Receipt found=priorReceipt(requested);if(found!=null)return found;
+        State s=writable(requested.before);Book b=s.books.get(requested.entry);
+        require(b!=null&&b.incarnation.equals(requested.incarnation),"Stale book");
+        Map<UUID,Book> books=new LinkedHashMap<>(s.books);books.put(b.id,b.progress(page,reader));
+        ((ReceiptStore)store).compareAndSetReceipt(s.revision,s.next(s.mode,s.exportDigest,books,s.pending),requested);
+        return requested;
     }
     void move(long rev,UUID id,UUID incarnation,List<String> path)throws IOException{
         State s=writable(rev);Book b=s.books.get(id);require(b!=null&&b.incarnation.equals(incarnation),"Stale book");

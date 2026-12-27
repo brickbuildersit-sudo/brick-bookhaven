@@ -9,11 +9,17 @@ public final class LogicalRepositoryTest {
     static void check(boolean x,String m){if(!x)throw new AssertionError(m);}
     interface Call{void call()throws Exception;}
     static void rejects(Call c)throws Exception{boolean rejected=false;try{c.call();}catch(IOException|IllegalArgumentException e){rejected=true;}check(rejected,"Expected rejection");}
-    static final class StoreFixture implements Store{
-        byte[] bytes;boolean fault;
+    static final class StoreFixture implements ReceiptStore{
+        byte[] bytes;boolean fault,afterCommit;final Map<UUID,Receipt> receipts=new HashMap<>();
         StoreFixture()throws IOException{bytes=Codec.encode(State.empty());}
         public synchronized State read()throws IOException{return Codec.decode(bytes);}
         public synchronized void compareAndSet(long rev,State next)throws IOException{if(fault||read().revision!=rev)throw new IOException("CAS refused");bytes=Codec.encode(next);}
+        public synchronized Receipt receipt(UUID op){return receipts.get(op);}
+        public synchronized void compareAndSetReceipt(long rev,State next,Receipt receipt)throws IOException{
+            if(receipts.containsKey(receipt.op))throw new IOException("Operation collision");
+            compareAndSet(rev,next);receipts.put(receipt.op,receipt);
+            if(afterCommit)throw new IOException("Lost ACK");
+        }
     }
     static final class BlobFixture implements Blobs{
         final Map<UUID,byte[]> data=new HashMap<>();
@@ -90,6 +96,14 @@ public final class LogicalRepositoryTest {
         check(db.read().books.get(a.id).page==19&&blobs.verify(shared),"Repair metadata drift");
         UUID finalCap=api.readCapability(ok(),missing,a.id,shared.id);InputStream open=resumed.range(session,"GET",ORIGIN+"/__native_book/"+finalCap,false,0,4);session.revoke();rejects(()->open.read());open.close();
         rejects(()->api.list(ok(),-1,0));
+        long prior=db.read().revision;UUID deltaOp=UUID.randomUUID();Receipt deltaReceipt=new Receipt(deltaOp,a.id,a.incarnation,prior,sha256(bytes("delta-1")),"text");
+        db.fault=true;rejects(()->resumed.progressReceipt(deltaReceipt,20,"{}"));db.fault=false;check(db.receipt(deltaOp)==null&&db.read().revision==prior,"Rollback deltaReceipt");
+        db.afterCommit=true;rejects(()->resumed.progressReceipt(deltaReceipt,20,"{}"));db.afterCommit=false;
+        check(db.read().revision==prior+1&&db.read().books.get(a.id).page==20,"Durable operation");
+        check(resumed.progressReceipt(deltaReceipt,20,"{}").matches(deltaReceipt)&&db.read().books.get(a.id).page==20,"Exact retry deltaReceipt");
+        Receipt collision=new Receipt(deltaOp,a.id,a.incarnation,prior,sha256(bytes("different delta")),"text");
+        rejects(()->resumed.progressReceipt(collision,21,"{}"));check(db.read().revision==prior+1,"Collision mutated state");
+        System.out.println("PASS receipt rollback, lost ACK, exact retry and collision (in-memory store model)");
         System.out.println("PASS synthetic migration/typed commands: immutable metadata/hash parity, interrupted replay, explicit activation/failed CAS, shared refs, source token, commit receipt, CAS progress, remove mark, exact repair, origin/frame/replay and bounded revocable range.");
     }
 }

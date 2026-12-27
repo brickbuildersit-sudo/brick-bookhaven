@@ -18,7 +18,7 @@ export function makeFixtures(){
  return fixtures;
 }
 export function makeMockAuthority(fixtures=makeFixtures()){
- let state={mode:'EMPTY',revision:0,digest:null,pending:0,books:[]};let failpoint=null;const sourceTickets=new Map(),reads=new Map(),bytes=new Map(),log=[];const sessions=new Map();
+ let state={mode:'EMPTY',revision:0,digest:null,pending:0,books:[]};let failpoint=null;const sourceTickets=new Map(),reads=new Map(),bytes=new Map(),log=[];const sessions=new Map(),receipts=new Map();
  const get=()=>clone(state);
  const require=(v,msg)=>{if(!v)throw Error(msg);};
  function row(record,f,page,reader={}){require(record.contentHash===f.hash&&record.format===f.kind,'Source fingerprint mismatch');return {record:clone(record),hash:f.hash,size:f.size,page,reader:clone(reader)};}
@@ -33,6 +33,7 @@ export function makeMockAuthority(fixtures=makeFixtures()){
   }
   if(op==='libraryActivate'){require(state.mode==='SHADOW'&&args[0]===state.digest,'MIGRATION_DIGEST');return write(op,n=>{n.mode='ACTIVE';});}
   if(op==='libraryRead'){revision(args[0]);const v=state.books.find(x=>x.record.entryId===args[1]&&x.record.incarnation===args[2]&&(x.record.pdfKey||x.record.textKey)===args[3]);require(v,'READ_ID');const token=randomUUID();reads.set(token,{nav,f:bytes.get(args[3])});return {token,size:v.size};}
+  if(op==='libraryReaderDelta')return readerDelta(args);
   revision(args[0]);
   if(op==='libraryImport'){
    const [rev,record,token,page]=args,t=sourceTickets.get(token);require(t?.nav===nav,'SOURCE_TICKET');sourceTickets.delete(token);const f=t.f;
@@ -42,6 +43,20 @@ export function makeMockAuthority(fixtures=makeFixtures()){
   if(op==='libraryProgress'){const [,id,inc,page,reader]=args;entry(id,inc);require(Number.isSafeInteger(page)&&page>=0&&page<=1200&&reader&&Buffer.byteLength(JSON.stringify(reader))<=8192,'BAD_PROGRESS');return write(op,n=>{const v=n.books.find(x=>x.record.entryId===id);v.page=page;v.reader=clone(reader);});}
   if(op==='libraryMove'){const [,id,inc,path]=args;entry(id,inc);require(Array.isArray(path)&&path.length<=16,'BAD_COLLECTION');return write(op,n=>{n.books.find(x=>x.record.entryId===id).record.collectionPathOverride=clone(path);});}
   throw Error('UNKNOWN_OP '+op);
+ }
+ function readerDelta(args){
+  require(args.length===7,'DELTA_ARITY');const [rev,id,inc,page,kind,value,opId]=args;
+  require(/^[0-9a-f-]{36}$/.test(opId)&&['page','text','graphic'].includes(kind),'DELTA_SCHEMA');
+  const fingerprint=hash(Buffer.from(JSON.stringify(args))),prior=receipts.get(opId);
+  if(prior){require(prior.fingerprint===fingerprint,'OP_COLLISION');return clone(prior.receipt);}
+  revision(rev);const old=entry(id,inc);require(Number.isSafeInteger(page)&&page>=0&&page<=1200,'BAD_PROGRESS');
+  require(kind==='page'?value===null:!!value&&typeof value==='object'&&!Array.isArray(value),'BAD_DELTA');
+  require(kind==='page'||kind==='text'&&old.record.format==='txt'||kind==='graphic'&&old.record.format==='pdf','DELTA_KIND');
+  const reader=kind==='page'?old.reader:{...old.reader,[kind]:clone(value)};
+  require(Buffer.byteLength(JSON.stringify(reader))<=8192,'BAD_PROGRESS');
+  const receipt={opId,entryId:id,incarnation:inc,revision:rev+1,kind};
+  write('libraryReaderDelta',n=>{const v=n.books.find(x=>x.record.entryId===id);v.page=page;v.reader=reader;receipts.set(opId,{fingerprint,receipt});});
+  return clone(receipt);
  }
  async function request(r){
   require(r&&typeof r.nav==='string'&&Number.isSafeInteger(r.id)&&r.id>0&&Array.isArray(r.args),'BAD_MESSAGE');
@@ -68,6 +83,15 @@ export async function assertNegatives(){
  m.failNext('afterCommit');assert.throws(()=>m.invoke('libraryProgress',[before.revision,id,inc,1,{text:{marks:[{block:'b1',offset:0}]}}],nav),/ACK_LOST/);assert.equal(m.get().books[0].page,1);assert.equal(m.get().books[0].reader.text.marks.length,1);
  assert.throws(()=>m.invoke('libraryProgress',[before.revision,id,inc,2,{}],nav),/STALE_REVISION/);assert.equal(m.get().books[0].reader.text.marks.length,1);
  assert.throws(()=>m.invoke('libraryProgress',[m.get().revision,id,inc,2,{text:{notes:[{text:'x'.repeat(8193)}]}}],nav),/BAD_PROGRESS/);
+ const delta=[m.get().revision,id,inc,2,'text',{marks:[{block:'b1',offset:0}],notes:[{block:'b1',start:0,end:1,text:'note',created:1}]},randomUUID()];
+ m.failNext('afterCommit');assert.throws(()=>m.invoke('libraryReaderDelta',delta,nav),/ACK_LOST/);const committed=m.get();
+ const receipt=m.invoke('libraryReaderDelta',delta,nav);assert.equal(receipt.revision,committed.revision);assert.deepEqual(m.get(),committed);
+ const collision=structuredClone(delta);collision[3]=3;assert.throws(()=>m.invoke('libraryReaderDelta',collision,nav),/OP_COLLISION/);
+ assert.throws(()=>m.invoke('libraryReaderDelta',[committed.revision,id,inc,2,'graphic',{},randomUUID()],nav),/DELTA_KIND/);
+ assert.throws(()=>m.invoke('libraryReaderDelta',[committed.revision,id,inc,2,'text',{notes:[{text:'x'.repeat(8193)}]},randomUUID()],nav),/BAD_PROGRESS/);
+ const pageReceipt=m.invoke('libraryReaderDelta',[committed.revision,id,inc,3,'page',null,randomUUID()],nav);
+ assert.equal(pageReceipt.revision,committed.revision+1);assert.deepEqual(m.get().books[0].reader,committed.books[0].reader);
+ console.log('PASS mock typed receipt exact replay, collision, kind, bound, page-only metadata retention');
  const request={nav,id:1,op:'librarySnapshot',args:[]};assert((await m.request(request)).ok);await assert.rejects(m.request(request),/STALE_MESSAGE/);
  console.log('PASS mock negatives: digest, unlisted source, range ownership/one-use, stale revision/incarnation, quota, lost ACK exactly one, size and replay');
 }

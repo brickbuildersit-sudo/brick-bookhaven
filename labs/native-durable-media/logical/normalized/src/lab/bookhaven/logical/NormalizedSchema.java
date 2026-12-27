@@ -1,6 +1,7 @@
 package lab.bookhaven.logical;
 final class NormalizedSchema {
     private NormalizedSchema(){}
+    static final String RECEIPTS="CREATE TABLE reader_receipts(op_id TEXT PRIMARY KEY NOT NULL,entry_id TEXT NOT NULL REFERENCES entries(entry_id) ON DELETE RESTRICT,incarnation TEXT NOT NULL,before_revision INTEGER NOT NULL CHECK(before_revision>=0),after_revision INTEGER NOT NULL CHECK(after_revision=before_revision+1),digest TEXT NOT NULL CHECK(length(digest)=64),kind TEXT NOT NULL CHECK(kind IN ('page','text','graphic')))";
     static final String[] DDL={
       "CREATE TABLE authority(singleton INTEGER PRIMARY KEY CHECK(singleton=1),revision INTEGER NOT NULL CHECK(revision>=0),mode TEXT NOT NULL CHECK(mode IN ('EMPTY','SHADOW','ACTIVE')),export_digest TEXT CHECK(export_digest IS NULL OR length(export_digest)=64))",
       "CREATE TABLE migration_intent(singleton INTEGER PRIMARY KEY CHECK(singleton=1),digest TEXT NOT NULL CHECK(length(digest)=64),phase TEXT NOT NULL CHECK(phase IN ('SHADOW','ACTIVE')),started_revision INTEGER NOT NULL,activated_revision INTEGER)",

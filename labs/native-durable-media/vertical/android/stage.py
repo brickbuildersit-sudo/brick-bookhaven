@@ -59,5 +59,5 @@ logical=out/'src/lab/bookhaven/logical';logical.mkdir(parents=True)
 for sub in ('logical/src/lab/bookhaven/logical','logical/normalized/src/lab/bookhaven/logical','logical/derived/src/lab/bookhaven/logical'):
  for p in (authority/sub).glob('*.java'):shutil.copyfile(p,logical/p.name)
 for p in (authority/'src/lab/bookhaven').glob('*.java'):shutil.copyfile(p,logical.parent/p.name)
-shutil.copyfile(lab/'src/lab/bookhaven/logical/VerticalStoragePort.java',logical/'VerticalStoragePort.java')
+for p in (lab/'src/lab/bookhaven/logical').glob('*.java'):shutil.copyfile(p,logical/p.name)
 subprocess.run([sys.executable,str(lab/'tests/make-fixtures.py'),str(out/'assets/fixtures')],check=True)

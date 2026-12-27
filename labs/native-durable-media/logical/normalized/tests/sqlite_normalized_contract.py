@@ -49,4 +49,5 @@ with tempfile.TemporaryDirectory(prefix='normalized-sqlite-') as temp:
     assert c.execute('SELECT count(*) FROM refs WHERE media_id=?',(media,)).fetchone()==(1200,)
     assert c.execute('SELECT page FROM progress WHERE entry_id=?',(ids[0],)).fetchone()==(0,)
     assert c.execute('PRAGMA quick_check').fetchone()==('ok',) and not c.execute('PRAGMA foreign_key_check').fetchall()
+    c.close()
     print('PASS actual SQLite DDL',sqlite3.sqlite_version,'1200 entries >512KiB metadata, shared media unique, stage/activation process rollback, CAS, pagination, FK/profile limits, retained retirement.')

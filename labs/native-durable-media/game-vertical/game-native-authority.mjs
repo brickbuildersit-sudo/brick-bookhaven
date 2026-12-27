@@ -61,6 +61,17 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
  function verifyOpen(){if(closed||blocked)throw blocked||Error('Native lab closed');}
  function adopt(r,expected){verifyOpen();const next=checkedSnapshot(r);require(next.revision===expected,'Unexpected native revision');snapshot=next;return next;}
  async function command(op,args){verifyOpen();const revision=snapshot.revision;const next=await secure.call(op,revision,...args);return adopt(next,revision+(op==='libraryImport'?2:1));}
+ async function readerDelta(row,page,kind,value){
+  verifyOpen();const previous=snapshot,revision=previous.revision,opId=crypto.randomUUID(),b=row.record;
+  const receipt=await secure.call('libraryReaderDelta',revision,b.entryId,b.incarnation,page,kind,value,opId);
+  verifyOpen();require(receipt&&receipt.opId===opId&&receipt.entryId===b.entryId&&receipt.incarnation===b.incarnation&&receipt.revision===revision+1&&receipt.kind===kind,'Reader receipt mismatch');
+  const next=checkedSnapshot(await secure.call('librarySnapshot')),expected=kind==='page'?row.reader:{...row.reader,[kind]:value};
+  verifyOpen();require(next.revision===revision+1&&next.books.length===previous.books.length,'Reader reconciliation revision');
+  const actual=findRow(next,b);
+  require(actual.page===page&&same(actual.reader,expected)&&same(actual.record,row.record)&&actual.hash===row.hash&&actual.size===row.size,'Reader reconciliation mismatch');
+  require(previous.books.every(old=>old.record.entryId===b.entryId||same(old,findRow(next,old.record))),'Unrelated book changed');
+  snapshot=next;return actual;
+ }
  function failClosed(error){blocked=error;notify(error);}
  const runMutation=action=>coordinator.run(token=>{verifyOpen();return action(token);});
  function storePreferences(state){
@@ -84,7 +95,7 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
     const moved=findRow(snapshot,b);require(same(moved.record,record(b))&&moved.page===old.page&&same(moved.reader,old.reader),'Collection canonical receipt mismatch');
    }
    const row=findRow(snapshot,b),at=pageFor(state,b,i);require(integer(at,1200),'Invalid page');
-   if(row.page!==at){await command('libraryProgress',[b.entryId,b.incarnation,at,row.reader||{}]);const actual=findRow(snapshot,b);require(actual.page===at&&same(actual.record,row.record)&&same(actual.reader,row.reader),'Progress canonical receipt mismatch');}
+   if(row.page!==at){await readerDelta(row,at,'page',null);const actual=findRow(snapshot,b);require(actual.page===at&&same(actual.record,row.record)&&same(actual.reader,row.reader),'Progress canonical receipt mismatch');}
   }
  }
  async function persist(state,token){
@@ -119,7 +130,7 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
   let frozen;try{frozen=validateRecord(value);}catch(error){failClosed(error);return Promise.resolve(false);}
   pendingReader++;writeState("pending");
   const task=runMutation(async()=>{const row=findRow(snapshot,b),reader={...(row.reader||{}),[kind]:frozen};const page=kind==='graphic'&&b.pdfKey?frozen.index+1:row.page;
-   validateRecord(reader);await command('libraryProgress',[b.entryId,b.incarnation,page,reader]);const actual=findRow(snapshot,b);require(actual.page===page&&same(actual.reader,reader)&&same(actual.record,row.record),'Reader canonical receipt mismatch');return true;});
+   validateRecord(reader);await readerDelta(row,page,kind,frozen);const actual=findRow(snapshot,b);require(actual.page===page&&same(actual.reader,reader)&&same(actual.record,row.record),'Reader canonical receipt mismatch');return true;});
   return task.catch(error=>{failClosed(error);return false;}).finally(()=>{pendingReader--;if(!pendingReader&&!blocked)writeState("saved");});
  }
  function readReader(b,kind){return copy(findRow(snapshot,b).reader?.[kind]||null);}

@@ -95,6 +95,16 @@ public final class VerticalStoragePort implements AutoCloseable {
         require(!"pdf".equals(b.format)||page>=1&&page<=2,"PDF fixture page bound");String reader=a.length()==5?readRecord(obj(a.get(4))):b.readerRecord;
         repo.progress(revision,entry,inc,page,reader);return snapshot();
     }
+    private static JSONObject receiptJson(Receipt r)throws JSONException{
+        return new JSONObject().put("opId",r.op.toString()).put("entryId",r.entry.toString()).put("incarnation",r.incarnation.toString()).put("revision",r.after).put("kind",r.kind);
+    }
+    private JSONObject readerDelta(JSONArray a)throws IOException,JSONException{
+        arity(a,7);long rev=whole(a.get(0),MAX_REVISION-2);UUID entry=uuid(a.get(1)),inc=uuid(a.get(2)),op=uuid(a.get(6));int page=(int)whole(a.get(3),1200);
+        String kind=text(a.get(4),8);Receipt request=new Receipt(op,entry,inc,rev,ReaderDelta.fingerprint(a),kind);
+        Receipt already=repo.priorReceipt(request);if(already!=null)return receiptJson(already);
+        Book b=live(rev,entry,inc);String reader=ReaderDelta.merge(b.readerRecord,b.format,page,kind,a.get(5));
+        return receiptJson(repo.progressReceipt(request,page,reader));
+    }
     private JSONObject move(JSONArray a)throws IOException,JSONException{
         arity(a,4);long rev=whole(a.get(0),MAX_REVISION-2);UUID entry=uuid(a.get(1)),inc=uuid(a.get(2));live(rev,entry,inc);
         require(a.get(3) instanceof JSONArray,"Collection path");repo.move(rev,entry,inc,collectionPath(a.getJSONArray(3)));return snapshot();
@@ -137,6 +147,7 @@ public final class VerticalStoragePort implements AutoCloseable {
             case "libraryActivate":arity(a,1);repo.activate(text(a.get(0),64),true);return snapshot();
             case "libraryImport":return importBook(a);
             case "libraryProgress":return progress(a);
+            case "libraryReaderDelta":return readerDelta(a);
             case "libraryMove":return move(a);
             case "libraryRead":return read(a);
             case "libraryTestReport":arity(a,1);String result=text(a.get(0),160);require(result.matches("(PASS|FAIL) [a-zA-Z0-9 _=:-]{1,150}"),"Proof schema");android.util.Log.i("BH_VERTICAL",result);return JSONObject.NULL;

@@ -10,7 +10,7 @@ import lab.bookhaven.MediaLab;
 import static lab.bookhaven.logical.LogicalRepository.*;
 
 /** Additive lab normalized relational authority. No media bytes stored in SQLite. */
-public final class NormalizedStateStore implements ListingStore,AutoCloseable {
+public final class NormalizedStateStore implements ListingStore,ReceiptStore,AutoCloseable {
     private final SQLiteDatabase db;
     private final Fault fault;
     @FunctionalInterface public interface Fault { void phase(String phase)throws IOException; }
@@ -28,7 +28,8 @@ public final class NormalizedStateStore implements ListingStore,AutoCloseable {
                 db.execSQL("PRAGMA synchronous=FULL");
                 try(Cursor c=db.rawQuery("PRAGMA synchronous",null)){if(!c.moveToFirst()||c.getInt(0)!=2)throw new IOException("FULL unsupported");}
                 if(!exists){db.beginTransaction();try{for(String sql:NormalizedSchema.DDL)db.execSQL(sql);db.execSQL("INSERT INTO authority VALUES(1,0,'EMPTY',NULL)");db.setVersion(1);db.setTransactionSuccessful();}finally{db.endTransaction();}}
-                if(db.getVersion()!=1)throw new IOException("Schema mismatch");
+                if(db.getVersion()==1){db.beginTransaction();try{db.execSQL(NormalizedSchema.RECEIPTS);db.setVersion(2);db.setTransactionSuccessful();}finally{db.endTransaction();}}
+                if(db.getVersion()!=2)throw new IOException("Schema mismatch");
                 try(Cursor c=db.rawQuery("PRAGMA quick_check",null)){if(!c.moveToFirst()||!"ok".equals(c.getString(0)))throw new IOException("SQLite integrity failure");}
                 try(Cursor c=db.rawQuery("PRAGMA foreign_key_check",null)){if(c.moveToFirst())throw new IOException("Foreign key failure");}
                 NormalizedStateStore store=new NormalizedStateStore(db,fault);store.header();return store;
@@ -152,7 +153,25 @@ public final class NormalizedStateStore implements ListingStore,AutoCloseable {
             replaceIndex("notes",b.id,reader.optJSONArray("notes"));replaceIndex("bookmarks",b.id,reader.optJSONArray("marks"));
         }catch(JSONException malformed){throw new IOException("Malformed reader record",malformed);}
     }
-    @Override public void compareAndSet(long expected,State next)throws IOException{
+    @Override public Receipt receipt(UUID op)throws IOException{
+        try(Cursor c=db.rawQuery("SELECT entry_id,incarnation,before_revision,after_revision,digest,kind FROM reader_receipts WHERE op_id=?",key(op))){
+            if(!c.moveToFirst())return null;
+            Receipt r=new Receipt(op,UUID.fromString(c.getString(0)),UUID.fromString(c.getString(1)),c.getLong(2),c.getString(4),c.getString(5));
+            if(r.after!=c.getLong(3))throw new IOException("Receipt corrupt");return r;
+        }catch(RuntimeException failure){throw new IOException("Receipt unavailable",failure);}
+    }
+    private void writeReceipt(Receipt receipt,State next)throws IOException{
+        Book b=next.books.get(receipt.entry);
+        if(b==null||!b.incarnation.equals(receipt.incarnation)||receipt.after!=next.revision)throw new IOException("Receipt state mismatch");
+        try(Cursor c=db.rawQuery("SELECT count(*) FROM reader_receipts",null)){
+            if(!c.moveToFirst()||c.getLong(0)>=4096)throw new IOException("Lab receipt limit; retain evidence");
+        }
+        ContentValues v=new ContentValues();v.put("op_id",receipt.op.toString());v.put("entry_id",receipt.entry.toString());v.put("incarnation",receipt.incarnation.toString());
+        v.put("before_revision",receipt.before);v.put("after_revision",receipt.after);v.put("digest",receipt.digest);v.put("kind",receipt.kind);db.insertOrThrow("reader_receipts",null,v);
+    }
+    @Override public void compareAndSet(long expected,State next)throws IOException{commit(expected,next,null);}
+    @Override public void compareAndSetReceipt(long expected,State next,Receipt receipt)throws IOException{commit(expected,next,Objects.requireNonNull(receipt));}
+    private void commit(long expected,State next,Receipt receipt)throws IOException{
         db.beginTransaction();
         try{
             State old=readLocked();if(old.revision!=expected)throw new IOException("Stale revision");transition(old,next);
@@ -170,7 +189,7 @@ public final class NormalizedStateStore implements ListingStore,AutoCloseable {
             migration(old,next);
             ContentValues h=new ContentValues();h.put("revision",next.revision);h.put("mode",next.mode.name());h.put("export_digest",next.exportDigest);
             if(db.update("authority",h,"singleton=1 AND revision=?",new String[]{Long.toString(expected)})!=1)throw new IOException("CAS failed");
-            fault.phase("authority-before-commit");db.setTransactionSuccessful();
+            if(receipt!=null)writeReceipt(receipt,next);fault.phase("authority-before-commit");db.setTransactionSuccessful();
         }catch(RuntimeException failure){throw new IOException("Logical transaction failed",failure);}finally{db.endTransaction();}
         fault.phase("after-commit");
     }
