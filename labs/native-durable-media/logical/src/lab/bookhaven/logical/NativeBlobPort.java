@@ -98,6 +98,19 @@ public final class NativeBlobPort implements Blobs {
             }
         });
     }
+    /** Explicit long-lived verified lease for the bounded experimental source profile.
+     * No caller can use this path without generation lease protection enabled. */
+    VerifiedRangeReader openVerifiedRead(Ref ref)throws IOException{
+        supported(ref);if(!leaseProtection)throw new IOException("Verified generation lease required");
+        return MediaLab.locked(root,()->{
+            MediaLab.Entry e=db.entry(ref.id);if(!exact(e,ref)||db.intentionallyCollected(e))throw new IOException("No exact readable media");
+            Path p=root.resolve("media").resolve(e.generation+".bin");
+            if(!Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS)||Files.size(p)!=ref.size)throw new IOException("Missing file");
+            GenerationLease lease=GenerationLease.acquire(root,e.generation,true);
+            FileChannel ch;try{ch=FileChannel.open(p,StandardOpenOption.READ,LinkOption.NOFOLLOW_LINKS);}catch(IOException|RuntimeException failure){lease.close();throw failure;}
+            return new VerifiedRangeReader(ch,lease,ref.sha,ref.size,cancelled);
+        });
+    }
     @Override public InputStream range(Ref ref,long start,long length)throws IOException{
         supported(ref);if(start<0||length<1||length>MAX_RANGE||start>ref.size-length)throw new IOException("Range bounds");
         // Verified immutable generation under the same lock. No GC/deletion exists, so opened fd stays valid.

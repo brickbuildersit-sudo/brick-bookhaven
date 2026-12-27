@@ -54,11 +54,9 @@ public final class VerticalStoragePort implements AutoCloseable {
     private Fixture inspect(String name)throws IOException{
         String kind=type(name);
         try(InputStream in=source.open(name)){
-            MessageDigest digest=MessageDigest.getInstance("SHA-256");byte[] buf=new byte[65536];int bytes=0,n;
-            while((n=in.read(buf))!=-1){if(n==0||n>MAX_BYTES-bytes)throw new IOException("Fixture size");bytes+=n;digest.update(buf,0,n);}
-            require(bytes>0,"Empty fixture");StringBuilder hash=new StringBuilder();for(byte b:digest.digest())hash.append(String.format(Locale.ROOT,"%02x",b&255));
-            return new Fixture(name,kind,hash.toString(),bytes);
-        }catch(NoSuchAlgorithmException e){throw new IOException(e);}
+            SourceProof proof=SourceProof.read(in,MAX_BYTES,()->revoked);
+            return new Fixture(name,kind,proof.rawSha,(int)proof.size);
+        }
     }
     private static UUID uuid(Object o)throws IOException{try{require(o instanceof String&&((String)o).matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"),"UUID");return UUID.fromString((String)o);}catch(IllegalArgumentException e){throw new IOException(e);}}
     private static String text(Object o,int max)throws IOException{require(o instanceof String&&((String)o).getBytes(java.nio.charset.StandardCharsets.UTF_8).length<=max,"String");return (String)o;}
