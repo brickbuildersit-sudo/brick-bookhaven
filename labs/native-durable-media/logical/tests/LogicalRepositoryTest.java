@@ -75,7 +75,13 @@ public final class LogicalRepositoryTest {
         rejects(()->api.commit(ok(),staged,op));check(db.read().books.size()==2&&db.read().pending.size()==1,"Optimistic ack");db.fault=false;
         CommandFacade.CommitReceipt receipt=api.commit(ok(),staged,op);long committed=db.read().revision;check(db.read().books.size()==3&&receipt.entry.equals(c.id)&&receipt.revision==committed,"Committed");
         rejects(()->api.progress(ok(),staged,a.id,a.incarnation,19,"note"));api.progress(ok(),committed,a.id,a.incarnation,19,"{\"notes\":[\"original\"]}");
-        long changed=db.read().revision;api.remove(ok(),changed,b.id,b.incarnation);
+        long changed=db.read().revision;Book beforeMove=db.read().books.get(a.id);
+        resumed.move(changed,a.id,a.incarnation,Arrays.asList("Collection B"));
+        Book moved=db.read().books.get(a.id);check(moved.page==beforeMove.page&&moved.readerRecord.equals(beforeMove.readerRecord)&&moved.legacyMetadata.equals(beforeMove.legacyMetadata)&&moved.refs.equals(beforeMove.refs)&&moved.collections.equals(Arrays.asList("Collection B")),"Move preserves canonical book");
+        rejects(()->resumed.move(changed,a.id,a.incarnation,Collections.emptyList()));
+        long beforeRemove=db.read().revision;UUID staleOwner=api.readCapability(ok(),beforeRemove,b.id,shared.id);
+        api.remove(ok(),beforeRemove,b.id,b.incarnation);
+        rejects(()->resumed.respondRange(session,"GET",ORIGIN+"/__native_book/"+staleOwner,false,"bytes=0-3"));
         check(db.read().retired.containsKey(b.id)&&blobs.verify(shared),"Shared/retired source loss");
         blobs.data.remove(shared.id);long missing=db.read().revision;
         rejects(()->api.progress(ok(),missing,a.id,a.incarnation,0,"bad"));

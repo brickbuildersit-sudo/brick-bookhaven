@@ -41,6 +41,7 @@ public final class LogicalRepository {
 
         }
         Book progress(int p,String record){return new Book(id,incarnation,title,format,aliases,collections,p,record,legacyMetadata,refs);}
+        Book move(List<String> target){return new Book(id,incarnation,title,format,aliases,target,page,readerRecord,legacyMetadata,refs);}
     }
     private static String bounded(String s,int bytes){if(s==null||s.getBytes(StandardCharsets.UTF_8).length>bytes)throw new IllegalArgumentException("Bound exceeded");return s;}
     private static List<String> boundedList(List<String> list,int max,int bytes){
@@ -131,6 +132,11 @@ public final class LogicalRepository {
         Map<UUID,Book> books=new LinkedHashMap<>(s.books);books.put(id,b.progress(page,reader));
         save(s,s.next(s.mode,s.exportDigest,books,s.pending));
     }
+    void move(long rev,UUID id,UUID incarnation,List<String> path)throws IOException{
+        State s=writable(rev);Book b=s.books.get(id);require(b!=null&&b.incarnation.equals(incarnation),"Stale book");
+        Map<UUID,Book> books=new LinkedHashMap<>(s.books);books.put(id,b.move(path));
+        save(s,s.next(s.mode,s.exportDigest,books,s.pending));
+    }
     void repair(long rev,UUID entry,UUID media,UUID token)throws IOException{
         State s=checked(rev);Book b=s.books.get(entry);require(b!=null,"Missing record");Ref ref=findRef(b,media);require(ref!=null&&!blobs.verify(ref),"No damaged reference");
         blobs.repair(ref,sources.consume(token,entry,media));require(blobs.verify(ref),"Repair not verified");
@@ -173,31 +179,36 @@ public final class LogicalRepository {
         int next=offset+rows.size();return new Listing(s.revision,next==records.size()?-1:next,rows);
     }
     /** Main-frame admission evidence must originate from real WebKit callback, not parsed request fields. */
+    private static final class ReadGrant {
+        final UUID entry,incarnation;final Ref ref;
+        ReadGrant(Book book,Ref ref){entry=book.id;incarnation=book.incarnation;this.ref=ref;}
+        boolean matches(Book book){return book!=null&&entry.equals(book.id)&&incarnation.equals(book.incarnation)&&book.refs.containsValue(ref);}
+    }
     public static final class Session {
         private final String navigation;private boolean active=true;private final Set<String> seen=new HashSet<>();
-        private final Map<UUID,Ref> reads=new LinkedHashMap<>();
+        private final Map<UUID,ReadGrant> reads=new LinkedHashMap<>();
         public Session(String navigation){if(navigation==null||!navigation.matches("[a-f0-9-]{36}"))throw new IllegalArgumentException();this.navigation=navigation;}
         public synchronized void admit(boolean feature,boolean owned,boolean mainFrame,String origin,String nativeNavigation,String requestId,int bytes)throws IOException{
             require(active&&feature&&owned&&mainFrame&&ORIGIN.equals(origin)&&navigation.equals(nativeNavigation),"Denied transport");
             require(requestId!=null&&requestId.matches("[A-Za-z0-9_-]{1,32}")&&bytes>=1&&bytes<=8192&&seen.size()<128&&seen.add(requestId),"Denied request");
         }
-        synchronized void grant(UUID token,Ref ref)throws IOException{require(active&&reads.size()<16,"Read capability limit");reads.put(token,ref);}
-        synchronized Ref take(UUID token){return active?reads.remove(token):null;}
+        synchronized void grant(UUID token,ReadGrant grant)throws IOException{require(active&&reads.size()<16,"Read capability limit");reads.put(token,grant);}
+        synchronized ReadGrant take(UUID token){return active?reads.remove(token):null;}
         public synchronized void revoke(){active=false;seen.clear();reads.clear();}
         synchronized boolean active(){return active;}
     }
     /** Exact local origin and UUID capability: no direct FS path or arbitrary URL. One bounded request. */
     UUID readCapability(long rev,UUID entry,UUID media,Session session)throws IOException{
         State s=checked(rev);Book book=s.books.get(entry);require(book!=null,"No entry");Ref ref=findRef(book,media);require(ref!=null&&blobs.verify(ref),"No verified media");
-        UUID token=UUID.randomUUID();session.grant(token,ref);return token;
+        UUID token=UUID.randomUUID();session.grant(token,new ReadGrant(book,ref));return token;
     }
     private RangeResponse grantRange(Session session,String method,String url,boolean mainFrame,long start,long length)throws IOException{
         require(!mainFrame&&"GET".equals(method)&&url!=null&&url.matches("https://appassets\\.androidplatform\\.net/__native_book/[a-f0-9-]{36}"),"Invalid request route");
         UUID token;try{token=UUID.fromString(url.substring(url.lastIndexOf('/')+1));}catch(IllegalArgumentException e){throw new IOException("Invalid token",e);}
-        Ref ref=session.take(token);require(ref!=null,"Expired capability");
+        ReadGrant grant=session.take(token);require(grant!=null,"Expired capability");Ref ref=grant.ref;
         require(start>=0&&length>0&&length<=MAX_RANGE&&start<=ref.size-length,"Invalid range");
         // Recheck logical reference; no API to delete physical generations yet.
-        State s=store.read();require(s.mode==Mode.ACTIVE&&allRefs(s.books.values(),Collections.emptyList()).containsValue(ref)&&blobs.verify(ref),"Reference revoked or missing");
+        State s=store.read();require(s.mode==Mode.ACTIVE&&grant.matches(s.books.get(grant.entry))&&blobs.verify(ref),"Reference revoked or missing");
         InputStream body=new FilterInputStream(blobs.range(ref,start,length)) {
             long remaining=length;
             private void check()throws IOException{if(!session.active())throw new IOException("Revoked route");}

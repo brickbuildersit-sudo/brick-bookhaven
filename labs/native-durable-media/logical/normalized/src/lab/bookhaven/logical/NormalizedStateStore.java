@@ -144,6 +144,10 @@ public final class NormalizedStateStore implements ListingStore,AutoCloseable {
         try{
             JSONObject reader=b.readerRecord.isEmpty()?new JSONObject():new JSONObject(b.readerRecord);
             // Keep the original reader string exactly; indices are derived only.
+            if(reader.has("text")){
+                if(reader.has("notes")||reader.has("marks")||!(reader.opt("text") instanceof JSONObject))throw new IOException("Ambiguous reader indices");
+                reader=reader.getJSONObject("text");
+            }
             if(reader.has("notes")&&!(reader.opt("notes") instanceof JSONArray)||reader.has("marks")&&!(reader.opt("marks") instanceof JSONArray))throw new IOException("Malformed reader indices");
             replaceIndex("notes",b.id,reader.optJSONArray("notes"));replaceIndex("bookmarks",b.id,reader.optJSONArray("marks"));
         }catch(JSONException malformed){throw new IOException("Malformed reader record",malformed);}
