@@ -1,5 +1,6 @@
 import {storageTransaction} from './storage-transaction.mjs';
 import {inspectZip,verifyZipOutput} from './zip-preflight-r49.mjs';
+import {blobZipSource,openZipRanges} from './zip-range-reader.mjs';
 const DB='bookhaven-comic-v1',STORE='pages';
 const maximum=120*1024*1024,totalMax=400*1024*1024,entryMax=22*1024*1024;
 const ext=/\.(jpe?g|png|webp)$/i;
@@ -17,24 +18,44 @@ async function rar(bytes){
  const {readRarEntries}=await import('./rar-reader-r49.mjs');
  return readRarEntries(bytes);
 }
-async function zip(bytes){
- const {unzipSync}=await import('./vendor/fflate/index.mjs');const preflight=inspectZip(bytes),expected=new Map();let count=0,total=0;const seen=new Set();
- const result=unzipSync(bytes,{filter:e=>{
-  if(++count>1600||!safe(e.name)||seen.has(e.name))throw Error('Archivo de cómic inválido.');seen.add(e.name);const declared=preflight[count-1];if(!declared||e.originalSize!==declared.expanded||e.size!==declared.compressed)throw Error('Entrada CBZ inconsistente.');
-  if(!imageName(e.name)&&!comicInfo(e.name))return false;if(comicInfo(e.name)&&e.originalSize>65536)return false;
-  total+=e.originalSize;if(e.originalSize<=0||e.originalSize>entryMax||total>totalMax)throw Error('Cómic demasiado grande al descomprimir.');
-  expected.set(e.name,declared);return true;
- }});
- if(count!==preflight.length||Object.keys(result).length!==expected.size)throw Error('Archivo CBZ incompleto.');
- for(const [name,payload] of Object.entries(result))verifyZipOutput(payload,expected.get(name));
- return new Map(Object.entries(result));
+function selectComicEntries(entries){
+ const selected=[];let total=0;
+ for(const e of entries){
+  if(!safe(e.name))throw Error('Archivo de cómic inválido.');
+  if(!imageName(e.name)&&!comicInfo(e.name)||comicInfo(e.name)&&e.expanded>65536)continue;
+  total+=e.expanded;if(!e.expanded||e.expanded>entryMax||total>totalMax)throw Error('Cómic demasiado grande al descomprimir.');
+  selected.push(e);
+ }
+ return selected;
+}
+async function comicZipMetadata(archive,entries){
+ const metadata={};
+ for(const e of entries)if(comicInfo(e.name))Object.assign(metadata,readComicMetadata(new Map([[e.name,await archive.readEntry(e)]])));
+ return metadata;
+}
+async function comicZip(file,signal){
+ const {Inflate,strFromU8}=await import('./vendor/fflate/index.mjs');
+ const archive=await openZipRanges(blobZipSource(file),{Inflate,decodeName:strFromU8,signal});
+ const selected=selectComicEntries(archive.entries),order=orderComicPages(selected.filter(e=>imageName(e.name)).map(e=>e.name));
+ if(!order.length||order.length>1000)throw Error('No hay páginas compatibles o hay demasiadas.');
+ const byName=new Map(selected.map(e=>[e.name,e])),comicMetadata=await comicZipMetadata(archive,selected),pages=[];
+ for(const name of order){
+  if(signal?.aborted)throw signal.reason||Error('Importación cancelada.');
+  const bytes=await archive.readEntry(byName.get(name));
+  pages.push(await decodeComicPage(name,bytes));
+ }
+ return {pages,comicMetadata};
 }
 function readComicMetadata(files){const comicMetadata={};for(const [name,payload] of files){if(!comicInfo(name))continue;files.delete(name);try{const text=new TextDecoder().decode(payload);if(/<!ENTITY|<!DOCTYPE/i.test(text))continue;const doc=new DOMParser().parseFromString(text,'application/xml');if(doc.querySelector('parsererror'))continue;for(const label of ['Title','Series','Number','Volume','Writer','Manga']){const value=doc.querySelector(label)?.textContent?.trim().slice(0,140);if(value)comicMetadata[label.toLowerCase()]=value;}}catch{}}return comicMetadata;}
+async function decodeComicPage(name,content){
+ if(!content?.length||content.length>entryMax)throw Error('Página de cómic inválida.');
+ const blob=new Blob([content],{type:mime(name)}),bitmap=await createImageBitmap(blob);
+ try{if(bitmap.width*bitmap.height>40_000_000)throw Error('Imagen de cómic demasiado grande.');
+  return {name,blob,width:bitmap.width,height:bitmap.height};
+ }finally{bitmap.close();}
+}
 async function decodeComicPages(files,names){
- const pages=[];for(const name of names){const content=files.get(name);if(!content?.length||content.length>entryMax)throw Error('Página de cómic inválida.');
-  const blob=new Blob([content],{type:mime(name)}),bitmap=await createImageBitmap(blob);if(bitmap.width*bitmap.height>40_000_000){bitmap.close();throw Error('Imagen de cómic demasiado grande.');}
-  pages.push({name,blob,width:bitmap.width,height:bitmap.height});bitmap.close();files.delete(name);
- }
+ const pages=[];for(const name of names){pages.push(await decodeComicPage(name,files.get(name)));files.delete(name);}
  return pages;
 }
 function classifyComicArchive(bytes,filename){
@@ -44,15 +65,19 @@ function classifyComicArchive(bytes,filename){
  if((/\.cbz$/i.test(filename)&&!isZip)||(/\.cbr$/i.test(filename)&&!isRar))throw Error('La extensión no coincide con el formato real.');
  return isRar;
 }
-export async function decodeComic(file){
+async function comicRar(file,signal){
+ if(signal?.aborted)throw signal.reason||Error('Importación cancelada.');
+ const bytes=new Uint8Array(await file.arrayBuffer()),files=await rar(bytes);
+ const comicMetadata=readComicMetadata(files),names=orderComicPages(files.keys());
+ if(!names.length||names.length>1000)throw Error('No hay páginas compatibles o hay demasiadas.');
+ return {pages:await decodeComicPages(files,names),comicMetadata};
+}
+export async function decodeComic(file,{signal}={}){
  if(!file.size||file.size>maximum)throw Error('Cómic vacío o mayor a 120 MiB.');
- const bytes=new Uint8Array(await file.arrayBuffer());
- const isRar=classifyComicArchive(bytes,file.name);
- const files=await (isRar?rar(bytes):zip(bytes));const comicMetadata=readComicMetadata(files);const names=orderComicPages(files.keys());if(!names.length||names.length>1000)throw Error('No hay páginas compatibles o hay demasiadas.');
- const pages=await decodeComicPages(files,names);
+ const magic=new Uint8Array(await file.slice(0,4).arrayBuffer()),isRar=classifyComicArchive(magic,file.name);
+ const {pages,comicMetadata}=await(isRar?comicRar(file,signal):comicZip(file,signal));
  return {pages,record:{title:comicMetadata.title||file.name.replace(/\.[^.]+$/,''),format:isRar?'cbr':'cbz',content:'',metadata:{...comicMetadata,pages:pages.length,author:comicMetadata.writer||'',direction:/yesandrighttoleft/i.test(comicMetadata.manga||'')?'rtl':'ltr'},embeddedCover:pages[0].blob,warnings:[]}};
 }
-
 export async function importComic(file,reservedKey){
  const {pages,record}=await decodeComic(file);return {...record,comicKey:await storeComicPages(pages,reservedKey)};
 }
