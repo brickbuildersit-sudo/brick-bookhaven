@@ -6,6 +6,7 @@ import {stagedSource} from './stage.mjs';
 import {stageImportKill} from './stage-import-kill.mjs';
 import {stageImportFault,stageQuotaStore} from './stage-import-fault.mjs';
 import {stageSafActivity} from './stage-saf.mjs';
+import {stageNativeDrive} from './stage-native-drive.mjs';
 import {makeFixtures} from './mock-native-authority.mjs';
 import {reflowFixture} from './reflow-epub-fixture.mjs';
 const [root,vendor,out]=process.argv.slice(2).map(x=>resolve(x));
@@ -214,6 +215,7 @@ public final class NativeGameLabActivity extends Activity {
 }`);
  writeFileSync(join(out,'synthetic-multiwriter-enabled'),'1');
 }
+if(process.env.BOOKHAVEN_NATIVE_DRIVE==='1'){if(process.env.BOOKHAVEN_NATIVE_LEGACY_DERIVED!=='1'||process.env.BOOKHAVEN_NATIVE_SAF||process.env.BOOKHAVEN_NATIVE_LEGACY_KILL)throw Error('Separate mixed Drive profile');stageNativeDrive(root,out);}
 console.log('PASS staged actual game + native SQLite source (not runtime)');
 
 mkdirSync(join(assets,'motion-assets'),{recursive:true});writeFileSync(join(assets,'motion-assets/flow-manifest.json'),'{"schema":1,"clips":{}}');
