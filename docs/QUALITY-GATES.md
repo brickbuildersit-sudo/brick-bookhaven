@@ -3,7 +3,7 @@
 R50.5 permanece operativo en main; la rama experimental no es release.
 La puntuación de ingeniería previa (main reevaluado 65,3 / corte 1 70,5 / corte 2 72,1) se mantiene como serie histórica interna. La nueva puerta es binaria por evidencia: veinte criterios de cinco puntos, verificables y no intercambiables. Solo un PASS completo obtiene cinco; PARTIAL/NOT_RUN/BLOCKED obtienen cero. El objetivo 100/100 exige cumplirlos todos, no compensar riesgos con estética ni cantidad de tests.
 
-| Criterio | Prueba necesaria | P0 evidencia actual |
+| Criterio | Prueba necesaria | Estado (sincronizado con JSON) |
 |---|---|---|
 | 01 Identidad por ejemplar | Dos CBR >64 MiB mismo nombre, páginas distintas tras reinicio | PASS, fixture real en navegador |
 | 02 Migración sin asignar ambiguos | Fixtures legado, repetición, interrupción por cuota, claves existentes conservadas | PASS unidad |
@@ -11,9 +11,9 @@ La puntuación de ingeniería previa (main reevaluado 65,3 / corte 1 70,5 / cort
 | 04 Integridad de medios | Archivo compartido, limpieza posterior al commit, fault injection para todas las variantes | PASS |
 | 05 Concurrencia y proceso kill | Recuperación multiinstancia, SQLite/IDB/archivos reales sin pérdida bajo cuota/kill | PARTIAL |
 | 06 Arquitectura bibliotecas | UI depende de casos de uso; contratos y reglas de dependencias verifican | PASS |
-| 07 Arquitectura lectores | Render/estado/narración/control UI separados, tests de comportamiento | PARTIAL |
-| 08 Arquitectura sala | ActorDirector y render/acciones independientes, paridad recorridos | PARTIAL |
-| 09 Arquitectura nativa | Bridges pequeños/host cohesivo; permisos y rutas revisadas | PARTIAL |
+| 07 Arquitectura lectores | Render/estado/narración/control UI separados, tests de comportamiento | PASS |
+| 08 Arquitectura sala | ActorDirector y render/acciones independientes, paridad recorridos | PASS |
+| 09 Arquitectura nativa | Bridges pequeños/host cohesivo; permisos y rutas revisadas | PASS |
 | 10 Legibilidad | ESLint sin errores, no funciones >15 CCN sin excepción documentada; checkJS contratos | PASS |
 | 11 Reproducibilidad | checkout y CI verificable, toolchain fijado, artefactos privados no incluidos | PASS |
 | 12 Paridad funcional de usuario | Mismos casos local/Drive/lectura/configuración/updates y negativos, Android real | PARTIAL |
