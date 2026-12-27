@@ -88,7 +88,7 @@ public final class VerticalStoragePort implements AutoCloseable {
             text(record.toString(),MAX_RECORD);text(reader.toString(),MAX_RECORD);
             rows.put(new JSONObject().put("record",record).put("page",b.page).put("size",ref.size).put("hash",ref.sha).put("reader",reader));
         }
-        return new JSONObject().put("mode",s.mode.name()).put("revision",s.revision).put("digest",s.exportDigest==null?JSONObject.NULL:s.exportDigest).put("pending",s.pending.size()).put("books",rows).put("phase",phase);
+        JSONObject result=new JSONObject().put("mode",s.mode.name()).put("revision",s.revision).put("digest",s.exportDigest==null?JSONObject.NULL:s.exportDigest).put("pending",s.pending.size()).put("books",rows).put("phase",phase);if(LEGACY_DERIVED&&s.mode==Mode.ACTIVE)result.put("activationReceipt",store.activationProof(s.revision));return result;
     }
     private static void strictMetadata(JSONObject record,Fixture f)throws IOException,JSONException{
         keys(record,"title","format","metadata","warnings","contentHash","entryId","incarnation","identityVersion","pdfKey","textKey","comicKey","hasStructure","collectionPathOverride","legacyReaderIdentity","coverFront","coverFrontColor","coverFrontKind","coverFrontHash","coverFrontSize","coverFrontSourceHash","coverFrontSourcePage","sourceRepresentation","legacyDerivedHash");
@@ -209,15 +209,25 @@ public final class VerticalStoragePort implements AutoCloseable {
     private Book legacyBook(JSONObject row,Fixture fixture)throws IOException,JSONException{
         keys(row,"fixture","record","page","reader","size","derivedHash");JSONObject record=obj(row.get("record"));int size=(int)whole(row.get("size"),LegacyUpload.LIMIT);String digest=text(row.get("derivedHash"),64);
         LegacyUpload.Descriptor d=descriptor(record,size,digest);require(d.historicalHash.equals(fixture.hash)&&d.format.equals(fixture.kind),"Historical fixture mismatch");
-        Book original=book(record,fixture,(int)whole(row.get("page"),1200));JSONObject reader=obj(row.get("reader"));String kind=fixture.kind.equals("epub")?"text":"graphic";
+        JSONObject base=new JSONObject(record.toString());for(String field:new String[]{"coverFront","coverFrontKind","coverFrontColor","coverBack","coverBackKind","coverBackColor","legacyCoverManifest"})base.remove(field);
+        Book original=book(base,fixture,(int)whole(row.get("page"),1200));JSONObject reader=obj(row.get("reader"));String kind=fixture.kind.equals("epub")?"text":"graphic";
         require(reader.length()==1&&reader.has(kind),"Legacy reader kind");String readerRecord=ReaderDelta.merge("{}",fixture.kind,original.page,kind,reader.get(kind));
         List<String> aliases=new ArrayList<>(original.aliases);if(!aliases.contains(d.historicalHash))aliases.add(d.historicalHash);
-        return new Book(original.id,original.incarnation,original.title,original.format,aliases,original.collections,original.page,readerRecord,original.legacyMetadata,Collections.singletonMap("source",new Ref(d.media,d.derivedHash,LEGACY_DERIVED_KIND,d.size)));
+        return new Book(original.id,original.incarnation,original.title,original.format,aliases,original.collections,original.page,readerRecord,record.toString(),Collections.singletonMap("source",new Ref(d.media,d.derivedHash,LEGACY_DERIVED_KIND,d.size)));
+    }
+    private void verifyLegacyCovers(JSONObject record,JSONObject payload,Set<UUID> ids)throws IOException,JSONException{
+        JSONObject covers=payload.optJSONObject("covers"),manifest=record.optJSONObject("legacyCoverManifest");int count=0;
+        for(String role:new String[]{"front","back"}){
+            String field="front".equals(role)?"coverFront":"coverBack";boolean present=record.has(field);require(record.has(field+"Color")==present&&record.has(field+"Kind")==present,"Cover metadata completeness");
+            if(!present)continue;count++;UUID key=uuid(record.get(field));require(ids.add(key)&&"assigned".equals(record.get(field+"Kind"))&&text(record.get(field+"Color"),7).matches("#[a-fA-F0-9]{6}"),"Legacy cover identity");
+            require(covers!=null&&manifest!=null,"Missing legacy cover bytes");JSONObject actual=covers.getJSONObject(role),witness=manifest.getJSONObject(role);require(witness.length()==3&&key.toString().equals(actual.get("key"))&&key.toString().equals(witness.get("key"))&&actual.get("sha256").equals(witness.get("sha256"))&&actual.getInt("size")==witness.getInt("size"),"Cover witness mismatch");
+        }
+        require(count==0?covers==null&&manifest==null:covers.length()==count&&manifest.length()==count,"Unexpected legacy cover");
     }
     private JSONObject legacyShadow(JSONArray rows)throws IOException,JSONException{
         legacyAdmission();require(rows.length()==4,"Exact four derived fixtures");List<Book> books=new ArrayList<>();Map<UUID,byte[]> payloads=new LinkedHashMap<>();Set<String> names=new HashSet<>(),hashes=new HashSet<>();Set<UUID> ids=new HashSet<>();
         try{
-            for(int i=0;i<rows.length();i++){JSONObject row=obj(rows.get(i));String name=text(row.get("fixture"),16);require(Arrays.asList("new.cbz","small4.cbr","small5.cbr","new.epub").contains(name)&&names.add(name),"Legacy fixture set");Fixture f=inspect(name);Book b=legacyBook(row,f);distinctBook(ids,hashes,b);books.add(b);LegacyUpload.Descriptor d=descriptor(obj(row.get("record")),(int)whole(row.get("size"),LegacyUpload.LIMIT),text(row.get("derivedHash"),64));payloads.put(d.media,legacyUpload.verified(d));}
+            for(int i=0;i<rows.length();i++){JSONObject row=obj(rows.get(i));String name=text(row.get("fixture"),16);require(Arrays.asList("new.cbz","small4.cbr","small5.cbr","new.epub").contains(name)&&names.add(name),"Legacy fixture set");Fixture f=inspect(name);Book b=legacyBook(row,f);distinctBook(ids,hashes,b);books.add(b);LegacyUpload.Descriptor d=descriptor(obj(row.get("record")),(int)whole(row.get("size"),LegacyUpload.LIMIT),text(row.get("derivedHash"),64));byte[] raw=legacyUpload.verified(d);verifyLegacyCovers(obj(row.get("record")),LegacyDerivedPolicy.validateBytes(raw),ids);payloads.put(d.media,raw);}
             LegacyExport export=new LegacyExport(books);repo.prepareShadow(export);for(Map.Entry<UUID,byte[]> payload:payloads.entrySet())repo.copyShadow(export.digest,payload.getKey(),()->new ByteArrayInputStream(payload.getValue()));
             return new JSONObject().put("digest",export.digest).put("mode","SHADOW").put("count",books.size());
         }finally{legacyUpload.clear();}

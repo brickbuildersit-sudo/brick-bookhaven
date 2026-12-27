@@ -48,10 +48,20 @@ public final class LegacyDerivedPolicy implements MediaLab.ProfilePolicy {
             require(whole(doc.get("version"),1)==1&&"legacy-derived-v1".equals(doc.get("representation"))&&Arrays.asList("cbz","cbr","epub").contains(format),"Derived representation");
             for(String field:new String[]{"entryId","incarnation"})require(text(doc.get(field),36).matches("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}"),"Identity");
             require(text(doc.get("historicalHash"),64).matches("[0-9a-f]{64}"),"Historical alias");
-            if("decoded-pages".equals(kind)){keys(doc,"version","representation","kind","entryId","incarnation","originalFormat","historicalHash","pages");pages(doc.getJSONArray("pages"));}
-            else{require("semantic-text".equals(kind)&&"epub".equals(format),"Semantic format");keys(doc,"version","representation","kind","entryId","incarnation","originalFormat","historicalHash","content","structure");text(doc.get("content"),128*1024);semantic(doc.getJSONObject("structure"));}
+            if("decoded-pages".equals(kind)){payloadKeys(doc,"pages");pages(doc.getJSONArray("pages"));}
+            else{require("semantic-text".equals(kind)&&"epub".equals(format),"Semantic format");payloadKeys(doc,"content","structure");text(doc.get("content"),128*1024);semantic(doc.getJSONObject("structure"));}
+            if(doc.has("covers"))covers(doc.getJSONObject("covers"));
             return doc;
         }catch(JSONException|IllegalArgumentException e){throw new IOException("Invalid derived payload",e);}
+    }
+    private static void payloadKeys(JSONObject doc,String... fields)throws IOException{
+        List<String> names=new ArrayList<>(Arrays.asList("version","representation","kind","entryId","incarnation","originalFormat","historicalHash"));names.addAll(Arrays.asList(fields));if(doc.has("covers"))names.add("covers");keys(doc,names.toArray(new String[0]));
+    }
+    private static void covers(JSONObject map)throws IOException,JSONException{
+        require(map.length()>0&&map.length()<=2,"Cover count");Iterator<String> roles=map.keys();Set<String> ids=new HashSet<>();while(roles.hasNext()){
+            String role=roles.next();require("front".equals(role)||"back".equals(role),"Cover role");JSONObject p=map.getJSONObject(role);keys(p,"key","width","height","mime","size","sha256","bytes");String id=text(p.get("key"),36);require(id.matches("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}")&&ids.add(id),"Cover key");
+            int w=whole(p.get("width"),480),h=whole(p.get("height"),660);require(w>0&&h>0&&"image/jpeg".equals(p.get("mime")),"Cover MIME/dimensions");String encoded=text(p.get("bytes"),LIMIT);byte[] raw=Base64.decode(encoded,Base64.NO_WRAP);require(raw.length>0&&raw.length==whole(p.get("size"),350*1024)&&Base64.encodeToString(raw,Base64.NO_WRAP).equals(encoded)&&hash(raw).equals(p.get("sha256")),"Cover hash");decodeImage(raw,w,h,"image/jpeg");
+        }
     }
     private static void pages(JSONArray rows)throws IOException,JSONException{
         require(rows.length()>0&&rows.length()<=4,"Page bound");for(int i=0;i<rows.length();i++)page(rows.getJSONObject(i),i+1);
@@ -60,6 +70,9 @@ public final class LegacyDerivedPolicy implements MediaLab.ProfilePolicy {
         keys(p,"ordinal","name","width","height","mime","size","sha256","bytes");require(whole(p.get("ordinal"),4)==ordinal,"Page order");text(p.get("name"),256);
         int w=whole(p.get("width"),4096),h=whole(p.get("height"),4096);require(w>0&&h>0&&(long)w*h<=4194304,"Pixel limit");String mime=text(p.get("mime"),32);require(Arrays.asList("image/png","image/jpeg","image/webp").contains(mime),"Image type");
         String encoded=text(p.get("bytes"),LIMIT);byte[] raw=Base64.decode(encoded,Base64.NO_WRAP);require(Base64.encodeToString(raw,Base64.NO_WRAP).equals(encoded)&&raw.length==whole(p.get("size"),LIMIT)&&hash(raw).equals(p.get("sha256")),"Page hash");
+        decodeImage(raw,w,h,mime);
+    }
+    private static void decodeImage(byte[] raw,int w,int h,String mime)throws IOException{
         BitmapFactory.Options opts=new BitmapFactory.Options();opts.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(raw,0,raw.length,opts);require(w==opts.outWidth&&h==opts.outHeight&&mime.equals(opts.outMimeType),"Decoded dimensions/MIME");
         opts.inJustDecodeBounds=false;Bitmap bitmap=BitmapFactory.decodeByteArray(raw,0,raw.length,opts);require(bitmap!=null,"Decoded image");try{require(bitmap.getWidth()==w&&bitmap.getHeight()==h,"Bitmap dimensions");}finally{bitmap.recycle();}
     }

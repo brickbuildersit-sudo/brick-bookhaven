@@ -108,6 +108,16 @@ public final class NormalizedStateStore implements ListingStore,ReceiptStore,Aut
             if(h.mode==Mode.ACTIVE&&(c.isNull(3)||c.getLong(3)>h.rev))throw new IOException("Missing activation receipt");
         }
     }
+    /** Exact durable activation receipt; initially rehash the complete canonical manifest. */
+    public JSONObject activationProof(long expected)throws IOException,JSONException{
+        db.beginTransactionNonExclusive();try{
+            State s=readLocked();if(s.mode!=Mode.ACTIVE||s.revision!=expected)throw new IOException("Activation proof stale");long activated;
+            try(Cursor c=db.rawQuery("SELECT activated_revision FROM migration_intent WHERE singleton=1 AND phase='ACTIVE' AND digest=?",new String[]{s.exportDigest})){if(!c.moveToFirst()||c.isNull(0))throw new IOException("Missing activation receipt");activated=c.getLong(0);}
+            if(activated<1||activated>s.revision)throw new IOException("Activation revision mismatch");boolean initial=activated==s.revision;
+            if(initial&&(!s.pending.isEmpty()||!s.retired.isEmpty()||!Codec.digestBooks(s.books).equals(s.exportDigest)))throw new IOException("Initial manifest digest mismatch");
+            JSONObject proof=new JSONObject().put("version",1).put("mode","ACTIVE").put("digest",s.exportDigest).put("revision",s.revision).put("activatedRevision",activated).put("initialManifestVerified",initial);db.setTransactionSuccessful();return proof;
+        }finally{db.endTransaction();}
+    }
     @Override public State read()throws IOException{
         db.beginTransactionNonExclusive();try{State s=readLocked();db.setTransactionSuccessful();return s;}catch(RuntimeException failure){throw new IOException("Logical read failed",failure);}finally{db.endTransaction();}
     }

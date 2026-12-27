@@ -16,7 +16,7 @@ for(const filename of readdirSync(join(root,'prototype'))){
  if(!/\.(mjs|js|html|css|json)$/.test(filename))continue;
  const staged=stagedSource(root,filename);if(staged!==null)writeFileSync(join(prototype,filename),staged);else copyFileSync(join(root,'prototype',filename),join(prototype,filename));
 }
-for(const filename of ['native-game-bootstrap.mjs','native-game-composition.mjs','game-native-authority.mjs','android-fixture-chooser.mjs','serial-storage-transport.mjs','legacy-derived.mjs','legacy-derived-migration.mjs'])copyFileSync(join(lab,filename),join(prototype,filename));
+for(const filename of ['native-game-bootstrap.mjs','native-game-composition.mjs','game-native-authority.mjs','android-fixture-chooser.mjs','serial-storage-transport.mjs','legacy-derived.mjs','legacy-derived-migration.mjs','native-activation-receipt.mjs'])copyFileSync(join(lab,filename),join(prototype,filename));
 // Touch fix now belongs to candidate source; diagnostic trace is historical only.
 if(process.env.BOOKHAVEN_NATIVE_TOUCH_TRACE==='1')throw Error('Replay diagnostic trace at 3446c3e');
 if(process.env.BOOKHAVEN_NATIVE_PROOF==='1'){
@@ -84,6 +84,16 @@ for(const dir of ['src/lab/bookhaven','logical/src/lab/bookhaven/logical','logic
 }
 if(process.env.BOOKHAVEN_NATIVE_LEGACY_DERIVED==='1'){
  for(const file of [join(out,'src/lab/bookhaven/logical/VerticalStoragePort.java'),join(prototype,'game-native-authority.mjs'),join(prototype,'native-game-composition.mjs')]){const source=readFileSync(file,'utf8');if(source.split('LEGACY_DERIVED=false').length!==2)throw Error('Legacy derived preimage');writeFileSync(file,source.replace('LEGACY_DERIVED=false','LEGACY_DERIVED=true'));}
+ if(process.env.BOOKHAVEN_NATIVE_LEGACY_RECEIPT_PROOF==='1'){
+  const composition=join(prototype,'native-game-composition.mjs'),s=readFileSync(composition,'utf8'),anchor="if(LEGACY_DERIVED&&boot.mode==='ACTIVE'){";
+  if(s.split(anchor).length!==2)throw Error('Native receipt proof preimage');writeFileSync(composition,s.replace(anchor,anchor+`const blocked=new Set(['bookhaven-comic-v1','bookhaven-library-text-v1','bookhaven-covers-r24','bookhaven-library-r12','bookhaven-pdf-audio-v1']);let attempts=0;const original=indexedDB.open.bind(indexedDB),marker=document.createElement('p');marker.textContent='NATIVE_LEGACY_NO_IDB 0';marker.style.cssText='position:fixed;top:90px;left:4px;background:#38265a;color:white;z-index:100000;pointer-events:none';document.body.append(marker);indexedDB.open=(name,...args)=>{if(blocked.has(name)){attempts++;marker.textContent='NATIVE_LEGACY_NO_IDB '+attempts;console.warn('BH_LEGACY_IDB_DENIED '+name);throw Error('Legacy IDB disabled by diagnostic');}return original(name,...args);};console.info('BH_LEGACY_GUARD_ENABLED');`));
+ }
+ if(process.env.BOOKHAVEN_NATIVE_LEGACY_COVERS==='1'){
+  const migration=join(prototype,'legacy-derived-migration.mjs'),m=readFileSync(migration,'utf8');if(m.split('LEGACY_COVERS=false').length!==2)throw Error('Legacy covers preimage');writeFileSync(migration,m.replace('LEGACY_COVERS=false','LEGACY_COVERS=true'));
+  const covers=readFileSync(join(root,'prototype/book-covers.mjs'),'utf8').replaceAll('\r\n','\n');if(createHash('sha1').update('blob '+Buffer.byteLength(covers)+'\0').update(covers).digest('hex')!=='18a57d83679d26713e857f472039b19fbdf44dd9')throw Error('Cover renderer preimage');
+  writeFileSync(join(prototype,'book-covers.mjs'),covers.replace("import {getAssignedCover,storeValidatedCover,forgetAssignedCover} from './assigned-covers.mjs';","import {nativeGameAuthority} from './native-game-composition.mjs';\nconst getAssignedCover=key=>nativeGameAuthority().getCover(key),storeValidatedCover=async()=>{throw Error('LAB direct cover writes denied');},forgetAssignedCover=async()=>false;").replace("import { getStoredPdf } from './pdf-library.mjs';","const getStoredPdf=async()=>null; // No legacy cover fallback"));
+ }
+
 }
 if(process.env.BOOKHAVEN_NATIVE_TRANSCRIPT==='1'){
  if(process.env.BOOKHAVEN_NATIVE_SAF!=='1'||process.env.BOOKHAVEN_NATIVE_COVER||process.env.BOOKHAVEN_NATIVE_CBR||process.env.BOOKHAVEN_NATIVE_CBZ)throw Error('Independent transcript SAF profile');
@@ -150,6 +160,12 @@ if(eventStart<0||eventEnd<eventStart)throw Error('Event method anchor');
 channel=channel.slice(0,eventStart)+channel.slice(eventEnd);
 writeFileSync(join(target,'SecureNativeChannel.java'),channel);
 for(const name of ['GameStorageOwner.java','NativeGameLabActivity.java','RangeLease.java','BoundedRangeInput.java','StrictJson.java'])copyFileSync(join(lab,name),join(target,name));
+if(process.env.BOOKHAVEN_NATIVE_LEGACY_KILL==='1'){
+ if(process.env.BOOKHAVEN_NATIVE_LEGACY_DERIVED!=='1'||process.env.BOOKHAVEN_NATIVE_LEGACY_COVERS!=='1')throw Error('Exact legacy cover fault profile');
+ const owner=join(target,'GameStorageOwner.java'),source=readFileSync(owner,'utf8'),anchor='Object value=port.invoke(op,args);';
+ if(source.split(anchor).length!==2)throw Error('Legacy fault preimage');writeFileSync(owner,source.replace(anchor,anchor+`String phase=op.equals("libraryLegacyChunk")?"UPLOAD_CHUNK":op.equals("libraryShadow")?"SHADOW_BEFORE_ACK":op.equals("libraryActivate")?"ACTIVE_BEFORE_ACK":null;
+ if(phase!=null)try{java.nio.file.Files.createFile(root.resolve("legacy-fault-"+phase));android.util.Log.i("BH_LEGACY_KILL",phase);android.os.Process.killProcess(android.os.Process.myPid());}catch(java.nio.file.FileAlreadyExistsException already){}`));
+}
 if(process.env.BOOKHAVEN_NATIVE_LEGACY_DERIVED==='1'){
  const host=join(target,'NativeGameLabActivity.java'),hostSource=readFileSync(host,'utf8'),anchor="script-src 'self'; worker-src";
  if(hostSource.split(anchor).length!==2)throw Error('Legacy worker CSP preimage');writeFileSync(host,hostSource.replace(anchor,`script-src 'self'"+(path.equals("/prototype/rar-worker-r49.js")?" 'wasm-unsafe-eval'":"")+"; worker-src`));

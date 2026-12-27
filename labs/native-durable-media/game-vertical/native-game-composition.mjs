@@ -10,6 +10,7 @@ import {TEXT_READER_KEY,GRAPHIC_READER_KEY} from './reader-records.mjs';
 import {bookIdentity,readerRecord} from './book-identity.mjs';
 import {createMutationCoordinator} from './library-mutation.mjs';
 import {seedDerivedLegacy,derivedLegacyRows,uploadDerivedRows} from './legacy-derived-migration.mjs';
+import {recoverNativeActivation} from './native-activation-receipt.mjs';
 const LEGACY_DERIVED=false;
 const assert=(v,m)=>{if(!v)throw Error(m);};
 const Witness='bh-native-game-legacy-proof',Intent='bh-native-game-migration-intent-v1';
@@ -54,7 +55,7 @@ function activeMatches(active,rows){
  return active.mode==='ACTIVE'&&active.pending===0&&active.books.length===rows.length&&active.books.every((r,i)=>sameRaw(r.record,rows[i].record)&&r.hash===(rows[i].derivedHash||rows[i].record.contentHash)&&r.size===rows[i].size&&r.page===rows[i].page&&sameRaw(r.reader,rows[i].reader));
 }
 async function activateLocked(secure,storage){
- const boot=await initialSnapshot(secure);let witness=storage.getItem(Witness),intent=storage.getItem(Intent);
+ const boot=await initialSnapshot(secure);if(LEGACY_DERIVED&&boot.mode==='ACTIVE'){console.info('BH_ACTIVATION_RECEIPT ' + recoverNativeActivation(boot,storage,Intent));return;}let witness=storage.getItem(Witness),intent=storage.getItem(Intent);
  if(boot.mode==='EMPTY'&&!storage.getItem(SHELF_KEY)){assert(!intent&&!witness,'Missing legacy source');await (LEGACY_DERIVED?seedDerivedLegacy(storage):seedLegacy(storage));}
  const raw=rawLegacy(storage),derived=LEGACY_DERIVED?await derivedLegacyRows(storage):null,rows=derived?derived.rows:await rowsFromLegacy(storage),rowsHash=await digest(rows);
  let saved=intent?JSON.parse(intent):null;
@@ -75,7 +76,7 @@ async function activateLocked(secure,storage){
  assert(sameRaw(rawLegacy(storage),raw),'Legacy changed during migration');
  saved={...saved,digest:shadow.digest};storage.setItem(Intent,JSON.stringify(saved));
  const active=await secure.call('libraryActivate',shadow.digest);
- assert(active.digest===shadow.digest&&activeMatches(active,rows),'Activation mismatch');
+ assert(active.digest===shadow.digest&&activeMatches(active,rows),'Activation mismatch');if(LEGACY_DERIVED)recoverNativeActivation(active,storage,Intent);
  storage.setItem(Witness,raw.shelf);
 }
 async function activate(secure,storage){return createMutationCoordinator(navigator.locks).run(()=>activateLocked(secure,storage));}

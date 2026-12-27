@@ -38,8 +38,12 @@ function readSettings(storage){try{return JSON.parse(storage.getItem(SETTINGS)||
 function checkedRow(row){
  const b=row?.record;require(b&&UUID.test(b.entryId)&&UUID.test(b.incarnation)&&UUID.test(mediaKey(b)),'Bad native identity');
  require(['txt','pdf','epub','cbz','cbr'].includes(b.format)&&HASH.test(row.hash)&&(b.contentHash===row.hash||LEGACY_DERIVED&&b.sourceRepresentation==='legacy-derived-v1'&&HASH.test(b.contentHash)&&b.legacyDerivedHash===row.hash)&&(b.format==='pdf'?UUID.test(b.pdfKey)&&!b.textKey&&!b.comicKey:['cbz','cbr'].includes(b.format)?UUID.test(b.comicKey)&&!b.pdfKey&&!b.textKey:UUID.test(b.textKey)&&!b.pdfKey&&!b.comicKey),'Bad native source');
- const hasCover=Object.hasOwn(b,'coverFront');require(['coverFrontColor','coverFrontKind','coverFrontHash','coverFrontSize','coverFrontSourceHash','coverFrontSourcePage'].every(k=>Object.hasOwn(b,k)===hasCover),'Incomplete cover witness');
- if(hasCover)require(DERIVED_COVER&&b.format==='cbz'&&UUID.test(b.coverFront)&&b.coverFront!==mediaKey(b)&&b.coverFrontHash===COVER_HASH&&b.coverFrontSize===COVER_SIZE&&b.coverFrontSourceHash===row.hash&&b.coverFrontSourcePage===1&&b.coverFrontKind==='embedded'&&/^#[0-9a-f]{6}$/i.test(b.coverFrontColor),'Invalid cover witness');
+ const hasCover=Object.hasOwn(b,'coverFront');
+ if(b.sourceRepresentation==='legacy-derived-v1'){
+  const sides=['front','back'].filter(role=>b[role==='front'?'coverFront':'coverBack']);require(Object.keys(b.legacyCoverManifest||{}).length===sides.length,'Legacy cover manifest');
+  for(const role of sides){const key=b[role==='front'?'coverFront':'coverBack'],c=b.legacyCoverManifest[role];require(UUID.test(key)&&c.key===key&&HASH.test(c.sha256)&&integer(c.size,350*1024)&&c.size>0,'Legacy cover witness');}
+ }else require(['coverFrontColor','coverFrontKind','coverFrontHash','coverFrontSize','coverFrontSourceHash','coverFrontSourcePage'].every(k=>Object.hasOwn(b,k)===hasCover),'Incomplete cover witness');
+ if(hasCover&&b.sourceRepresentation!=='legacy-derived-v1')require(DERIVED_COVER&&b.format==='cbz'&&UUID.test(b.coverFront)&&b.coverFront!==mediaKey(b)&&b.coverFrontHash===COVER_HASH&&b.coverFrontSize===COVER_SIZE&&b.coverFrontSourceHash===row.hash&&b.coverFrontSourcePage===1&&b.coverFrontKind==='embedded'&&/^#[0-9a-f]{6}$/i.test(b.coverFrontColor),'Invalid cover witness');
  require(integer(row.size,MAX)&&row.size>0&&integer(row.page,1200),'Bad native size/page');
  require(row.reader&&typeof row.reader==='object'&&!Array.isArray(row.reader)&&Object.keys(row.reader).every(k=>['text','graphic'].includes(k)),'Bad reader record');
  require(new TextEncoder().encode(JSON.stringify(b)).length<=MAX_RECORD&&new TextEncoder().encode(JSON.stringify(row.reader||{})).length<=MAX_RECORD,'Bounded row exceeded');
@@ -48,7 +52,7 @@ function checkedRow(row){
 function checkedSnapshot(r){
  require(r?.mode==='ACTIVE'&&r.pending===0&&integer(r.revision)&&Array.isArray(r.books)&&r.books.length<=4,'Native authority unavailable');
  require(new TextEncoder().encode(JSON.stringify(r)).length<=MAX_REPLY,'Bounded snapshot exceeded');
- const rows=r.books.map(checkedRow),media=rows.flatMap(x=>[mediaKey(x.record),x.record.coverFront].filter(Boolean));require(new Set(rows.map(x=>x.record.entryId)).size===rows.length&&new Set(media).size===media.length,'Duplicate native identity or media');
+ const rows=r.books.map(checkedRow),media=rows.flatMap(x=>[mediaKey(x.record),x.record.coverFront,x.record.coverBack].filter(Boolean));require(new Set(rows.map(x=>x.record.entryId)).size===rows.length&&new Set(media).size===media.length,'Duplicate native identity or media');
  return {...r,books:rows};
 }
 function projection(snapshot,settings){
@@ -176,7 +180,8 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
  }
  async function loadLegacy(b){const row=findRow(snapshot,b);require(LEGACY_DERIVED&&b.sourceRepresentation==='legacy-derived-v1'&&b.legacyDerivedHash===row.hash,'Missing derived representation');const blob=await readMedia(b,mediaKey(b),row.size,row.hash,'application/x-bh-legacy');return decodeLegacyDerived(b,new Uint8Array(await blob.arrayBuffer()),row.hash);}
  async function loadFile(b){require(b.sourceRepresentation!=='legacy-derived-v1','No original source available');const row=findRow(snapshot,b);const blob=await readMedia(b,mediaKey(b),row.size,row.hash,sourceMime(b.format));return new File([blob],b.title+'.'+b.format,{type:blob.type});}
- async function getCover(key){require(DERIVED_COVER,'Derived cover profile disabled');const row=snapshot.books.find(r=>r.record.coverFront===key);if(!row)return null;const b=row.record;return readMedia(b,key,b.coverFrontSize,b.coverFrontHash,'image/png');}
+ async function getCover(key){if(LEGACY_DERIVED){const row=snapshot.books.find(r=>r.record.coverFront===key||r.record.coverBack===key);if(!row)return null;const b=row.record,role=b.coverFront===key?'front':'back',decoded=await loadLegacy(b),blob=decoded.covers[role],witness=b.legacyCoverManifest[role];require(blob&&blob.size===witness.size&&await contentFingerprint(blob)===witness.sha256,'Historical cover bytes');return blob;}
+  require(DERIVED_COVER,'Derived cover profile disabled');const row=snapshot.books.find(r=>r.record.coverFront===key);if(!row)return null;const b=row.record;return readMedia(b,key,b.coverFrontSize,b.coverFrontHash,'image/png');}
  async function pickSyntheticFile(){
   verifyOpen();require(!staged,'Import busy');const request=await secure.call('libraryStartSelection');require(UUID.test(request),'Invalid selection request');
   try{

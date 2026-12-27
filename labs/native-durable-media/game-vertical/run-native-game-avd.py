@@ -12,6 +12,9 @@ p.add_argument("--saf",action="store_true",help="Exact synthetic system chooser"
 p.add_argument("--resume-transcript",action="store_true",help="Resume exact installed lab20 without reinstall")
 p.add_argument("--resume-legacy-epub",action="store_true",help="Resume exact lab22 at already-open EPUB after three readers")
 p.add_argument("--resume-legacy-derived",action="store_true",help="Resume exact installed lab22")
+p.add_argument("--legacy-fresh-proof",action="store_true",help="Fresh lab24 exact three kills then native receipt/cover without repeating all readers")
+p.add_argument("--legacy-cover-recovery",action="store_true",help="Resume same failed lab23 after native receipt correction")
+p.add_argument("--legacy-kill",action="store_true",help="Exact lab23 three controlled native migration kills")
 p.add_argument("--legacy-derived",action="store_true",help="Exact four historical derived fixtures lab22")
 p.add_argument("--transcript-kill",action="store_true",help="Exact lab21 page1 durable commit before ACK kill")
 p.add_argument("--transcript",action="store_true",help="Exact native digital PDF transcript lab20")
@@ -20,7 +23,7 @@ p.add_argument("--cbr",action="store_true",help="Exact synthetic RAR4/5 original
 p.add_argument("--cbz",action="store_true",help="Exact synthetic original CBZ lab17")
 p.add_argument("--epub",action="store_true",help="Exact reflow synthetic EPUB lab16")
 p.add_argument("--adb");p.add_argument("--adb-port",type=int);p.add_argument("--serial");p.add_argument("--avd-name")
-p.add_argument("--package-name",choices=["org.brick.bookhaven.nativegamelab","org.brick.bookhaven.nativegamelab2","org.brick.bookhaven.nativegamelab3","org.brick.bookhaven.nativegamelab4","org.brick.bookhaven.nativegamelab5","org.brick.bookhaven.nativegamelab6","org.brick.bookhaven.nativegamelab7","org.brick.bookhaven.nativegamelab8","org.brick.bookhaven.nativegamelab9","org.brick.bookhaven.nativegamelab10","org.brick.bookhaven.nativegamelab11","org.brick.bookhaven.nativegamelab12","org.brick.bookhaven.nativegamelab13","org.brick.bookhaven.nativegamelab14","org.brick.bookhaven.nativegamelab15","org.brick.bookhaven.nativegamelab16","org.brick.bookhaven.nativegamelab17","org.brick.bookhaven.nativegamelab18","org.brick.bookhaven.nativegamelab19","org.brick.bookhaven.nativegamelab20","org.brick.bookhaven.nativegamelab21","org.brick.bookhaven.nativegamelab22"],default=PACKAGE)
+p.add_argument("--package-name",choices=["org.brick.bookhaven.nativegamelab","org.brick.bookhaven.nativegamelab2","org.brick.bookhaven.nativegamelab3","org.brick.bookhaven.nativegamelab4","org.brick.bookhaven.nativegamelab5","org.brick.bookhaven.nativegamelab6","org.brick.bookhaven.nativegamelab7","org.brick.bookhaven.nativegamelab8","org.brick.bookhaven.nativegamelab9","org.brick.bookhaven.nativegamelab10","org.brick.bookhaven.nativegamelab11","org.brick.bookhaven.nativegamelab12","org.brick.bookhaven.nativegamelab13","org.brick.bookhaven.nativegamelab14","org.brick.bookhaven.nativegamelab15","org.brick.bookhaven.nativegamelab16","org.brick.bookhaven.nativegamelab17","org.brick.bookhaven.nativegamelab18","org.brick.bookhaven.nativegamelab19","org.brick.bookhaven.nativegamelab20","org.brick.bookhaven.nativegamelab21","org.brick.bookhaven.nativegamelab22","org.brick.bookhaven.nativegamelab23","org.brick.bookhaven.nativegamelab24"],default=PACKAGE)
 a=p.parse_args()
 PACKAGE=a.package_name;COMPONENT=PACKAGE+"/org.brick.bookhaven.r13.NativeGameLabActivity"
 report={"package":PACKAGE,"apk_sha256":a.sha256.lower(),"source_checkpoint":"66adc5630e9bfc4135b9dc353aa27a30ca246896","archive":"NOT_RUN","manifest":"NOT_RUN","signature":"NOT_RUN","boot":"NOT_RUN","legacy_pdf":"NOT_RUN","import_txt":"NOT_RUN","import_pdf":"NOT_RUN","marker":"NOT_RUN","note":"NOT_RUN","unfile":"NOT_RUN","cold_pdf2":"NOT_RUN","cold_marker":"NOT_RUN","cold_note":"NOT_RUN"}
@@ -74,7 +77,7 @@ def preflight():
     assert adb("shell","getprop","sys.boot_completed")=="1" and adb("shell","getprop","ro.build.version.sdk")=="35","AVD not ready/API"
     installed_path=adb("shell","pm","path",PACKAGE,check=False)
     if a.resume_transcript or a.resume_legacy_derived:
-        assert ((a.transcript and PACKAGE.endswith("20")) or (a.legacy_derived and PACKAGE.endswith("22"))) and installed_path.startswith("package:") and "\n" not in installed_path
+        assert ((a.transcript and PACKAGE.endswith("20")) or (a.legacy_derived and PACKAGE.endswith("23" if a.legacy_cover_recovery else "22"))) and installed_path.startswith("package:") and "\n" not in installed_path
         assert adb("shell","sha256sum",installed_path.removeprefix("package:")).split()[0]==a.sha256.lower(),"Installed APK identity"
     else:assert "package:" not in installed_path,"Preexisting lab data"
 def find(labels,seconds=30,exact=True,button=False,packages=None):
@@ -173,7 +176,7 @@ def cover_pixels():
     # The artwork is deliberately aria-hidden in this preview; verify pixels, not absent alt text.
     import runpy
     check=runpy.run_path(str(pathlib.Path(__file__).with_name('cover-pixel-proof.py')))["check"]
-    for _ in range(3):
+    for _ in range(8 if a.legacy_cover_recovery else 3):
         raw=subprocess.run([a.adb,"-P",str(a.adb_port),"-s",a.serial,"exec-out","screencap","-p"],check=True,capture_output=True,timeout=30).stdout
         try:return check(raw)
         except AssertionError:time.sleep(1)
@@ -293,22 +296,47 @@ try:
         preflight()
         if not (a.resume_transcript or a.resume_legacy_derived):
             assert "Success" in adb("install",a.apk);installed=True
-            adb("shell","am","start","-W","-n",COMPONENT);wait_label("NATIVE_GAME_READY",seconds=90);report["boot"]="PASS"
+            if a.legacy_kill:
+                assert a.legacy_derived and PACKAGE.endswith("24" if a.legacy_fresh_proof else "23")
+                for phase in ("UPLOAD_CHUNK","SHADOW_BEFORE_ACK","ACTIVE_BEFORE_ACK"):
+                    adb("shell","am","start","-W","-n",COMPONENT);pid=adb("shell","pidof",PACKAGE);assert pid.isdecimal()
+                    deadline=time.monotonic()+90
+                    while time.monotonic()<deadline and adb("shell","pidof",PACKAGE,check=False):time.sleep(.7)
+                    assert not adb("shell","pidof",PACKAGE,check=False),"Missing process kill "+phase
+                    assert phase in adb("logcat","-d","--pid="+pid,"-s","BH_LEGACY_KILL"),"Missing exact fault phase "+phase
+                    report[phase]={"pid":pid,"kill":"PASS"}
+            adb("shell","am","start","-W","-n",COMPONENT);wait_label("NATIVE_GAME_READY",seconds=120 if a.legacy_kill else 90);report["boot"]="PASS"
         else:report["boot"]="PASS";report["existing_exact_apk"]="PASS"
-        if a.legacy_derived:
-            assert PACKAGE.endswith("22") and not a.saf
+        if a.legacy_fresh_proof:
+            assert a.legacy_derived and a.legacy_kill and PACKAGE.endswith("24")
+            wait_label("NATIVE_LEGACY_NO_IDB 0");report["native_receipt_recovery"]="PASS"
+            search("new",read=False);report["historical_cover_pixels"]=cover_pixels();tap(wait_label("Leer"));ready_page(2);report["derived_cbz_page2"]="PASS"
+            wait_label("NATIVE_LEGACY_NO_IDB 0");report["legacy_idb_reads_zero"]="PASS"
+        elif a.legacy_derived:
+            assert PACKAGE.endswith("23" if a.legacy_kill or a.legacy_cover_recovery else "22") and not a.saf
+            if a.legacy_cover_recovery:wait_label("NATIVE_LEGACY_NO_IDB 0");report["native_receipt_recovery"]="PASS"
             if not a.resume_legacy_epub:
                 for title,kind in (("new","cbz"),("QA RAR4","cbr4"),("QA RAR5","cbr5")):
-                    search(title);ready_page(2);report["derived_"+kind+"_page2"]="PASS";close_reader()
+                    if (a.legacy_kill or a.legacy_cover_recovery) and kind=="cbz":
+                        search(title,read=False);report["historical_cover_pixels"]=cover_pixels();tap(wait_label("Leer"))
+                    else:search(title)
+                    ready_page(2);report["derived_"+kind+"_page2"]="PASS";close_reader()
                 search("QA EPUB reflow")
             def verify_epub_note():
-                paragraph=wait_label("Párrafo EPUB",exact=False,seconds=35)
+                paragraph=label("Párrafo EPUB",exact=False,seconds=8)
+                if not paragraph:
+                    wait_label("Lectura");assert "786x1704" in adb("shell","wm","size"),"Unexpected synthetic viewport"
+                    adb("shell","input","tap","350","320");paragraph=wait_label("Párrafo EPUB",exact=False,seconds=35)
                 marker=label("Mis marcadores",seconds=3)
                 if not marker:tap(paragraph);marker=wait_label("Mis marcadores")
                 tap(marker);wait_label("Nota anterior EPUB",exact=False,button=True)
             verify_epub_note();report["derived_epub_note"]="PASS";close_reader()
-            cold();search("QA RAR5");ready_page(2);report["cold_derived_cbr5"]="PASS";close_reader()
+            cold()
+            if a.legacy_cover_recovery:
+                wait_label("NATIVE_LEGACY_NO_IDB 0");search("new",read=False);report["cold_historical_cover_pixels"]=cover_pixels();tap(wait_label("Leer"));ready_page(2);close_reader()
+            search("QA RAR5");ready_page(2);report["cold_derived_cbr5"]="PASS";close_reader()
             search("QA EPUB reflow");verify_epub_note();report["cold_derived_epub_note"]="PASS"
+            if a.legacy_cover_recovery:wait_label("NATIVE_LEGACY_NO_IDB 0");report["legacy_idb_reads_zero"]="PASS"
         elif a.transcript:
             assert PACKAGE.endswith("21" if a.transcript_kill else "20") and a.saf and not a.import_kill
             if not a.resume_transcript:
@@ -359,9 +387,14 @@ finally:
     pathlib.Path(a.report).write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding="utf-8")
     print(json.dumps(report,ensure_ascii=False))
 required=["archive","manifest","signature"] if a.verify_only else ["archive","manifest","signature","boot","legacy_pdf","import_txt","import_pdf","marker","unfile","cold_pdf2","cold_marker"]
-if a.legacy_derived and not a.verify_only:
+if a.legacy_fresh_proof and not a.verify_only:
+    required=["archive","manifest","signature","boot","native_receipt_recovery","derived_cbz_page2","legacy_idb_reads_zero"]
+    assert all(report.get(p,{}).get("kill")=="PASS" for p in ("UPLOAD_CHUNK","SHADOW_BEFORE_ACK","ACTIVE_BEFORE_ACK")) and report.get("historical_cover_pixels")
+elif a.legacy_derived and not a.verify_only:
     required=["archive","manifest","signature","boot","derived_epub_note","cold_derived_cbr5","cold_derived_epub_note"]
     if not a.resume_legacy_epub:required.extend(["derived_cbz_page2","derived_cbr4_page2","derived_cbr5_page2"])
+    if a.legacy_kill:assert all(report.get(p,{}).get("kill")=="PASS" for p in ("UPLOAD_CHUNK","SHADOW_BEFORE_ACK","ACTIVE_BEFORE_ACK")) and report.get("historical_cover_pixels")
+    if a.legacy_cover_recovery:required.extend(["native_receipt_recovery","legacy_idb_reads_zero"]);assert report.get("historical_cover_pixels") and report.get("cold_historical_cover_pixels")
 elif a.transcript and not a.verify_only:
     required=["archive","manifest","signature","boot","prepared","prepared_page2","original_page2","cold_prepared_page2"]
     if not a.resume_transcript:required.append("headphones_demand")

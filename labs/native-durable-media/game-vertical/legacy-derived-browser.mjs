@@ -29,22 +29,26 @@ try{
   const {storeBookText,hydrateBookContents,loadBookStructure}=await import('/prototype/book-content.mjs');
   const {encodeLegacyDerived,decodeLegacyDerived}=await import('/prototype/legacy-derived.mjs');
   const {contentFingerprint}=await import('/prototype/content-fingerprint.mjs');
+  const {storeCoverWithColor,getAssignedCover}=await import('/prototype/assigned-covers.mjs');
   const outputs=[],canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v,same=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
   for(const name of names){
    const file=new File([await (await fetch('/fixture/'+name)).blob()],name),historicalHash=await contentFingerprint(file),format=name.split('.').at(-1),book={entryId:crypto.randomUUID(),incarnation:crypto.randomUUID(),format,contentHash:historicalHash};
    let legacy;if(format==='epub'){
     const parsed=await readLocalBook(file);book.textKey=await storeBookText(parsed.content,parsed.structure);const hydrated={...book};await hydrateBookContents([hydrated]);legacy={content:hydrated.content,structure:await loadBookStructure(book.textKey)};
    }else{const {pages}=await decodeComic(file);book.comicKey=await storeComicPages(pages);legacy={pages:await getComic(book.comicKey)};}
+   if(name==='new.cbz'){const front=await storeCoverWithColor(legacy.pages[0].blob),back=await storeCoverWithColor(legacy.pages[1].blob);book.coverFront=front.key;book.coverBack=back.key;legacy.covers={front:await getAssignedCover(front.key),back:await getAssignedCover(back.key)};}
    const first=await encodeLegacyDerived(book,legacy),again=await encodeLegacyDerived(book,legacy),recovered=await decodeLegacyDerived(book,first.bytes,first.derivedHash);
    if(first.derivedHash!==again.derivedHash||first.derivedHash===historicalHash)throw Error('Identity confusion');
    if(legacy.pages){for(const [i,p] of legacy.pages.entries()){const q=recovered.pages[i],bm=await createImageBitmap(q.blob);if(bm.width!==p.width||bm.height!==p.height||q.width!==p.width||q.height!==p.height||await contentFingerprint(p.blob)!==await contentFingerprint(q.blob))throw Error('Decoded parity');bm.close();}const still=await getComic(book.comicKey);if(still.length!==legacy.pages.length)throw Error('Legacy bytes changed');for(const [i,p] of still.entries())if(await contentFingerprint(p.blob)!==await contentFingerprint(legacy.pages[i].blob))throw Error('Legacy bytes changed');}
    else if(recovered.content!==legacy.content||!same(recovered.structure,legacy.structure))throw Error('Reflow parity');
    let rejects=0;for(const attempt of [()=>decodeLegacyDerived({...book,incarnation:crypto.randomUUID()},first.bytes,first.derivedHash),()=>decodeLegacyDerived({...book,contentHash:'0'.repeat(64)},first.bytes,first.derivedHash),()=>decodeLegacyDerived(book,first.bytes,'0'.repeat(64))])try{await attempt();}catch{rejects++;}
    if(rejects!==3)throw Error('Negative provenance admitted');
+   if(legacy.covers){for(const role of ['front','back']){const key=book[role==='front'?'coverFront':'coverBack'],before=await contentFingerprint(legacy.covers[role]);if(await contentFingerprint(recovered.covers[role])!==before||await contentFingerprint(await getAssignedCover(key))!==before)throw Error('Historical cover bytes changed');}let missing=false;try{await encodeLegacyDerived(book,{pages:legacy.pages});}catch{missing=true;}if(!missing)throw Error('Missing cover was ignored');rejects++;}
+
    const tamper=JSON.parse(new TextDecoder().decode(first.bytes));if(legacy.pages)tamper.pages[0].width++;else tamper.structure.blocks[0].offset++;
    const altered=new TextEncoder().encode(JSON.stringify(canonical(tamper))),alteredHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',altered)),b=>b.toString(16).padStart(2,'0')).join('');
    let badShape=false;try{await decodeLegacyDerived(book,altered,alteredHash);}catch{badShape=true;}if(!badShape)throw Error('Rehashed malformed derived payload admitted');rejects++;
-   outputs.push({name,historicalHash,derivedHash:first.derivedHash,size:first.size,kind:first.kind,pages:recovered.pages?.length||null,blocks:recovered.structure?.blocks.length||null,rejects});
+   outputs.push({name,historicalHash,derivedHash:first.derivedHash,size:first.size,kind:first.kind,pages:recovered.pages?.length||null,blocks:recovered.structure?.blocks.length||null,covers:Object.keys(recovered.covers||{}).length,rejects});
   }return outputs;
  },[...data.keys()]);
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);console.log(JSON.stringify(result,null,2));console.log('PASS actual legacy IDB CBZ/CBR4/CBR5/EPUB decoded bytes/semantic parity; native migration NOT_RUN');
