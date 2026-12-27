@@ -163,6 +163,26 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
   const file=new File([blob],b.title+'.'+b.format,{type:b.format==='pdf'?'application/pdf':'text/plain'});
   require(await contentFingerprint(file)===row.hash,'Native source hash mismatch');verifyOpen();return file;
  }
+ async function pickSyntheticFile(){
+  verifyOpen();require(!staged,'Import busy');const request=await secure.call('libraryStartSelection');require(UUID.test(request),'Invalid selection request');
+  try{
+   const deadline=performance.now()+120000;
+   while(performance.now()<deadline){
+    verifyOpen();const result=await secure.call('libraryPollSelection',request);
+    if(result?.status==='CANCELLED')return null;
+    if(result?.status==='READY')return await readSelectedSource(result);
+    require(result?.status==='PENDING','Selection state invalid');await new Promise(resolve=>setTimeout(resolve,700));
+   }
+   throw Error('Selection expired');
+  }catch(error){await secure.call('libraryCancelSelection',request).catch(()=>{});throw error;}
+ }
+ async function readSelectedSource(grant){
+  require(['new.txt','new.pdf'].includes(grant.name)&&['txt','pdf'].includes(grant.kind)&&grant.name.endsWith('.'+grant.kind)&&UUID.test(grant.token)&&HASH.test(grant.hash)&&integer(grant.size,MAX)&&grant.size>0,'Invalid selected source');
+  const response=await fetcher('/__native_selected/'+grant.token,{headers:{Range:`bytes=0-${grant.size-1}`},cache:'no-store'});
+  require(response.status===206&&response.headers.get('Content-Range')===`bytes 0-${grant.size-1}/${grant.size}`,'Selected range missing');
+  const blob=await boundedBody(response,grant.size);verifyOpen();const file=new File([blob],grant.name,{type:grant.kind==='pdf'?'application/pdf':'text/plain'});
+  require(await contentFingerprint(file)===grant.hash,'Selected source hash mismatch');verifyOpen();return file;
+ }
  const hydrator=createBookHydrator(async books=>{for(const b of books){const file=await loadFile(b);if(b.format==='pdf'){b.content='';continue;}const parsed=await readLocalBook(file);b.content=parsed.content;b.structure=parsed.structure;}return books;});
  const services={readLocalBook,storePdf:async(file,key)=>key,storeBookText:async(content,structure,key)=>key,persistPdfCoverPair:async()=>({warnings:['Cubiertas no habilitadas en este laboratorio.']}),importComic:async()=>fail('LAB TXT/PDF only'),importImageEpub:async()=>fail('LAB TXT/PDF only')};
  function createImporter(options){
@@ -187,5 +207,5 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
  function readReader(b,kind){return copy(findRow(snapshot,b).reader?.[kind]||null);}
  const readerStorage={text:b=>readReader(b,'text'),graphic:b=>readReader(b,'graphic'),saveText:(b,v)=>saveReader(b,'text',v),saveGraphic:(b,v)=>saveReader(b,'graphic',v),preferences:prefs.preferences,saveOptions:prefs.saveOptions,motion:prefs.motion};
  const pdfPorts={getPdf:key=>loadFile(snapshot.books.find(row=>row.record.pdfKey===key)?.record),openPdf:openPdfBlob,getComic:async()=>fail('LAB PDF only'),getPreparation:async()=>null,prepare:async()=>fail('LAB preparation disabled')};
- return {initial:projection(snapshot,settings),damaged:false,get recoveryRequired(){return blocked?.message||null;},hydrateBook:hydrator.hydrate,runMutation,persist,persistProjection:getState=>runMutation(token=>persist(getState(),token)),blockWrites:failClosed,stageImport:planImportCommit,stageRemoval:()=>fail('LAB removal disabled'),collectRemoved:async()=>false,prepareCover:()=>fail('LAB cover assignment disabled'),createImporter,readerStorage,pdfPorts,loadFile,close:()=>{closed=true;secure.close?.();},snapshot:()=>copy(snapshot)};
+ return {initial:projection(snapshot,settings),pickSyntheticFile,damaged:false,get recoveryRequired(){return blocked?.message||null;},hydrateBook:hydrator.hydrate,runMutation,persist,persistProjection:getState=>runMutation(token=>persist(getState(),token)),blockWrites:failClosed,stageImport:planImportCommit,stageRemoval:()=>fail('LAB removal disabled'),collectRemoved:async()=>false,prepareCover:()=>fail('LAB cover assignment disabled'),createImporter,readerStorage,pdfPorts,loadFile,close:()=>{closed=true;secure.close?.();},snapshot:()=>copy(snapshot)};
 }

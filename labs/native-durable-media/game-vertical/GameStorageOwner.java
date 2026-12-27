@@ -13,21 +13,22 @@ import java.io.IOException;
 import java.util.concurrent.TimeUnit;
 import org.json.JSONArray;
 import lab.bookhaven.logical.VerticalStoragePort;
+import lab.bookhaven.logical.SelectedSourceBroker;
 import lab.bookhaven.logical.LogicalRepository.RangeResponse;
 
 /** One document, one owner, one background queue. No arbitrary or legacy bridge. */
 final class GameStorageOwner {
     interface Reply {void done(boolean success,Object value);}
-    private static final Set<String> OPS=new HashSet<>(Arrays.asList("librarySnapshot","libraryFixture","libraryReleaseFixture","libraryShadow","libraryActivate","libraryImport","libraryResumeImport","libraryPendingImport","libraryReaderDelta","libraryMove","libraryRead"));
+    private static final Set<String> OPS=new HashSet<>(Arrays.asList("librarySnapshot","libraryFixture","libraryReleaseFixture","libraryShadow","libraryActivate","libraryImport","libraryResumeImport","libraryPendingImport","libraryStartSelection","libraryPollSelection","libraryCancelSelection","libraryReaderDelta","libraryMove","libraryRead"));
     private final ExecutorService queue=Executors.newSingleThreadExecutor();
     private final Path root;
-    private final AssetManager assets;private final VerticalStoragePort.Source source;private final VerticalStoragePort.Selection selection;
+    private final AssetManager assets;private final VerticalStoragePort.Source source;private final SelectedSourceBroker picker;
     private volatile VerticalStoragePort port;
     private volatile boolean closed;
     private final RangeLease<RangeResponse> ranges=new RangeLease<>();
     private String nonce;
     GameStorageOwner(Path path,AssetManager manager){this(path,manager,null,null);}
-    GameStorageOwner(Path path,AssetManager manager,VerticalStoragePort.Source source,VerticalStoragePort.Selection selection){root=path;assets=manager;this.source=source;this.selection=selection;}
+    GameStorageOwner(Path path,AssetManager manager,VerticalStoragePort.Source source,SelectedSourceBroker picker){root=path;assets=manager;this.source=source;this.picker=picker;}
     synchronized void bind(String value){if(nonce!=null||closed)throw new IllegalStateException("Bound");nonce=value;}
     synchronized void submit(String op,JSONArray args,Reply reply){
         if(closed||nonce==null||!OPS.contains(op)||!arity(op,args.length())){reply.done(false,"STORAGE_DENIED");return;}
@@ -35,8 +36,8 @@ final class GameStorageOwner {
     }
     private static boolean arity(String op,int n){
         switch(op){
-            case "librarySnapshot":return n==0;
-            case "libraryFixture":case "libraryReleaseFixture":case "libraryShadow":case "libraryActivate":case "libraryPendingImport":return n==1;
+            case "librarySnapshot":case "libraryStartSelection":return n==0;
+            case "libraryFixture":case "libraryReleaseFixture":case "libraryShadow":case "libraryActivate":case "libraryPendingImport":case "libraryPollSelection":case "libraryCancelSelection":return n==1;
             case "libraryImport":case "libraryResumeImport":return n==5;
             case "libraryMove":case "libraryRead":return n==4;
             case "libraryReaderDelta":return n==7;
@@ -46,7 +47,7 @@ final class GameStorageOwner {
     private void execute(String op,JSONArray args,Reply reply){
         try{
             if(closed)return;
-            if(port==null)port=source==null?new VerticalStoragePort(root,assets,nonce,"actual-game"):new VerticalStoragePort(root,source,selection,nonce,"actual-game");
+            if(port==null)port=source==null?new VerticalStoragePort(root,assets,nonce,"actual-game"):new VerticalStoragePort(root,source,picker==null?null:picker::consume,picker,nonce,"actual-game");
             if(closed){port.revoke();return;}
             Object value=port.invoke(op,args);
             if(!closed)reply.done(true,value);
@@ -82,7 +83,7 @@ final class GameStorageOwner {
     }
     synchronized void close(){
         if(closed)return;closed=true;
-        if(port!=null)port.revoke();
+        if(picker!=null)picker.close();if(port!=null)port.revoke();
         queue.execute(()->{ranges.retire();if(port!=null)try{port.close();}catch(Exception ignored){}});
         queue.shutdown();
     }

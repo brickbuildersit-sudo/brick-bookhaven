@@ -15,19 +15,23 @@ public final class VerticalStoragePort implements AutoCloseable {
     private static final long MAX_REVISION=9007199254740991L;
     public interface Source { InputStream open(String name)throws IOException; }
     public interface Selection { boolean consume(String name); }
-    private final Source source;private final Selection selection; private final AndroidCatalog vault;private final NormalizedStateStore store;private final LogicalRepository repo;
+    private final Source source;private final Selection selection;private final SelectedSourceBroker picker;private long selectedRevision=-1; private final AndroidCatalog vault;private final NormalizedStateStore store;private final LogicalRepository repo;
     private final NativeBlobPort blobs;private final Session session;private final String phase;
-    private final SourceTickets<Fixture> tickets=new SourceTickets<>();private volatile boolean revoked;
+    private final SourceTickets<Fixture> tickets=new SourceTickets<>();private final SourceTickets<Preview> previews=new SourceTickets<>();private volatile boolean revoked;
     private UUID authorizedOperation,authorizedMedia,authorizedToken;private Fixture authorizedFixture;
     private static final class Fixture{
         final String name,kind,hash;final int size;
         Fixture(String name,String kind,String hash,int size){this.name=name;this.kind=kind;this.hash=hash;this.size=size;}
     }
+    private static final class Preview{final UUID request;final Fixture fixture;final long revision;Preview(UUID request,Fixture fixture,long revision){this.request=request;this.fixture=fixture;this.revision=revision;}}
     public VerticalStoragePort(Path root,AssetManager assets,String nonce,String phase)throws IOException{
-        this(root,name->assets.open("fixtures/"+name),null,nonce,phase);
+        this(root,name->assets.open("fixtures/"+name),null,null,nonce,phase);
     }
     public VerticalStoragePort(Path root,Source source,Selection selection,String nonce,String phase)throws IOException{
-        this.source=source;this.selection=selection;this.phase=phase;session=new Session(nonce);
+        this(root,source,selection,null,nonce,phase);
+    }
+    public VerticalStoragePort(Path root,Source source,Selection selection,SelectedSourceBroker picker,String nonce,String phase)throws IOException{
+        this.source=source;this.selection=selection;this.picker=picker;this.phase=phase;session=new Session(nonce);
         vault=AndroidCatalog.open(root,true);store=NormalizedStateStore.open(root,p->{});blobs=new NativeBlobPort(root,vault,new StrictDerivedPolicy(),p->{},()->revoked);
         repo=new LogicalRepository(store,blobs,(token,operation,media)->{
             if(!operation.equals(authorizedOperation)||!media.equals(authorizedMedia)||!token.equals(authorizedToken)||authorizedFixture==null||revoked)throw new IOException("Unauthorized source");
@@ -184,7 +188,8 @@ public final class VerticalStoragePort implements AutoCloseable {
     private void admitSource(Fixture f)throws IOException{
         if(selection==null)return;
         require(strictGame()&&(f.name.equals("new.txt")||f.name.equals("new.pdf")),"Only new SAF source");
-        if(selection.consume(f.name))return;
+        if(picker!=null&&selection.consume(f.name)){State selected=store.read();require(selected.mode==Mode.ACTIVE&&selected.pending.isEmpty()&&selected.revision==selectedRevision,"Selection revision changed");return;}
+        if(picker==null&&selection.consume(f.name))return;
         State state=store.read();require(state.mode==Mode.ACTIVE&&state.pending.size()==1,"No selected SAF source");
         Ref ref=state.pending.values().iterator().next().refs.get("source");
         require(ref.sha.equals(f.hash)&&ref.size==f.size&&ref.kind.equals(f.kind),"Unrelated recovery source");
@@ -222,10 +227,36 @@ public final class VerticalStoragePort implements AutoCloseable {
         finally{authorizedFixture=null;authorizedOperation=authorizedMedia=authorizedToken=null;}
         return snapshot();
     }
+    private JSONObject pollSelection(JSONArray a)throws IOException,JSONException{
+        arity(a,1);require(picker!=null&&strictGame(),"Selection disabled");UUID request=uuid(a.get(0));
+        SelectedSourceBroker.Claim claim=picker.claim(request);JSONObject reply=new JSONObject().put("status",claim.status);
+        if(!"READY".equals(claim.status))return reply;
+        State state=store.read();require(state.mode==Mode.ACTIVE&&state.pending.isEmpty(),"Selection unavailable");
+        Fixture f=inspect(claim.name);selectedRevision=state.revision;
+        return reply.put("name",f.name).put("kind",f.kind).put("size",f.size).put("hash",f.hash).put("token",previews.issue(new Preview(request,f,state.revision)).toString());
+    }
+    private RangeResponse selectedRange(String method,String url,boolean mainFrame,String header)throws IOException{
+        require(picker!=null&&!mainFrame&&"GET".equals(method)&&url.matches("https://appassets\\.androidplatform\\.net/__native_selected/[a-f0-9-]{36}"),"Preview path denied");
+        Preview p=previews.take(uuid(url.substring(url.lastIndexOf('/')+1)));Fixture f=p.fixture;
+        require(("bytes=0-"+(f.size-1)).equals(header),"Preview range denied");
+        State current=store.read();require(current.mode==Mode.ACTIVE&&current.pending.isEmpty()&&current.revision==p.revision,"Preview revision changed");
+        picker.read(p.request,f.name);InputStream body=new FilterInputStream(open(f)){
+            private long remaining=f.size;
+            private void check()throws IOException{require(!revoked,"Preview owner closed");picker.checkStream(p.request,f.name);}
+            private void consumed(long count)throws IOException{remaining-=count;if(remaining==0)picker.finished(p.request,f.name);}
+            @Override public int read()throws IOException{if(remaining==0)return -1;check();int value=super.read();if(value<0)throw new EOFException("Preview truncated");consumed(1);return value;}
+            @Override public int read(byte[] b,int off,int n)throws IOException{if(n==0)return 0;if(remaining==0)return -1;check();int count=super.read(b,off,(int)Math.min(n,remaining));if(count<0)throw new EOFException("Preview truncated");consumed(count);return count;}
+            @Override public long skip(long n)throws IOException{if(n<=0||remaining==0)return 0;check();throw new IOException("Preview requires complete read");}
+        };
+        return new RangeResponse(new Ref(UUID.randomUUID(),f.hash,f.kind,f.size),0,f.size,body);
+    }
     public synchronized Object invoke(String op,JSONArray a)throws IOException,JSONException {
         require(!revoked,"Closed");
         switch(op){
             case "librarySnapshot":arity(a,0);return snapshot();
+            case "libraryStartSelection":arity(a,0);require(picker!=null&&strictGame(),"Selection disabled");return picker.begin().toString();
+            case "libraryPollSelection":return pollSelection(a);
+            case "libraryCancelSelection":arity(a,1);require(picker!=null,"Selection disabled");picker.cancel(uuid(a.get(0)));return JSONObject.NULL;
             case "libraryFixture":{
                 arity(a,1);Fixture f=inspect(text(a.get(0),16));admitSource(f);UUID token=tickets.issue(f);
                 return new JSONObject().put("token",token.toString()).put("kind",f.kind).put("size",f.size).put("hash",f.hash);
@@ -245,8 +276,8 @@ public final class VerticalStoragePort implements AutoCloseable {
         }
     }
     public RangeResponse range(String method,String url,boolean mainFrame,String header)throws IOException{
-        require(!revoked,"Closed");return repo.respondRange(session,method,url,mainFrame,header);
+        require(!revoked,"Closed");return url!=null&&url.startsWith("https://appassets.androidplatform.net/__native_selected/")?selectedRange(method,url,mainFrame,header):repo.respondRange(session,method,url,mainFrame,header);
     }
-    public void revoke(){revoked=true;session.revoke();}
-    @Override public synchronized void close()throws IOException{revoke();tickets.clear();try{store.close();}finally{vault.close();}}
+    public void revoke(){revoked=true;session.revoke();if(picker!=null)picker.close();}
+    @Override public synchronized void close()throws IOException{revoke();tickets.clear();previews.clear();try{store.close();}finally{vault.close();}}
 }

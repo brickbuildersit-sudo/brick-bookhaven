@@ -1,0 +1,54 @@
+{
+  "sourceBase": "e2b85963b6a07e56f81120d144e7676ca027cd3e",
+  "actualRuntime": {
+    "package": "org.brick.bookhaven.nativegamelab12",
+    "apk_sha256": "fe1007b6d51ade0290fc01981d1f2ebf930a954b12806a5a37026acee2080423",
+    "source_checkpoint": "e2b85963b6a07e56f81120d144e7676ca027cd3e + native selected-source capability",
+    "archive": "PASS",
+    "manifest": "PASS",
+    "signature": "PASS",
+    "boot": "PASS",
+    "legacy_pdf": "NOT_RUN",
+    "import_txt": "NOT_RUN",
+    "import_pdf": "NOT_RUN",
+    "marker": "NOT_RUN",
+    "note": "NOT_RUN",
+    "unfile": "NOT_RUN",
+    "cold_pdf2": "NOT_RUN",
+    "cold_marker": "NOT_RUN",
+    "cold_note": "NOT_RUN",
+    "zip_entries": 393,
+    "fixtures": [
+      "assets/fixtures/legacy.pdf",
+      "assets/fixtures/legacy.txt",
+      "assets/fixtures/new.pdf",
+      "assets/fixtures/new.txt"
+    ],
+    "SAF_cancel": "PASS",
+    "PREPARED_TXT_SAF": "USER_SELECTED",
+    "PREPARED_TXT": {
+      "pid": 1774,
+      "boundary": "OBSERVED",
+      "stop": "PASS",
+      "cold": "PASS"
+    },
+    "COMMITTED_PDF_SAF": "USER_SELECTED",
+    "COMMITTED_PDF": {
+      "pid": 2584,
+      "boundary": "OBSERVED",
+      "stop": "PASS",
+      "cold": "PASS"
+    },
+    "recovered_reader": "PASS",
+    "cleanup": "Package and synthetic data retained; no uninstall or emulator shutdown by runner"
+  },
+  "apkSignerSha256": "8052c478d22389c50e0cc2768bcfbe1427034aed9e3fa231f6a7ac6b0be21845",
+  "foreignSyntheticUri": {
+    "result": "PASS",
+    "method": "Actual system picker drawer current highlighted synthetic root; selected a different explicitly synthetic root and its own new.txt; no real providers entered",
+    "marker": "PID3014 BH_SAF CANCELLED_OR_DENIED",
+    "coldProof": "NATIVE_IMPORT_RECOVERY_4 and NATIVE_GAME_READY visible, all native byte hashes and previous reader records checked"
+  },
+  "jvm": "PASS SelectedSourceBrokerTest, SourceTicketsTest, RangeLeaseTest; simulated clock for expiry",
+  "scope": "Synthetic Android API35; actual range expiry/revocation during slow stream, general migration/large parser/real Drive/API26/physical remain NOT_RUN"
+}

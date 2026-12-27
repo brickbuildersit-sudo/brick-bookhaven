@@ -76,9 +76,6 @@ if(process.env.BOOKHAVEN_NATIVE_SAF==='1'){
  const host=join(target,'NativeGameLabActivity.java');writeFileSync(host,stageSafActivity(readFileSync(host,'utf8')));
  copyFileSync(join(lab,'SyntheticDocumentsProvider.java'),join(target,'SyntheticDocumentsProvider.java'));
  copyFileSync(join(lab,'android-saf-chooser.mjs'),join(prototype,'android-fixture-chooser.mjs'));
- const authority=join(prototype,'game-native-authority.mjs');let source=readFileSync(authority,'utf8');const admission="verifyOpen();require(!staged&&fixtureNames.has(file.name)&&!opts.source&&file.size>0&&file.size<=MAX,'Only named bounded offline synthetic fixtures');";
- if(source.split(admission).length!==2)throw Error('SAF diagnostic preimage');
- source=source.replace(admission,"verifyOpen();console.info('BH_SAF_FILE nameMatch='+fixtureNames.has(file.name)+' size='+file.size+' source='+Boolean(opts.source)+' busy='+Boolean(staged));"+admission.slice('verifyOpen();'.length));writeFileSync(authority,source);
  writeFileSync(join(out,'synthetic-saf-enabled'),'1');
 }
 console.log('PASS staged actual game + native SQLite source (not runtime)');

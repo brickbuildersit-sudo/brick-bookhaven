@@ -98,13 +98,18 @@ run('Original pack engine manifest and fallback (synthetic actual renderer)',pro
 run('Original pack selection at actual game entry (synthetic release)',process.execPath,['android-build/tests/pack-game-entry-browser.cjs']);
 const nativeDir=mkdtempSync(join(tmpdir(),'bookhaven-java-'));
 try{
- const nativeFiles=['android-build/src/org/brick/bookhaven/r13/WebAssetPolicy.java','android-build/tests/WebAssetPolicyTest.java','android-build/src/org/brick/bookhaven/r13/UpdateCompletionBus.java','android-build/src/org/brick/bookhaven/r13/UpdateReturnPolicy.java','android-build/tests/G17UpdateChannelTest.java'];
+ const nativeFiles=['android-build/src/org/brick/bookhaven/r13/WebAssetPolicy.java','android-build/tests/WebAssetPolicyTest.java','android-build/src/org/brick/bookhaven/r13/UpdateCompletionBus.java','android-build/src/org/brick/bookhaven/r13/UpdateReturnPolicy.java','android-build/tests/G17UpdateChannelTest.java','labs/native-durable-media/vertical/src/lab/bookhaven/logical/SelectedSourceBroker.java','labs/native-durable-media/game-vertical/SelectedSourceBrokerTest.java','labs/native-durable-media/vertical/src/lab/bookhaven/logical/SourceTickets.java','labs/native-durable-media/vertical/tests/SourceTicketsTest.java','labs/native-durable-media/game-vertical/RangeLease.java','labs/native-durable-media/game-vertical/RangeLeaseTest.java'];
  const javac=spawnSync('javac',['-version'],{encoding:'utf8'});
  const ecj='android-build/toolchain/ecj-3.40.0.jar';
  if(javac.status===0){run('Native boundary policy compile','javac',['-d',nativeDir,...nativeFiles]);run('Native boundary policy assertions','java',['-ea','-cp',nativeDir,'org.brick.bookhaven.r13.WebAssetPolicyTest']);}
  else if(existsSync(ecj)){run('Native boundary policy compile (ECJ)','java',['-jar',ecj,'-8','-proc:none','-d',nativeDir,...nativeFiles]);run('Native boundary policy assertions','java',['-ea','-cp',nativeDir,'org.brick.bookhaven.r13.WebAssetPolicyTest']);}
  else console.log('NOT_RUN: Java policy assertions, no compiler in this environment');
- if(javac.status===0||existsSync(ecj))run('Native private installer completion routing', 'java',['-ea','-cp',nativeDir,'org.brick.bookhaven.r13.G17UpdateChannelTest']);
+ if(javac.status===0||existsSync(ecj)){
+  run('Native private installer completion routing', 'java',['-ea','-cp',nativeDir,'org.brick.bookhaven.r13.G17UpdateChannelTest']);
+  run('Synthetic selected-source broker owner and expiry', 'java',['-ea','-cp',nativeDir,'lab.bookhaven.logical.SelectedSourceBrokerTest']);
+  run('Synthetic source ticket admission', 'java',['-ea','-cp',nativeDir,'lab.bookhaven.logical.SourceTicketsTest']);
+  run('Synthetic range lease lifecycle', 'java',['-ea','-cp',nativeDir,'org.brick.bookhaven.r13.RangeLeaseTest']);
+ }
  const sdk='android-build/toolchain/android-35/android.jar';
  if(existsSync(ecj)&&existsSync(sdk)){
   const sources=walk('android-build/src').filter(file=>file.endsWith('.java'));
