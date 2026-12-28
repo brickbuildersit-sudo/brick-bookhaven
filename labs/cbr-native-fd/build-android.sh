@@ -21,6 +21,9 @@ for arch in x86_64 aarch64; do
  ./configure --host="$arch-linux-android" --enable-static --disable-shared --disable-bsdcat --disable-bsdcpio --disable-bsdunzip --disable-xattr --disable-acl --without-zlib --without-bz2lib --without-libb2 --without-iconv --without-lz4 --without-zstd --without-lzma --without-cng --without-openssl --without-md --without-xml2 --without-xmllite --without-bsdxml --without-expat >"$target/configure.log" 2>&1
  make -j4 libarchive.la >"$target/make.log" 2>&1
  "$CC" $CFLAGS -std=c17 -Wall -Wextra -Werror -Ilibarchive "$lab/cbr_spool.c" .libs/libarchive.a -Wl,-Map="$target/cbr-spool.linkmap" -Wl,-z,relro,-z,now -o "$target/cbr-spool"
+ "$CC" $CFLAGS -shared -std=c17 -Wall -Wextra -Werror -DCBR_LIBRARY -Ilibarchive "$lab/cbr_spool.c" "$lab/android/cbr_jni.c" .libs/libarchive.a -Wl,-Map="$target/libcbrfd.linkmap" -Wl,-z,relro,-z,now -o "$target/libcbrfd.so"
+ "$ndk/llvm-readelf" -h -d "$target/libcbrfd.so" > "$target/jni-elf.txt"
+ sha256sum "$target/libcbrfd.so" > "$target/jni.sha256"
  "$ndk/llvm-readelf" -h -d "$target/cbr-spool" > "$target/elf.txt"
  sha256sum "$target/cbr-spool" > "$target/executable.sha256"
 done

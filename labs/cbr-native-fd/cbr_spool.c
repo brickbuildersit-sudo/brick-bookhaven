@@ -24,6 +24,7 @@ struct scan {
     struct archive *reader;
     int spool;
     int all_fixture;
+    int pipe_mode;
     unsigned entries, pages, selected;
     uint64_t expanded;
     char names[MAX_ENTRIES][MAX_NAME+1];
@@ -94,6 +95,17 @@ static int write_all(int fd,const unsigned char *data,size_t size){
     }
     return 0;
 }
+static int wire_header(int fd,unsigned char role,const char *name,uint64_t len){
+    size_t n=strlen(name);
+    unsigned char header[]={1,role,(unsigned char)(n>>8),(unsigned char)n,
+        (unsigned char)(len>>24),(unsigned char)(len>>16),(unsigned char)(len>>8),(unsigned char)len};
+    return write_all(fd,header,sizeof header)||write_all(fd,(const unsigned char*)name,n)?-1:0;
+}
+static int wire_done(int fd,unsigned pages,unsigned selected){
+    unsigned char header[]={255,(unsigned char)(pages>>8),(unsigned char)pages,
+        (unsigned char)(selected>>8),(unsigned char)selected};
+    return write_all(fd,header,sizeof header);
+}
 /* Read every archive record, including unselected predecessors. Never call
  * archive_read_data_skip: RAR5 solid history and checksum remain mandatory. */
 static int drain(struct scan *s,uint64_t declared,int out){
@@ -130,20 +142,23 @@ static int process_entry(struct scan *s,struct archive_entry *entry){
     if(info&&len>65536)return error("metadata bounds");
     int select=(type==AE_IFREG&&((image||info)||s->all_fixture));
     int fd=-1;char output[32]={0};
-    if(select){
+    if(select&&s->pipe_mode){
+        if(wire_header(s->spool,image?1:2,name,len)!=0)return -1;
+        fd=s->spool;s->selected++;
+    }else if(select){
         snprintf(output,sizeof output,"entry-%04u.bin",++s->selected);
         fd=openat(s->spool,output,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600);
         if(fd<0)return error("private spool");
     }
     int result=drain(s,len,fd);
-    if(fd>=0){if(result==0&&fsync(fd)!=0)result=error("spool sync");if(close(fd)!=0&&result==0)result=error("spool close");}
+    if(fd>=0&&!s->pipe_mode){if(result==0&&fsync(fd)!=0)result=error("spool sync");if(close(fd)!=0&&result==0)result=error("spool close");}
     if(result!=0)return result;
-    if(select&&manifest_line(output,name,len,image?"page":info?"metadata":"fixture")!=0)return error("manifest");
+    if(select&&!s->pipe_mode&&manifest_line(output,name,len,image?"page":info?"metadata":"fixture")!=0)return error("manifest");
     return 0;
 }
-static int validate_fd(int fd,int dirfd,off_t *size){
+static int validate_fd(int fd,int dirfd,off_t *size,int pipe_mode){
     struct stat st,dir;
-    if(fstat(fd,&st)!=0||!S_ISREG(st.st_mode)||st.st_size<7||st.st_size>MAX_SOURCE||fstat(dirfd,&dir)!=0||!S_ISDIR(dir.st_mode))return error("source descriptor");
+    if(fstat(fd,&st)!=0||!S_ISREG(st.st_mode)||st.st_size<7||st.st_size>MAX_SOURCE||fstat(dirfd,&dir)!=0||!(pipe_mode?S_ISFIFO(dir.st_mode):S_ISDIR(dir.st_mode)))return error("source descriptor");
     unsigned char magic[8]={0};ssize_t n=pread(fd,magic,sizeof magic,0);
     static const unsigned char prefix[]={0x52,0x61,0x72,0x21,0x1a,0x07};
     if(n<7||memcmp(magic,prefix,sizeof prefix)||(magic[6]!=0&&(n!=8||magic[6]!=1||magic[7]!=0)))return error("magic");
@@ -165,21 +180,35 @@ static int scan_archive(struct scan *s,int fd,off_t size){
     }
     struct stat st;
     if(archive_read_has_encrypted_entries(s->reader)>0||fstat(fd,&st)!=0||st.st_size!=size||!s->entries||(!s->all_fixture&&!s->pages))return error("final authority or pages");
-    if(archive_read_close(s->reader)!=ARCHIVE_OK||fsync(s->spool)!=0)return error("final close");
+    if(archive_read_close(s->reader)!=ARCHIVE_OK||(!s->pipe_mode&&fsync(s->spool)!=0))return error("final close");
     return 0;
 }
-int main(int argc,char **argv){
-    if(argc!=4||(strcmp(argv[3],"comic")&&strcmp(argv[3],"fixture")))return 2;
-    char *e1,*e2;long n1=strtol(argv[1],&e1,10),n2=strtol(argv[2],&e2,10);
-    if(*e1||*e2||n1<3||n2<3||n1>1024||n2>1024||n1==n2)return 2;
-    int fd=(int)n1,dirfd=(int)n2;off_t size;
-    if(validate_fd(fd,dirfd,&size)!=0)return 1;
-    struct scan *s=calloc(1,sizeof *s);if(!s)return 1;
-    s->reader=archive_read_new();s->spool=dirfd;s->all_fixture=!strcmp(argv[3],"fixture");
-    int rc=s->reader?scan_archive(s,fd,size):-1;
-    if(s->reader&&archive_read_free(s->reader)!=ARCHIVE_OK)rc=-1;
-    if(close(fd)!=0||close(dirfd)!=0)rc=-1;
-    if(rc==0&&printf("DONE\t%u\t%u\t%u\t%llu\n",s->entries,s->pages,s->selected,(unsigned long long)s->expanded)<0)rc=-1;
-    if(fflush(stdout)!=0)rc=-1;
+/* The isolated Android service receives two detached FDs, never a pathname.
+ * The terminal marker is emitted only after full archive/CRC completion. */
+int cbr_spool_run(int fd,int sink,int fixture,int pipe_mode){
+    off_t size;
+    int rc=-1;struct scan *s=NULL;
+    if(fd>=3&&sink>=3&&fd!=sink&&validate_fd(fd,sink,&size,pipe_mode)==0){
+        s=calloc(1,sizeof *s);
+        if(s){
+            s->reader=archive_read_new();s->spool=sink;s->all_fixture=fixture;s->pipe_mode=pipe_mode;
+            rc=s->reader?scan_archive(s,fd,size):-1;
+            if(s->reader&&archive_read_free(s->reader)!=ARCHIVE_OK)rc=-1;
+            if(rc==0) {
+                if(pipe_mode)rc=wire_done(sink,s->pages,s->selected);
+                else if(printf("DONE\t%u\t%u\t%u\t%llu\n",s->entries,s->pages,s->selected,(unsigned long long)s->expanded)<0||fflush(stdout)!=0)rc=-1;
+            }
+        }
+    }
+    if(close(fd)!=0)rc=-1;
+    if(close(sink)!=0)rc=-1;
     free(s);return rc==0?0:1;
 }
+#ifndef CBR_LIBRARY
+int main(int argc,char **argv){
+    if(argc!=4||(strcmp(argv[3],"comic")&&strcmp(argv[3],"fixture")&&strcmp(argv[3],"pipe")))return 2;
+    char *e1,*e2;long n1=strtol(argv[1],&e1,10),n2=strtol(argv[2],&e2,10);
+    if(*e1||*e2||n1<3||n2<3||n1>1024||n2>1024||n1==n2)return 2;
+    return cbr_spool_run((int)n1,(int)n2,!strcmp(argv[3],"fixture"),!strcmp(argv[3],"pipe"));
+}
+#endif
