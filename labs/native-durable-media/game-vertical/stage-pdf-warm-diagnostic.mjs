@@ -1,5 +1,6 @@
-import {readFileSync,writeFileSync} from 'node:fs';
-import {join} from 'node:path';
+import {readFileSync,writeFileSync,copyFileSync} from 'node:fs';
+import {join,dirname} from 'node:path';
+import {fileURLToPath} from 'node:url';
 
 // Dedicated synthetic diagnostic; never included in retail/default staging.
 export function stagePdfWarmDiagnostic(out){
@@ -66,6 +67,40 @@ const reason=error=>['BRIDGE_TIMEOUT','BRIDGE_BUSY','DENIED','STORAGE_OPERATION_
    [".sheet[data-panel=\"reader-v2\"]>.sheethead{display:none}",".sheet[data-panel=\"reader-v2\"]>.sheethead{display:none}\n.sheet[data-panel=\"reader-v2\"]:has(> #sheetBody > .cr2){background:#0d0b09;backdrop-filter:none}"]
   ]);
   writeFileSync(join(out,'synthetic-pdf-occlusion-enabled'),'1');
+ }
+ if(process.env.BOOKHAVEN_NATIVE_PDF_VISUAL_GATE==='1'){
+  if(process.env.BOOKHAVEN_NATIVE_PDF_WARM_WIRE!=='1'||process.env.BOOKHAVEN_NATIVE_PDF_OCCLUSION_EXPERIMENT)throw Error('Independent transition-gate experiment');
+  const target=join(out,'src/org/brick/bookhaven/r13'),here=dirname(fileURLToPath(import.meta.url));
+  copyFileSync(join(here,'GraphicTransitionWebView.java'),join(target,'GraphicTransitionWebView.java'));
+  copyFileSync(join(here,'graphic-transition-gate.mjs'),join(proto,'graphic-transition-gate.mjs'));
+  change(join(target,'NativeGameLabActivity.java'),[['web=new WebView(this);','web=new GraphicTransitionWebView(this);']]);
+  change(join(target,'SecureNativeChannel.java'),[
+   ['if(closed)return;active=false;closed=true;eventProxy=null;','if(closed)return;active=false;closed=true;((GraphicTransitionWebView)owner).retire();eventProxy=null;'],
+   ['if(update!=null&&update.handles((String)op)){','if("graphicVisualReady".equals(op)||"graphicVisualCancel".equals(op)){visualTransition((String)op,(JSONArray)args,reply,id);return;}\n            if(update!=null&&update.handles((String)op)){'],
+   ['    void event(String name,Object detail){',`    private void visualTransition(String op,JSONArray args,JavaScriptReplyProxy reply,long id)throws JSONException{
+        if(args.length()!=1||!(args.opt(0) instanceof String)||!admission.foreground(System.nanoTime())){respond(reply,id,false,"DENIED");return;}
+        String raw=(String)args.opt(0);UUID token;try{token=UUID.fromString(raw);if(!token.toString().equals(raw))throw new IllegalArgumentException();}catch(IllegalArgumentException invalid){respond(reply,id,false,"DENIED");return;}
+        GraphicTransitionWebView view=(GraphicTransitionWebView)owner;
+        if("graphicVisualCancel".equals(op)){respond(reply,id,true,view.cancel(token));return;}
+        log("PDF_VISUAL_REQUEST");
+        if(!view.begin(token,drawn->{if(active())try{log("PDF_VISUAL_RESULT "+drawn);respond(reply,id,true,drawn);}catch(JSONException failure){log("DROP_REPLY");}}))respond(reply,id,false,"BRIDGE_BUSY");
+    }
+    void event(String name,Object detail){`]
+  ]);
+  change(join(proto,'native-game-composition.mjs'),[
+    ["import {createSecureNative} from './secure-native.mjs';","import {createSecureNative} from './secure-native.mjs';\nimport {createGraphicTransitionGate} from './graphic-transition-gate.mjs';"],
+    ["createNativeGameAuthority({secure,storage:localStorage,notify,","createNativeGameAuthority({secure,visualReady:createGraphicTransitionGate(authenticated),storage:localStorage,notify,"]
+  ]);
+  change(join(proto,'game-native-authority.mjs'),[
+   ['{secure,storage,locks=globalThis.navigator?.locks','{secure,visualReady,storage,locks=globalThis.navigator?.locks'],
+   ['return {initial:projection(snapshot,settings),getCover,','return {initial:projection(snapshot,settings),visualReady,getCover,']
+  ]);
+  change(join(proto,'comic-reader.mjs'),[
+   ['let dead=false,chrome=true,turning=null,foldLoading=false;','let dead=false,chrome=true,turning=null,foldLoading=false;const openingGate=new AbortController();'],
+   ['try{if(!await source.open()||dead)return;','try{if(pdfMode){console.info(\'BH_PDF_WARM visual-wait \'+Math.round(performance.now()));if(!await nativeGameAuthority().visualReady(openingGate.signal)){if(dead)return;throw Error(\'Visual transition unconfirmed\');}if(dead)return;console.info(\'BH_PDF_WARM visual-ready \'+Math.round(performance.now()));}if(!await source.open()||dead)return;'],
+   ['return {destroy(){dead=true;surface.invalidate();','return {destroy(){dead=true;openingGate.abort();surface.invalidate();']
+  ]);
+  writeFileSync(join(out,'synthetic-pdf-visual-gate-enabled'),'1');
  }
  writeFileSync(join(out,'synthetic-pdf-warm-diagnostic-enabled'),'1');
 }
