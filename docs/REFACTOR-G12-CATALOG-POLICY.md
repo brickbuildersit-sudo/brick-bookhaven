@@ -17,3 +17,15 @@ Exact output (each arm): [close, download(new,true-mobile), close, download(new,
 Reproduce: node android-build/tests/g12-catalog-policy-browser.cjs <main checkout> <candidate checkout>. Candidate-only variant is included in source verification. Actual native network changes, real transfer/refusal/reconnect, remote catalog backend, whole-game selection and offline persistence are separate oracles; this run is an actual dialog interaction with injected synthetic state, not those end-to-end paths.
 
 No product source modified, main/production untouched; G12 PARTIAL, 70/100.
+
+## Sound settings differential
+
+Same exact main 4d848497 and candidate 3bdaec8abf0d5411349ddd35c475883ac1485151, same Chrome159 and Playwright1.62.1. Actual addSoundSettings UI, actual sound-runtime/mixer, in isolated page; setRoomMusic native bridge records synthetic commands only. No audio asset admitted or played; TTS narration phase and room/reader lifecycle events injected, not actual voice. Same settings, gain commands, targets and state snapshots in both arms. Twelve states:
+
+- Default herbs 0.85 * 0.33; user changes Snow, general80%, music50%, native gain0.4.
+- Reader event: gain0.24, narration playing0.052, voice preference unchanged1. Effects/ambience targets0; paused returns0.24; room0.4.
+- User disables background music, exact inactive gain0, reload preserves disabled/Snow/50%, enables returns0.4.
+- Room silence0 without changing voice preference; unsilence0.4; pagehide0 inactive.
+- Zero errors or external requests. No claims of native playback, audible ducking, actual TTS, correct sound asset, or physical device parity.
+
+Reproduce node android-build/tests/g12-sound-settings-browser.cjs <main> <candidate>. Candidate-only included in CI. No product modification.

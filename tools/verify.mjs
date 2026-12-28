@@ -89,6 +89,7 @@ run('Selected vendor integrity (optional private runtime input)',process.execPat
 run('Browser update UI (synthetic bridge; not Android installation)',process.execPath,['android-build/tests/r50-update-browser.cjs']);
 run('Catalog selection UI and download command',process.execPath,['android-build/tests/library-download-dialog-browser.cjs']);
 run('Catalog network and explicit data consent UI (synthetic)',process.execPath,['android-build/tests/g12-catalog-policy-browser.cjs',cwd,cwd,'--candidate-only']);
+run('Sound settings and narration gain projection (synthetic native command)',process.execPath,['android-build/tests/g12-sound-settings-browser.cjs',cwd,cwd,'--candidate-only']);
 run('Actual shelf presentation controls (synthetic art)',process.execPath,['android-build/tests/library-shelf-presentation-browser.cjs']);
 run('Library cross-context mutation and owner close',process.execPath,['android-build/tests/library-mutation-browser.cjs']);
 run('Accessibility keyboard and real touch (synthetic actual game)',process.execPath,['android-build/tests/g13-accessibility-browser.cjs']);
