@@ -203,6 +203,11 @@ public final class NormalizedStateStore implements ListingStore,RestoreStore,Aut
         String[] args={owner.entry.toString(),owner.incarnation.toString(),expected.format,expected.legacyMetadata,owner.media.toString(),ref.sha,ref.kind,Long.toString(ref.size),Long.toString(owner.revision)};
         return currentRangeOwner(SOURCE_OWNER_SQL,args);
     }
+    static final String CBR_OWNER_SQL="SELECT 1 FROM entries e JOIN refs sr ON sr.entry_id=e.entry_id AND sr.slot='source' JOIN media sm ON sm.media_id=sr.media_id JOIN refs pr ON pr.entry_id=e.entry_id AND pr.slot='comicPages' JOIN media pm ON pm.media_id=pr.media_id WHERE e.phase='LIVE' AND e.format='cbr' AND e.entry_id=? AND e.incarnation=? AND e.metadata=? AND sm.media_id=? AND sm.sha256=? AND sm.kind='cbr' AND sm.size=? AND pm.media_id=? AND pm.sha256=? AND pm.kind=? AND pm.size=? AND EXISTS(SELECT 1 FROM reader_receipts rr WHERE rr.entry_id=e.entry_id AND rr.incarnation=e.incarnation AND rr.kind='cbr-import') AND EXISTS ("+SELECTION_SQL+")";
+    boolean cbrOwnerCurrent(CbrPageSession.Owner owner,Book expected,Ref source,Ref pack)throws IOException{
+        String[] args={owner.entry.toString(),owner.incarnation.toString(),expected.legacyMetadata,owner.source.toString(),source.sha,Long.toString(source.size),owner.pack.toString(),pack.sha,pack.kind,Long.toString(pack.size),Long.toString(owner.revision)};
+        return currentRangeOwner(CBR_OWNER_SQL,args);
+    }
     boolean selectionRevisionCurrent(long revision)throws IOException{
         return currentRangeOwner(SELECTION_SQL,new String[]{Long.toString(revision)});
     }

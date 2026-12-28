@@ -367,9 +367,12 @@ public final class LogicalRepository {
         public final int status=206;public final String mime;public final Map<String,String> headers;public final InputStream body;
         @Override public void close()throws IOException{body.close();}
         RangeResponse(Ref ref,long start,long length,InputStream body){
-            this.body=body;this.mime=mimeFor(ref.kind);
+            this(mimeFor(ref.kind),ref.size,start,length,body);
+        }
+        RangeResponse(String mime,long total,long start,long length,InputStream body){
+            this.body=body;this.mime=mime;
             Map<String,String> h=new LinkedHashMap<>();h.put("Cache-Control","no-store");h.put("X-Content-Type-Options","nosniff");
-            h.put("Accept-Ranges","bytes");h.put("Content-Length",Long.toString(length));h.put("Content-Range","bytes "+start+"-"+(start+length-1)+"/"+ref.size);
+            h.put("Accept-Ranges","bytes");h.put("Content-Length",Long.toString(length));h.put("Content-Range","bytes "+start+"-"+(start+length-1)+"/"+total);
             headers=Collections.unmodifiableMap(h);
         }
     }
