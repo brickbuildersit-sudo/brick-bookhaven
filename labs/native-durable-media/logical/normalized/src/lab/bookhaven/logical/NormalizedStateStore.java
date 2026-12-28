@@ -162,6 +162,18 @@ public final class NormalizedStateStore implements ListingStore,RestoreStore,Aut
     @Override public State read()throws IOException{
         db.beginTransactionNonExclusive();try{State s=readLocked();db.setTransactionSuccessful();return s;}catch(RuntimeException failure){throw new IOException("Logical read failed",failure);}finally{db.endTransaction();}
     }
+    // Range admission performs a complete state read. During the lease, recheck only
+    // the exact revision, migration witness and live immutable source owner.
+    static final String SOURCE_OWNER_SQL="SELECT 1 FROM entries e JOIN progress p ON p.entry_id=e.entry_id JOIN refs r ON r.entry_id=e.entry_id AND r.slot='source' JOIN media m ON m.media_id=r.media_id WHERE e.phase='LIVE' AND e.entry_id=? AND e.incarnation=? AND e.format=? AND e.metadata=? AND m.media_id=? AND m.sha256=? AND m.kind=? AND m.size=? AND NOT EXISTS(SELECT 1 FROM entries WHERE phase='PENDING')";
+    boolean sourceOwnerCurrent(SourceRangeSession.Owner owner,Book expected,Ref ref)throws IOException{
+        db.beginTransactionNonExclusive();
+        try{
+            Header h=header();if(h.mode!=Mode.ACTIVE||h.rev!=owner.revision)return false;
+            verifyMigration(h);
+            String[] args={owner.entry.toString(),owner.incarnation.toString(),expected.format,expected.legacyMetadata,owner.media.toString(),ref.sha,ref.kind,Long.toString(ref.size)};
+            try(Cursor c=db.rawQuery(SOURCE_OWNER_SQL,args)){boolean found=c.moveToFirst();db.setTransactionSuccessful();return found;}
+        }catch(RuntimeException failure){throw new IOException("Source owner unavailable",failure);}finally{db.endTransaction();}
+    }
     @Override public Listing listPage(long revision,int offset)throws IOException{
         db.beginTransactionNonExclusive();
         try{

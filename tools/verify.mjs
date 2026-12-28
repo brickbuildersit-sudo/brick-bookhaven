@@ -30,6 +30,7 @@ if(complexityPython){
  throw Error('Set BOOKHAVEN_COMPLEXITY_PYTHON to the Python executable with pinned Lizard 1.26.2 dependencies before running the complete source gate.');
 }
 run('Monotonic complexity budget',process.execPath,['tools/complexity-budget.mjs','--git-parent']);
+run('SQLite exact streaming owner contract',complexityPython||'python3',['labs/native-durable-media/logical/normalized/tests/sqlite_source_owner_contract.py']);
 const {ESLint}=await import('eslint');
 const boundaryLint=new ESLint({cwd});
 for(const [filePath,source] of [['prototype/library-screen.mjs','localStorage.setItem("example","x"); navigation.resolve({});'],['prototype/library-import-workflow.mjs','document.createElement("div"); fetch("/external");']]){

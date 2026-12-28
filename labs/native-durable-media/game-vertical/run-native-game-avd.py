@@ -41,6 +41,7 @@ p.add_argument("--cbz",action="store_true",help="Exact synthetic original CBZ la
 p.add_argument("--range-cbz",action="store_true",help="Exact lab29 committed source range read")
 p.add_argument("--resume-range-cbz",action="store_true",help="Exact installed lab29; prior synthetic data preserved")
 p.add_argument("--range-existing-book",action="store_true",help="Previously committed exact CBZ: skip reimport")
+p.add_argument("--range-existing-page2",action="store_true",help="Existing range book persisted on page2: verify then navigate back")
 p.add_argument("--epub",action="store_true",help="Exact reflow synthetic EPUB lab16")
 p.add_argument("--adb");p.add_argument("--adb-port",type=int);p.add_argument("--serial");p.add_argument("--avd-name")
 p.add_argument("--package-name",choices=["org.brick.bookhaven.nativegamelab","org.brick.bookhaven.nativegamelab2","org.brick.bookhaven.nativegamelab3","org.brick.bookhaven.nativegamelab4","org.brick.bookhaven.nativegamelab5","org.brick.bookhaven.nativegamelab6","org.brick.bookhaven.nativegamelab7","org.brick.bookhaven.nativegamelab8","org.brick.bookhaven.nativegamelab9","org.brick.bookhaven.nativegamelab10","org.brick.bookhaven.nativegamelab11","org.brick.bookhaven.nativegamelab12","org.brick.bookhaven.nativegamelab13","org.brick.bookhaven.nativegamelab14","org.brick.bookhaven.nativegamelab15","org.brick.bookhaven.nativegamelab16","org.brick.bookhaven.nativegamelab17","org.brick.bookhaven.nativegamelab18","org.brick.bookhaven.nativegamelab19","org.brick.bookhaven.nativegamelab20","org.brick.bookhaven.nativegamelab21","org.brick.bookhaven.nativegamelab22","org.brick.bookhaven.nativegamelab23","org.brick.bookhaven.nativegamelab24","org.brick.bookhaven.nativegamelab25","org.brick.bookhaven.nativegamelab26","org.brick.bookhaven.nativegamelab27","org.brick.bookhaven.nativegamelab29"],default=PACKAGE)
@@ -467,7 +468,10 @@ def range_cbz_flow():
             item=find(("new.cbz",),seconds=15,packages=system)
         assert item,"Synthetic CBZ provider document not visible";tap(item)
         wait_label("3 libros descargados",seconds=60);report["native_range_import"]="PASS"
-    search("new");ready_page(1);report["native_range_page1"]="PASS"
+    search("new")
+    if a.range_existing_page2:
+        assert a.range_existing_book;ready_page(2);report["native_range_prior_page2"]="PASS";tap(wait_label("Página anterior"))
+    ready_page(1);report["native_range_page1"]="PASS"
     tap(wait_label("Página siguiente"));ready_page(2);report["native_range_page2"]="PASS"
     cold();wait_label("NATIVE_RANGE_NEGATIVES_PASS");report["native_range_negatives"]="PASS";search("new");ready_page(2);report["native_range_cold2"]="PASS";return
 
@@ -695,7 +699,11 @@ elif a.cbr and not a.verify_only:
     required=["archive","manifest","signature","boot","cbr4_reader","cbr5_reader","cbr4_cold","cbr5_cold"]
     if any(report.get(phase,{}).get("cold")!="PASS" for phase in ("COMMITTED_CBR4","COMMITTED_CBR5")):raise SystemExit(1)
 elif a.range_cbz and not a.verify_only:
-    required=["archive","manifest","signature","boot","native_range_import","native_range_page1","native_range_page2","native_range_negatives","native_range_cold2"]
+    required=["archive","manifest","signature","boot","native_range_page1","native_range_page2","native_range_negatives","native_range_cold2"]
+    if a.range_existing_book:
+        if report.get("native_range_import")!="PRIOR_PASS":raise SystemExit(1)
+    else:required.append("native_range_import")
+    if a.range_existing_page2:required.append("native_range_prior_page2")
 elif a.cbz and not a.verify_only:
     required=["archive","manifest","signature","boot","cbz_recovered_reader","cbz_page2","cbz_cold_page2"]
     if report.get("COMMITTED_CBZ",{}).get("cold")!="PASS":raise SystemExit(1)

@@ -188,20 +188,24 @@ public final class VerticalStoragePort implements AutoCloseable {
         if(a.length()==4)require(b.incarnation.equals(uuid(a.get(2))),"Stale read incarnation");
         Ref ref=b.refs.get("source");if(!ref.id.equals(media)){ref=b.refs.get("coverFront");require(DERIVED_COVER&&ref!=null&&ref.id.equals(media),"Unlisted derived read");}UUID token=repo.readCapability(rev,entry,media,session);return new JSONObject().put("token",token.toString()).put("size",ref.size);
     }
-    private boolean sourceRangeCurrent(SourceRangeSession.Owner owner)throws IOException{
-        if(revoked)return false;State state=store.read();Book book=state.books.get(owner.entry);
-        return state.mode==Mode.ACTIVE&&state.revision==owner.revision&&state.pending.isEmpty()&&book!=null&&book.incarnation.equals(owner.incarnation)&&book.refs.get("source").id.equals(owner.media);
+    private boolean sourceRangeCurrent(SourceRangeSession.Owner owner,Book expected,Ref ref)throws IOException{
+        return !revoked&&store.sourceOwnerCurrent(owner,expected,ref)&&!revoked;
+    }
+    private Book admitSourceOwner(SourceRangeSession.Owner owner)throws IOException{
+        State state=store.read();Book book=state.books.get(owner.entry);
+        require(!revoked&&state.mode==Mode.ACTIVE&&state.revision==owner.revision&&state.pending.isEmpty()&&book!=null&&book.incarnation.equals(owner.incarnation)&&book.refs.get("source").id.equals(owner.media),"Stale source owner");
+        return book;
     }
     private JSONObject openSourceRange(JSONArray a)throws IOException,JSONException{
         arity(a,4);require(NATIVE_SOURCE_RANGES,"Range source unavailable");
         SourceRangeSession.Owner owner=new SourceRangeSession.Owner(navigation,uuid(a.get(1)),uuid(a.get(2)),uuid(a.get(3)),whole(a.get(0),MAX_REVISION-2));
-        require(sourceRangeCurrent(owner),"Stale source owner");Book book=store.read().books.get(owner.entry);Ref ref=book.refs.get("source");
+        Book book=admitSourceOwner(owner);Ref ref=book.refs.get("source");
         RangeBinding prior=rangeSource.get();if(prior!=null){require(prior.owner.same(owner),"Range source busy");return sourceRangeDescriptor(prior,projectedRecord(book).getString("contentHash"));}
         require("cbz".equals(book.format)&&book.representation==Representation.ORIGINAL,"Original CBZ source required");
         VerifiedRangeReader reader=blobs.openVerifiedRead(ref);
         try{
-            require(reader.proof.fingerprint.equals(projectedRecord(book).get("contentHash"))&&sourceRangeCurrent(owner),"Content identity mismatch");
-            RangeBinding binding=new RangeBinding(new SourceRangeSession(owner,reader,this::sourceRangeCurrent,System::nanoTime),owner,ref);
+            require(reader.proof.fingerprint.equals(projectedRecord(book).get("contentHash"))&&sourceRangeCurrent(owner,book,ref),"Content identity mismatch");
+            RangeBinding binding=new RangeBinding(new SourceRangeSession(owner,reader,caller->sourceRangeCurrent(caller,book,ref),System::nanoTime),owner,ref);
             require(rangeSource.compareAndSet(null,binding),"Range source busy");if(revoked){closeSourceRange();throw new IOException("Source owner closed");}
             return sourceRangeDescriptor(binding,reader.proof.fingerprint);
         }catch(IOException|JSONException|RuntimeException failure){reader.close();throw failure;}
