@@ -29,3 +29,9 @@ Same exact main 4d848497 and candidate 3bdaec8abf0d5411349ddd35c475883ac1485151,
 - Zero errors or external requests. No claims of native playback, audible ducking, actual TTS, correct sound asset, or physical device parity.
 
 Reproduce node android-build/tests/g12-sound-settings-browser.cjs <main> <candidate>. Candidate-only included in CI. No product modification.
+
+## Updater controls differential
+
+Same main 4d848497 and candidate 9bb9a5ea08175e2a26dcaf1c6e066ff9c9bb0658; actual private-updates-ui.mjs with mocked BookhavenUpdates native state machine. Same Chromium/Playwright. Twelve exact visible text/action/badge/aria-busy states, actual clicks:
+unlinked -> checking; incompatible no install/downloading and badge hidden; current same version hidden; available shows notes & notification button; clicking notification opens panel; downloading progress25 and cancel; retry; error with synthetic rejected message and only Buscar; search and ready exposes Instalar; installing no actions and busy; install error only Buscar; retry/ready/installation/candidate state current hidden; resume triggers check(false). Exact same twelve native callback records. No network or JS errors.
+This supplements existing positive r50-update-browser test with negative/incompatible and failure/retry actions; not actual installer execution, cryptographic verification or Worker. G19 real lab evidence remains separate. Reproduce node android-build/tests/g12-updater-states-browser.cjs <main> <candidate>. Candidate-only included in CI, no product modified.
