@@ -19,7 +19,7 @@ public final class LogicalRepository {
         public final UUID id;public final String sha,kind;public final long size;
         public Ref(UUID id,String sha,String kind,long size){
             this.id=Objects.requireNonNull(id);this.sha=Objects.requireNonNull(sha);this.kind=Objects.requireNonNull(kind);this.size=size;
-            if(!sha.matches("[0-9a-f]{64}")||size<1||size>ProfileLimits.maxBytes(kind)||!(FORMATS.contains(kind)||Arrays.asList("image/png","image/jpeg","application/json",LEGACY_DERIVED_KIND).contains(kind)))throw new IllegalArgumentException("Invalid media ref");
+            if(!sha.matches("[0-9a-f]{64}")||size<1||size>ProfileLimits.maxBytes(kind)||!(FORMATS.contains(kind)||Arrays.asList("image/png","image/jpeg","application/json",LEGACY_DERIVED_KIND,ProfileLimits.CBR_PACK_KIND).contains(kind)))throw new IllegalArgumentException("Invalid media ref");
         }
         @Override public boolean equals(Object o){if(!(o instanceof Ref))return false;Ref r=(Ref)o;return id.equals(r.id)&&sha.equals(r.sha)&&kind.equals(r.kind)&&size==r.size;}
         @Override public int hashCode(){return Objects.hash(id,sha,kind,size);}
@@ -33,7 +33,7 @@ public final class LogicalRepository {
             if(!FORMATS.contains(format)||page<0)throw new IllegalArgumentException("Invalid book");
             this.aliases=boundedList(aliases,32,512);this.collections=boundedList(collections,16,512);this.page=page;
             this.readerRecord=bounded(readerRecord,32768);this.legacyMetadata=bounded(legacyMetadata,32768);
-            if(refs==null||!refs.containsKey("source")||refs.size()>SLOTS.size()||!SLOTS.containsAll(refs.keySet())||refs.containsValue(null))throw new IllegalArgumentException("Incomplete refs");
+            if(refs==null||!refs.containsKey("source")||refs.size()>SLOTS.size()||!SLOTS.containsAll(refs.keySet())||refs.values().stream().anyMatch(Objects::isNull))throw new IllegalArgumentException("Incomplete refs");
             this.refs=Collections.unmodifiableMap(new TreeMap<>(refs));
             String sourceKind=this.refs.get("source").kind;
             if(format.equals(sourceKind))representation=Representation.ORIGINAL;
@@ -42,6 +42,7 @@ public final class LogicalRepository {
             for(Map.Entry<String,Ref> slot:this.refs.entrySet()){
                 String key=slot.getKey(),kind=slot.getValue().kind;
                 if(LEGACY_DERIVED_KIND.equals(kind)&&!"source".equals(key))throw new IllegalArgumentException("Derived representation must own source slot");
+                if(ProfileLimits.CBR_PACK_KIND.equals(kind)&&(!"comicPages".equals(key)||!"cbr".equals(format)||representation!=Representation.ORIGINAL))throw new IllegalArgumentException("CBR pack profile");
                 if(key.startsWith("cover")&&!Arrays.asList("image/png","image/jpeg").contains(kind))throw new IllegalArgumentException("Cover profile");
                 if(key.equals("notes")&&!kind.equals("application/json"))throw new IllegalArgumentException("Notes profile");
             }
@@ -83,7 +84,7 @@ public final class LogicalRepository {
         public final String digest,kind;
         public Receipt(UUID op,UUID entry,UUID incarnation,long before,String digest,String kind){
             this.op=Objects.requireNonNull(op);this.entry=Objects.requireNonNull(entry);this.incarnation=Objects.requireNonNull(incarnation);
-            if(before<0||before>=9007199254740991L||!digest.matches("[0-9a-f]{64}")||!Arrays.asList("page","text","graphic","remove").contains(kind))throw new IllegalArgumentException("Receipt bounds");
+            if(before<0||before>=9007199254740991L||!digest.matches("[0-9a-f]{64}")||!Arrays.asList("page","text","graphic","remove","cbr-import").contains(kind))throw new IllegalArgumentException("Receipt bounds");
             this.before=before;this.after=before+1;this.digest=digest;this.kind=kind;
         }
         boolean matches(Receipt other){return op.equals(other.op)&&entry.equals(other.entry)&&incarnation.equals(other.incarnation)&&before==other.before&&digest.equals(other.digest)&&kind.equals(other.kind);}
@@ -190,9 +191,33 @@ public final class LogicalRepository {
     Book commit(long rev,UUID operation)throws IOException{
         require(!(store instanceof RestoreStore)||((RestoreStore)store).restore(operation)==null,"Explicit restoration commit required");
         State s=writable(rev);Book b=s.pending.get(operation);require(b!=null,"Missing intent");
+        require(!hasCbrPack(b),"Typed CBR commit required");
         for(Ref ref:b.refs.values())require(blobs.verify(ref),"Missing staged media");
         Map<UUID,Book> books=new LinkedHashMap<>(s.books),p=new LinkedHashMap<>(s.pending);books.put(b.id,b);p.remove(operation);
         save(s,s.next(s.mode,s.exportDigest,books,p));return b;
+    }
+    private static boolean hasCbrPack(Book book){Ref ref=book.refs.get("comicPages");return ref!=null&&ProfileLimits.CBR_PACK_KIND.equals(ref.kind);}
+    /** Native-only verifier must inspect exact immutable source+pack and trusted index witness. */
+    interface CbrCommitProof { void verify(Book pending)throws IOException; }
+    Book commitCbrPack(long rev,UUID operation,Book expected,CbrCommitProof proof)throws IOException{
+        require(store instanceof ReceiptStore&&hasCbrPack(expected)&&proof!=null,"CBR typed receipt authority");
+        ReceiptStore backing=(ReceiptStore)store;
+        String digest=Codec.digestBooks(Collections.singletonMap(expected.id,expected));
+        Receipt receipt=new Receipt(operation,expected.id,expected.incarnation,rev,digest,"cbr-import");
+        Receipt prior=backing.receipt(operation);
+        if(prior!=null){
+            require(prior.matches(receipt),"CBR immutable receipt mismatch");
+            State current=store.read();Book live=current.books.get(expected.id);
+            require(current.mode==Mode.ACTIVE&&live!=null&&live.incarnation.equals(expected.incarnation)&&live.refs.equals(expected.refs),"CBR owner retired or changed");
+            proof.verify(live);return live;
+        }
+        State s=writable(rev);Book pending=s.pending.get(operation);
+        require(pending!=null&&Codec.digestBooks(Collections.singletonMap(pending.id,pending)).equals(digest),"CBR pending mismatch");
+        for(Ref ref:pending.refs.values())require(blobs.verify(ref),"CBR staged media missing");
+        proof.verify(pending);
+        Map<UUID,Book> books=new LinkedHashMap<>(s.books),p=new LinkedHashMap<>(s.pending);books.put(pending.id,pending);p.remove(operation);
+        backing.compareAndSetReceipt(rev,s.next(s.mode,s.exportDigest,books,p),receipt);
+        return pending;
     }
     void remove(long rev,UUID id,UUID incarnation)throws IOException{
         State s=writable(rev);Book book=s.books.get(id);require(book!=null&&book.incarnation.equals(incarnation),"Stale book");

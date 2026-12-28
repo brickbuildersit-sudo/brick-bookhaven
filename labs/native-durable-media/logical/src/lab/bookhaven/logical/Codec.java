@@ -48,7 +48,7 @@ final class Codec {
             UUID key=uuid(in),id=uuid(in),inc=uuid(in);String title=string(in,200),format=string(in,8);
             List<String> aliases=list(in,32),collections=list(in,16);int page=in.readInt();String reader=string(in,32768),metadata=string(in,32768);
             int n=in.readInt();if(n<1||n>6)throw new IOException("Reference limit");Map<String,Ref> refs=new TreeMap<>();
-            for(int j=0;j<n;j++)if(refs.put(string(in,20),new Ref(uuid(in),string(in,64),string(in,24),in.readLong()))!=null)throw new IOException("Duplicate ref");
+            for(int j=0;j<n;j++)if(refs.put(string(in,20),new Ref(uuid(in),string(in,64),string(in,32),in.readLong()))!=null)throw new IOException("Duplicate ref");
             if(rows.put(key,new Book(id,inc,title,format,aliases,collections,page,reader,metadata,refs))!=null)throw new IOException("Duplicate entry");
         }
         return rows;

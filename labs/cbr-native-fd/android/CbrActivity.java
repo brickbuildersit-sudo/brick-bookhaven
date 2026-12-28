@@ -16,7 +16,7 @@ import java.util.*;
 import org.json.*;
 
 /** Standalone synthetic verifier for the actual isolated process. Not a product import UI. */
-public final class CbrActivity extends Activity {
+public class CbrActivity extends Activity {
     private TextView status;
     private IBinder worker;
     private ServiceConnection connection;
@@ -42,7 +42,7 @@ public final class CbrActivity extends Activity {
             JSONObject spec=specs.getJSONObject(fixture);
             File source=prepareSource(fixture,spec);
             File root=new File(getFilesDir(),"spools");if(!root.exists()&&!root.mkdir())throw new IOException("root");
-            File finalDir=new File(root,fixture);if(finalDir.exists()){verifyCommitted(finalDir,spec);report("PASS cold "+fixture);return;}
+            File finalDir=new File(root,fixture);if(finalDir.exists()){verifyCommitted(finalDir,spec);report("PASS cold "+fixture+afterVerified(source,finalDir,spec,mode));return;}
             stage=Files.createTempDirectory(root.toPath(),"stage-").toFile();
             final File spool=stage;
             ParcelFileDescriptor[] pipe=ParcelFileDescriptor.createPipe();activeRead=pipe[0];
@@ -62,13 +62,14 @@ public final class CbrActivity extends Activity {
             JSONObject index=new JSONObject().put("sourceSha",spec.getString("sha")).put("rows",rows);
             try(FileOutputStream out=new FileOutputStream(new File(stage,"index.json"))){out.write(index.toString().getBytes("UTF-8"));out.getFD().sync();}
             syncDir(stage);Files.move(stage.toPath(),finalDir.toPath(),StandardCopyOption.ATOMIC_MOVE);syncDir(root);
-            verifyCommitted(finalDir,spec);report("PASS normal "+fixture+" rows="+rows.length());
+            verifyCommitted(finalDir,spec);report("PASS normal "+fixture+" rows="+rows.length()+afterVerified(source,finalDir,spec,mode));
         }catch(Exception e){
             if(cancellation)report("PASS cancelled "+fixture+" unpublished="+(stage!=null&&!new File(stage,"index.json").exists()));
             else if(mode.equals("reject")&&e instanceof EOFException&&stage!=null&&!new File(stage,"index.json").exists())report("PASS rejected "+fixture+" "+e.getClass().getSimpleName());
             else report("FAIL "+fixture+" "+e.getClass().getSimpleName()+" "+e.getMessage());
         }finally{if(connection!=null){runOnUiThread(()->{try{unbindService(connection);}catch(Exception ignored){}connection=null;});}}
     }
+    protected String afterVerified(File source,File spool,JSONObject spec,String mode)throws Exception{return "";}
     private void invokeStart(ParcelFileDescriptor src,ParcelFileDescriptor sink)throws Exception{
         Parcel data=Parcel.obtain(),reply=Parcel.obtain();
         try{data.writeInterfaceToken(CbrService.DESCRIPTOR);src.writeToParcel(data,0);sink.writeToParcel(data,0);

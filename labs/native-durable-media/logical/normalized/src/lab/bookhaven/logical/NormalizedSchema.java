@@ -2,7 +2,11 @@ package lab.bookhaven.logical;
 final class NormalizedSchema {
     private NormalizedSchema(){}
     static String legacyDerived(String sql){return sql.startsWith("CREATE TABLE media(")?sql.replace("'application/json'))","'application/json','application/x-bh-legacy'))").replace("WHEN 'application/json' THEN 4194304 ELSE","WHEN 'application/json' THEN 4194304 WHEN 'application/x-bh-legacy' THEN 524288 ELSE"):sql;}
+    static String cbrPack(String sql){
+        return sql.startsWith("CREATE TABLE media(")?sql.replace("'application/json'))","'application/json','application/x-bh-cbr-pages-v1'))").replace("WHEN 'application/json' THEN 4194304 ELSE","WHEN 'application/json' THEN 4194304 WHEN 'application/x-bh-cbr-pages-v1' THEN 420479076 ELSE"):sql;
+    }
     static final String RECEIPTS="CREATE TABLE reader_receipts(op_id TEXT PRIMARY KEY NOT NULL,entry_id TEXT NOT NULL REFERENCES entries(entry_id) ON DELETE RESTRICT,incarnation TEXT NOT NULL,before_revision INTEGER NOT NULL CHECK(before_revision>=0),after_revision INTEGER NOT NULL CHECK(after_revision=before_revision+1),digest TEXT NOT NULL CHECK(length(digest)=64),kind TEXT NOT NULL CHECK(kind IN ('page','text','graphic')))";
+    static String cbrReceipts(){return RECEIPTS.replace("'page','text','graphic'","'page','text','graphic','cbr-import'");}
     static final String[] DDL={
       "CREATE TABLE authority(singleton INTEGER PRIMARY KEY CHECK(singleton=1),revision INTEGER NOT NULL CHECK(revision>=0),mode TEXT NOT NULL CHECK(mode IN ('EMPTY','SHADOW','ACTIVE')),export_digest TEXT CHECK(export_digest IS NULL OR length(export_digest)=64))",
       "CREATE TABLE migration_intent(singleton INTEGER PRIMARY KEY CHECK(singleton=1),digest TEXT NOT NULL CHECK(length(digest)=64),phase TEXT NOT NULL CHECK(phase IN ('SHADOW','ACTIVE')),started_revision INTEGER NOT NULL,activated_revision INTEGER)",

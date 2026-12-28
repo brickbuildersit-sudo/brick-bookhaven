@@ -111,6 +111,19 @@ public final class NativeBlobPort implements Blobs {
             return new VerifiedRangeReader(ch,lease,ref.sha,ref.size,cancelled);
         });
     }
+    /** Exact native pack generation; caller supplies immutable trusted source/index witness. */
+    CbrPackLease openCbrPack(Ref ref,CbrPack.Source source,String indexSha,java.util.function.BooleanSupplier current)throws IOException{
+        supported(ref);if(!leaseProtection||!ProfileLimits.CBR_PACK_KIND.equals(ref.kind))throw new IOException("Pack lease profile");
+        return MediaLab.locked(root,()->{
+            MediaLab.Entry entry=db.entry(ref.id);if(!exact(entry,ref)||db.intentionallyCollected(entry))throw new IOException("Missing pack generation");
+            Path file=root.resolve("media").resolve(entry.generation+".bin");
+            if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)||Files.size(file)!=ref.size)throw new IOException("Pack file changed");
+            GenerationLease lease=GenerationLease.acquire(root,entry.generation,true);
+            FileChannel channel;
+            try{channel=FileChannel.open(file,StandardOpenOption.READ,LinkOption.NOFOLLOW_LINKS);}catch(IOException|RuntimeException failure){lease.close();throw failure;}
+            return new CbrPackLease(channel,lease,source,indexSha,ref.size,()->!cancelled.getAsBoolean()&&current.getAsBoolean());
+        });
+    }
     @Override public InputStream range(Ref ref,long start,long length)throws IOException{
         supported(ref);if(start<0||length<1||length>MAX_RANGE||start>ref.size-length)throw new IOException("Range bounds");
         // Verified immutable generation under the same lock. No GC/deletion exists, so opened fd stays valid.

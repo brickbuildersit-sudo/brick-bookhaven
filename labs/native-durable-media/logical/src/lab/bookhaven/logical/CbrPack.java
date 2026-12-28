@@ -10,9 +10,9 @@ import java.util.*;
 
 /** Immutable derived CBR page pack. Source hash and trusted index receipt are mandatory. */
 public final class CbrPack {
-    public static final String KIND="application/x-bh-cbr-pages-v1";
+    public static final String KIND=ProfileLimits.CBR_PACK_KIND;
     public static final int MAX_PAGES=1000, MAX_NAME=512, MAX_INDEX=1024*1024, MAX_PAGE=22*1024*1024;
-    public static final long MAX_DATA=400L*1024*1024, MAX_PACK=MAX_DATA+MAX_INDEX+100;
+    public static final long MAX_DATA=400L*1024*1024, MAX_PACK=ProfileLimits.CBR_PACK_MAX;
     private static final byte[] MAGIC="BHCBR001".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] END="BHCBREND".getBytes(StandardCharsets.US_ASCII);
     private static final int HEADER=48, FOOTER=52;
@@ -91,6 +91,24 @@ public final class CbrPack {
             out.write(index);out.write(END);out.writeLong(offset);out.writeInt(index.length);out.write(hash);out.flush();channel.force(true);
             return new Built(new Index(source,hex(hash),pages,offset+index.length+FOOTER),hex(packHash.digest()));
         }
+    }
+    /** Exact lab prepared pack recovery, full stream hash with bounded buffer.
+     * The native vault independently validates this before committing. */
+    public static Built recover(Path path,Source source,String expectedPackSha,String expectedIndexSha)throws IOException{
+        MessageDigest hash=digest();byte[] data=new byte[65536];
+        try(InputStream in=Files.newInputStream(path,LinkOption.NOFOLLOW_LINKS)){for(int n;(n=in.read(data))!=-1;)hash.update(data,0,n);}
+        expect(hash.digest(),bytes(exactHash(expectedPackSha)));
+        try(FileChannel channel=FileChannel.open(path,StandardOpenOption.READ,LinkOption.NOFOLLOW_LINKS)){
+            Index index=readIndex(channel,source,expectedIndexSha,channel.size());return new Built(index,expectedPackSha);
+        }
+    }
+    /** Internal structural validation for the vault, not authority admission.
+     * Native logical commit must additionally use a separately trusted receipt. */
+    static Index inspect(FileChannel channel)throws IOException{
+        long size=channel.size();if(size<HEADER+FOOTER+2||size>MAX_PACK)throw new IOException("Pack size");
+        byte[] header=new byte[HEADER],footer=new byte[FOOTER];readExact(channel,0,header);readExact(channel,size-FOOTER,footer);
+        DataInputStream h=new DataInputStream(new ByteArrayInputStream(header));byte[] magic=new byte[8],hash=new byte[32];h.readFully(magic);expect(magic,MAGIC);h.readFully(hash);
+        Source source=new Source(hex(hash),h.readLong());return readIndex(channel,source,hex(Arrays.copyOfRange(footer,20,52)),size);
     }
     /** Reader gets only bounded index; never trusts digest embedded in pack without native receipt. */
     public static Index readIndex(FileChannel channel,Source source,String trustedIndexSha,long expectedSize)throws IOException{
