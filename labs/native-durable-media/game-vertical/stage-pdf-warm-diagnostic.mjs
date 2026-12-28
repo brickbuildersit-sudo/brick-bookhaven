@@ -1,6 +1,7 @@
 import {readFileSync,writeFileSync,copyFileSync} from 'node:fs';
 import {join,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {stageLibraryRasterCoverage} from './stage-library-raster-coverage.mjs';
 import {stageShelfTiming} from './stage-shelf-timing.mjs';
 import {stagePdfPreviewPrefetch} from './stage-pdf-preview-prefetch.mjs';
 
@@ -106,5 +107,6 @@ const reason=error=>['BRIDGE_TIMEOUT','BRIDGE_BUSY','DENIED','STORAGE_OPERATION_
  }
  if(process.env.BOOKHAVEN_NATIVE_PDF_PREVIEW_PREFETCH==='1'){if(process.env.BOOKHAVEN_NATIVE_PDF_WARM_WIRE!=='1'||process.env.BOOKHAVEN_NATIVE_PDF_VISUAL_GATE||process.env.BOOKHAVEN_NATIVE_PDF_OCCLUSION_EXPERIMENT)throw Error('Independent preview prefetch profile');stagePdfPreviewPrefetch(out);}
  if(process.env.BOOKHAVEN_NATIVE_SHELF_TIMING==='1'){if(process.env.BOOKHAVEN_NATIVE_PDF_WARM_WIRE!=='1'||process.env.BOOKHAVEN_NATIVE_PDF_VISUAL_GATE||process.env.BOOKHAVEN_NATIVE_PDF_OCCLUSION_EXPERIMENT||process.env.BOOKHAVEN_NATIVE_PDF_PREVIEW_PREFETCH)throw Error('Independent shelf timing diagnostic');stageShelfTiming(out);}
+ if(process.env.BOOKHAVEN_NATIVE_LIBRARY_RASTER==='1'){if(process.env.BOOKHAVEN_NATIVE_SHELF_TIMING!=='1')throw Error('Measured shelf raster profile');stageLibraryRasterCoverage(out);}
  writeFileSync(join(out,'synthetic-pdf-warm-diagnostic-enabled'),'1');
 }
