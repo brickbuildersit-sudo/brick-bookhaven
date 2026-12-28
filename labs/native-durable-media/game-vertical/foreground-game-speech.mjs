@@ -1,6 +1,6 @@
 // Explicit foreground speech compatibility facade; not a native JS interface.
 // No legacy position DB, background media, update or Drive authority.
-export async function installForegroundSpeech(secure,host){
+export async function createForegroundSpeechFacade(secure,host){
  let closed=false,snapshot=null,revision=0;
  function validate(value){
   if(!value||Object.keys(value).length!==2||typeof value.speechReady!=='boolean'||typeof value.availableVoices!=='string'||value.availableVoices.length>65536)throw Error('Invalid voice snapshot');
@@ -13,7 +13,6 @@ export async function installForegroundSpeech(secure,host){
   if(closed)throw Error('Speech closed');if(request===revision)snapshot=value;
  }
  await refresh();
- if('BookhavenAndroid' in host||'BookhavenLocalSpeech' in host)throw Error('Existing facade');
  const call=op=>(...args)=>{
   if(closed)return;
   void secure.call(op,...args).catch(()=>{
@@ -23,7 +22,6 @@ export async function installForegroundSpeech(secure,host){
   });
  };
  const facade=Object.freeze({speechReady:()=>!closed&&snapshot?.speechReady===true,availableVoices:()=>!closed?snapshot?.availableVoices??'[]':'[]',speak:call('speak'),cancel:call('cancel'),silence:call('silence')});
- Object.defineProperty(host,'BookhavenAndroid',{value:facade,writable:false,configurable:false});
  const off=secure.subscribe((name,detail)=>{
   if(closed)return;
   if(name==='bh-native-tts'&&detail?.type==='voices'||name==='bh-native-resume'){
@@ -33,5 +31,12 @@ export async function installForegroundSpeech(secure,host){
  });
  const close=()=>{if(!closed){closed=true;snapshot=null;off();}};
  host.addEventListener('pagehide',close,{once:true});
+ return {api:facade,close};
+}
+export async function installForegroundSpeech(secure,host){
+ if('BookhavenAndroid' in host||'BookhavenLocalSpeech' in host)throw Error('Existing facade');
+ const {api,close}=await createForegroundSpeechFacade(secure,host);
+ if('BookhavenAndroid' in host||'BookhavenLocalSpeech' in host){close();throw Error('Existing facade');}
+ Object.defineProperty(host,'BookhavenAndroid',{value:api,writable:false,configurable:false});
  return close;
 }

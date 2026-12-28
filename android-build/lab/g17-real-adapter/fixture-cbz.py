@@ -15,4 +15,4 @@ def png(page):
  return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(bytes(raw),9))+chunk(b'IEND',b'')
 with zipfile.ZipFile(out,'w') as z:
  for n in (1,2):
-  f=zipfile.ZipInfo(f'{n:03d}.png',(2020,1,1,0,0,0));f.compress_type=zipfile.ZIP_STORED;z.writestr(f,png(n))
+  f=zipfile.ZipInfo(f'{n:03d}.png',(2020,1,1,0,0,0));f.create_system=0;f.compress_type=zipfile.ZIP_STORED;z.writestr(f,png(n))

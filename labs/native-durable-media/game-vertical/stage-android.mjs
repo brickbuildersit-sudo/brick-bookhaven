@@ -89,7 +89,7 @@ if(process.env.BOOKHAVEN_NATIVE_CBR){
  const rar=join(vendor,'../libarchive-r49'),wasm=readFileSync(join(rar,'bsdtar-core.wasm'));
  if(wasm.length!==789597||createHash('sha256').update(wasm).digest('hex')!=='32a805935a2034b8c5be67eea61349c2861669b3a5ec803e710578bc660ada66')throw Error('Exact existing runtime RAR WASM');
  const worker=readFileSync(join(root,'prototype/rar-worker-r49.js'),'utf8').replaceAll('\r\n','\n');
- if(createHash('sha1').update('blob '+Buffer.byteLength(worker)+'\0').update(worker).digest('hex')!=='238034d8574ee030b35a777ba3460c837d9e05e4')throw Error('Exact existing runtime RAR worker');
+ if(createHash('sha1').update('blob '+Buffer.byteLength(worker)+'\0').update(worker).digest('hex')!=='adf1f2ed0ba7a423ffc4a358e3f5887aac64e407')throw Error('Exact existing runtime RAR worker');
  writeFileSync(join(prototype,'rar-worker-r49.js'),worker);const target=join(prototype,'vendor/libarchive-r49');mkdirSync(target,{recursive:true});
  for(const name of ['bsdtar-core.wasm','LICENSE','LICENSE.wasm-zoo.txt','BUILDINFO.txt','provenance.json','sbom.cdx.json'])copyFileSync(join(rar,name),join(target,name));
  writeFileSync(join(out,'synthetic-cbr-enabled'),'1');console.log('Synthetic CBR pair; existing pinned runtime only');
@@ -100,7 +100,7 @@ if(process.env.BOOKHAVEN_NATIVE_LEGACY_DERIVED==='1'){
  for(const [name,path,sha] of fixtures){const raw=readFileSync(path);if(createHash('sha256').update(raw).digest('hex')!==sha)throw Error('Exact synthetic historical fixture');writeFileSync(join(assets,'fixtures',name),raw);}
  const fflate=join(vendor,'../fflate/index.mjs');await reflowFixture(fflate);mkdirSync(join(prototype,'vendor/fflate'),{recursive:true});copyFileSync(fflate,join(prototype,'vendor/fflate/index.mjs'));copyFileSync(join(vendor,'../fflate/LICENSE'),join(prototype,'vendor/fflate/LICENSE'));
  const rar=join(vendor,'../libarchive-r49'),wasm=readFileSync(join(rar,'bsdtar-core.wasm'));if(wasm.length!==789597||createHash('sha256').update(wasm).digest('hex')!=='32a805935a2034b8c5be67eea61349c2861669b3a5ec803e710578bc660ada66')throw Error('Exact current RAR runtime');
- const worker=readFileSync(join(root,'prototype/rar-worker-r49.js'),'utf8').replaceAll('\r\n','\n');if(createHash('sha1').update('blob '+Buffer.byteLength(worker)+'\0').update(worker).digest('hex')!=='238034d8574ee030b35a777ba3460c837d9e05e4')throw Error('RAR worker preimage');writeFileSync(join(prototype,'rar-worker-r49.js'),worker);
+ const worker=readFileSync(join(root,'prototype/rar-worker-r49.js'),'utf8').replaceAll('\r\n','\n');if(createHash('sha1').update('blob '+Buffer.byteLength(worker)+'\0').update(worker).digest('hex')!=='adf1f2ed0ba7a423ffc4a358e3f5887aac64e407')throw Error('RAR worker preimage');writeFileSync(join(prototype,'rar-worker-r49.js'),worker);
  const dest=join(prototype,'vendor/libarchive-r49');mkdirSync(dest,{recursive:true});for(const name of ['bsdtar-core.wasm','LICENSE','LICENSE.wasm-zoo.txt','BUILDINFO.txt','provenance.json','sbom.cdx.json'])copyFileSync(join(rar,name),join(dest,name));
  writeFileSync(join(out,'synthetic-legacy-derived-enabled'),'1');
 }
@@ -209,7 +209,7 @@ if(foreground){
 writeFileSync(join(target,'SecureNativeChannel.java'),channel);
 for(const name of ['GameStorageOwner.java','NativeGameLabActivity.java','RangeLease.java','BoundedRangeInput.java','WebViewRangeInput.java','StrictJson.java'])copyFileSync(join(lab,name),join(target,name));
 if(foreground){
- if(process.env.BOOKHAVEN_NATIVE_DRIVE||process.env.BOOKHAVEN_NATIVE_COMBINED||process.env.BOOKHAVEN_NATIVE_RANGE_CBZ)throw Error('Dedicated foreground speech profile');
+ if(process.env.BOOKHAVEN_NATIVE_RANGE_CBZ||Boolean(process.env.BOOKHAVEN_NATIVE_DRIVE)!==Boolean(process.env.BOOKHAVEN_NATIVE_COMBINED))throw Error('Dedicated foreground speech or exact combined profile');
  execFileSync(process.env.PYTHON||'python3',[join(lab,'stage-foreground-speech.py'),root,target],{stdio:'inherit'});
  const host=join(target,'NativeGameLabActivity.java');let s=readFileSync(host,'utf8');
  function patch(a,b){if(s.split(a).length!==2)throw Error('Foreground host preimage '+a);s=s.replace(a,b);}
@@ -219,7 +219,7 @@ if(foreground){
  writeFileSync(host,s);
  const script=join(prototype,'native-game-composition.mjs');s=readFileSync(script,'utf8');
  patch("import {createSecureNative} from './secure-native.mjs';","import {createSecureNative} from './secure-native.mjs';\nimport {installForegroundSpeech} from './foreground-game-speech.mjs';");
- patch("  await import('./game.mjs');","  await installForegroundSpeech(secure,window);\n  await import('./game.mjs');");
+ if(!process.env.BOOKHAVEN_NATIVE_COMBINED)patch("  await import('./game.mjs');","  await installForegroundSpeech(secure,window);\n  await import('./game.mjs');");
  writeFileSync(script,s);copyFileSync(join(lab,'foreground-game-speech.mjs'),join(prototype,'foreground-game-speech.mjs'));
  writeFileSync(join(out,'synthetic-foreground-speech-enabled'),'1');
 }
@@ -283,6 +283,15 @@ public final class NativeGameLabActivity extends Activity {
  writeFileSync(join(out,'synthetic-multiwriter-enabled'),'1');
 }
 if(process.env.BOOKHAVEN_NATIVE_DRIVE==='1'){if(process.env.BOOKHAVEN_NATIVE_LEGACY_DERIVED!=='1'||(process.env.BOOKHAVEN_NATIVE_SAF&&process.env.BOOKHAVEN_NATIVE_COMBINED!=='1')||process.env.BOOKHAVEN_NATIVE_LEGACY_KILL)throw Error('Separate mixed Drive profile');stageNativeDrive(root,out);if(process.env.BOOKHAVEN_NATIVE_COMBINED==='1')stageCombinedNative(out);}
+if(foreground&&process.env.BOOKHAVEN_NATIVE_COMBINED==='1'){
+ const script=join(prototype,'native-game-composition.mjs');let s=readFileSync(script,'utf8');
+ function patch(a,b){if(s.split(a).length!==2)throw Error('Composed capability preimage '+a);s=s.replace(a,b);}
+ patch("import {installForegroundSpeech} from './foreground-game-speech.mjs';","import {installComposedHost} from './composed-native-facade.mjs';");
+ patch('secure=serialStorageTransport(secure);','const authenticated=secure;secure=serialStorageTransport(authenticated);');
+ patch('const drive=installNativeDrive(secure);','const drive=await installComposedHost(authenticated,secure,window);');
+ writeFileSync(script,s);copyFileSync(join(lab,'composed-native-facade.mjs'),join(prototype,'composed-native-facade.mjs'));
+ writeFileSync(join(out,'synthetic-composed-capabilities-enabled'),'1');
+}
 if(process.env.BOOKHAVEN_NATIVE_COMBINED_WRITERS==='1'){
  if(process.env.BOOKHAVEN_NATIVE_COMBINED!=='1'||process.env.BOOKHAVEN_NATIVE_REPAIR!=='1')throw Error('Exact combined QA repair profile required');
  copyFileSync(join(lab,'CombinedWriter.java'),join(out,'src/lab/bookhaven/logical/CombinedWriter.java'));
