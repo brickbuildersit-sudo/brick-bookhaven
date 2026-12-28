@@ -253,7 +253,7 @@ if(process.env.BOOKHAVEN_NATIVE_LEGACY_DERIVED==='1'){
  if(hostSource.split(anchor).length!==2)throw Error('Legacy worker CSP preimage');writeFileSync(host,hostSource.replace(anchor,`script-src 'self'"+(path.equals("/prototype/rar-worker-r49.js")?" 'wasm-unsafe-eval'":"")+"; worker-src`));
 }
 if(process.env.BOOKHAVEN_NATIVE_SAF==='1'){
- const host=join(target,'NativeGameLabActivity.java');writeFileSync(host,stageSafActivity(readFileSync(host,'utf8')));
+ const host=join(target,'NativeGameLabActivity.java');writeFileSync(host,stageSafActivity(readFileSync(host,'utf8'),largeCbr));
  copyFileSync(join(lab,'SyntheticDocumentsProvider.java'),join(target,'SyntheticDocumentsProvider.java'));
  if(process.env.BOOKHAVEN_NATIVE_EPUB==='1'||process.env.BOOKHAVEN_NATIVE_CBZ||process.env.BOOKHAVEN_NATIVE_CBR||largeCbr){
   const provider=join(target,'SyntheticDocumentsProvider.java'),source=readFileSync(provider,'utf8'),anchor='FILES={"new.txt","new.pdf"}';

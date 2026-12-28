@@ -26,7 +26,7 @@ lab=source/'labs/native-durable-media/game-vertical'
 if (stage/'large-profile-name').is_file():
  profile_name=(stage/'large-profile-name').read_text(encoding='utf8')
  profiles=json.loads((lab/'large-comic-profiles.json').read_bytes());assert profile_name in ('seven','hundred','pdf','cbr')
- assert a.package==('org.brick.bookhaven.nativegamelab48' if (stage/'synthetic-cbr-phase-enabled').exists() and profile_name=='cbr' else 'org.brick.bookhaven.nativegamelab'+profiles[profile_name]['packageSuffix']),'Exact large synthetic package'
+ assert a.package==('org.brick.bookhaven.nativegamelab49' if (stage/'synthetic-cbr-phase-enabled').exists() and profile_name=='cbr' else 'org.brick.bookhaven.nativegamelab'+profiles[profile_name]['packageSuffix']),'Exact large synthetic package'
 
 lock=json.loads((source/'android-build/lab/g17-webkit/dependencies.lock.json').read_bytes())
 runtime=[];compile=[];flat=[]
@@ -66,7 +66,7 @@ if (stage/'synthetic-combined-writers-enabled').exists():
  services=''.join(' <service android:name="lab.bookhaven.logical.CombinedWriter$Writer'+role+'" android:exported="false" android:process=":combinedWriter'+role+'"/>' for role in ('A','B'))
  manifest=manifest.replace('</application>',services+'\n </application>')
 if (stage/'synthetic-cbr-pack-enabled').exists():
- assert a.package==('org.brick.bookhaven.nativegamelab48' if (stage/'synthetic-cbr-phase-enabled').exists() else 'org.brick.bookhaven.nativegamelab34') and manifest.count('</application>')==1
+ assert a.package==('org.brick.bookhaven.nativegamelab49' if (stage/'synthetic-cbr-phase-enabled').exists() else 'org.brick.bookhaven.nativegamelab34') and manifest.count('</application>')==1
  manifest=manifest.replace('</application>','<service android:name="lab.bookhaven.cbr.CbrService" android:exported="false" android:isolatedProcess="true"/>\n </application>')
 (stage/'AndroidManifest.xml').write_text(manifest.replace('package="org.brick.bookhaven.nativegamelab"','package="'+a.package+'"'),encoding='utf8')
 activity=stage/'src/org/brick/bookhaven/r13/NativeGameLabActivity.java'

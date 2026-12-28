@@ -10,10 +10,12 @@ public final class SelectedSourceBroker {
     private static final long PICK_TTL=120_000_000_000L, SOURCE_TTL=30_000_000_000L;
     enum Stage {PENDING, READY, ISSUED, READING, READ, DONE, CANCELLED}
     static final class Claim {final String status,name;Claim(String status,String name){this.status=status;this.name=name;}}
-    private final LongSupplier clock;private final Consumer<UUID> launch;
+    private final LongSupplier clock;private final Consumer<UUID> launch;private final boolean largeCbr;
     private UUID request;private String name;private Stage stage=Stage.DONE;private long since,rangeStarted;private boolean closed;
     public SelectedSourceBroker(Consumer<UUID> launch){this(System::nanoTime,launch);}
-    SelectedSourceBroker(LongSupplier clock,Consumer<UUID> launch){this.clock=clock;this.launch=launch;}
+    public SelectedSourceBroker(Consumer<UUID> launch,boolean largeCbr){this(System::nanoTime,launch,largeCbr);}
+    SelectedSourceBroker(LongSupplier clock,Consumer<UUID> launch){this(clock,launch,false);}
+    SelectedSourceBroker(LongSupplier clock,Consumer<UUID> launch,boolean largeCbr){this.clock=clock;this.launch=launch;this.largeCbr=largeCbr;}
     private void expire(){if(stage!=Stage.DONE&&stage!=Stage.CANCELLED&&clock.getAsLong()-since>=(stage==Stage.PENDING?PICK_TTL:SOURCE_TTL)){stage=Stage.CANCELLED;name=null;}}
     private void check(UUID id)throws IOException{expire();if(closed||!id.equals(request))throw new IOException("Selection owner mismatch");}
     synchronized UUID begin()throws IOException{
@@ -23,7 +25,7 @@ public final class SelectedSourceBroker {
     }
     public synchronized void complete(UUID id,String selected){
         expire();if(closed||!id.equals(request)||stage!=Stage.PENDING)return;
-        if(!"new.txt".equals(selected)&&!"new.pdf".equals(selected)&&!"new.epub".equals(selected)&&!"new.cbz".equals(selected)&&!"small4.cbr".equals(selected)&&!"small5.cbr".equals(selected)){stage=Stage.CANCELLED;return;}
+        if(!"new.txt".equals(selected)&&!"new.pdf".equals(selected)&&!"new.epub".equals(selected)&&!"new.cbz".equals(selected)&&!"small4.cbr".equals(selected)&&!"small5.cbr".equals(selected)&&!(largeCbr&&"new.cbr".equals(selected))){stage=Stage.CANCELLED;return;}
         name=selected;stage=Stage.READY;since=clock.getAsLong();
     }
     synchronized Claim claim(UUID id)throws IOException{

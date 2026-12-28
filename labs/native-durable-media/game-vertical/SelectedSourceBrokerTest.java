@@ -25,6 +25,9 @@ public final class SelectedSourceBrokerTest {
         repair.complete(g,"new.txt");rejects(()->repair.claimNativeRepair(g,"new.pdf"));repair.cancel(g);
         UUID h=repair.begin();repair.complete(h,"new.pdf");verify("READY".equals(repair.claimNativeRepair(h,"new.pdf").status));rejects(()->repair.claimNativeRepair(h,"new.pdf"));verify(!repair.consume("new.pdf"));
         UUID stale=repair.begin();repair.complete(stale,"new.pdf");now.addAndGet(30_000_000_000L);verify("CANCELLED".equals(repair.claimNativeRepair(stale,"new.pdf").status));
+        SelectedSourceBroker ordinary=new SelectedSourceBroker(now::get,x->{});UUID ordinaryId=ordinary.begin();ordinary.complete(ordinaryId,"new.cbr");verify("CANCELLED".equals(ordinary.claim(ordinaryId).status));
+        SelectedSourceBroker large=new SelectedSourceBroker(now::get,x->{},true);UUID largeId=large.begin();large.complete(largeId,"new.cbr");verify("new.cbr".equals(large.claim(largeId).name));large.startRanges(largeId,"new.cbr");large.checkRangeStream(largeId,"new.cbr");large.finished(largeId,"new.cbr");verify(large.consume("new.cbr"));verify(!large.consume("new.cbr"));
+        for(String foreign:new String[]{"NEW.CBR","../new.cbr","other.cbr",null}){UUID denied=large.begin();large.complete(denied,foreign);verify("CANCELLED".equals(large.claim(denied).status));}
         System.out.println("PASS selected-source broker owner, foreign, cancellation, replay, complete stream, expiry and close");
     }
 }

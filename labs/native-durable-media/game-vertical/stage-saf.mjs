@@ -1,11 +1,11 @@
 // Explicit laboratory-only system SAF entry via typed opaque selection, never URI to WebView.
 function sub(s,a,b){if(s.split(a).length!==2)throw Error('SAF staging preimage: '+a.slice(0,65));return s.replace(a,b);}
-export function stageSafActivity(s){
+export function stageSafActivity(s,largeCbr=false){
  s=sub(s,'private WebView web;',`private static final int PICK_SYNTHETIC=4817;
     private lab.bookhaven.logical.SelectedSourceBroker picker;
     private UUID pendingRequest;
     private WebView web;`);
- s=sub(s,'port=new GameStorageOwner(root,getAssets());',`picker=new lab.bookhaven.logical.SelectedSourceBroker(id->web.post(()->launchSyntheticPicker(id)));
+ s=sub(s,'port=new GameStorageOwner(root,getAssets());',`picker=new lab.bookhaven.logical.SelectedSourceBroker(id->web.post(()->launchSyntheticPicker(id)),${largeCbr});
             port=new GameStorageOwner(root,getAssets(),name->{
                 if(name.equals("legacy.txt")||name.equals("legacy.pdf"))return getAssets().open("fixtures/"+name);
                 InputStream in=getContentResolver().openInputStream(SyntheticDocumentsProvider.uri(PACKAGE,name));
