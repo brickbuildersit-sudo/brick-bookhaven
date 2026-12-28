@@ -108,6 +108,51 @@ export async function openPdfBlob(file,{signal}={}){
   if(signal?.aborted)abort();
   return {pdfjs,task,dispose:async()=>{stopped=true;signal?.removeEventListener('abort',abort);try{await task.destroy()}catch{}}};
 }
+// Bounded asynchronous source adapter. Its caller authenticates source identity.
+const PDF_RANGE_WINDOW=4*1024*1024,PDF_RANGE_REQUEST=16*1024*1024;
+async function readPdfSource(source,begin,end,signal){
+ if(!Number.isSafeInteger(begin)||!Number.isSafeInteger(end)||begin<0||end<=begin||end>source.size||end-begin>PDF_RANGE_REQUEST)throw Error('Invalid PDF range');
+ const data=new Uint8Array(end-begin);
+ for(let at=begin;at<end;at+=PDF_RANGE_WINDOW){
+  if(signal.aborted)throw Error('Cancelled PDF range');
+  const count=Math.min(PDF_RANGE_WINDOW,end-at),part=await source.read(at,count,{signal});
+  if(signal.aborted||!(part instanceof Uint8Array)||part.byteLength!==count)throw Error('Incomplete PDF range');
+  data.set(part,at-begin);
+ }
+ return data;
+}
+/** An authenticated range source, not a Blob or remote URL. Explicit LAB integration. */
+export async function openPdfRangeSource(source,{signal,onMetric=()=>{}}={}){
+ if(!Number.isSafeInteger(source?.size)||source.size<8||source.size>120*1024*1024||typeof source.read!=='function')throw Error('Invalid PDF source');
+ const owner=new AbortController(),pdfjs=await pdfModule();let task,tail=Promise.resolve(),pending=0;
+ // PDF.js may request every page dictionary concurrently; descriptors only, not bytes.
+ const queueLimit=Math.ceil(source.size/(256*1024))+8;
+ let rejectStopped;const stopped=new Promise((_,reject)=>{rejectStopped=reject;});stopped.catch(()=>{});
+ let destroyed=null;
+ const stop=()=>{if(!owner.signal.aborted){owner.abort();rejectStopped(Error("PDF range stopped"));}};
+ const abort=()=>{stop();if(task&&!destroyed)destroyed=task.destroy().catch(()=>{});};
+ if(signal?.aborted)abort();signal?.addEventListener('abort',abort,{once:true});
+ async function dispose(){abort();signal?.removeEventListener('abort',abort);await destroyed;}
+ try{
+  const initial=await readPdfSource(source,0,Math.min(source.size,256*1024),owner.signal);
+  if(!txtDecoder.decode(initial.subarray(0,1024)).includes('%PDF-'))fail('FORMAT','El archivo no tiene un encabezado PDF válido.');
+  class SourceRange extends pdfjs.PDFDataRangeTransport{
+    constructor(){super(source.size,initial,true);}
+    requestDataRange(begin,end){
+     if(owner.signal.aborted)return;
+     onMetric({phase:"request",begin,end,pending});
+     if(pending>=queueLimit){onMetric({phase:"queue-overflow",pending});abort();return;}
+     pending++;
+     const request=tail.then(()=>readPdfSource(source,begin,end,owner.signal)).then(bytes=>{if(!owner.signal.aborted)this.onDataRange(begin,bytes);});
+     tail=request.catch(error=>{onMetric({phase:"error",message:String(error?.message||error).slice(0,80)});abort();}).finally(()=>pending--);
+    }
+    abort(){stop();}
+  }
+  const opened=await openLocalPdfDocument(undefined,{range:new SourceRange(),length:source.size});task=opened.task;
+  if(owner.signal.aborted)await dispose();
+  return {pdfjs,task:{promise:Promise.race([task.promise,stopped]),destroy:dispose},dispose};
+ }catch(error){await dispose();throw error;}
+}
 export async function checkPdfCopyPermissions(doc,pdfjs){
   const perms=await doc.getPermissions();
   const copyAllowed=perms===null||(perms instanceof Set?perms.has(pdfjs.PermissionFlag.COPY):Array.isArray(perms)&&perms.includes(pdfjs.PermissionFlag.COPY));
