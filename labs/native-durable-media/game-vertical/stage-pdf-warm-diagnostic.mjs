@@ -56,5 +56,16 @@ const reason=error=>['BRIDGE_TIMEOUT','BRIDGE_BUSY','DENIED','STORAGE_OPERATION_
   ]);
   writeFileSync(join(out,'synthetic-pdf-warm-wire-enabled'),'1');
  }
+ if(process.env.BOOKHAVEN_NATIVE_PDF_OCCLUSION_EXPERIMENT==='1'){
+  if(process.env.BOOKHAVEN_NATIVE_PDF_WARM_WIRE!=='1')throw Error('Occlusion requires wire evidence');
+  change(join(proto,'game.mjs'),[
+   ["function frame(ts){","let graphicRasterSuspended=false;function graphicCoversRoom(){const panel=$('sheet');return !panel.hidden&&panel.dataset.panel==='reader-v2'&&$('sheetBody').firstElementChild?.classList.contains('cr2');}\nfunction frame(ts){"],
+   ["update(dt);draw();refreshSceneContext(ts);","update(dt);const occluded=graphicCoversRoom();if(occluded!==graphicRasterSuspended){graphicRasterSuspended=occluded;console.info('BH_PDF_WARM raster-'+(occluded?'suspended':'resumed')+' '+Math.round(performance.now()));}if(!occluded)draw();refreshSceneContext(ts);"]
+  ]);
+  change(join(proto,'reader-v2.css'),[
+   [".sheet[data-panel=\"reader-v2\"]>.sheethead{display:none}",".sheet[data-panel=\"reader-v2\"]>.sheethead{display:none}\n.sheet[data-panel=\"reader-v2\"]:has(> #sheetBody > .cr2){background:#0d0b09;backdrop-filter:none}"]
+  ]);
+  writeFileSync(join(out,'synthetic-pdf-occlusion-enabled'),'1');
+ }
  writeFileSync(join(out,'synthetic-pdf-warm-diagnostic-enabled'),'1');
 }
