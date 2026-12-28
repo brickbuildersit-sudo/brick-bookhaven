@@ -1,0 +1,12 @@
+# G17 PDF preview prefetch: rejected experiment (LAB42, API35)
+
+Base 4393cbc79e77a61d0243238657ce54af1e06086d. Synthetic-only opt-in stage; default and official main unchanged. Package org.brick.bookhaven.nativegamelab42, APK SHA256 a5884ff8d0748fef642bd431f943c39074bbfae4e17fd59b93667997cfef4b5b (4,728,109 bytes), SDK35, no declared permissions. Fixture new.pdf 946 bytes/raw SHA256 449c6bcbbb36d5da66da51c5ec3b5f9c94d6a8a82cfeec52d86b884ff0338496.
+
+Hypothesis: preopen exact authorized resource while shelf preview is settled, before reader transition. One pending AbortController; owner-bound grant, verify bytes/hash; cancel/close before transferring a one-use Blob; no durable cache. Node four tests PASS. Actual native game READY, manual synthetic SAF import succeeded, four books visible.
+
+- A1 FAIL: preview-start 149405ms, grant-start 166132ms (16.727s), revoked 176804ms (+10.672s). Android monotonic log receipt 3275.433/3275.458/3286.174 respectively; no grant ACK/hash/reader. Visible error and unchanged shelf.
+- A2 FAIL: preview-start 232223, grant-start 242273 (+10.050s); log delivery 3351.578/3380.044. Screenshot shows same error, no verified hash/reader. No further import/attempt. Direct B on same selected book NOT_RUN; earlier LAB41 B1/B2 actual passed, not equivalent test of LAB42.
+- Idle shelf trace: atrace sched/view bounded 12.215206 seconds, 83216/83216 records, 2 guest CPUs. PID3793 main thread 112 traversal/draw/postAndWait slices; postAndWait total 6.2357s (~51.05% observed duration), median 50.2ms, max 97ms. Native qemu cumulative CPU delta 73.27 CPU-sec over host capture+transfer (not normalized guest utilization); working set 3587137536→3626393600 bytes, private 5764640768→5764399104 bytes, host free RAM 3325564→3474912KiB. Host 16 logical CPUs. Software renderer swiftshader_indirect. A room navigation tap followed by 12s screenshot still shows shelf; no valid room comparator, no causal attribution exclusively to emulator.
+- Trace/screenshots/log retained locally, not public. No private assets, data, signer, binary or trace committed.
+
+Conclusion: prefetch does not resolve the warm shelf failure and is NOT ADOPTED. Keep default unchanged. No raised timeout, no provider fallback or relaxed authorization. Next isolate Web Locks/serial queue wait, RAF/longtask and compositor timing; distinguish legitimate queue latency from delivery starvation. No gate closure (70/100).

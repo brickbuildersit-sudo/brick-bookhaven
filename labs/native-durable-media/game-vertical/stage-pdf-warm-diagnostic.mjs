@@ -1,6 +1,7 @@
 import {readFileSync,writeFileSync,copyFileSync} from 'node:fs';
 import {join,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {stagePdfPreviewPrefetch} from './stage-pdf-preview-prefetch.mjs';
 
 // Dedicated synthetic diagnostic; never included in retail/default staging.
 export function stagePdfWarmDiagnostic(out){
@@ -102,5 +103,6 @@ const reason=error=>['BRIDGE_TIMEOUT','BRIDGE_BUSY','DENIED','STORAGE_OPERATION_
   ]);
   writeFileSync(join(out,'synthetic-pdf-visual-gate-enabled'),'1');
  }
+ if(process.env.BOOKHAVEN_NATIVE_PDF_PREVIEW_PREFETCH==='1'){if(process.env.BOOKHAVEN_NATIVE_PDF_WARM_WIRE!=='1'||process.env.BOOKHAVEN_NATIVE_PDF_VISUAL_GATE||process.env.BOOKHAVEN_NATIVE_PDF_OCCLUSION_EXPERIMENT)throw Error('Independent preview prefetch profile');stagePdfPreviewPrefetch(out);}
  writeFileSync(join(out,'synthetic-pdf-warm-diagnostic-enabled'),'1');
 }
