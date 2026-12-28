@@ -24,7 +24,7 @@ async function directory(size,read,maxEntries){
  if(end<0||u16(end+4)||u16(end+6))throw corrupt();
  const count=u16(end+10),length=u32(end+12),offset=u32(end+16),limit=start+end;
  if(!count||count>maxEntries||u16(end+8)!==count||offset+length!==limit)throw corrupt();
- return {count,offset,limit};
+ return {count,offset,limit,tail,tailStart:start};
 }
 function centralFields(header){
  const {u16,u32}=view(header);
@@ -34,31 +34,58 @@ function centralFields(header){
  if(e.compressed===0xffffffff||e.expanded===0xffffffff||e.method===0&&e.compressed!==e.expanded||e.method===8&&e.expanded>e.compressed*1032)throw corrupt();
  return e;
 }
-async function localStart(e,name,limit,read){
- if(e.local+30>limit)throw corrupt();
- const h=await read(e.local,30),{u16,u32}=view(h);
+function localHeaderEnd(e,limit){
+ const end=e.local+30+e.nameLength;if(end>limit)throw corrupt();return end;
+}
+function localStart(e,name,limit,header){
+ const h=header.subarray(0,30),{u16,u32}=view(h);
  if(u32(0)!==0x04034b50||u16(6)!==e.flags||u16(8)!==e.method||u16(26)!==e.nameLength)throw corrupt();
  const start=e.local+30+e.nameLength+u16(28);
  if(start+e.compressed>limit)throw corrupt();
- const localName=await read(e.local+30,e.nameLength);
+ const localName=header.subarray(30);
  if(localName.some((v,i)=>v!==name[i]))throw corrupt();
  if(!(e.flags&8)&&(u32(14)!==e.crc||u32(18)!==e.compressed||u32(22)!==e.expanded))throw corrupt();
  return start;
 }
-async function readCentral(dir,read,decodeName){
- const entries=[],ranges=[],seen=new Set();let cursor=dir.offset;
+function windowSlice(offset,length,base,bytes){return offset>=base&&offset+length<=base+bytes.length?bytes.subarray(offset-base,offset-base+length):null;}
+function centralReader(dir,read,signal){
+ let base=dir.tailStart,bytes=dir.tail;
+ return async(offset,length)=>{
+  cancellation(signal);if(offset<dir.offset||offset+length>dir.limit)throw corrupt();
+  const hit=windowSlice(offset,length,base,bytes);if(hit)return hit;
+  base=offset;bytes=await read(base,Math.min(ZIP_RANGE_MAX,dir.limit-base));return bytes.subarray(0,length);
+ };
+}
+async function centralEntries(dir,read,decodeName,signal){
+ const entries=[],seen=new Set(),central=centralReader(dir,read,signal);let cursor=dir.offset;
  for(let i=0;i<dir.count;i++){
   if(cursor+46>dir.limit)throw corrupt();
-  const e=centralFields(await read(cursor,46)),end=cursor+46+e.nameLength+e.extra+e.comment;
+  const e=centralFields(await central(cursor,46)),end=cursor+46+e.nameLength+e.extra+e.comment;
   if(end>dir.limit)throw corrupt();
-  const nameBytes=await read(cursor+46,e.nameLength),name=decodeName(nameBytes,!(e.flags&2048));
+  const nameBytes=Uint8Array.from(await central(cursor+46,e.nameLength)),name=decodeName(nameBytes,!(e.flags&2048));
   if(seen.has(name))throw corrupt();seen.add(name);
-  const start=await localStart(e,nameBytes,dir.offset,read);
-  ranges.push([e.local,start+e.compressed]);entries.push(Object.freeze({...e,name,start}));cursor=end;
+  entries.push({...e,name,nameBytes});cursor=end;
  }
- if(cursor!==dir.limit)throw corrupt();
- ranges.sort((a,b)=>a[0]-b[0]);for(let i=1;i<ranges.length;i++)if(ranges[i][0]<ranges[i-1][1])throw corrupt();
- return entries;
+ if(cursor!==dir.limit)throw corrupt();return entries;
+}
+function localGroup(entries,index,limit){
+ const start=entries[index].local;let end=localHeaderEnd(entries[index],limit),next=index+1;
+ while(next<entries.length){const e=entries[next],bound=localHeaderEnd(e,limit);if(e.local>end+4096||Math.max(end,bound)-start>65536)break;end=Math.max(end,bound);next++;}
+ return {start,end,next};
+}
+async function validateLocalHeaders(entries,dir,read,signal){
+ const sorted=[...entries].sort((a,b)=>a.local-b.local);let previousEnd=0;
+ for(let i=0;i<sorted.length;){
+  cancellation(signal);const {start,end,next}=localGroup(sorted,i,dir.offset),bytes=windowSlice(start,end-start,dir.tailStart,dir.tail)||await read(start,end-start);
+  for(;i<next;i++){
+   const e=sorted[i],header=bytes.subarray(e.local-start,localHeaderEnd(e,dir.offset)-start);
+   if(e.local<previousEnd)throw corrupt();e.start=localStart(e,e.nameBytes,dir.offset,header);previousEnd=e.start+e.compressed;
+  }
+ }
+}
+async function readCentral(dir,read,decodeName,signal){
+ const entries=await centralEntries(dir,read,decodeName,signal);await validateLocalHeaders(entries,dir,read,signal);cancellation(signal);
+ return entries.map(({nameBytes,...e})=>Object.freeze(e));
 }
 async function copyStored(e,read,output){
  for(let at=0;at<e.compressed;at+=ZIP_RANGE_MAX){
@@ -82,7 +109,7 @@ async function inflateEntry(e,read,output,Inflate){
  if(!done||at!==output.length)throw corrupt();
 }
 export async function openZipRanges(source,{Inflate,decodeName,signal,maxEntries=1600,maxEntryBytes=22*1024*1024}){
- const read=boundedReader(source,signal),dir=await directory(source.size,read,maxEntries),entries=await readCentral(dir,read,decodeName),owned=new Set(entries);
+ const read=boundedReader(source,signal),dir=await directory(source.size,read,maxEntries),entries=await readCentral(dir,read,decodeName,signal),owned=new Set(entries);
  let busy=false;
  async function readEntry(e,{signal:pageSignal}={}){
   cancellation(signal);cancellation(pageSignal);

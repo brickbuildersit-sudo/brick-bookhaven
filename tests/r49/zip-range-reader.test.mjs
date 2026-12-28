@@ -44,3 +44,23 @@ test('one entry at a time, cancellation, and blob range source',async()=>{
  const bytes=sample(),controller=new AbortController();const r=await openZipRanges(blobZipSource(new Blob([bytes])),{...codec,signal:controller.signal});
  const first=r.readEntry(r.entries[0]);await assert.rejects(r.readEntry(r.entries[1]));controller.abort();await assert.rejects(first);await assert.rejects(r.readEntry(r.entries[1]));
 });
+
+
+test('coalesced central and local headers preserve exact 1000-entry metadata and bounded reads',async()=>{
+ const items=Array.from({length:1000},(_,i)=>({name:'folder/'+String(i).padStart(4,'0')+'-'+('n'.repeat(85))+'.png',data:Buffer.alloc(i%29+1,i%256)}));
+ const bytes=zip(items),calls=[],reader=await openZipRanges(source(bytes,calls),codec),expected=inspectZip(bytes);
+ assert.deepEqual(reader.entries.map(({crc,compressed,expanded,method})=>({crc,compressed,expanded,method})),expected);
+ assert.deepEqual(reader.entries.map(e=>e.name),items.map(x=>x.name));assert(calls.length<=12,JSON.stringify(calls));
+ assert(calls.every(c=>c.length<=ZIP_RANGE_MAX));assert(!calls.some(c=>c.length===bytes.length));
+ assert.deepEqual(Buffer.from(await reader.readEntry(reader.entries[999])),items[999].data);
+});
+test('coalesced local validation still rejects genuine overlapping local ranges and preserves reversed central order',async()=>{
+ const embedded=zip([{name:'b.png',data:'B'}]),embeddedLocal=embedded.subarray(0,embedded.readUInt32LE(embedded.length-6));
+ const malicious=zip([{name:'a.png',data:embeddedLocal},{name:'b.png',data:'B'}]),central=malicious.readUInt32LE(malicious.length-6);
+ malicious.writeUInt32LE(30+Buffer.byteLength('a.png'),central+46+Buffer.byteLength('a.png')+42);
+ await assert.rejects(openZipRanges(source(malicious),codec));
+ const normal=zip([{name:'a.png',data:'A'},{name:'b.png',data:'B'}]),dir=normal.readUInt32LE(normal.length-6),block=46+5;
+ const reversed=Buffer.concat([normal.subarray(0,dir),normal.subarray(dir+block,dir+2*block),normal.subarray(dir,dir+block),normal.subarray(dir+2*block)]);
+ const reader=await openZipRanges(source(reversed),codec);assert.deepEqual(reader.entries.map(e=>e.name),['b.png','a.png']);assert.equal(Buffer.from(await reader.readEntry(reader.entries[0])).toString(),'B');
+ const extra=Buffer.from(normal);extra.writeUInt16LE(65535,28);await assert.rejects(openZipRanges(source(extra),codec));
+});
