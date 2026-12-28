@@ -7,3 +7,7 @@ test('partial edges, animation, transparent/filter/mask/blend, unknown deny',()=
  for(const x of [{panel:{...base.panel,right:477}},{panel:{...base.panel,bottom:645}},{animating:true},{ancestorsOpaque:false},{canvas:{...base.canvas,left:NaN}}])assert.equal(fullyCoveredLibrary({...base,...x}),false);
  for(const [k,v] of Object.entries({borderRadius:'8px',opacity:'.99',backgroundColor:'rgba(23, 16, 14, 0.9)',filter:'brightness(.9)',backdropFilter:'blur(5px)',clipPath:'circle(50%)',maskImage:'url(x)',mixBlendMode:'multiply'}))assert.equal(fullyCoveredLibrary({...base,style:{...base.style,[k]:v}}),false);
 });
+
+test('exact neutral brightness from completed CSS allowed, active or other value not allowed',()=>{
+ const neutral={...base,style:{...base.style,filter:'brightness(1)'}};assert.equal(fullyCoveredLibrary(neutral),true);assert.equal(fullyCoveredLibrary({...neutral,animating:true}),false);assert.equal(fullyCoveredLibrary({...neutral,style:{...neutral.style,filter:'brightness(1.001)'}}),false);
+});
