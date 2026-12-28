@@ -63,7 +63,7 @@ public final class VerticalStoragePort implements AutoCloseable {
         this.source=source;this.selection=selection;this.picker=picker;this.phase=phase;session=new Session(nonce);navigation=UUID.fromString(nonce);
         vault=AndroidCatalog.open(root,true,LEGACY_DERIVED,CBR_PACK);store=NormalizedStateStore.open(root,p->{},LEGACY_DERIVED,CBR_PACK);if(DERIVED_TRANSCRIPT)store.enableTranscript();if(LARGE_SELECTED&&"cbz".equals(LargeComicProfile.KIND))store.enableComicIndex();blobs=new NativeBlobPort(root,vault,CBR_PACK?new CbrPackPolicy():LEGACY_DERIVED?new LegacyDerivedPolicy():new StrictDerivedPolicy(),p->{},()->revoked);
         authorityRoot=root;cbrPages=CBR_PACK?new CbrPageBridge(store,blobs,navigation,()->revoked):null;
-        cbrPending=CBR_PACK?new CbrPendingStage(root):null;if(CBR_PACK){store.enableRemovals();vault.enableGc();}
+        cbrPending=CBR_PACK?new CbrPendingStage(root):null;if(CBR_PACK){store.enableRemovals();vault.enableGc();store.enableRestores();}
         repo=new LogicalRepository(store,blobs,(token,operation,media)->{
             if(!operation.equals(authorizedOperation)||!media.equals(authorizedMedia)||!token.equals(authorizedToken)||(authorizedFixture==null&&authorizedCover==null&&authorizedPack==null)||revoked)throw new IOException("Unauthorized source");
             if(authorizedPack!=null){Path file=authorizedPack;authorizedPack=null;return ()->Files.newInputStream(file,LinkOption.NOFOLLOW_LINKS);}
@@ -394,6 +394,7 @@ public final class VerticalStoragePort implements AutoCloseable {
         Map.Entry<UUID,Book> operation=s.pending.entrySet().iterator().next();Book b=operation.getValue();Ref ref=b.refs.get("source");
         Fixture f=LARGE_SELECTED&&ref.size==LARGE_SIZE&&LargeComicProfile.KIND.equals(ref.kind)?new Fixture(LargeComicProfile.FIXTURE_NAME,LargeComicProfile.KIND,LARGE_HASH,LARGE_FINGERPRINT,LARGE_SIZE,null):"cbr".equals(ref.kind)?inspect(ref.sha.equals("ea39ef567139853449f2f9723beff8be452b04f0c9ed1e786e4753c9b3fc2a26")?"small4.cbr":"small5.cbr"):"cbz".equals(ref.kind)?(LARGE_SELECTED&&ref.size==LARGE_SIZE?new Fixture("new.cbz","cbz",LARGE_HASH,LARGE_FINGERPRINT,LARGE_SIZE,null):inspect("new.cbz")):"epub".equals(ref.kind)?inspect("new.epub"):"txt".equals(ref.kind)?inspect("new.txt"):"pdf".equals(ref.kind)?inspect("new.pdf"):null;
         require(f!=null&&ref.sha.equals(f.hash)&&ref.size==f.size&&ref.kind.equals(f.kind),"Pending source mismatch");
+        if(CBR_PACK){RestoreRecord restoration=store.restore(operation.getKey());if(restoration!=null){require(!restoration.done&&restoration.before==rev-1&&restoration.newEntry.equals(b.id)&&restoration.newIncarnation.equals(b.incarnation),"Pending CBR restoration mismatch");Receipt removed=store.receipt(restoration.removal);Book old=s.retired.get(restoration.oldEntry);require(old!=null&&old.incarnation.equals(restoration.oldIncarnation)&&removed!=null,"Missing CBR retired authority");exactCbrMetadata(old,b);return cbrRestoreIntent(s,operation.getKey(),b,removed,restoration.before);}}
         JSONObject record=projectedRecord(b);require(exactBook(b,book(record,f,b.page)),"Pending metadata mismatch");
         Set<UUID> ids=new HashSet<>();Set<String> hashes=new HashSet<>();for(Book live:s.books.values())distinctBook(ids,hashes,live);distinctBook(ids,hashes,b);
         JSONObject before=snapshotOf(s);return new JSONObject().put("version",1).put("opId",operation.getKey().toString()).put("name",f.name).put("hash",ref.sha).put("size",ref.size).put("revision",rev-1).put("record",record).put("page",b.page).put("prior",before.getJSONArray("books"));
@@ -424,6 +425,61 @@ public final class VerticalStoragePort implements AutoCloseable {
         finally{authorizedFixture=null;authorizedCover=null;authorizedPack=null;authorizedOperation=authorizedMedia=authorizedToken=null;if(f.selected!=null)closeLargeSelection();}
         return snapshot();
     }
+    private Book exactRetiredCbr(State state)throws IOException{
+        Book candidate=null;
+        for(Book old:state.retired.values()){
+            Ref raw=old.refs.get("source"),pack=old.refs.get("comicPages");if(!LARGE_HASH.equals(raw.sha))continue;
+            require("cbr".equals(old.format)&&raw.size==LARGE_SIZE&&old.refs.size()==2&&pack!=null&&CbrPreparedProfile.PACK_SHA.equals(pack.sha)&&CbrPreparedProfile.PACK_SIZE==pack.size,"Retired CBR metadata mismatch");
+            Receipt receipt=store.removalForOwner(old.id,old.incarnation);if(store.restorationForRemoval(receipt.op)!=null)continue;
+            require(candidate==null,"Ambiguous retired CBR owner");candidate=old;
+        }
+        return candidate;
+    }
+    private Book replacementCbr(Book old,UUID entry,UUID inc,UUID media)throws IOException,JSONException{
+        JSONObject metadata=new JSONObject(old.legacyMetadata);metadata.put("entryId",entry.toString()).put("incarnation",inc.toString()).put("comicKey",media.toString());
+        Ref prior=old.refs.get("source"),priorPack=old.refs.get("comicPages"),raw=new Ref(media,prior.sha,prior.kind,prior.size);
+        Ref pack=new Ref(cbrPackIdentity(raw,priorPack),priorPack.sha,priorPack.kind,priorPack.size);
+        Map<String,Ref> refs=new LinkedHashMap<>();refs.put("source",raw);refs.put("comicPages",pack);return new Book(entry,inc,old.title,old.format,old.aliases,old.collections,old.page,old.readerRecord,metadata.toString(),refs);
+    }
+    private void exactCbrMetadata(Book old,Book replacement)throws IOException{
+        try{Book expected=replacementCbr(old,replacement.id,replacement.incarnation,replacement.refs.get("source").id);require(exactBook(expected,replacement),"Restored CBR canonical metadata mismatch");}
+        catch(JSONException e){throw new IOException("Restored CBR metadata invalid",e);}
+    }
+    private void selectedCbrOwner(long revision,UUID ticket)throws IOException{
+        require(CBR_PACK&&selectedLarge!=null&&ticket.equals(selectedLargeTicket)&&selectedLarge.revision==revision&&preparedCbr!=null&&CbrPreparedProfile.exact(preparedCbr.built),"Verified CBR selection required");
+    }
+    private JSONObject cbrRestoreIntent(State state,UUID operation,Book replacement,Receipt removed,long before)throws IOException,JSONException{
+        Ref source=replacement.refs.get("source");return new JSONObject().put("version",2).put("opId",operation.toString()).put("name",LargeComicProfile.FIXTURE_NAME).put("hash",source.sha).put("size",source.size).put("revision",before).put("record",projectedRecord(replacement)).put("page",replacement.page).put("reader",new JSONObject(replacement.readerRecord)).put("prior",snapshotOf(state).getJSONArray("books")).put("removal",removed.op.toString()).put("oldEntry",removed.entry.toString()).put("oldIncarnation",removed.incarnation.toString());
+    }
+    private Object quoteCbrRestore(JSONArray a)throws IOException,JSONException{
+        arity(a,6);long rev=whole(a.get(0),MAX_REVISION-2);selectedCbrOwner(rev,uuid(a.get(1)));UUID op=uuid(a.get(2));State state=store.read();
+        require(state.mode==Mode.ACTIVE&&state.revision==rev&&state.pending.isEmpty()&&store.restore(op)==null&&store.receipt(op)==null,"CBR restore quote stale");
+        Book old=exactRetiredCbr(state);if(old==null)return JSONObject.NULL;
+        Book replacement=replacementCbr(old,uuid(a.get(3)),uuid(a.get(4)),uuid(a.get(5)));Receipt removed=store.removalForOwner(old.id,old.incarnation);
+        return cbrRestoreIntent(state,op,replacement,removed,rev);
+    }
+    private JSONObject restoreSelectedCbr(JSONArray a)throws IOException,JSONException{
+        try{return lab.bookhaven.LogicalOperationLock.run(authorityRoot,()->restoreSelectedCbrInside(a));}
+        catch(IOException|JSONException e){throw e;}catch(Exception e){throw new IOException("CBR restore lock",e);}
+    }
+    private JSONObject restoreSelectedCbrInside(JSONArray a)throws IOException,JSONException{
+        arity(a,9);long rev=whole(a.get(0),MAX_REVISION-2);UUID ticket=uuid(a.get(1)),op=uuid(a.get(2));selectedCbrOwner(rev,ticket);
+        Fixture f=tickets.take(ticket);require(f.selected==selectedLarge&&LARGE_HASH.equals(f.hash)&&LARGE_SIZE==f.size,"Exact restoration source");
+        try{
+        State state=store.read();require(state.mode==Mode.ACTIVE&&state.revision==rev&&state.pending.isEmpty()&&state.books.size()<MAX_BOOKS,"CBR restore stale");
+        Book old=exactRetiredCbr(state);require(old!=null&&old.id.equals(uuid(a.get(7)))&&old.incarnation.equals(uuid(a.get(8))),"CBR restore old owner");
+        Receipt removal=store.removalForOwner(old.id,old.incarnation);require(removal.op.equals(uuid(a.get(6))),"CBR restore receipt mismatch");
+        Book replacement=replacementCbr(old,uuid(a.get(3)),uuid(a.get(4)),uuid(a.get(5)));Ref raw=replacement.refs.get("source");
+        cbrPending.record(op,rev,replacement,preparedCbr);repo.beginCbrRestore(rev,op,removal,replacement,this::exactCbrMetadata);
+        authorizedOperation=op;authorizedMedia=raw.id;authorizedToken=ticket;authorizedFixture=f;
+        if(!blobs.verify(raw))repo.ingest(rev+1,op,raw.id,ticket);commitPreparedCbr(rev+1,op,replacement,ticket);return snapshot();}
+        finally{authorizedFixture=null;authorizedPack=null;authorizedOperation=authorizedMedia=authorizedToken=null;closeLargeSelection();}
+    }
+    private JSONObject cbrRestoreReceipt(JSONArray a)throws IOException,JSONException{
+        arity(a,1);require(CBR_PACK,"CBR restore disabled");RestoreRecord receipt=store.restore(uuid(a.get(0)));require(receipt!=null&&receipt.done&&"cbr".equals(receipt.kind),"CBR restore receipt unavailable");
+        Book live=store.read().books.get(receipt.newEntry);require(live!=null&&live.incarnation.equals(receipt.newIncarnation)&&live.refs.get("source").id.equals(receipt.media),"CBR restore owner retired");
+        return new JSONObject().put("kind","cbr-restore").put("opId",receipt.op.toString()).put("removal",receipt.removal.toString()).put("oldEntry",receipt.oldEntry.toString()).put("oldIncarnation",receipt.oldIncarnation.toString()).put("entryId",receipt.newEntry.toString()).put("incarnation",receipt.newIncarnation.toString()).put("media",receipt.media.toString()).put("revision",receipt.before+2).put("hash",receipt.sha).put("size",receipt.size);
+    }
     private Object cbrRemove(JSONArray a,boolean collect)throws IOException,JSONException{
         require(CBR_PACK,"CBR removal profile denied");arity(a,collect?3:4);
         long rev=whole(a.get(0),MAX_REVISION-2);UUID entry=uuid(a.get(1)),inc=uuid(a.get(2));
@@ -447,12 +503,13 @@ public final class VerticalStoragePort implements AutoCloseable {
         CbrPackPreparer.Prepared prepared=preparedCbr;Ref source=book.refs.get("source"),pack=book.refs.get("comicPages");
         require(prepared!=null&&pack.sha.equals(prepared.built.packSha)&&pack.size==prepared.built.index.packSize,"Prepared pack intent mismatch");
         if(!blobs.verify(pack)){authorizedFixture=null;authorizedMedia=pack.id;authorizedPack=prepared.file;repo.ingest(rev,op,pack.id,token);}
-        repo.commitCbrPack(rev,op,book,b->{
+        CbrCommitProof proof=b->{
             require(blobs.verify(source)&&blobs.verify(pack),"Pack refs unavailable");
             try(CbrPackLease lease=blobs.openCbrPack(pack,new CbrPack.Source(source.sha,source.size),prepared.built.index.digest,()->!revoked)){
                 require(lease.index.pages.size()==prepared.built.index.pages.size(),"Pack index witness");
             }
-        });
+        };
+        RestoreRecord restoration=store.restore(op);if(restoration!=null)repo.commitCbrRestore(restoration,this::exactCbrMetadata,proof);else repo.commitCbrPack(rev,op,book,proof);
     }
     private boolean selectedRangeCurrent(UUID request,long rev)throws IOException{
         if(revoked||!store.selectionRevisionCurrent(rev))return false;
@@ -490,11 +547,12 @@ public final class VerticalStoragePort implements AutoCloseable {
         largePreparation=null;
         return new JSONObject().put("status","READY_RANGE").put("name",LargeComicProfile.FIXTURE_NAME).put("kind",LargeComicProfile.KIND).put("request",request.toString()).put("handle",selected.handle.toString()).put("revision",prep.revision).put("size",selected.reader.proof.size).put("hash",selected.reader.proof.rawSha).put("fingerprint",selected.reader.proof.fingerprint);
     }
-    private JSONObject startLargeImport(JSONArray a)throws IOException,JSONException{
-        arity(a,5);UUID op=uuid(a.get(4)),ticket=uuid(a.get(2));
+    private JSONObject startLargeImport(JSONArray a)throws IOException,JSONException{return startLargeImport(a,false);}
+    private JSONObject startLargeImport(JSONArray a,boolean restore)throws IOException,JSONException{
+        arity(a,restore?9:5);UUID op=uuid(a.get(restore?2:4)),ticket=uuid(a.get(restore?1:2));if(restore)require(CBR_PACK,"CBR restore disabled");
         require(LARGE_SELECTED&&largeImport==null&&selectedLarge!=null&&ticket.equals(selectedLargeTicket),"Large import admission");
         LargeImport job=new LargeImport(op,new JSONArray(a.toString()));largeImport=job;
-        largeWork.execute(()->{try{job.result=(JSONObject)importBook(job.args,false);}catch(Exception failure){job.error=failure;}});
+        largeWork.execute(()->{try{job.result=restore?restoreSelectedCbr(job.args):(JSONObject)importBook(job.args,false);}catch(Exception failure){job.error=failure;}});
         return new JSONObject().put("status","PENDING").put("opId",op.toString());
     }
     private JSONObject pollLargeImport(JSONArray a)throws IOException,JSONException{
@@ -596,6 +654,9 @@ public final class VerticalStoragePort implements AutoCloseable {
             case "libraryCbrRemove":return cbrRemove(a,false);
             case "libraryCbrCollect":return cbrRemove(a,true);
             case "libraryResumeCbrPending":return resumeCbrPending(a);
+            case "libraryCbrRestoreQuote":return quoteCbrRestore(a);
+            case "libraryStartCbrRestore":return startLargeImport(a,true);
+            case "libraryCbrRestoreReceipt":return cbrRestoreReceipt(a);
             case "libraryCbrOpen":require(CBR_PACK,"CBR profile denied");return cbrPages.open(a);
             case "libraryCbrCatalogue":require(CBR_PACK,"CBR profile denied");return cbrPages.catalogue(a);
             case "libraryCbrIssue":require(CBR_PACK,"CBR profile denied");return cbrPages.issue(a);

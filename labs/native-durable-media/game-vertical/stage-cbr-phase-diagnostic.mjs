@@ -11,7 +11,7 @@ export function stageCbrPhaseDiagnostic(out){
   ["const request=await secure.call('libraryStartSelection');","cbrTrace('picker-start');const request=await secure.call('libraryStartSelection');cbrTrace('picker-receipt');"],
   ["const result=await secure.call('libraryPollSelection',request);","cbrTrace('poll-send');const result=await secure.call('libraryPollSelection',request);cbrTrace(['PENDING','READY_RANGE','READY','CANCELLED'].includes(result?.status)?'poll-'+result.status:'poll-invalid');"],
   ["}catch(error){await secure.call('libraryCancelSelection',request).catch(()=>{});throw error;}","}catch(error){cbrTrace(error?.message==='BRIDGE_TIMEOUT'?'picker-timeout':'picker-error');await secure.call('libraryCancelSelection',request).catch(()=>{});throw error;}"],
-  ["let status=await secure.call('libraryStartLargeImport',...args);","cbrTrace('import-send');let status=await secure.call('libraryStartLargeImport',...args);cbrTrace('import-ack');"]
+  ["let status=await secure.call(restore?'libraryStartCbrRestore':'libraryStartLargeImport',...args);","cbrTrace('import-send');let status=await secure.call(restore?'libraryStartCbrRestore':'libraryStartLargeImport',...args);cbrTrace('import-ack');"]
  ]);
  change(join(proto,'secure-native.mjs'),[
   ["const timer=setTimeout(()=>finish(id,'reject',new Error('BRIDGE_TIMEOUT')),timeout);","const traced=typeof op==='string'&&['librarySealSelectedRange','libraryCbrOpen','libraryCbrCatalogue','libraryCbrIssue','libraryCbrClose','libraryCbrRemove','libraryCbrCollect'].includes(op);const trace=phase=>{if(traced)console.info('BH_CBR_PHASE '+phase+'-'+op+' '+Math.round(performance.now()));};const timer=setTimeout(()=>{trace('wire-timeout');finish(id,'reject',new Error('BRIDGE_TIMEOUT'));},timeout);"],

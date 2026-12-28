@@ -79,15 +79,22 @@ function pageFor(state,b,index){return b.pdfKey?(state.pdfPositions[b.pdfKey]??1
 
 function checkImportResult(next,intent){
  const b=intent.record,prior=intent.prior,actual=findRow(next,b);
- require(next.revision===intent.revision+2&&same(actual.record,b)&&actual.page===intent.page&&actual.hash===intent.hash&&actual.size===intent.size&&same(actual.reader,{})&&next.books.length===prior.length+1,'Import canonical result mismatch');
+ require(next.revision===intent.revision+2&&same(actual.record,b)&&actual.page===intent.page&&actual.hash===intent.hash&&actual.size===intent.size&&same(actual.reader,intent.version===2?intent.reader:{})&&next.books.length===prior.length+1,'Import canonical result mismatch');
  require(prior.every(row=>same(row,findRow(next,row.record))),'Import changed unrelated entry');
  return next;
 }
 function checkedIntent(raw){
- const x=JSON.parse(raw);require(x&&Object.keys(x).length===9&&x.version===1&&UUID.test(x.opId)&&fixtureNames.has(x.name)&&HASH.test(x.hash)&&integer(x.revision)&&(integer(x.size,MAX)||isLarge({record:x.record,size:x.size,hash:x.hash}))&&x.size>0,'Invalid import intent');
- checkedRow({record:x.record,reader:{},hash:x.hash,size:x.size,page:x.page});
+ const x=JSON.parse(raw);require(x&&((x.version===1&&Object.keys(x).length===9)||(CBR_PACK&&x.version===2&&Object.keys(x).length===13&&UUID.test(x.removal)&&UUID.test(x.oldEntry)&&UUID.test(x.oldIncarnation)))&&UUID.test(x.opId)&&fixtureNames.has(x.name)&&HASH.test(x.hash)&&integer(x.revision)&&(integer(x.size,MAX)||isLarge({record:x.record,size:x.size,hash:x.hash}))&&x.size>0,'Invalid import intent');
+ checkedRow({record:x.record,reader:x.version===2?x.reader:{},hash:x.hash,size:x.size,page:x.page});
+ if(x.version===2)require(x.record.format==='cbr'&&isLarge({record:x.record,size:x.size,hash:x.hash})&&x.oldEntry!==x.record.entryId&&x.oldIncarnation!==x.record.incarnation,'Invalid retired CBR intent');
  require(Array.isArray(x.prior)&&x.prior.length<4&&x.prior.every(checkedRow),'Invalid previous catalog');
  return x;
+}
+async function verifyCbrRestoreReceipt(secure,intent){
+ if(intent.version!==2)return;
+ const r=await secure.call('libraryCbrRestoreReceipt',intent.opId),b=intent.record;
+ require(r?.kind==='cbr-restore'&&r.opId===intent.opId&&r.removal===intent.removal&&r.oldEntry===intent.oldEntry&&r.oldIncarnation===intent.oldIncarnation,'CBR restore receipt identity');
+ require(r.entryId===b.entryId&&r.incarnation===b.incarnation&&r.media===mediaKey(b)&&r.revision===intent.revision+2&&r.hash===intent.hash&&r.size===intent.size,'CBR restore receipt result');
 }
 async function recoverImport(secure,storage){
  const current=await secure.call('librarySnapshot'),raw=storage.getItem(IMPORT_INTENT);
@@ -100,12 +107,12 @@ async function recoverImport(secure,storage){
  }
  if(!intent)return checkedSnapshot(current);
  if(current.mode==='ACTIVE'&&current.pending===0&&current.revision===intent.revision+2){
-  const result=checkImportResult(checkedSnapshot(current),intent);storage.removeItem(IMPORT_INTENT);return result;
+  const result=checkImportResult(checkedSnapshot(current),intent);await verifyCbrRestoreReceipt(secure,intent);storage.removeItem(IMPORT_INTENT);return result;
  }
  require(current.mode==='ACTIVE'&&current.books.length===intent.prior.length&&intent.prior.every(row=>same(row,findRow(current,row.record))),'Pending import unrelated mutation');
  require(current.pending===1&&current.revision===intent.revision+1||current.pending===0&&current.revision===intent.revision,'Unknown pending revision');
  if(CBR_PACK&&intent.record.format==='cbr'&&current.pending===1&&isLarge({record:intent.record,size:intent.size,hash:intent.hash})){
-  const next=checkedSnapshot(await secure.call('libraryResumeCbrPending',current.revision,intent.opId));checkImportResult(next,intent);storage.removeItem(IMPORT_INTENT);return next;
+  const next=checkedSnapshot(await secure.call('libraryResumeCbrPending',current.revision,intent.opId));checkImportResult(next,intent);await verifyCbrRestoreReceipt(secure,intent);storage.removeItem(IMPORT_INTENT);return next;
  }
  require(!isLarge({record:intent.record,size:intent.size,hash:intent.hash}),'Selección original grande requerida para recuperar; no se reabre por nombre.');
  const fixture=await secure.call('libraryFixture',intent.name);
@@ -151,8 +158,8 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
   const b=state.books[state.bookIndex];settings={...settingsProjection(state),selectedEntryId:b?.entryId||null};
   try{storage.setItem(SETTINGS,JSON.stringify(settings));}catch(error){notify(new Error('No se pudo guardar la preferencia local.',{cause:error}));}
  }
- async function pollLargeImport(args,operation){
-   let status=await secure.call('libraryStartLargeImport',...args);const deadline=performance.now()+240000;
+ async function pollLargeImport(args,operation,restore=false){
+   let status=await secure.call(restore?'libraryStartCbrRestore':'libraryStartLargeImport',...args);const deadline=performance.now()+240000;
    while(performance.now()<deadline){
     verifyOpen();require(status?.opId===operation,'Large operation receipt mismatch');
     if(status.status==='COMMITTED')return status.snapshot;
@@ -164,11 +171,16 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
  async function importChange(state){
   const b=state.books.at(-1);require(staged&&b.contentHash===(staged.fixture.fingerprint||staged.fixture.hash),'Synthetic source fingerprint mismatch');
   require(state.books.slice(0,-1).every((book,i)=>sameCollectionRecord(record(book),snapshot.books[i].record)),'Import changed an existing book');
-  const intent={version:1,opId:crypto.randomUUID(),revision:snapshot.revision,prior:copy(snapshot.books),page:pageFor(state,b,state.books.length-1),record:record(b),hash:staged.fixture.hash,size:staged.fixture.size,name:staged.file.name};
+  let intent={version:1,opId:crypto.randomUUID(),revision:snapshot.revision,prior:copy(snapshot.books),page:pageFor(state,b,state.books.length-1),record:record(b),hash:staged.fixture.hash,size:staged.fixture.size,name:staged.file.name};
+  if(CBR_PACK&&b.format==='cbr'&&selections.has(staged.file)){
+   const quote=await secure.call('libraryCbrRestoreQuote',intent.revision,staged.fixture.token,intent.opId,b.entryId,b.incarnation,mediaKey(b));verifyOpen();
+   if(quote!==null){const proposed=checkedIntent(JSON.stringify(quote));require(proposed.version===2&&proposed.opId===intent.opId&&proposed.revision===intent.revision&&same(proposed.prior,intent.prior),'CBR restore quote stale');
+    require(proposed.hash===intent.hash&&proposed.size===intent.size&&proposed.name===intent.name&&proposed.record.entryId===b.entryId&&proposed.record.incarnation===b.incarnation&&mediaKey(proposed.record)===mediaKey(b),'CBR restore quote source mismatch');intent=proposed;}
+  }
   require(!storage.getItem(IMPORT_INTENT),'Pending import intent exists');storage.setItem(IMPORT_INTENT,JSON.stringify(intent));
-  const args=[intent.revision,intent.record,staged.fixture.token,intent.page,intent.opId];
-    const next=checkedSnapshot(selections.has(staged.file)?await pollLargeImport(args,intent.opId):await secure.call('libraryImport',...args));
-  verifyOpen();checkImportResult(next,intent);snapshot=next;storage.removeItem(IMPORT_INTENT);
+  const args=intent.version===2?[intent.revision,staged.fixture.token,intent.opId,intent.record.entryId,intent.record.incarnation,mediaKey(intent.record),intent.removal,intent.oldEntry,intent.oldIncarnation]:[intent.revision,intent.record,staged.fixture.token,intent.page,intent.opId];
+  const next=checkedSnapshot(selections.has(staged.file)?await pollLargeImport(args,intent.opId,intent.version===2):await secure.call('libraryImport',...args));
+  verifyOpen();checkImportResult(next,intent);await verifyCbrRestoreReceipt(secure,intent);verifyOpen();snapshot=next;storage.removeItem(IMPORT_INTENT);
   if(staged.index)await saveComicIndex(findRow(snapshot,b),staged.index);
  }
  async function removeCbrChange(state){

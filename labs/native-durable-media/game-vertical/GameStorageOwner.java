@@ -55,7 +55,14 @@ final class GameStorageOwner {
             if(closed){port.revoke();return;}
             Object value=port.invoke(op,args);
             if(!closed)reply.done(true,value);
-        }catch(Exception failure){if(!closed){android.util.Log.i("BH_NATIVE_GAME","STORAGE_FAILURE "+failure.getClass().getSimpleName());reply.done(false,"STORAGE_OPERATION_FAILED");}}
+        }catch(Exception failure){if(!closed){android.util.Log.i("BH_NATIVE_GAME","STORAGE_FAILURE "+failure.getClass().getSimpleName());reply.done(false,storageFailure(failure));}}
+    }
+    private static String storageFailure(Throwable failure){
+        for(int n=0;failure!=null&&n<8;failure=failure.getCause(),n++){
+            if(failure instanceof android.database.sqlite.SQLiteFullException)return "STORAGE_QUOTA";
+            if(failure instanceof android.system.ErrnoException&&((android.system.ErrnoException)failure).errno==android.system.OsConstants.ENOSPC)return "STORAGE_QUOTA";
+        }
+        return "STORAGE_OPERATION_FAILED";
     }
     static final class LeasedRange {
         final RangeResponse response;final InputStream body;
