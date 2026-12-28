@@ -162,3 +162,15 @@
 .bh-update-button{width:48px;height:48px;display:grid;place-items:center;border-radius:50%;border:1px solid #d2a86c;background:radial-gradient(circle at 35% 28%,#674a30,#2e1c15);color:#f9dc9c;box-shadow:0 3px 12px #0005}
 .bh-update-button svg{width:24px;height:24px}.bh-update-badge{position:relative;width:40px;height:40px;margin-left:auto;margin-right:6px;flex:none}.bh-update-badge[hidden]{display:none!important}.bh-update-badge::after{content:'';position:absolute;width:8px;height:8px;right:3px;top:3px;border-radius:100%;background:#e6c16c;box-shadow:0 0 8px #ecc477}
 .bh-update-button:focus-visible{outline:2px solid #ffe5ab;outline-offset:3px}
+
+/* Narrow browser reflow: keep all five icon labels separate and hit targets
+   reachable in two centered rows. No effect on normal compact/mobile widths. */
+@media(max-width:260px){
+ .app{--dock:calc(108px + env(safe-area-inset-bottom,0px))}
+ .app>nav[aria-label="Menú principal"]{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:2px;padding:4px 5px calc(4px + env(safe-area-inset-bottom,0px))}
+ .app>nav[aria-label="Menú principal"] button{grid-column:span 2;min-height:48px}
+ .app>nav[aria-label="Menú principal"] button:nth-child(4){grid-column:2/span 2}
+ .app>nav[aria-label="Menú principal"] button:nth-child(5){grid-column:4/span 2}
+ .room-scroll>header{padding-inline:10px;height:auto;min-height:76px}
+ .room-scroll>header .medallion{flex:0 0 43px}
+}

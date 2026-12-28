@@ -28,8 +28,11 @@ function buildReaderShell(target,book,prefs,sourceMeta,chrome){
  const top=el('header','rv2-top'),page=el('article','rv2-page'),body=el('div','rv2-text'),foot=el('footer','rv2-foot'),bottom=el('div','rv2-bottom'),overlay=el('section','rv2-overlay'),status=el('p','rv2-status');status.setAttribute('aria-live','polite');
  const readingHint=makeHint('reader-gestures','Toca el centro para mostrar los controles; desliza de lado para pasar página.');
  readingHint.node.classList.add('rv2-gesture-hint');page.append(body,foot);
- host.append(top,readingHint.node,page,bottom,overlay,status);if(sourceMeta){body.tabIndex=0;body.setAttribute('aria-label','Texto completo de la página '+sourceMeta.page);}target.append(host);overlay.hidden=true;
+ host.append(top,readingHint.node,page,bottom,overlay,status);body.tabIndex=0;body.setAttribute('role','region');body.setAttribute('aria-label',sourceMeta?'Texto completo de la página '+sourceMeta.page:'Texto del libro');body.setAttribute('aria-keyshortcuts','Enter Space ArrowLeft ArrowRight');body.setAttribute('aria-description','Pulsa Enter o espacio para mostrar u ocultar los controles de lectura.');target.append(host);overlay.hidden=true;
  return {host,top,page,body,foot,bottom,overlay,status,readingHint};
+}
+function focusReaderEntry(target,body){
+ if(target.closest('#sheet')===body.ownerDocument.activeElement)body.focus({preventScroll:true});
 }
 export function mountReaderV2(target,book,doc,options={}){
  const normalized=readerOptions(options);
@@ -136,8 +139,9 @@ export function mountReaderV2(target,book,doc,options={}){
   schedule:(fn,ms)=>setTimeout(fn,ms),cancelTimer:id=>clearTimeout(id),defer:queueMicrotask});
  const rebuildNarrator=narrator.rebuild;
  rebuildNarrator();if(initialAnchor)session.save();if(autoplay&&audio&&!unavailableSource)queueMicrotask(()=>{if(!dead)startPlayback();});if(unavailableSource)setChrome(true);
- const releaseGestures=mountTextReaderGestures({body,host,page,fixedSource,getCurl:()=>curl,startCurl,turn,magicAdvance,toggleChrome:()=>setChrome(!chrome),
+ const releaseGestures=mountTextReaderGestures({body,host,page,fixedSource,getCurl:()=>curl,startCurl,turn,magicAdvance,toggleChrome:keyboard=>{setChrome(!chrome);if(keyboard&&chrome)top.querySelector('button')?.focus({preventScroll:true});},
   onSelection:value=>{selected=value;if(pane!=='note')setPane('note');},dismissHint:readingHint.dismiss,getSelection:()=>window.getSelection(),createRange:()=>document.createRange()});
+ focusReaderEntry(target,body);
  const transport=e=>{switch(e.detail){case 'pause':case 'stop':narrator?.pause();break;case 'play':startPlayback();break;case 'previous':audioStep(-1);break;case 'next':audioStep(1);break;}};
  const wav=e=>setStatus(e.detail?.message||'');const unsubscribeMedia=media.subscribe(transport,wav);
  const resize=new ResizeObserver(()=>{if(!dead)render();});resize.observe(body);apply();requestAnimationFrame(()=>{render();if(fixedSource&&initialAnchor&&(initialAnchor.block!==blocks[0]?.id||initialAnchor.offset>0))scrollAnchor(initialAnchor);});

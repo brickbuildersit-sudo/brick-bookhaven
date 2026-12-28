@@ -27,6 +27,10 @@ export function mountTextReaderGestures({body,host,page,fixedSource,getCurl,star
  // Android native action mode may select after pointercancel; handles bypass body pointerup.
  function scheduleTouchSelection(){if(lastPointerType!=='touch')return;clearTimeout(selectionTimer);selectionTimer=setTimeout(()=>{if(!pointer&&!getCurl())handleSelection(getSelection());},150);}
  listen(body.ownerDocument,'selectionchange',scheduleTouchSelection);
+ listen(body,'keydown',e=>{
+  if(e.target!==body||e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||getSelection()?.toString())return;
+  if(e.key==='Enter'||e.key===' '){dismissHint();toggleChrome(true);e.preventDefault();}
+ });
  listen(host,'keydown',e=>{if(e.target.matches('input,textarea'))return;if(e.key==='ArrowRight'){turn(1);e.preventDefault();}if(e.key==='ArrowLeft'){turn(-1);e.preventDefault();}});
  return ()=>{pointer=null;clearTimeout(selectionTimer);listeners.forEach(remove=>remove());};
 }

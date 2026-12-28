@@ -154,3 +154,14 @@
 @keyframes bh-audio-ink{from{opacity:0}to{opacity:1}}
 .rv2[data-audio-ink="true"] .rv2-curl-content span[data-ink]{animation:none;transition:none}
 @media(prefers-reduced-motion:reduce){.rv2[data-audio-ink="true"] .rv2-block span[data-ink]{animation:none!important;transition:none!important}}
+
+/* Keyboard focus is visible without showing controls on pointer-only entry. */
+.rv2-text:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
+/* Extreme narrow reflow only. Toolbars wrap into the layout rather than clipping
+   close/audio actions or covering prose. Ordinary phone/landscape geometry stays unchanged. */
+@media(max-width:260px){
+ .rv2-top,.rv2-bottom{flex-wrap:wrap;justify-content:center}
+ .rv2-icon{min-width:48px;min-height:44px}
+ .rv2[data-chrome="true"]:not([data-source-page="true"]) .rv2-top,
+ .rv2[data-chrome="true"]:not([data-source-page="true"]) .rv2-bottom{position:relative;inset:auto;flex:none;align-self:stretch;margin:0 0 5px}
+}

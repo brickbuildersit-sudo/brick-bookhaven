@@ -5,7 +5,7 @@ import {resolve} from 'node:path';
 const expected={
  'game.mjs':'cb5b75bb280348566522dbbcdf2424c5ea73b66f',
  'index.html':'01a206aa16be26e94049434824ece37941be6fc1',
- 'reader-v2.mjs':'1f385cabbaa6b430eb91f9c8f5240129923bdecf',
+ 'reader-v2.mjs':'85792f57e9bd80b91d11205974a7c99161e63d88',
  'comic-reader.mjs':'05a3a1921887822932c125cfadb7773526f9a73f'
 };
 function exact(root,name){const s=readFileSync(resolve(root,'prototype',name),'utf8').replaceAll('\r\n','\n');const h=createHash('sha1').update(`blob ${Buffer.byteLength(s)}\0`).update(s).digest('hex');if(h!==expected[name])throw Error('LAB preimage mismatch '+name);return s;}
