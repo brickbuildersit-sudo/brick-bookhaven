@@ -30,7 +30,8 @@ function centralFields(header){
  const {u16,u32}=view(header);
  if(u32(0)!==0x02014b50||u16(34))throw corrupt();
  const e={flags:u16(8),method:u16(10),crc:u32(16),compressed:u32(20),expanded:u32(24),nameLength:u16(28),extra:u16(30),comment:u16(32),local:u32(42)};
- if(e.flags&(1|64|8192)||![0,8].includes(e.method)||!e.nameLength||e.nameLength>2048)throw corrupt();
+ if(e.flags&(1|64|8192)){const error=corrupt();error.code='ZIP_PROTECTED';throw error;}
+ if(![0,8].includes(e.method)||!e.nameLength||e.nameLength>2048)throw corrupt();
  if(e.compressed===0xffffffff||e.expanded===0xffffffff||e.method===0&&e.compressed!==e.expanded||e.method===8&&e.expanded>e.compressed*1032)throw corrupt();
  return e;
 }

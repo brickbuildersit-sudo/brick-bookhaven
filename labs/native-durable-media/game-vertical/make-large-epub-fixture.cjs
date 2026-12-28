@@ -1,0 +1,20 @@
+const fs=require('node:fs/promises'),zlib=require('node:zlib'),assert=require('node:assert/strict');
+const metadata='<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:uuid:bh-large-epub-qa</dc:identifier><dc:title>QA Large EPUB</dc:title><dc:creator>BookHaven Lab</dc:creator><dc:language>es</dc:language></metadata>';
+const container='<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>';
+const chapter=n=>'<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>Capítulo QA '+n+'</title></head><body><h1>Capítulo QA '+n+'</h1><p>Pingüino, océano y lectura original '+n+'.</p><p epub:type="pagebreak"> '+n+' </p><aside epub:type="footnote">Nota de página '+n+'</aside>'+Array.from({length:55},(_,i)=>'<img alt="Ilustración original" src="images/'+(i+1+(n-1)*55)+'.png"/>').join('')+'</body></html>';
+const opf='<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">'+metadata+'<manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="c2.xhtml" media-type="application/xhtml+xml"/><item id="cover" href="cover.png" media-type="image/png" properties="cover-image"/>'+Array.from({length:110},(_,i)=>'<item id="i'+(i+1)+'" href="images/'+(i+1)+'.png" media-type="image/png"/>').join('')+'</manifest><spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>';
+async function generate(file,large){
+ const {crc32Zip}=await import('../../../prototype/zip-preflight-r49.mjs'),fd=await fs.open(file,'wx');let pos=0;const central=[];
+ function chunk(type,body){const t=Buffer.from(type),len=Buffer.alloc(4),crc=Buffer.alloc(4);len.writeUInt32BE(body.length);crc.writeUInt32BE(crc32Zip(Buffer.concat([t,body])));return Buffer.concat([len,t,body,crc]);}
+ function png(n,w,h){const head=Buffer.alloc(13),raw=Buffer.alloc((1+w*3)*h);head.writeUInt32BE(w);head.writeUInt32BE(h,4);head[8]=8;head[9]=2;for(let y=0;y<h;y++){const off=y*(w*3+1)+1;raw.fill(n&255,off,off+w*3);}return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',head),chunk('IDAT',zlib.deflateSync(raw,{level:0})),chunk('IEND',Buffer.alloc(0))]);}
+ async function write(b){assert.equal((await fd.write(b,0,b.length,pos)).bytesWritten,b.length);pos+=b.length;}
+ async function add(name,raw,method=0){raw=Buffer.isBuffer(raw)?raw:Buffer.from(raw);const payload=method?zlib.deflateRawSync(raw):raw,n=Buffer.from(name),crc=crc32Zip(raw),h=Buffer.alloc(30),c=Buffer.alloc(46);
+  h.writeUInt32LE(0x04034b50);h.writeUInt16LE(20,4);h.writeUInt16LE(2048,6);h.writeUInt16LE(method,8);h.writeUInt32LE(crc,14);h.writeUInt32LE(payload.length,18);h.writeUInt32LE(raw.length,22);h.writeUInt16LE(n.length,26);
+  c.writeUInt32LE(0x02014b50);c.writeUInt16LE(20,6);c.writeUInt16LE(2048,8);c.writeUInt16LE(method,10);c.writeUInt32LE(crc,16);c.writeUInt32LE(payload.length,20);c.writeUInt32LE(raw.length,24);c.writeUInt16LE(n.length,28);c.writeUInt32LE(pos,42);
+  for(const b of [h,n,payload])await write(b);central.push(c,n);}
+ try{await add('mimetype','application/epub+zip');await add('META-INF/container.xml',container,8);await add('OEBPS/content.opf',opf,8);await add('OEBPS/c1.xhtml',chapter(1),8);await add('OEBPS/cover.png',png(42,16,16));for(let n=1;n<=110;n++)await add('OEBPS/images/'+n+'.png',png(n,large?512:8,large?456:8));await add('OEBPS/c2.xhtml',chapter(2),8);
+  const dir=Buffer.concat(central),end=Buffer.alloc(22);end.writeUInt32LE(0x06054b50);end.writeUInt16LE(central.length/2,8);end.writeUInt16LE(central.length/2,10);end.writeUInt32LE(dir.length,12);end.writeUInt32LE(pos,16);await write(dir);await write(end);
+ }finally{await fd.close();}
+ return pos;
+}
+module.exports={generate,chapter,opf,container};if(require.main===module)generate(process.argv[2],true).then(size=>console.log(JSON.stringify({size,chapters:2}))).catch(e=>{console.error(e);process.exitCode=1;});

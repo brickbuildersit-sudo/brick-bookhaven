@@ -1,4 +1,5 @@
 import {textFormat} from './book-formats.mjs';
+import {openZipRanges} from './zip-range-reader.mjs';
 import {pdfTextSpans} from './pdf-text-spans.mjs';
 import {documentFromText,documentFromBlocks,pdfBlocks} from './reader-document.mjs';
 /**
@@ -424,6 +425,19 @@ function inflateEpubMarkup(bytes,unzipSync,signal){
     }});
  return z;
 }
+async function inflateEpubRangeMarkup(archive,signal){
+ const z=Object.create(null);let total=0;
+ for(const entry of archive.entries){
+  cancelIfNeeded(signal);const name=entry.name;
+  if(!safeZipPath(name))fail('EPUB_INVALID','El EPUB tiene rutas no permitidas.');
+  if(/^META-INF\/(?:encryption|rights)\.xml$/i.test(name))fail('PROTECTED','El EPUB contiene información de cifrado o DRM; usa una edición sin restricciones.');
+  if(!allowedMarkup.test(name)||name.endsWith('/'))continue;
+  if(entry.expanded>limit.epubTextEntryBytes)fail('EPUB_LIMIT','Un capítulo del EPUB supera el límite permitido.');
+  total+=entry.expanded;if(total>limit.epubTotalTextBytes)fail('EPUB_LIMIT','El EPUB descomprimido supera el límite de texto.');
+  z[name]=await archive.readEntry(entry,{signal});
+ }
+ return z;
+}
 function epubMetadata(metaRoot){
     const metadata={title:boundedName(nodes(metaRoot,'title')[0]?.textContent),author:boundedName(nodes(metaRoot,'creator').map(n=>n.textContent).join(', ')),language:boundedName(nodes(metaRoot,'language')[0]?.textContent,36)};
  return metadata;
@@ -469,10 +483,13 @@ async function readEpubChapters(z,rootPath,manifestMap,items,{signal,onProgress}
     }
  return {parts,semantic,warnings,chapters};
 }
+function epubCoverItem(metaRoot,manifest,manifestMap){
+ const epub2Id=nodes(metaRoot,'meta').find(n=>n.getAttribute('name')==='cover')?.getAttribute('content');
+ return nodes(manifest,'item').find(n=>String(n.getAttribute('properties')||'').split(/\s+/).includes('cover-image'))||manifestMap.get(epub2Id);
+}
 function readEpubCover(bytes,unzipSync,{rootPath,metaRoot,manifest,manifestMap,warnings}){
     let embeddedCover=null;
-    const epub2Id=nodes(metaRoot,'meta').find(n=>n.getAttribute('name')==='cover')?.getAttribute('content');
-    const coverItem=nodes(manifest,'item').find(n=>String(n.getAttribute('properties')||'').split(/\s+/).includes('cover-image'))||manifestMap.get(epub2Id);
+    const coverItem=epubCoverItem(metaRoot,manifest,manifestMap);
     if(coverItem){
       try{
         const mime=coverItem.getAttribute('media-type'),path=resolveArchivePath(rootPath,coverItem.getAttribute('href'));
@@ -483,6 +500,35 @@ function readEpubCover(bytes,unzipSync,{rootPath,metaRoot,manifest,manifestMap,w
     }
  return embeddedCover;
 }
+async function readEpubRangeCover(archive,{rootPath,metaRoot,manifest,manifestMap,warnings},signal){
+ const item=epubCoverItem(metaRoot,manifest,manifestMap);
+ if(!item)return null;
+ try{
+  const mime=item.getAttribute('media-type'),path=resolveArchivePath(rootPath,item.getAttribute('href')),entry=archive.entries.find(e=>e.name===path);
+  if(!['image/jpeg','image/png','image/webp'].includes(mime)||!entry||entry.expanded<1||entry.expanded>5*1024*1024)throw Error('cover bound');
+  return new Blob([await archive.readEntry(entry,{signal})],{type:mime});
+ }catch(error){cancelIfNeeded(signal);warnings.push('La portada integrada del EPUB no se pudo cargar.');return null;}
+}
+function epubResult(file,metadata,{parts,semantic,warnings,chapters},embeddedCover){
+ metadata.chapters=chapters;const content=parts.join('\n\n');
+ return {title:metadata.title||fallbackTitle(file),content:boundedContent(content),format:'epub',structure:semantic.length?documentFromBlocks(semantic,'epub'):documentFromText(content,'epub'),metadata,warnings:[...new Set(warnings)],...(embeddedCover?{embeddedCover}:{})};
+}
+export async function readEpubRangeSource(source,file,{signal,onProgress}={}){
+ if(!Number.isSafeInteger(source?.size)||source.size<22||source.size>120*1024*1024||typeof source.read!=='function')fail('EPUB_LIMIT','Origen EPUB fuera de límite.');
+ try{
+  const {Inflate,strFromU8}=await import('./vendor/fflate/index.mjs');
+  const archive=await openZipRanges(source,{Inflate,decodeName:strFromU8,signal,maxEntries:limit.epubEntries,maxEntryBytes:5*1024*1024});
+  const z=await inflateEpubRangeMarkup(archive,signal),pkg=readEpubPackage(z);
+  const chapters=await readEpubChapters(z,pkg.rootPath,pkg.manifestMap,pkg.items,{signal,onProgress});
+  const cover=await readEpubRangeCover(archive,{...pkg,warnings:chapters.warnings},signal);
+  return epubResult(file,pkg.metadata,chapters,cover);
+ }catch(error){
+  if(error instanceof BookImportError)throw error;
+  if(signal?.aborted)fail('CANCELLED','Importación cancelada.',error);
+  if(error?.code==='ZIP_PROTECTED')fail('PROTECTED','El EPUB contiene entradas protegidas/cifradas.',error);
+  fail('EPUB_INVALID','No se pudo abrir el EPUB. Comprueba que esté íntegro y no tenga DRM.',error);
+ }
+}
 async function epubRecord(bytes,file,{signal,onProgress}){
   verifyZip(bytes);
   try{
@@ -491,10 +537,9 @@ async function epubRecord(bytes,file,{signal,onProgress}){
     cancelIfNeeded(signal);
     const z=inflateEpubMarkup(bytes,unzipSync,signal);
     const {rootPath,metaRoot,metadata,manifest,manifestMap,items}=readEpubPackage(z);
-    const {parts,semantic,warnings,chapters}=await readEpubChapters(z,rootPath,manifestMap,items,{signal,onProgress});
-    metadata.chapters=chapters;
-    const embeddedCover=readEpubCover(bytes,unzipSync,{rootPath,metaRoot,manifest,manifestMap,warnings});
-    return {title:metadata.title||fallbackTitle(file),content:boundedContent(parts.join('\n\n')),format:'epub',structure:semantic.length?documentFromBlocks(semantic,'epub'):documentFromText(parts.join('\n\n'),'epub'),metadata,warnings:[...new Set(warnings)],...(embeddedCover?{embeddedCover}:{})};
+    const chapters=await readEpubChapters(z,rootPath,manifestMap,items,{signal,onProgress});
+    const embeddedCover=readEpubCover(bytes,unzipSync,{rootPath,metaRoot,manifest,manifestMap,warnings:chapters.warnings});
+    return epubResult(file,metadata,chapters,embeddedCover);
   }catch(error){
     if(error instanceof BookImportError)throw error;
     if(signal?.aborted)fail('CANCELLED','Importación cancelada.',error);
