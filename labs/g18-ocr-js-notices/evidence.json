@@ -1,0 +1,173 @@
+{
+  "components": [
+    {
+      "declaredLicense": "MIT",
+      "integrity": "sha512-kY1AZVr2Ra+t+piVaJ4gxaFaReZVH40AKNo7UCX6W+dEwBo/2oZJzqfuN1qLq1oL45o56cPaTXELwrTh8Fpggg==",
+      "matchedSources": [
+        "regenerator-runtime/runtime.js"
+      ],
+      "name": "regenerator-runtime",
+      "noticeFiles": [
+        "regenerator-runtime/LICENSE"
+      ],
+      "standaloneNoticePresent": true,
+      "version": "0.13.11"
+    },
+    {
+      "declaredLicense": "MIT",
+      "integrity": "sha512-+J9RrgTKOmlxFSDHo0pI1xM6BLVUv+o0ZT9ANtCxGkjIVCCUdx9alUF8Gm+dGLKbkkkidWIHFDZHDMpfITt4+w==",
+      "matchedSources": [
+        "zlibjs/bin/node-zlib.js"
+      ],
+      "name": "zlibjs",
+      "noticeFiles": [
+        "zlibjs/LICENSE"
+      ],
+      "standaloneNoticePresent": true,
+      "version": "0.3.1"
+    },
+    {
+      "declaredLicense": "Apache-2.0",
+      "integrity": "sha512-zksaLKM2fVlnB5jQQDqKXXwYHLQUVH9es+5TOOHwGOVJOCeRBCiPjwSg+3tN2AdTCzjgli4jijCH290kXb/zWQ==",
+      "matchedSources": [
+        "wasm-feature-detect/dist/cjs/index.cjs"
+      ],
+      "name": "wasm-feature-detect",
+      "noticeFiles": [
+        "wasm-feature-detect/LICENSE"
+      ],
+      "standaloneNoticePresent": true,
+      "version": "1.8.0"
+    },
+    {
+      "declaredLicense": "MIT",
+      "integrity": "sha512-vHdS19CnY3hwiNdkaqk93DvjVLfbEcI8mys4UjuWrlX1haDmroo8o4xCzh4wD6DGV6HxRCyauwhHRqMTfERtjw==",
+      "matchedSources": [
+        "bmp-js/index.js",
+        "bmp-js/lib/decoder.js",
+        "bmp-js/lib/encoder.js"
+      ],
+      "name": "bmp-js",
+      "noticeFiles": [
+        "bmp-js/LICENSE"
+      ],
+      "standaloneNoticePresent": true,
+      "version": "0.1.0"
+    },
+    {
+      "declaredLicense": "MIT",
+      "integrity": "sha512-ITvGim8FhRiYe4IQ5uHSkj7pVaPDrCTkNd3yq3cV7iZAcJdHTUMPMEHcqSOy9xZ9qFenQCvi+2wjH9a1nXqHww==",
+      "matchedSources": [
+        "is-url/index.js"
+      ],
+      "name": "is-url",
+      "noticeFiles": [
+        "is-url/LICENSE-MIT"
+      ],
+      "standaloneNoticePresent": true,
+      "version": "1.2.4"
+    },
+    {
+      "declaredLicense": "MIT",
+      "integrity": "sha512-FTiCpNxtwiZZHEZbcbTIcZjERVICn9yq/pDFkTl95/AxzD1naBctN7YO68riM/gLSDY7sdrMby8hofADYuuqOA==",
+      "matchedSources": [
+        "buffer/index.js"
+      ],
+      "name": "buffer",
+      "noticeFiles": [
+        "buffer/LICENSE"
+      ],
+      "standaloneNoticePresent": true,
+      "version": "6.0.3"
+    },
+    {
+      "declaredLicense": "Apache-2.0",
+      "integrity": "sha512-8Sb3veuYCyrZL+VBt9LJfZjLUPWVvqn8tG28VqYNFCo43KHcKuq+b4EiXGeuaLAQWL2YmyDgMp2aSpH9JHsEQg==",
+      "matchedSources": [
+        "idb-keyval/dist/index.js"
+      ],
+      "name": "idb-keyval",
+      "noticeFiles": [
+        "idb-keyval/LICENCE"
+      ],
+      "standaloneNoticePresent": true,
+      "version": "6.2.1"
+    },
+    {
+      "declaredLicense": "MIT",
+      "integrity": "sha512-AKpaYlHn8t4SVbOHCy+b5+KKgvR4vrsD8vbvrbiQJps7fKDTkjkDry6ji0rUJjC0kzbNePLwzxq8iypo41qeWA==",
+      "matchedSources": [
+        "base64-js/index.js"
+      ],
+      "name": "base64-js",
+      "noticeFiles": [
+        "base64-js/LICENSE"
+      ],
+      "standaloneNoticePresent": true,
+      "version": "1.5.1"
+    },
+    {
+      "declaredLicense": "BSD-3-Clause",
+      "integrity": "sha512-dcyqhDvX1C46lXZcVqCpK+FtMRQVdIMN6/Df5js2zouUsqG7I6sFxitIC+7KYK29KdXOLHdu9zL4sFnoVQnqaA==",
+      "matchedSources": [
+        "ieee754/index.js"
+      ],
+      "name": "ieee754",
+      "noticeFiles": [
+        "ieee754/LICENSE"
+      ],
+      "standaloneNoticePresent": true,
+      "version": "1.2.1"
+    }
+  ],
+  "noticePacketBytes": 80179,
+  "noticePacketFiles": 43,
+  "noticePacketSha256": "be6e398c93cf7426cf336f5f6dc49df6c95360779b152e0f569b11bbe19a0447",
+  "packetMembers": {
+    "base64-js/LICENSE": "5b37224c080cdcc97c871ada971c224e9926370fe74f11b539aa1cf9f3b1aca1",
+    "base64-js/README.md": "057ef3ae4f4b4c9d3dcd257d3b2f38632de3c3a2ff068e5be14cb56a61d6daba",
+    "base64-js/index.js": "829eadd8a1a441d25be0cb93b00e16a0d0c20fd294db95d8f2ed87e6954b7182",
+    "base64-js/package.json": "9758f3ab8c45e07bb9a368e32f9a8b3729623bbf47cbbb205b32d674ab2a91f0",
+    "bmp-js/LICENSE": "9f165f5bd2b462122cacb8c6dc32028be1abb4d8ad0322e9a332f30b2ebdb833",
+    "bmp-js/README.md": "a00f9076ed7ec0a0cd535b5f978894e8c24a3147a684cff461b1981289c5174e",
+    "bmp-js/index.js": "77ab01e2cb073a3a5d60d3f2ef1ed9ffd67d27985f03e528767dfb80dcf95aa8",
+    "bmp-js/lib/decoder.js": "4e941bb5d1b3ce9c67165fc98adc3dfe1850b0dc92b541c4e50862b6015d7ea5",
+    "bmp-js/lib/encoder.js": "54c54b0043868c436048ee5405d87956370acc0a9356811f50a123812735bef5",
+    "bmp-js/package.json": "78f3eefd21ab427f9085270917585c39f3b110c321b3ddbb5a210abfab0c9bdb",
+    "buffer/LICENSE": "06bafa45fdad2579ba0e43b0c9b2c6290287c99c4203c300254a462b38a307f6",
+    "buffer/README.md": "115dd8925d8f387b2970bd492188a008695f179ed93319a993ce384fa470d3bf",
+    "buffer/index.js": "c25853fd31addfce188b01061fe85bfe667d5fb6c7a7bbb1c83d0ddfd8627acc",
+    "buffer/package.json": "5b105ac0abbf5985cbe62ad28a34032d85c7ef623e0eb01f39441b0feb419004",
+    "idb-keyval/LICENCE": "20c27d6339619eeb3113cb865d4e98a3f559e52964fc75caea9cb5fa72674565",
+    "idb-keyval/README.md": "49aee7cfd9e9ac740f4fe79e6ec4c69c30cae269f34e868c279853f23e4ae74a",
+    "idb-keyval/dist/index.js": "541fcbcdaeb77fa87250844fd40e1ed0faf79be2e7f29be1aefb8b9ca19f7ce5",
+    "idb-keyval/package.json": "4cf813090bced8b7078bb35c94206e0f7885bfd1d5eca7a89ef69927b029071c",
+    "ieee754/LICENSE": "18d45466ba3253deae04667e267a91ea8de8548f18c1125264d1c9db28194cc1",
+    "ieee754/README.md": "27827383727dcc6bb9f6f591e4b9204e35b6389bfba60df7a400371dac23b3ed",
+    "ieee754/index.js": "fe3e2b20c1ebb57c3b390c8f685ad1e04e6f493517fa7e432f4351bb77a1a4d0",
+    "ieee754/package.json": "a8004b9c8dffe2e1b01a058ecf968a5d50beabcabc43cc98c655184ba6afc050",
+    "is-url/LICENSE-MIT": "80957b522b0ea4ce24290953d74d818220c804d1f42cad02b8d7da1c12ce1fc1",
+    "is-url/Readme.md": "72cb0a1cdd26a2a16c8c2be75b5440c7c7de94142d41092f183052792d6b73fc",
+    "is-url/index.js": "c7cb9f56300321d104c9772c054144d75e3bf280d184d547fab525f9fbf16e5c",
+    "is-url/package.json": "215ed6a491b1ac845b556de17f46075897e084c7c9f6018bde7150017da34817",
+    "regenerator-runtime/LICENSE": "51887a3d47051ac2fce1210562e5b9fe0830a8a8fabeb272c2d586eeb18a05fd",
+    "regenerator-runtime/README.md": "6de6513adde7d09bd2c06075ef11f809ea70d0005b2e402ab8cfd06052127015",
+    "regenerator-runtime/package.json": "438ba14ad7859f5e16914e174e425afa8f5d9c21cf5ab208699a28454c4618ee",
+    "regenerator-runtime/runtime.js": "e4fa2bcc7507e23fb226bad104bd3c526149ebc9891afbc4bb3a4a0c88afded3",
+    "tesseract.js/LICENSE.md": "b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1",
+    "tesseract.js/dist/tesseract.min.js.LICENSE.txt": "cdf963ced7d25a0f98901a547647b4d6e2dbe0197fd78c87a059a87b0e542fe2",
+    "tesseract.js/dist/worker.min.js.LICENSE.txt": "45f54171aeaa1d10c0c1a66f374b7bba1f02472b1487fbe892eec04f840002ac",
+    "wasm-feature-detect/LICENSE": "bcf29b4fd3ec2cb5f9d40a0866da446f6da62170d2ccedf4aeca9cf9406dd20c",
+    "wasm-feature-detect/README.md": "1f355d88b95f8c8c6e28d9501ad889b991e6e83e06744bae8c76e7992285c053",
+    "wasm-feature-detect/README.md.ejs": "5e4263cad319dd5b7a7dee9af0cddd6e888ea96daef3bfa405dff7c5988be3c9",
+    "wasm-feature-detect/dist/cjs/index.cjs": "1393262b2d5327b4ff2ebe1ebc0cc00a82f88bde0521e59b39c626a11c5aae43",
+    "wasm-feature-detect/package.json": "f511a8499a742e364d5bc9cdb23fb09108b12c7683fe06fb9e2bc324832b3b5b",
+    "zlibjs/LICENSE": "131afe3f7bdce1698beb292fb8de1a968de01bce876122a60ef5db230471c866",
+    "zlibjs/README.en.md": "1d1dd4e652133de680b32300c3c087612efb0619cfbfdcd303c65e90c759c165",
+    "zlibjs/README.md": "c65f2d2e0dcff8f2c185036a737eb1b59667b9c56b8a6ec920bfc2a16bbb3a4d",
+    "zlibjs/bin/node-zlib.js": "29c696dd3a05fe913959064ec64d1e5808340d390f10698632efdca506edf1e9",
+    "zlibjs/package.json": "5a087e0b211482ab3ab1de0ede25efe4296f77830ec5b7ec6fea357d68af9ede"
+  },
+  "scope": "default Tesseract.js JavaScript source-map verified dependencies; not linked WASM codecs or all runtime notices",
+  "sourceMapMatches": 12
+}
