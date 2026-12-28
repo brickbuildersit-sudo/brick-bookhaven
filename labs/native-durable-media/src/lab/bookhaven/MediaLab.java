@@ -143,6 +143,15 @@ public final class MediaLab {
             return result;
         });
     }
+    /** Verify one exact reference under the same media lock, including full SHA-256.
+     * Does not enumerate unrelated media or weaken the full catalog health check. */
+    public boolean verifyEntry(UUID id,String format,String hash,long size)throws IOException{
+        return locked(root,()->{
+            Entry e=db.entry(id);
+            return e!=null&&id.equals(e.id)&&format.equals(e.format)&&hash.equals(e.hash)&&size==e.size
+                &&!db.intentionallyCollected(e)&&readable(e);
+        });
+    }
     private void requireHealthy() throws IOException {
         for (Entry e : db.entries()) {
             if(db.intentionallyCollected(e)){

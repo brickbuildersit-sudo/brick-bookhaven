@@ -27,7 +27,7 @@ public final class NativeBlobPort implements Blobs {
     }
     private void supported(Ref ref)throws IOException{if(!Arrays.asList("pdf","epub","cbz","cbr","txt").contains(ref.kind)&&!derived)throw new IOException("Derived media profile not enabled");}
     private static boolean exact(MediaLab.Entry e,Ref r){return e!=null&&e.id.equals(r.id)&&e.hash.equals(r.sha)&&e.format.equals(r.kind)&&e.size==r.size;}
-    @Override public boolean verify(Ref ref)throws IOException{supported(ref);MediaLab.Entry e=db.entry(ref.id);return exact(e,ref)&&Boolean.TRUE.equals(engine.audit().get(ref.id));}
+    @Override public boolean verify(Ref ref)throws IOException{supported(ref);return engine.verifyEntry(ref.id,ref.kind,ref.sha,ref.size);}
     @Override public void ingest(Ref ref,MediaLab.Source source)throws IOException{
         supported(ref);Map<UUID,String> recovered=engine.recover();MediaLab.Entry existing=db.entry(ref.id);
         if(existing!=null){if(!exact(existing,ref))throw new IOException("Conflicting native media identity");if(!verify(ref))throw new IOException("Explicit repair required");return;}
