@@ -1,3 +1,4 @@
+import {validRarSignature} from './rar-signature.mjs';
 // Pinned libarchive 3.8.12 CLI WASM, local dedicated worker. Preview only.
 // The original archive is never unpacked to the device filesystem.
 const MIB=1024*1024,MAX_ENTRIES=1600,MAX_TOTAL=400*MIB,MAX_ENTRY=22*MIB;
@@ -50,7 +51,7 @@ async function run(bytes,mode,entries=[]){
  });
 }
 function validateRarBytes(bytes){
- if(!(bytes instanceof Uint8Array)||bytes.length<8||bytes.length>120*MIB||bytes[0]!==0x52||bytes[1]!==0x61||bytes[2]!==0x72||bytes[3]!==0x21)throw Error('RAR inválido.');
+ if(!(bytes instanceof Uint8Array)||bytes.length<8||bytes.length>120*MIB||!validRarSignature(bytes))throw Error('RAR inválido.');
 }
 export async function readRarEntries(bytes,{select=wanted}={}){
  validateRarBytes(bytes);

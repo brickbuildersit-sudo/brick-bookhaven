@@ -1,3 +1,4 @@
+import {validRarSignature} from './rar-signature.mjs';
 import {storageTransaction} from './storage-transaction.mjs';
 import {inspectZip,verifyZipOutput} from './zip-preflight-r49.mjs';
 import {blobZipSource,openZipRanges} from './zip-range-reader.mjs';
@@ -59,7 +60,7 @@ async function decodeComicPages(files,names){
  return pages;
 }
 function classifyComicArchive(bytes,filename){
- const isRar=bytes[0]===0x52&&bytes[1]===0x61&&bytes[2]===0x72&&bytes[3]===0x21;
+ const isRar=validRarSignature(bytes);
  const isZip=bytes[0]===0x50&&bytes[1]===0x4b;
  if(!isRar&&!isZip)throw Error('CBZ/CBR inválido.');
  if((/\.cbz$/i.test(filename)&&!isZip)||(/\.cbr$/i.test(filename)&&!isRar))throw Error('La extensión no coincide con el formato real.');
@@ -145,7 +146,7 @@ export async function decodeComicZipSource(source,filename,{signal}={}){
 }
 export async function decodeComic(file,{signal}={}){
  if(!file.size||file.size>maximum)throw Error('Cómic vacío o mayor a 120 MiB.');
- const magic=new Uint8Array(await file.slice(0,4).arrayBuffer()),isRar=classifyComicArchive(magic,file.name);
+ const magic=new Uint8Array(await file.slice(0,8).arrayBuffer()),isRar=classifyComicArchive(magic,file.name);
  if(!isRar){const {pages,comicMetadata}=await comicZip(blobZipSource(file),signal);return comicRecord(file.name,false,pages,comicMetadata);}
  const {pages,comicMetadata}=await comicRar(file,signal);return comicRecord(file.name,true,pages,comicMetadata);
 }

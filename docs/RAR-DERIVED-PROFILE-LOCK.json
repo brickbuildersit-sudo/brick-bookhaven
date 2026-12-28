@@ -1,5 +1,5 @@
 {
-  "baseLinkedProvenanceSha256": "cefa0c94a036c6c2930ebde91bcd1a011dfea92fc0c43f6c0f28bcbc0a56e014",
+  "baseLinkedProvenanceSha256": "dbf7d55380edaa237397454aa54d25c3d56b5c9200bea5c00eea970e7f4451d8",
   "baseVendorLockSha256": "1c740f3d2418917a37ceecc4440ffd1fe2cf46fa9095ae699200e086ea570b30",
   "derivedFiles": {
     "LICENSE": {
@@ -135,21 +135,9 @@
       "sha256": "47f5e9a545f9dcbd0db455dc14625555173bf54bf8b171ab7e252f02cc49da05",
       "size": 3711
     },
-    "prototype/comic-library.mjs": {
-      "sha256": "38e751de78107462d7f09a60173d0ed0453883ee8aba3186d449868ba4bdfcec",
-      "size": 9329
-    },
-    "prototype/rar-reader-r49.mjs": {
-      "sha256": "0ef41548c9ed2f0e44c76548f47ba1b323d1c438b9d44d347bd17fa90e812066",
-      "size": 4297
-    },
-    "prototype/rar-signature-profile.mjs": {
-      "sha256": "4056fd8f05917ee6d59a7e4d304cf0afff54760ab2585770ce2bdecb225c5322",
-      "size": 257
-    },
     "prototype/rar-worker-r49.js": {
-      "sha256": "11162ca7390dbf2db218acca477a9c1f0a35c5ea8ad482b4866e6de9ceae7040",
-      "size": 83121
+      "sha256": "c67937b7186d1cfedd7851498f724d6ad31ab77085daef6439a22fb476b4389f",
+      "size": 83378
     }
   }
 }

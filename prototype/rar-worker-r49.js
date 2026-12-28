@@ -6,12 +6,28 @@ var createLibarchiveCore=(()=>{var _scriptName=globalThis.document?.currentScrip
 /* Local, dedicated WebWorker. No external requests, no host FS or command injection.
  * The WASM factory is the pinned bsdtar core from @wasm-zoo/libarchive 0.3.4. */
 // Pinned core is statically prepended at build time; no worker subresource requests.
+// Classic worker boundary repeats the exact full RAR4/5 signature (no imported code).
+const rar4=[0x52,0x61,0x72,0x21,0x1a,0x07,0x00],rar5=[0x52,0x61,0x72,0x21,0x1a,0x07,0x01,0x00];
+const validSignature=bytes=>rar4.every((v,i)=>bytes[i]===v)||rar5.every((v,i)=>bytes[i]===v);
+const safeName=name=>typeof name==='string'&&name.length>0&&name.length<=511&&name===name.trim()&&!name.startsWith('/')&&!/[\\:\u0000-\u001f\u007f*?\[\]]/.test(name)&&!name.split('/').some(x=>!x||x==='.'||x==='..')&&!name.includes(' -> ')&&!name.includes(' link to ');
+function validateEntries(entries){
+ const seen=new Set();let total=0;
+ for(const e of entries){if(!e||!safeName(e.name)||seen.has(e.name)||!Number.isSafeInteger(e.size)||e.size<1||e.size>22*1024*1024)throw Error('Entrada RAR inválida.');seen.add(e.name);total+=e.size;if(total>400*1024*1024)throw Error('RAR excede límites.');}
+}
+function validateInput(data){
+ if(!data||typeof data!=='object'||!['version','list','extract'].includes(data.mode))throw Error('Solicitud RAR inválida.');
+ const {bytes,mode,entries=[]}=data;
+ if(!(bytes instanceof ArrayBuffer)||!Array.isArray(entries)||entries.length>1600)throw Error('Solicitud RAR inválida.');
+ if(mode==='version'){if(bytes.byteLength||entries.length)throw Error('Solicitud RAR inválida.');return;}
+ if(bytes.byteLength<8||bytes.byteLength>120*1024*1024||!validSignature(new Uint8Array(bytes)))throw Error('Firma RAR inválida.');
+ if(mode==='list'&&entries.length)throw Error('Solicitud RAR inválida.');
+ validateEntries(entries);
+}
 self.onmessage=async({data})=>{
- const {bytes,wasm,mode,entries=[]}=data;
- const names=entries.map(x=>x.name);
  const stdout=[],stderr=[];let lines=0,output=0;
  const append=(arr,line)=>{line=String(line);output+=line.length;if(++lines>4000||output>2_000_000)throw Error('Metadatos RAR excesivos.');arr.push(line);};
  try{
+   validateInput(data);const {bytes,wasm,mode,entries=[]}=data;const names=entries.map(x=>x.name);
    if(!(wasm instanceof ArrayBuffer)||wasm.byteLength<8||wasm.byteLength>2*1024*1024)throw Error('Motor RAR no disponible.');
    const core=await createLibarchiveCore({wasmBinary:new Uint8Array(wasm),print:s=>append(stdout,s),printErr:s=>append(stderr,s)});
    if(mode!=='version')core.FS.writeFile('/input.rar',new Uint8Array(bytes));

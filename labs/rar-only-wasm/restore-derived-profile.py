@@ -11,8 +11,6 @@ LOCK=ROOT/'docs/RAR-DERIVED-PROFILE-LOCK.json'
 BASE=ROOT/'docs/PUBLIC-VENDOR-LOCK.json'
 ID='bookhaven:libarchive-rar-only@3.8.12'
 MARKER=b'/* Local, dedicated WebWorker.'
-RAR4='[0x52,0x61,0x72,0x21,0x1a,0x07,0]'
-RAR5='[0x52,0x61,0x72,0x21,0x1a,0x07,1,0]'
 
 def sha(b):return hashlib.sha256(b).hexdigest()
 def must(ok,why):
@@ -32,35 +30,19 @@ def validate_inputs(a,b,notices,supplement):
     ledger=json.loads(n['NOTICE-LEDGER.json']);must((ledger['compiledTranslationUnitCount'],ledger['sourceAndHeaderCount'],ledger['noticeBlockCount'])==(137,203,118),'Notice scope')
     return one,n,s
 
-def raw_magic_function():
-    return f'const signature4={RAR4},signature5={RAR5};\nexport function validRarSignature(bytes){{return bytes instanceof Uint8Array&&(signature4.every((v,i)=>bytes[i]===v)||signature5.every((v,i)=>bytes[i]===v));}}\n'
-
 def patched_runtime(a):
     original=tracked('prototype/rar-worker-r49.js');must(original.count(MARKER)==1,'Worker marker mismatch')
     tail=MARKER+original.split(MARKER,1)[1];tail=tail.decode('utf8')
     tail=exact_replace(tail,' * The WASM factory is the pinned bsdtar core from @wasm-zoo/libarchive 0.3.4. */',' * Experimental BookHaven source-derived libarchive3.8.12 RAR profile; see local notices. */')
-    tail=exact_replace(tail,'self.onmessage=async({data})=>{\n const {bytes,wasm,mode,entries=[]}=data;\n const names=entries.map(x=>x.name);',f'''const rar4={RAR4},rar5={RAR5};
-const validSignature=bytes=>rar4.every((v,i)=>bytes[i]===v)||rar5.every((v,i)=>bytes[i]===v);
-const safeName=name=>typeof name==='string'&&name.length>0&&name.length<=511&&!name.startsWith('/')&&!/[\\\\:\\u0000-\\u001f\\u007f*?\\[\\]]/.test(name)&&!name.split('/').some(x=>!x||x==='.'||x==='..');
-function validateInput(data){{
- if(!data||typeof data!=='object'||!['version','list','extract'].includes(data.mode)||!(data.bytes instanceof ArrayBuffer)||!Array.isArray(data.entries)||data.entries.length>1600)throw Error('Solicitud RAR inválida.');
- if(data.mode==='version'){{if(data.bytes.byteLength||data.entries.length)throw Error('Solicitud RAR inválida.');return;}}
- if(data.bytes.byteLength<8||data.bytes.byteLength>120*1024*1024||!validSignature(new Uint8Array(data.bytes)))throw Error('Firma RAR inválida.');
- if(data.mode==='list'&&data.entries.length)throw Error('Solicitud RAR inválida.');
- const seen=new Set();let total=0;
- for(const e of data.entries){{if(!e||!safeName(e.name)||seen.has(e.name)||!Number.isSafeInteger(e.size)||e.size<1||e.size>22*1024*1024)throw Error('Entrada RAR inválida.');seen.add(e.name);total+=e.size;if(total>400*1024*1024)throw Error('RAR excede límites.');}}
-}}
-self.onmessage=async({{data}})=>{{''')
-    tail=exact_replace(tail," try{\n   if(!(wasm instanceof ArrayBuffer)||wasm.byteLength<8||wasm.byteLength>2*1024*1024)throw Error('Motor RAR no disponible.');",f''' try{{
-   validateInput(data);const {{bytes,wasm,mode,entries}}=data;const names=entries.map(x=>x.name);
-   if(!(wasm instanceof ArrayBuffer)||wasm.byteLength!==659753)throw Error('Motor RAR no disponible.');
+    must(tail.count('validateInput(data);const {bytes,wasm,mode,entries=[]}=data;')==1,'Shared guarded worker missing')
+    for source in ('prototype/comic-library.mjs','prototype/rar-reader-r49.mjs'):
+        must(b"import {validRarSignature} from './rar-signature.mjs';" in tracked(source),'Shared guarded adapter missing')
+    tail=exact_replace(tail,"if(!(wasm instanceof ArrayBuffer)||wasm.byteLength<8||wasm.byteLength>2*1024*1024)throw Error('Motor RAR no disponible.');",f"""if(!(wasm instanceof ArrayBuffer)||wasm.byteLength!==659753)throw Error('Motor RAR no disponible.');
    const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',wasm))].map(b=>b.toString(16).padStart(2,'0')).join('');
-   if(hash!=='{pin.FILES['bsdtar-core.wasm'][1]}')throw Error('Motor RAR no verificable.');''')
+   if(hash!=='{pin.FILES['bsdtar-core.wasm'][1]}')throw Error('Motor RAR no verificable.');""")
     worker=b'/* BookHaven experimental source-derived libarchive 3.8.12; local notices. */\n'+a['bsdtar-core.js']+b'\n;\n'+tail.encode('utf8')
-    comic=tracked('prototype/comic-library.mjs').decode('utf8');comic="import {validRarSignature} from './rar-signature-profile.mjs';\n"+exact_replace(comic,'const isRar=bytes[0]===0x52&&bytes[1]===0x61&&bytes[2]===0x72&&bytes[3]===0x21;','const isRar=validRarSignature(bytes);')
-    reader=tracked('prototype/rar-reader-r49.mjs').decode('utf8');reader="import {validRarSignature} from './rar-signature-profile.mjs';\n"+exact_replace(reader,'bytes[0]!==0x52||bytes[1]!==0x61||bytes[2]!==0x72||bytes[3]!==0x21','!validRarSignature(bytes)')
     about=tracked('prototype/app-about.mjs').decode('utf8');about=exact_replace(about,"['WASM Zoo / libarchive','MIT y avisos de terceros','vendor/libarchive-r49/LICENSE']","['libarchive 3.8.12 (laboratorio derivado)','BSD y avisos de origen; cierre de enlace parcial','vendor/libarchive-r49/LICENSE'],['Avisos fuente libarchive','Autores y licencias','vendor/libarchive-r49/LICENSES/SOURCE-NOTICES.txt'],['Emscripten y BLAKE2','Conjunto de avisos conservado','vendor/libarchive-r49/LICENSES/README-scope.txt']")
-    return {'prototype/rar-worker-r49.js':worker,'prototype/comic-library.mjs':comic.encode(),'prototype/rar-reader-r49.mjs':reader.encode(),'prototype/app-about.mjs':about.encode(),'prototype/rar-signature-profile.mjs':raw_magic_function().encode()}
+    return {'prototype/rar-worker-r49.js':worker,'prototype/app-about.mjs':about.encode()}
 
 def derived_members(a,n,s):
     files={name:data for name,data in a.items()}

@@ -1,3 +1,4 @@
+import {validRarSignature} from './rar-signature.mjs';
 import {normalizeRemote,opaque,safeText,MAX_ENTRIES} from './library-catalog-r49.mjs';
 // V2 protocol: explicit metadata scan, one request at a time. Existing v1
 // bridge can expose a PDF metadata list, but never initiates a download alone.
@@ -149,11 +150,10 @@ export function createOriginalCatalog({importBook,alreadyImported,onImported,onS
  if(!blob.size||blob.size>limits[b.format]||declared&&blob.size!==declared||b.modifiedTime!=='legacy-v1'&&blob.size!==b.size)throw Error('Archivo incompleto o versión modificada.');
  }
  function validZipHead(head){return head[0]===0x50&&head[1]===0x4b&&head[2]===3&&head[3]===4;}
- function validRarHead(head){return head[0]===0x52&&head[1]===0x61&&head[2]===0x72&&head[3]===0x21&&head[4]===0x1a&&head[5]===0x07&&(head[6]===0||head[6]===1&&head[7]===0);}
  function validateNativeMagic(b,head){
  if(b.format==='pdf'&&new TextDecoder().decode(head.slice(0,5))!=='%PDF-')throw Error('PDF inválido.');
  if(['epub','cbz'].includes(b.format)&&!validZipHead(head))throw Error('Contenedor ZIP inválido.');
- if(b.format==='cbr'&&!validRarHead(head))throw Error('Contenedor RAR inválido.');
+ if(b.format==='cbr'&&!validRarSignature(head))throw Error('Contenedor RAR inválido.');
  }
  async function readOnce(data,b,signal){
  if(typeof data.url!=='string'||!TOKEN.test(data.url))throw Error('Android no devolvió un archivo local válido.');

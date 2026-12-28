@@ -11,3 +11,9 @@ test('RAR listing only permits bounded exact regular files and directories',()=>
  assert.throws(()=>parseRarListing([row('big.png',23*1024*1024)]));
  assert.throws(()=>parseRarListing(Array.from({length:20},(_,i)=>row(i+'.png',22*1024*1024))));
 });
+
+import {validRarSignature} from '../../prototype/rar-signature.mjs';
+test('full RAR4 and RAR5 markers admitted, truncated, bad version and wrong eighth byte denied',()=>{
+ const rar4=Uint8Array.from([0x52,0x61,0x72,0x21,0x1a,0x07,0]);const rar5=Uint8Array.from([0x52,0x61,0x72,0x21,0x1a,0x07,1,0]);
+ assert(validRarSignature(rar4));assert(validRarSignature(rar5));assert(!validRarSignature(rar4.slice(0,4)));assert(!validRarSignature(rar5.slice(0,7)));assert(!validRarSignature(Uint8Array.from([...rar5.slice(0,7),1])));assert(!validRarSignature(Uint8Array.from([...rar4.slice(0,6),2])));
+});
