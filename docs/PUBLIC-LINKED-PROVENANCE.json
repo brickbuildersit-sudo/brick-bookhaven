@@ -95,12 +95,32 @@
     {
       "parent": "pdfjs-dist",
       "name": "qcms",
-      "version": null,
+      "version": "0.3.0",
       "license": "MIT",
-      "source": "https://github.com/mozilla/pdf.js.qcms/blob/2ae4ee72334782928210ba4050e3e77d9b2d35be/Cargo.lock",
-      "revision": "2ae4ee72334782928210ba4050e3e77d9b2d35be",
-      "status": "INFERRED",
-      "note": "Wrapper lock qcms0.3.0/wasm-bindgen0.2.100, but WASM producers reports wasm-bindgen0.2.126, rustc1.97.1; cannot claim linked qcms version."
+      "source": "https://github.com/FirefoxGraphics/qcms/tree/5ba6ed804b59273afc37794d5b04d27fb8835e48",
+      "revision": "5ba6ed804b59273afc37794d5b04d27fb8835e48",
+      "status": "VERIFIED_EMBEDDED_SOURCE_PATH",
+      "note": "Exact default WASM embeds qcms-0.3.0 Rust source paths; crate hash and VCS metadata verified. Wrapper Dockerfile does cargo update, not copying Cargo.lock. No independent binary rebuild; see labs/g18-qcms-source."
+    },
+    {
+      "parent": "pdfjs-dist",
+      "name": "wasm-bindgen",
+      "version": "0.2.126",
+      "license": "MIT OR Apache-2.0",
+      "source": "https://github.com/wasm-bindgen/wasm-bindgen/tree/21ac804a96c0c5c5d6459084686a9a17a8a3c865",
+      "revision": "21ac804a96c0c5c5d6459084686a9a17a8a3c865",
+      "status": "VERIFIED_EMBEDDED_SOURCE_PATH_AND_PRODUCER",
+      "note": "Exact qcms WASM producer and externref.rs crate path, public crate archive and licenses verified; cfg-if/once_cell exact versions and final linked closure unknown."
+    },
+    {
+      "parent": "pdfjs-dist",
+      "name": "Rust std/alloc",
+      "version": "1.97.1",
+      "license": "MIT OR Apache-2.0",
+      "source": "https://github.com/rust-lang/rust/tree/8bab26f4f68e0e26f0bb7960be334d5b520ea452",
+      "revision": "8bab26f4f68e0e26f0bb7960be334d5b520ea452",
+      "status": "VERIFIED_EMBEDDED_SOURCE_PATH_AND_PRODUCER",
+      "note": "Exact qcms WASM embeds std/alloc source paths at this rustc commit; top-level COPYRIGHT/MIT/Apache notices exact Git blobs. Linked compiler-builtins and all runtime subcomponents not separately established. walrus0.26.4 appears in producers (build tool, not asserted runtime)."
     },
     {
       "parent": "pdfjs-dist",

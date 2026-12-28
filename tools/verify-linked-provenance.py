@@ -27,6 +27,9 @@ def check(vendor,ledger,*,source_cache=None,ocr_archive=None):
         require(sha(b)==item['sha256'],'PDF WASM digest')
         blob=hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest()
         require(blob==item['gitBlob'],'PDF Git blob mismatch')
+        if item['path'].endswith('/qcms_bg.wasm'):
+            for marker in (b'/qcms-0.3.0/src/',b'/wasm-bindgen-0.2.126/src/',b'/rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/'):
+                require(marker in b,'qcms embedded source path mismatch')
     la=ledger['libarchive']
     core=(vendor/'libarchive-r49/bsdtar-core.js').read_bytes()
     worker=(ROOT/'prototype/rar-worker-r49.js').read_bytes()

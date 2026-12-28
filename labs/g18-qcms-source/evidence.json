@@ -1,0 +1,60 @@
+{
+  "embeddedPaths": [
+    "/rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/alloc/src/raw_vec/mod.rs",
+    "/rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/std/src/sys/sync/rwlock/no_threads.rs",
+    "/rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/std/src/sys/thread_local/no_threads.rs",
+    "/rustc/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/std/src/thread/local.rs",
+    "/usr/local/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/qcms-0.3.0/src/chain.rs",
+    "/usr/local/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/qcms-0.3.0/src/iccread.rs",
+    "/usr/local/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/qcms-0.3.0/src/transform.rs",
+    "/usr/local/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/qcms-0.3.0/src/transform_util.rs",
+    "/usr/local/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/wasm-bindgen-0.2.126/src/externref.rs"
+  ],
+  "packetBytes": 74534,
+  "packetFiles": 26,
+  "packetMembers": {
+    "pdfjs/LICENSE_PDFJS_QCMS": "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1",
+    "pdfjs/LICENSE_QCMS": "36d847ae882f6574ebc72f56a4f354e4f104fde4a584373496482e97d52d31bc",
+    "qcms-0.3.0/.cargo_vcs_info.json": "3b3ec4530c6f7494fcd1550e42c3a285471a1d07402d3f006f60623887797cf5",
+    "qcms-0.3.0/Cargo.toml.orig": "e3b7b9233320280b0514c992dc606c4e57d9f6319665bdefdb7bdc74e83819f8",
+    "qcms-0.3.0/src/c_bindings.rs": "0038de50ed0648b269c05bb732cbef69d75d779ca6ddf58986de9f1cfd365e07",
+    "qcms-0.3.0/src/chain.rs": "ca3064eab44a88712653e491e258c0b9194ba5c06f18bf3029cf5f7a2a108679",
+    "qcms-0.3.0/src/gtest.rs": "3af068b98840b011ef5cc58448c13b60d98766dd6248c5831aaaec12583e8838",
+    "qcms-0.3.0/src/iccread.rs": "b3a599145c19418a024f5988cc8f9500610a30f2481e29fc801b65917d916e5a",
+    "qcms-0.3.0/src/lib.rs": "52aa8bf3a35edd8ffc4496c0086f1be4869191cbbcb886999a111c01cc8386aa",
+    "qcms-0.3.0/src/matrix.rs": "8c09f8b6ca0fc0b6d6b5f66d67405bf1d5e7683cfb5d65546c48eaa8046db199",
+    "qcms-0.3.0/src/transform.rs": "2c40a64b68449db1d0538a747f0dc3a0a8c49e4013b1cdfa59c7007bb514e9cc",
+    "qcms-0.3.0/src/transform_avx.rs": "4302e3d16279fe0cd5e7e5d2dacdf01b3a8e523823559303947c6ac7a1c1d107",
+    "qcms-0.3.0/src/transform_neon.rs": "c730f330de55031546d5154ea0931d036385331fcc3c0000af7b1d77121e6221",
+    "qcms-0.3.0/src/transform_sse2.rs": "559a5b63eebeda4d2726bb398798a622fbc11ae2c907151aea5296f104143135",
+    "qcms-0.3.0/src/transform_util.rs": "e7a6695496122d8d324cc2a6792838018dad3d3035bc44ba79f14802c3a21a1b",
+    "rust-COPYRIGHT": "172020dbfd5b53a226dfde77616190a48dcff519b0bc0e6deb91a8450782c4af",
+    "rust-LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+    "rust-LICENSE-MIT": "b71bd43a069ca0641a9ecfe585ca7b3c53b5cc1608f8b68321168698e28b5ea1",
+    "wasm-bindgen-0.2.126/.cargo_vcs_info.json": "cb3e014e8ed6b750351c01a7eb103fab983367b7d20917bb058d7e7b1f1b71c5",
+    "wasm-bindgen-0.2.126/Cargo.toml.orig": "3e18862ec9ff0cf81583cf74fff44596a36a63e5a3a71cc048ee87a18a7b8fc0",
+    "wasm-bindgen-0.2.126/LICENSE-APACHE": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+    "wasm-bindgen-0.2.126/LICENSE-MIT": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397",
+    "wrapper-Cargo.lock": "d53151af4e26518b2ad15329467faf02840f9597f35f1a134fcf1563a66408ad",
+    "wrapper-Cargo.toml": "4a1cf45bc8766952065a04040a8ce903aac1a64ccb9050d5c8790731bebddb10",
+    "wrapper-Dockerfile": "55461aa0f2760c6ebdf91eaf76229a458239a1e3981b95395cc815481c8dd207",
+    "wrapper-LICENSE": "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1"
+  },
+  "packetSha256": "7974301b20bc6827514942731bcd6f61ea83a646b913d09f02d55fdc4a24ec76",
+  "producers": {
+    "language": {
+      "Rust": ""
+    },
+    "processed-by": {
+      "rustc": "1.97.1 (8bab26f4f 2026-07-14)",
+      "walrus": "0.26.4",
+      "wasm-bindgen": "0.2.126"
+    }
+  },
+  "scope": "default pinned PDF.js qcms WASM embedded paths and exact public source artifacts; not reproduced build or full license closure",
+  "sourceArchives": {
+    "qcms-0.3.0.crate": "edecfcd5d755a5e5d98e24cf43113e7cdaec5a070edd0f6b250c03a573da30fa",
+    "wasm-bindgen-0.2.126.crate": "4b067c0c11094aef6b7a801c1e34a26affafdf3d051dba08456b868789aaf9a4"
+  },
+  "wasmSha256": "663d86126d5f5fcb1c61490f94353e2a8375660b8c5498ab3ebab5a34b08800e"
+}
