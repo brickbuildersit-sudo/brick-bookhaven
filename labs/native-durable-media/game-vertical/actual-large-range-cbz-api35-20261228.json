@@ -1,0 +1,33 @@
+{
+  "package": "org.brick.bookhaven.nativegamelab30",
+  "apk_sha256": "f6be26cc1a8eebf5b94eb5b96c454f67e2d171132c18913afcf6816a7d2a8da7",
+  "source_checkpoint": "Native range source profile; exact APK hash pinned by runner",
+  "archive": "PASS",
+  "manifest": "PASS",
+  "signature": "PASS",
+  "boot": "PASS",
+  "legacy_pdf": "NOT_RUN",
+  "import_txt": "NOT_RUN",
+  "import_pdf": "NOT_RUN",
+  "marker": "NOT_RUN",
+  "note": "NOT_RUN",
+  "unfile": "NOT_RUN",
+  "cold_pdf2": "NOT_RUN",
+  "cold_marker": "NOT_RUN",
+  "cold_note": "NOT_RUN",
+  "zip_entries": 400,
+  "fixtures": [
+    "assets/fixtures/legacy.pdf",
+    "assets/fixtures/legacy.txt",
+    "assets/fixtures/new.cbz",
+    "assets/fixtures/new.pdf",
+    "assets/fixtures/new.txt"
+  ],
+  "existing_exact_apk": "PASS",
+  "native_range_import": "PRIOR_PASS",
+  "native_range_page2": "PASS",
+  "native_range_page1": "PRIOR_PASS",
+  "large_last_page": "PASS",
+  "native_range_negatives": "PASS",
+  "large_cold_last": "PASS"
+}
