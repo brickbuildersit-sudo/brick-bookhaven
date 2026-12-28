@@ -12,7 +12,7 @@ import {inspectCoverBlob} from './cover-processing.mjs';
 import {createBookHydrator} from './book-hydrator.mjs';
 import {contentFingerprint} from './content-fingerprint.mjs';
 import {createReaderStorage} from './reader-storage-port.mjs';
-import {serialStorageTransport,readGrantWithRetry,openSourceRangeWithRetry,closeSourceRangeRecover} from './serial-storage-transport.mjs';
+import {serialStorageTransport,readGrantWithRetry,openSourceRangeWithRetry,closeSourceRangeRecover,cancelSourceRange} from './serial-storage-transport.mjs';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const HASH=/^[0-9a-f]{64}$/;
 const MAX=4*1024*1024,DERIVED_COVER=false,DERIVED_TRANSCRIPT=false,LEGACY_DERIVED=false,NATIVE_SOURCE_RANGES=false,LARGE_SELECTED=false;
@@ -200,7 +200,8 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
    verifyOpen();const revision=snapshot.revision,b=row.record,key=mediaKey(b),owner=[revision,b.entryId,b.incarnation,key];
    const current=()=>!closed&&!blocked&&snapshot.revision===revision&&snapshot.books.some(x=>same(x,row));
    const grant=await openSourceRangeWithRetry(secure,owner,current,undefined,()=>console.info('BH_RANGE_OPEN_RETRY'));
-   verifyOpen();require(current()&&UUID.test(grant?.handle)&&grant.size===row.size&&grant.rawSha===row.hash&&grant.fingerprint===b.contentHash,'Native range source proof');
+   try{verifyOpen();require(current()&&UUID.test(grant?.handle)&&grant.size===row.size&&grant.rawSha===row.hash&&grant.fingerprint===b.contentHash,'Native range source proof');}
+   catch(error){await cancelSourceRange(secure,owner).catch(()=>{});throw error;}
    let cache=null,requests=0;
    const read=async(offset,length)=>{
     require(current()&&Number.isSafeInteger(offset)&&Number.isSafeInteger(length)&&offset>=0&&length>0&&length<=MAX&&offset+length<=row.size,'Native source range bounds');
@@ -267,7 +268,7 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
  async function loadComicIndex(row,source,signal){
   const cache=await secure.call('libraryComicIndexRead',...comicIndexArgs(row)),onMetric=m=>console.info('BH_COMIC_INDEX_METRIC '+JSON.stringify(m));
   const open=options=>openComicZipIndex(source,row.record.title+'.cbz',{signal,onMetric,...options});
-  if(cache){try{const index=await open({cache});console.info('BH_COMIC_INDEX_HIT');return index;}catch(error){if(error.code!=='INVALID_COMIC_INDEX')throw error;console.info('BH_COMIC_INDEX_REBUILD');}}
+  if(cache){try{const index=await open({cache,verifiedSourceWitness:{directoryDigest:LARGE_PROFILE.directoryDigest,centralDigest:LARGE_PROFILE.centralDigest}});console.info('BH_COMIC_INDEX_HIT');return index;}catch(error){if(error.code!=='INVALID_COMIC_INDEX')throw error;console.info('BH_COMIC_INDEX_REBUILD');}}
   const index=await open({});await saveComicIndex(row,index.cache);return index;
  }
  async function openStoredLarge(row,{signal}={}){
@@ -278,7 +279,8 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
      const owner=[snapshot.revision,fresh.record.entryId,fresh.record.incarnation,mediaKey(fresh.record)];
      const current=()=>!closed&&!blocked&&!options.signal?.aborted&&snapshot.revision===owner[0]&&snapshot.books.some(x=>same(x,fresh));
       const grant=await openSourceRangeWithRetry(secure,owner,current,undefined,()=>console.info('BH_RANGE_OPEN_RETRY'));
-     require(UUID.test(grant.handle)&&grant.size===fresh.size&&grant.rawSha===fresh.hash&&grant.fingerprint===fresh.record.contentHash,'Large stored proof');
+     try{require(current()&&UUID.test(grant?.handle)&&grant.size===fresh.size&&grant.rawSha===fresh.hash&&grant.fingerprint===fresh.record.contentHash,'Large stored proof');}
+     catch(error){await cancelSourceRange(secure,owner).catch(()=>{});throw error;}
      read=async(offset,count,{signal:pageSignal}={})=>{
       const active=pageSignal||options.signal;
       if(active?.aborted)throw active.reason||Error('Cancelled');

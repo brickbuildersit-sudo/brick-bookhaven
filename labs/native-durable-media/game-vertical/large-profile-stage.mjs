@@ -1,7 +1,7 @@
 // LAB build-time only: exact original synthetic source profile, never JS-selected.
 import {readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-const names={packageSuffix:'PACKAGE_SUFFIX',rawSha:'RAW_SHA',directoryDigest:'DIRECTORY_DIGEST'};
+const names={packageSuffix:'PACKAGE_SUFFIX',rawSha:'RAW_SHA',directoryDigest:'DIRECTORY_DIGEST',centralDigest:'CENTRAL_DIGEST'};
 function java(profile){return 'package lab.bookhaven.logical;\n\n/** Generated default exact synthetic profile; never selected from JS. */\nfinal class LargeComicProfile {\n    private LargeComicProfile(){}\n'+Object.entries(profile).map(([k,v])=>'    static final '+(typeof v==='number'?'int':'String')+' '+(names[k]||k.toUpperCase())+'='+JSON.stringify(v)+';\n').join('')+'}\n';}
 function js(profile){return '// Generated default synthetic witness; stage checks exact manifest.\nexport const LARGE_PROFILE=Object.freeze('+JSON.stringify(profile)+');\n';}
 export function loadLargeProfile(lab,name='seven'){

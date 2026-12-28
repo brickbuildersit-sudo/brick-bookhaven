@@ -35,8 +35,7 @@ async function comicZipMetadata(archive,entries){
 }
 async function comicZip(source,signal){
  const {Inflate,strFromU8}=await import('./vendor/fflate/index.mjs');
- const headerStart=performance.now(),archive=await openZipRanges(source,{Inflate,decodeName:strFromU8,signal});
- onMetric({phase:"headers",ms:performance.now()-headerStart});
+ const archive=await openZipRanges(source,{Inflate,decodeName:strFromU8,signal});
  const selected=selectComicEntries(archive.entries),order=orderComicPages(selected.filter(e=>imageName(e.name)).map(e=>e.name));
  if(!order.length||order.length>1000)throw Error('No hay páginas compatibles o hay demasiadas.');
  const byName=new Map(selected.map(e=>[e.name,e])),comicMetadata=await comicZipMetadata(archive,selected),pages=[];
@@ -78,16 +77,15 @@ function comicRecord(filename,isRar,pages,comicMetadata){
 }
 /** Shared CBZ adapter accepts exact bounded source reads (native or Blob). */
 /** Admission validates every selected image/CRC serially; retains metadata and only cover. */
-export async function openComicZipIndex(source,filename,{signal,cache=null,onMetric=()=>{}}={}){
- if(!Number.isSafeInteger(source.size)||source.size<4||source.size>maximum)throw Error('Cómic vacío o mayor a 120 MiB.');
- const magic=await source.read(0,4,{signal});if(!(magic instanceof Uint8Array)||magic.length!==4||classifyComicArchive(magic,filename))throw Error('CBZ inválido.');
+export async function openComicZipIndex(source,filename,{signal,cache=null,verifiedSourceWitness=null,onMetric=()=>{}}={}){
+ await validateZipIndexSource(source,filename,signal);
  const {Inflate,strFromU8}=await import('./vendor/fflate/index.mjs');
- const headerStart=performance.now(),archive=await openZipRanges(source,{Inflate,decodeName:strFromU8,signal});
- onMetric({phase:"headers",ms:performance.now()-headerStart});
+ const deferHeaders=Boolean(cache&&verifiedSourceWitness);
+ const archive=await openWitnessArchive(source,{Inflate,decodeName:strFromU8,signal,deferHeaders,verifiedSourceWitness,onMetric});
  const selected=selectComicEntries(archive.entries),order=orderComicPages(selected.filter(e=>imageName(e.name)).map(e=>e.name));
  if(!order.length||order.length>1000)throw Error('No hay páginas compatibles o hay demasiadas.');
  const metadataStart=performance.now(),byName=new Map(selected.map(e=>[e.name,e])),metadata=await comicZipMetadata(archive,selected);
- const directoryDigest=await zipIndexDigest(source.size,archive.entries);
+ const directoryDigest=deferHeaders?verifiedSourceWitness.directoryDigest:await zipIndexDigest(source.size,archive.entries);
  onMetric({phase:"metadata",ms:performance.now()-metadataStart});const validationStart=performance.now();
  const {pages,cover}=cache?{pages:restoreComicIndex(cache,directoryDigest,order)}:await indexZipPages(archive,order,byName,signal);
  onMetric({phase:cache?"cache-validate":"all-pages-validate",ms:performance.now()-validationStart});
@@ -95,9 +93,18 @@ export async function openComicZipIndex(source,filename,{signal,cache=null,onMet
  const witness=Object.freeze({version:1,directoryDigest,dimensions:Object.freeze(pages.map(p=>Object.freeze([p.width,p.height])))});
  return lazyZipHandle(archive,byName,pages,record,signal,witness,onMetric);
 }
-async function zipIndexDigest(size,entries){
- const fields=entries.map(e=>[e.name,e.flags,e.method,e.crc,e.compressed,e.expanded,e.local,e.start]);
- const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([1,size,fields])));
+async function validateZipIndexSource(source,filename,signal){
+ if(!Number.isSafeInteger(source.size)||source.size<4||source.size>maximum)throw Error('Cómic vacío o mayor a 120 MiB.');
+ const magic=await source.read(0,4,{signal});if(!(magic instanceof Uint8Array)||magic.length!==4||classifyComicArchive(magic,filename))throw Error('CBZ inválido.');
+}
+async function openWitnessArchive(source,{Inflate,decodeName,signal,deferHeaders,verifiedSourceWitness,onMetric}){
+ const headerStart=performance.now(),archive=await openZipRanges(source,{Inflate,decodeName,signal,deferHeaders});
+ if(deferHeaders&&await zipIndexDigest(source.size,archive.entries,true)!==verifiedSourceWitness.centralDigest)throw invalidComicIndex();
+ onMetric({phase:"headers",ms:performance.now()-headerStart});return archive;
+}
+async function zipIndexDigest(size,entries,centralOnly=false){
+ const fields=entries.map(e=>centralOnly?[e.name,e.flags,e.method,e.crc,e.compressed,e.expanded,e.local]:[e.name,e.flags,e.method,e.crc,e.compressed,e.expanded,e.local,e.start]);
+ const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([centralOnly?2:1,size,fields])));
  return [...new Uint8Array(bytes)].map(n=>n.toString(16).padStart(2,'0')).join('');
 }
 function invalidComicIndex(){const error=Error('Índice de cómic no confirmado.');error.code='INVALID_COMIC_INDEX';return error;}

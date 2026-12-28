@@ -38,6 +38,7 @@ p.add_argument("--transcript",action="store_true",help="Exact native digital PDF
 p.add_argument("--cover",action="store_true",help="Exact original-page derived cover lab19")
 p.add_argument("--cbr",action="store_true",help="Exact synthetic RAR4/5 original CBR lab18")
 p.add_argument("--cbz",action="store_true",help="Exact synthetic original CBZ lab17")
+p.add_argument("--range-hundred-cold-last",action="store_true",help="Exact retained lab31 page110 optimized cache cold test")
 p.add_argument("--large-range-hundred",action="store_true",help="Exact 110-page high resolution synthetic profile lab31")
 p.add_argument("--range-cache-corruption",action="store_true",help="Exact lab30 cache-only corruption, verify unchanged authority and reconstruction")
 p.add_argument("--range-cache-proof",action="store_true",help="Exact lab30 retained page7: cache miss then cold hit and 6/7 transitions")
@@ -499,6 +500,11 @@ def range_cache_flow():
 
 def range_cbz_flow():
     assert a.cbz and PACKAGE.endswith(large_profile["packageSuffix"] if a.large_range_cbz else "29") and a.saf and not a.import_kill and not a.import_fault
+    if a.range_hundred_cold_last:
+        assert a.large_range_hundred and a.range_existing_book and a.resume_range_cbz and PACKAGE.endswith("31")
+        library();wait_label("NATIVE_RANGE_NEGATIVES_PASS");started=time.monotonic();search(large_profile["title"]);ready_page(110,observation=True);report["cached_last_ui_ms"]=round((time.monotonic()-started)*1000)
+        tap(wait_label("Página anterior"));ready_page(109);tap(wait_label("Página siguiente"));ready_page(110);wait_label("Guardado");report["cached_navigation"]="PASS"
+        cold();wait_label("NATIVE_RANGE_NEGATIVES_PASS");started=time.monotonic();search(large_profile["title"]);ready_page(110,observation=True);report["cached_cold_ui_ms"]=round((time.monotonic()-started)*1000);report["cached_cold_last"]="PASS";return
     if a.range_cache_proof:range_cache_flow();return
     if a.range_visible_first:
         assert a.range_existing_book and a.resume_range_cbz and a.large_range_cbz
@@ -771,6 +777,8 @@ elif a.cbr and not a.verify_only:
 elif a.range_cache_proof and not a.verify_only:
     required=["archive","manifest","signature","boot","cache_first_validated","cache_cold_last","cache_navigation","cache_negatives"]
     if a.range_cache_corruption:required.append("cache_corruption")
+elif a.range_hundred_cold_last and not a.verify_only:
+    required=["archive","manifest","signature","boot","cached_navigation","cached_cold_last"]
 elif a.range_cbz and not a.verify_only:
     required=["archive","manifest","signature","boot","native_range_page1","native_range_page2","native_range_negatives","native_range_cold2"]
     if a.range_existing_book:

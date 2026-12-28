@@ -83,9 +83,28 @@ async function validateLocalHeaders(entries,dir,read,signal){
   }
  }
 }
-async function readCentral(dir,read,decodeName,signal){
- const entries=await centralEntries(dir,read,decodeName,signal);await validateLocalHeaders(entries,dir,read,signal);cancellation(signal);
- return entries.map(({nameBytes,...e})=>Object.freeze(e));
+function localBounds(entries,dir){
+ const sorted=[...entries].sort((a,b)=>a.local-b.local),bounds=new Map();
+ for(let i=0;i<sorted.length;i++){
+  const entry=sorted[i],limit=sorted[i+1]?.local??dir.offset;
+  if(localHeaderEnd(entry,limit)+entry.compressed>limit)throw corrupt();
+  bounds.set(entry.local,limit);
+ }
+ return bounds;
+}
+async function readCentral(dir,read,decodeName,signal,deferHeaders){
+ const entries=await centralEntries(dir,read,decodeName,signal);
+ const bounds=deferHeaders?localBounds(entries,dir):null;
+ if(!bounds)await validateLocalHeaders(entries,dir,read,signal);cancellation(signal);
+ const headers=new Map(),publicEntries=entries.map(({nameBytes,...e})=>{
+  const entry=Object.freeze(e);if(bounds)headers.set(entry,{nameBytes,limit:bounds.get(e.local)});return entry;
+ });
+ return {entries:publicEntries,headers};
+}
+async function proveLocalEntry(e,headers,read,dir){
+ const pending=headers.get(e);if(!pending)return e;
+ const length=30+e.nameLength,raw=windowSlice(e.local,length,dir.tailStart,dir.tail)||await read(e.local,length);
+ return {...e,start:localStart(e,pending.nameBytes,pending.limit,raw)};
 }
 async function copyStored(e,read,output){
  for(let at=0;at<e.compressed;at+=ZIP_RANGE_MAX){
@@ -108,8 +127,8 @@ async function inflateEntry(e,read,output,Inflate){
  }
  if(!done||at!==output.length)throw corrupt();
 }
-export async function openZipRanges(source,{Inflate,decodeName,signal,maxEntries=1600,maxEntryBytes=22*1024*1024}){
- const read=boundedReader(source,signal),dir=await directory(source.size,read,maxEntries),entries=await readCentral(dir,read,decodeName,signal),owned=new Set(entries);
+export async function openZipRanges(source,{Inflate,decodeName,signal,maxEntries=1600,maxEntryBytes=22*1024*1024,deferHeaders=false}){
+ const read=boundedReader(source,signal),dir=await directory(source.size,read,maxEntries),{entries,headers}=await readCentral(dir,read,decodeName,signal,deferHeaders),owned=new Set(entries);
  let busy=false;
  async function readEntry(e,{signal:pageSignal}={}){
   cancellation(signal);cancellation(pageSignal);
@@ -117,8 +136,8 @@ export async function openZipRanges(source,{Inflate,decodeName,signal,maxEntries
   if(busy||!owned.has(e)||!e.expanded||e.expanded>maxEntryBytes)throw corrupt();
   busy=true;
   try{
-   const output=new Uint8Array(e.expanded);
-   if(e.method===0)await copyStored(e,scoped,output);else await inflateEntry(e,scoped,output,Inflate);
+   const proven=await proveLocalEntry(e,headers,scoped,dir),output=new Uint8Array(e.expanded);
+   if(e.method===0)await copyStored(proven,scoped,output);else await inflateEntry(proven,scoped,output,Inflate);
    cancellation(signal);cancellation(pageSignal);verifyZipOutput(output,e);return output;
   }finally{busy=false;}
  }

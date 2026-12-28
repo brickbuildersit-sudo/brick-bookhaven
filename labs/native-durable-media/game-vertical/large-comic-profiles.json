@@ -10,7 +10,8 @@
     "height": 2400,
     "title": "QA Range Comic",
     "series": "Range series",
-    "writer": "Original synthetic"
+    "writer": "Original synthetic",
+    "centralDigest": "bb3852be62da46e94c1fb93aae83d059e4e2597c60e0784933eb76d4b768b4cb"
   },
   "hundred": {
     "packageSuffix": "31",
@@ -23,6 +24,7 @@
     "height": 2400,
     "title": "QA High Count Comic",
     "series": "High count",
-    "writer": "Original synthetic"
+    "writer": "Original synthetic",
+    "centralDigest": "1fe3957e5da05ac9c139404272e725c88c1b6d0570d6ce68b50d8fe2949328bd"
   }
 }
