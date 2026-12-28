@@ -42,7 +42,7 @@ final class GameStorageOwner {
             case "libraryFixture":case "libraryReleaseFixture":case "libraryShadow":case "libraryActivate":case "libraryPendingImport":case "libraryPollSelection":case "libraryCancelSelection":return n==1;
             case "libraryImport":case "libraryResumeImport":return n==5;
             case "libraryMove":case "libraryRead":return n==4;
-            case "libraryReaderDeltaProjection":
+            case "libraryReaderDeltaProjection":return n==7;
             case "libraryReaderDelta":return n==7;
             case "libraryTranscriptRead":return n==6;
             case "libraryTranscriptCommit":return n==8;

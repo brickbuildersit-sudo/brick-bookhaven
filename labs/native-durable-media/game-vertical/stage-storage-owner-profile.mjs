@@ -1,0 +1,13 @@
+import {readFileSync,writeFileSync} from 'node:fs';
+// Exact profile substitutions shared with source-CI regression. No generated asset required.
+const edits={
+ range:[['"librarySnapshot","libraryFixture"','"libraryOpenSourceRange","libraryIssueSourceRange","libraryCloseSourceRange","libraryCancelSourceRange","librarySnapshot","libraryFixture"'],['case "libraryReaderDelta":return n==7;','case "libraryIssueSourceRange":case "libraryReaderDelta":return n==7;'],['case "libraryMove":case "libraryRead":return n==4;','case "libraryCancelSourceRange":case "libraryOpenSourceRange":case "libraryMove":case "libraryRead":return n==4;'],['case "libraryFixture":case "libraryReleaseFixture":','case "libraryCloseSourceRange":case "libraryFixture":case "libraryReleaseFixture":']],
+ large:[['"libraryOpenSourceRange","libraryIssueSourceRange"','"libraryComicIndexRead","libraryComicIndexWrite","libraryStartLargeImport","libraryPollLargeImport","libraryIssueSelectedRange","librarySealSelectedRange","libraryOpenSourceRange","libraryIssueSourceRange"'],['case "libraryIssueSourceRange":case "libraryReaderDelta":return n==7;','case "libraryComicIndexRead":return n==4;case "libraryComicIndexWrite":case "libraryStartLargeImport":case "libraryIssueSelectedRange":return n==5;case "libraryPollLargeImport":return n==1;case "librarySealSelectedRange":return n==3;case "libraryIssueSourceRange":case "libraryReaderDelta":return n==7;']],
+ cbr:[['"librarySnapshot","libraryFixture"','"libraryCbrRestoreQuote","libraryStartCbrRestore","libraryCbrRestoreReceipt","libraryCbrRemove","libraryCbrCollect","libraryResumeCbrPending","libraryCbrOpen","libraryCbrCatalogue","libraryCbrIssue","libraryCbrClose","librarySnapshot","libraryFixture"'],['case "libraryComicIndexRead":return n==4;','case "libraryCbrOpen":case "libraryComicIndexRead":return n==4;case "libraryCbrCatalogue":return n==7;case "libraryCbrIssue":return n==9;case "libraryCbrRestoreQuote":case "libraryCbrClose":return n==6;case "libraryStartCbrRestore":return n==9;case "libraryCbrRestoreReceipt":return n==1;case "libraryResumeCbrPending":return n==2;case "libraryCbrRemove":return n==4;case "libraryCbrCollect":return n==3;']]
+};
+export function ownerProfileSource(source,profile){
+ const list=edits[profile];if(!list)throw Error('Unknown owner profile');
+ for(const [old,next] of list){if(source.split(old).length!==2)throw Error('Owner stage preimage '+old.slice(0,60));source=source.replace(old,next);}
+ return source;
+}
+export function stageStorageOwnerProfile(file,profile){writeFileSync(file,ownerProfileSource(readFileSync(file,'utf8'),profile));}
