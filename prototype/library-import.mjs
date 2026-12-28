@@ -52,11 +52,11 @@ function quarantineFailure(error,ticket,journal,onUncertainCommit,commitAttempte
 /** Stage media then commit metadata. Commit callback must either
  * return a durable receipt before presentation. No DOM dependencies.
  * Without a shared mutation lock, failed media is quarantined rather than deleted. */
-export function createBookImporter({getBooks,driveIndex,save,commit,services:s,journal=null,onUncertainCommit=()=>{},mutate=action=>action(undefined)}){
+export function createBookImporter({getBooks,driveIndex,save,commit,services:s,journal=null,onUncertainCommit=()=>{},mutate=action=>action(undefined),fingerprint=contentFingerprint}){
  async function importLocked(file,{source,progress},token){
   const imported=findSourceBook(source,driveIndex,getBooks);
   if(imported)return {...imported,duplicate:true};
-  const contentHash=await contentFingerprint(file);
+  const contentHash=await fingerprint(file);
   const existing=contentHash?getBooks().find(book=>book.contentHash===contentHash):null;
   if(existing){
    await linkDuplicateSource(existing,source,driveIndex,save,token);

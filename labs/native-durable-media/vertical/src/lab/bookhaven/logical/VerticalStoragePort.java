@@ -11,7 +11,21 @@ import static lab.bookhaven.logical.LogicalRepository.*;
 
 /** Explicit synthetic-only fixture source. Native storage is actual normalized repo+vault. */
 public final class VerticalStoragePort implements AutoCloseable {
-    private static final boolean DERIVED_COVER=false,DERIVED_TRANSCRIPT=false,LEGACY_DERIVED=false,NATIVE_SOURCE_RANGES=false;
+    private static final boolean DERIVED_COVER=false,DERIVED_TRANSCRIPT=false,LEGACY_DERIVED=false,NATIVE_SOURCE_RANGES=false,LARGE_SELECTED=false;
+    private static final int LARGE_SIZE=69204422;
+    private static final String LARGE_HASH="fcac4c966fb886f102c5503cbf53dfb191012908a2ab85a4f49bed192149b3d2",LARGE_FINGERPRINT="sha256-chunks-v1:69204422:2f6d0ad7fdcd5b3c3ca0a936ea44f938d01099a7291ad3a6e07dc7097059a4bb";
+    private volatile SelectedRangeSession selectedLarge;private UUID selectedLargeTicket;
+    private final java.util.concurrent.ExecutorService largeWork=java.util.concurrent.Executors.newSingleThreadExecutor();
+    private volatile LargePreparation largePreparation;
+    private volatile LargeImport largeImport;
+    private static final class LargePreparation{
+        final UUID request;final long revision;volatile boolean cancelled;volatile IOException error;
+        LargePreparation(UUID request,long revision){this.request=request;this.revision=revision;}
+    }
+    private static final class LargeImport{
+        final UUID operation;final JSONArray args;volatile JSONObject result;volatile Exception error;
+        LargeImport(UUID operation,JSONArray args){this.operation=operation;this.args=args;}
+    }
     private static final int MAX_BOOKS=4,MAX_BYTES=4*1024*1024,MAX_RECORD=8192;
     private static final long MAX_REVISION=9007199254740991L;
     public interface Source { InputStream open(String name)throws IOException; }
@@ -27,8 +41,9 @@ public final class VerticalStoragePort implements AutoCloseable {
     private final SourceTickets<Fixture> tickets=new SourceTickets<>();private final SourceTickets<Preview> previews=new SourceTickets<>();private volatile boolean revoked;
     private UUID authorizedOperation,authorizedMedia,authorizedToken;private Fixture authorizedFixture;private byte[] authorizedCover;
     private static final class Fixture{
-        final String name,kind,hash;final int size;
-        Fixture(String name,String kind,String hash,int size){this.name=name;this.kind=kind;this.hash=hash;this.size=size;}
+        final String name,kind,hash,fingerprint;final int size;final SelectedRangeSession selected;
+        Fixture(String name,String kind,String hash,int size){this(name,kind,hash,hash,size,null);}
+        Fixture(String name,String kind,String raw,String fingerprint,int size,SelectedRangeSession selected){this.name=name;this.kind=kind;this.hash=raw;this.fingerprint=fingerprint;this.size=size;this.selected=selected;}
     }
     private static final class Preview{final UUID request;final Fixture fixture;final long revision;Preview(UUID request,Fixture fixture,long revision){this.request=request;this.fixture=fixture;this.revision=revision;}}
     public VerticalStoragePort(Path root,AssetManager assets,String nonce,String phase)throws IOException{
@@ -47,7 +62,7 @@ public final class VerticalStoragePort implements AutoCloseable {
         });
     }
     private static void require(boolean ok,String message)throws IOException{if(!ok)throw new IOException(message);}
-    private InputStream open(Fixture f)throws IOException{return source.open(f.name);}
+    private InputStream open(Fixture f)throws IOException{return f.selected==null?source.open(f.name):f.selected.takeForIngest();}
     private static String type(String name)throws IOException{
         if("legacy.txt".equals(name)||"new.txt".equals(name))return "txt";
         if("legacy.pdf".equals(name)||"new.pdf".equals(name))return "pdf";
@@ -96,20 +111,23 @@ public final class VerticalStoragePort implements AutoCloseable {
     private static void strictMetadata(JSONObject record,Fixture f)throws IOException,JSONException{
         keys(record,"title","format","metadata","warnings","contentHash","entryId","incarnation","identityVersion","pdfKey","textKey","comicKey","hasStructure","collectionPathOverride","legacyReaderIdentity","coverFront","coverFrontColor","coverFrontKind","coverFrontHash","coverFrontSize","coverFrontSourceHash","coverFrontSourcePage","sourceRepresentation","legacyDerivedHash");
         require(whole(record.get("identityVersion"),1)==1,"Identity version");
-        String expected="cbr".equals(f.kind)?("small4.cbr".equals(f.name)?"QA RAR4":"QA RAR5"):"epub".equals(f.kind)?"QA EPUB reflow":f.name.substring(0,f.name.lastIndexOf('.'))+("pdf".equals(f.kind)?" PDF fixture":"");
+        String expected=LARGE_SELECTED&&f.size==LARGE_SIZE?"QA Range Comic":"cbr".equals(f.kind)?("small4.cbr".equals(f.name)?"QA RAR4":"QA RAR5"):"epub".equals(f.kind)?"QA EPUB reflow":f.name.substring(0,f.name.lastIndexOf('.'))+("pdf".equals(f.kind)?" PDF fixture":"");
         require(expected.equals(text(record.get("title"),200)),"Fixture title mismatch");
-        JSONObject metadata=obj(record.get("metadata"));keys(metadata,"pages","title","author","language","chapters","direction","series");
+        JSONObject metadata=obj(record.get("metadata"));keys(metadata,"pages","title","author","language","chapters","direction","series","writer");
         if("pdf".equals(f.kind)){
             require(whole(metadata.get("pages"),2)==2&&expected.equals(text(metadata.get("title"),200)),"PDF metadata mismatch");
             for(String name:new String[]{"author","language"})if(metadata.has(name))require(text(metadata.get(name),200).isEmpty(),"Unexpected synthetic metadata");
         }else if("epub".equals(f.kind)){
             require(metadata.length()==4&&expected.equals(text(metadata.get("title"),200))&&"BookHaven Lab".equals(text(metadata.get("author"),200))&&"es".equals(text(metadata.get("language"),36))&&whole(metadata.get("chapters"),2)==2,"Exact reflow EPUB metadata required");
-        }else if("cbz".equals(f.kind)){require(metadata.length()==3&&whole(metadata.get("pages"),2)==2&&text(metadata.get("author"),200).isEmpty()&&"ltr".equals(text(metadata.get("direction"),8)),"Exact CBZ metadata required");}
+        }else if("cbz".equals(f.kind)){if(LARGE_SELECTED&&f.size==LARGE_SIZE)validateLargeMetadata(metadata);else require(metadata.length()==3&&whole(metadata.get("pages"),2)==2&&text(metadata.get("author"),200).isEmpty()&&"ltr".equals(text(metadata.get("direction"),8)),"Exact CBZ metadata required");}
         else if("cbr".equals(f.kind)){require(metadata.length()==5&&whole(metadata.get("pages"),2)==2&&text(metadata.get("author"),200).isEmpty()&&"ltr".equals(text(metadata.get("direction"),8))&&"Fixture".equals(text(metadata.get("series"),140))&&expected.equals(text(metadata.get("title"),200)),"Exact CBR metadata required");}
         else require(metadata.length()==0,"Unexpected TXT metadata");
         Object warns=record.get("warnings");require(warns instanceof JSONArray,"Warning schema");JSONArray warnings=(JSONArray)warns;
         require(warnings.length()<=8,"Warning bound");for(int i=0;i<warnings.length();i++)text(warnings.get(i),384);
         if(record.has("hasStructure"))require(record.get("hasStructure") instanceof Boolean,"Structure flag");
+    }
+    private static void validateLargeMetadata(JSONObject metadata)throws IOException,JSONException{
+        require(metadata.length()==6&&whole(metadata.get("pages"),7)==7&&"QA Range Comic".equals(metadata.get("title"))&&"Range series".equals(metadata.get("series"))&&"Original synthetic".equals(metadata.get("writer"))&&"Original synthetic".equals(metadata.get("author"))&&"ltr".equals(metadata.get("direction")),"Large fixture metadata mismatch");
     }
     private static void distinctBook(Set<UUID> ids,Set<String> contents,Book book)throws IOException{
         Ref source=book.refs.get("source");require(ids.add(book.id)&&ids.add(book.incarnation)&&contents.add(source.sha),"Duplicate fixture identity/content");for(Ref ref:book.refs.values())require(ids.add(ref.id),"Duplicate fixture media identity");
@@ -120,10 +138,10 @@ public final class VerticalStoragePort implements AutoCloseable {
         text(record.toString(),MAX_RECORD);require(fixture.kind.equals("pdf")?page>=1&&page<=2:(fixture.kind.equals("cbz")||fixture.kind.equals("cbr"))?page==0:page<=1200,"Source page bound");
         require((!record.has("content")||"".equals(record.opt("content")))&&(!record.has("structure")||record.isNull("structure"))&&!record.has("coverBack"),"Unsupported legacy refs");
         UUID id=uuid(record.get("entryId")),inc=uuid(record.get("incarnation"));
-        String kind=text(record.get("format"),4);require(fixture.kind.equals(kind)&&fixture.hash.equals(record.optString("contentHash")),"Source hash/kind mismatch");
+        String kind=text(record.get("format"),4);require(fixture.kind.equals(kind)&&fixture.fingerprint.equals(record.optString("contentHash")),"Source hash/kind mismatch");
         String key=kind.equals("pdf")?"pdfKey":(kind.equals("cbz")||kind.equals("cbr"))?"comicKey":"textKey";for(String other:new String[]{"pdfKey","comicKey","textKey"})if(!other.equals(key))require(!record.has(other),"Multiple sources");
         Ref ref=new Ref(uuid(record.get(key)),fixture.hash,kind,fixture.size);
-        List<String> aliases=new ArrayList<>();if(record.has("legacyReaderIdentity")){String alias=text(record.get("legacyReaderIdentity"),512);if(strictGame())require(alias.equals(fixture.hash)||alias.equals(ref.id.toString()),"Unsupported fixture alias");aliases.add(alias);}
+        List<String> aliases=new ArrayList<>();if(record.has("legacyReaderIdentity")){String alias=text(record.get("legacyReaderIdentity"),512);if(strictGame())require(alias.equals(fixture.fingerprint)||alias.equals(ref.id.toString()),"Unsupported fixture alias");aliases.add(alias);}
         JSONArray path=record.optJSONArray("collectionPathOverride");require(!record.has("collectionPathOverride")||path!=null,"Collection path");List<String> collections=path==null?Collections.emptyList():collectionPath(path);
         Map<String,Ref> refs=new LinkedHashMap<>();refs.put("source",ref);Ref cover=coverRef(record,fixture);if(cover!=null){require(!cover.id.equals(ref.id)&&!cover.id.equals(id)&&!cover.id.equals(inc),"Cover identity collision");refs.put("coverFront",cover);}
         return new Book(id,inc,text(record.get("title"),200),kind,aliases,collections,page,"{}",record.toString(),refs);
@@ -331,7 +349,7 @@ public final class VerticalStoragePort implements AutoCloseable {
         arity(a,1);long rev=whole(a.get(0),MAX_REVISION-1);State s=store.read();
         require(strictGame()&&s.mode==Mode.ACTIVE&&s.revision==rev&&rev>0&&s.pending.size()==1&&s.books.size()<MAX_BOOKS,"No exact pending operation");
         Map.Entry<UUID,Book> operation=s.pending.entrySet().iterator().next();Book b=operation.getValue();Ref ref=b.refs.get("source");
-        Fixture f="cbr".equals(ref.kind)?inspect(ref.sha.equals("ea39ef567139853449f2f9723beff8be452b04f0c9ed1e786e4753c9b3fc2a26")?"small4.cbr":"small5.cbr"):"cbz".equals(ref.kind)?inspect("new.cbz"):"epub".equals(ref.kind)?inspect("new.epub"):"txt".equals(ref.kind)?inspect("new.txt"):"pdf".equals(ref.kind)?inspect("new.pdf"):null;
+        Fixture f="cbr".equals(ref.kind)?inspect(ref.sha.equals("ea39ef567139853449f2f9723beff8be452b04f0c9ed1e786e4753c9b3fc2a26")?"small4.cbr":"small5.cbr"):"cbz".equals(ref.kind)?(LARGE_SELECTED&&ref.size==LARGE_SIZE?new Fixture("new.cbz","cbz",LARGE_HASH,LARGE_FINGERPRINT,LARGE_SIZE,null):inspect("new.cbz")):"epub".equals(ref.kind)?inspect("new.epub"):"txt".equals(ref.kind)?inspect("new.txt"):"pdf".equals(ref.kind)?inspect("new.pdf"):null;
         require(f!=null&&ref.sha.equals(f.hash)&&ref.size==f.size&&ref.kind.equals(f.kind),"Pending source mismatch");
         JSONObject record=projectedRecord(b);require(exactBook(b,book(record,f,b.page)),"Pending metadata mismatch");
         Set<UUID> ids=new HashSet<>();Set<String> hashes=new HashSet<>();for(Book live:s.books.values())distinctBook(ids,hashes,live);distinctBook(ids,hashes,b);
@@ -341,6 +359,7 @@ public final class VerticalStoragePort implements AutoCloseable {
         require(resume?a.length()==5:a.length()==4||a.length()==5,"Import arity");
         long rev=whole(a.get(0),MAX_REVISION-2);UUID token=uuid(a.get(2)),op=a.length()==5?uuid(a.get(4)):UUID.randomUUID();
         Fixture f=tickets.take(token);
+        if(f.selected!=null)require(LARGE_SELECTED&&selectedLarge==f.selected&&token.equals(selectedLargeTicket)&&f.selected.revision==rev,"Selected import owner");
         State current=store.read();require(current.mode==Mode.ACTIVE&&current.books.size()<MAX_BOOKS,"Inactive or catalog full");
         Book b=book(obj(a.get(1)),f,(int)whole(a.get(3),1200));Ref ref=b.refs.get("source");
         if(resume){
@@ -353,14 +372,90 @@ public final class VerticalStoragePort implements AutoCloseable {
         }
         authorizedOperation=op;authorizedMedia=ref.id;authorizedToken=token;authorizedFixture=f;
         try{if(!blobs.verify(ref))repo.ingest(rev+1,op,ref.id,token);ingestDerived(rev+1,op,b,f,token);repo.commit(rev+1,op);}
-        finally{authorizedFixture=null;authorizedCover=null;authorizedOperation=authorizedMedia=authorizedToken=null;}
+        finally{authorizedFixture=null;authorizedCover=null;authorizedOperation=authorizedMedia=authorizedToken=null;if(f.selected!=null)closeLargeSelection();}
         return snapshot();
+    }
+    private boolean selectedRangeCurrent(UUID request,long rev)throws IOException{
+        if(revoked||!store.selectionRevisionCurrent(rev))return false;
+        picker.checkRangeStream(request,"new.cbz");return !revoked;
+    }
+    private JSONObject startLargeSelection(UUID request,long rev)throws IOException,JSONException{
+        require(LARGE_SELECTED&&selectedLarge==null&&largePreparation==null,"Large selection busy");
+        picker.startRanges(request,"new.cbz");LargePreparation prep=new LargePreparation(request,rev);largePreparation=prep;
+        largeWork.execute(()->prepareLarge(prep));return new JSONObject().put("status","PENDING");
+    }
+    private void prepareLarge(LargePreparation prep){
+        SelectedRangeSession selected=null;
+        try{
+            InputStream in=source.open("new.cbz");
+            if(!(in instanceof FileInputStream)){in.close();throw new IOException("Seekable descriptor required");}
+            VerifiedRangeReader reader=new VerifiedRangeReader(((FileInputStream)in).getChannel(),in::close,LARGE_HASH,LARGE_SIZE,()->revoked||prep.cancelled);
+            try{
+                require(LARGE_FINGERPRINT.equals(reader.proof.fingerprint)&&selectedRangeCurrent(prep.request,prep.revision),"Selected source proof");
+                selected=new SelectedRangeSession(prep.request,prep.revision,reader,this::selectedRangeCurrent,System::nanoTime);
+                synchronized(this){require(!revoked&&!prep.cancelled&&largePreparation==prep,"Selection preparation retired");selectedLarge=selected;selected=null;}
+            }catch(IOException|RuntimeException failure){reader.close();throw failure;}
+        }catch(IOException|RuntimeException failure){prep.error=new IOException("Large source preparation failed",failure);}
+        finally{if(selected!=null)try{selected.close();}catch(IOException ignored){}}
+    }
+    private JSONObject preparedLarge(UUID request)throws IOException,JSONException{
+        LargePreparation prep=largePreparation;require(prep!=null&&prep.request.equals(request),"Selection preparation owner");
+        if(prep.error!=null){closeLargeSelection();throw prep.error;}
+        SelectedRangeSession selected=selectedLarge;if(selected==null)return new JSONObject().put("status","PENDING");
+        require(!prep.cancelled&&selectedRangeCurrent(request,prep.revision),"Selection preparation stale");
+        largePreparation=null;
+        return new JSONObject().put("status","READY_RANGE").put("name","new.cbz").put("kind","cbz").put("request",request.toString()).put("handle",selected.handle.toString()).put("revision",prep.revision).put("size",selected.reader.proof.size).put("hash",selected.reader.proof.rawSha).put("fingerprint",selected.reader.proof.fingerprint);
+    }
+    private JSONObject startLargeImport(JSONArray a)throws IOException,JSONException{
+        arity(a,5);UUID op=uuid(a.get(4)),ticket=uuid(a.get(2));
+        require(LARGE_SELECTED&&largeImport==null&&selectedLarge!=null&&ticket.equals(selectedLargeTicket),"Large import admission");
+        LargeImport job=new LargeImport(op,new JSONArray(a.toString()));largeImport=job;
+        largeWork.execute(()->{try{job.result=(JSONObject)importBook(job.args,false);}catch(Exception failure){job.error=failure;}});
+        return new JSONObject().put("status","PENDING").put("opId",op.toString());
+    }
+    private JSONObject pollLargeImport(JSONArray a)throws IOException,JSONException{
+        arity(a,1);LargeImport job=largeImport;require(job!=null&&job.operation.equals(uuid(a.get(0))),"Large import owner");
+        if(job.error!=null){largeImport=null;throw new IOException("Large import uncertain",job.error);}
+        JSONObject result=job.result;if(result==null)return new JSONObject().put("status","PENDING").put("opId",job.operation.toString());
+        largeImport=null;return new JSONObject().put("status","COMMITTED").put("opId",job.operation.toString()).put("snapshot",result);
+    }
+    private JSONObject issueSelectedRange(JSONArray a)throws IOException,JSONException{
+        arity(a,5);SelectedRangeSession selected=selectedLarge;require(LARGE_SELECTED&&selected!=null&&selected.handle.equals(uuid(a.get(0))),"Selected range handle");
+        SelectedRangeSession.Grant grant=selected.issue(uuid(a.get(1)),whole(a.get(2),MAX_REVISION),whole(a.get(3),SourceProof.SOURCE_LIMIT),(int)whole(a.get(4),VerifiedRangeReader.MAX_RANGE));
+        return new JSONObject().put("token",grant.token.toString()).put("size",selected.reader.proof.size);
+    }
+    private RangeResponse largeSelectedRange(String method,String url,boolean mainFrame,String header)throws IOException{
+        SelectedRangeSession selected=selectedLarge;
+        require(LARGE_SELECTED&&selected!=null&&!mainFrame&&"GET".equals(method)&&url.matches("https://appassets\\.androidplatform\\.net/__native_selected_range/[a-f0-9-]{36}")&&header!=null&&header.matches("bytes=[0-9]+-[0-9]+"),"Selected range route denied");
+        String[] bounds=header.substring(6).split("-");long start=Long.parseLong(bounds[0]),end=Long.parseLong(bounds[1]);
+        require(start>=0&&end>=start&&end<selected.reader.proof.size&&end-start<VerifiedRangeReader.MAX_RANGE,"Selected range bounds");
+        int length=(int)(end-start+1);UUID token=uuid(url.substring(url.lastIndexOf('/')+1));
+        // Ephemeral request identity here is only the response descriptor; no catalog Ref is inserted.
+        Ref response=new Ref(selected.request,selected.reader.proof.rawSha,"cbz",selected.reader.proof.size);
+        return new RangeResponse(response,start,length,selected.consume(token,start,length));
+    }
+    private JSONObject sealLargeSelection(JSONArray a)throws IOException,JSONException{
+        arity(a,3);SelectedRangeSession selected=selectedLarge;
+        require(LARGE_SELECTED&&selected!=null&&selected.handle.equals(uuid(a.get(0))),"Selected range handle");
+        UUID request=uuid(a.get(1));long rev=whole(a.get(2),MAX_REVISION);
+        selected.seal(request,rev);picker.finished(request,"new.cbz");
+        require(picker.consume("new.cbz"),"Selection consumption denied");
+        Fixture f=new Fixture("new.cbz","cbz",LARGE_HASH,LARGE_FINGERPRINT,LARGE_SIZE,selected);
+        UUID token=tickets.issue(f);selectedLargeTicket=token;
+        return new JSONObject().put("token",token.toString()).put("hash",f.hash).put("fingerprint",f.fingerprint).put("size",f.size);
+    }
+    private synchronized void closeLargeSelection(){
+        LargePreparation prep=largePreparation;largePreparation=null;if(prep!=null)prep.cancelled=true;
+        SelectedRangeSession selected=selectedLarge;selectedLarge=null;selectedLargeTicket=null;
+        if(selected!=null)try{selected.close();}catch(IOException ignored){}
     }
     private JSONObject pollSelection(JSONArray a)throws IOException,JSONException{
         arity(a,1);require(picker!=null&&strictGame(),"Selection disabled");UUID request=uuid(a.get(0));
+        if(largePreparation!=null)return preparedLarge(request);
         SelectedSourceBroker.Claim claim=picker.claim(request);JSONObject reply=new JSONObject().put("status",claim.status);
         if(!"READY".equals(claim.status))return reply;
         State state=store.read();require(state.mode==Mode.ACTIVE&&state.pending.isEmpty(),"Selection unavailable");
+        if(LARGE_SELECTED&&"new.cbz".equals(claim.name))return startLargeSelection(request,state.revision);
         Fixture f=inspect(claim.name);selectedRevision=state.revision;
         return reply.put("name",f.name).put("kind",f.kind).put("size",f.size).put("hash",f.hash).put("token",previews.issue(new Preview(request,f,state.revision)).toString());
     }
@@ -381,16 +476,20 @@ public final class VerticalStoragePort implements AutoCloseable {
     }
     public synchronized Object invoke(String op,JSONArray a)throws IOException,JSONException {
         require(!revoked,"Closed");
+        if(largeImport!=null){require("libraryPollLargeImport".equals(op),"Large import in progress");return pollLargeImport(a);}
         switch(op){
             case "librarySnapshot":arity(a,0);return snapshot();
             case "libraryStartSelection":arity(a,0);require(picker!=null&&strictGame(),"Selection disabled");return picker.begin().toString();
             case "libraryPollSelection":return pollSelection(a);
-            case "libraryCancelSelection":arity(a,1);require(picker!=null,"Selection disabled");picker.cancel(uuid(a.get(0)));return JSONObject.NULL;
+            case "libraryCancelSelection":arity(a,1);require(picker!=null,"Selection disabled");picker.cancel(uuid(a.get(0)));closeLargeSelection();return JSONObject.NULL;
             case "libraryFixture":{
                 arity(a,1);Fixture f=inspect(text(a.get(0),16));admitSource(f);UUID token=tickets.issue(f);
                 return new JSONObject().put("token",token.toString()).put("kind",f.kind).put("size",f.size).put("hash",f.hash);
             }
-            case "libraryReleaseFixture":arity(a,1);tickets.release(uuid(a.get(0)));return JSONObject.NULL;
+            case "libraryReleaseFixture":arity(a,1);UUID released=uuid(a.get(0));tickets.release(released);if(released.equals(selectedLargeTicket))closeLargeSelection();return JSONObject.NULL;
+            case "libraryIssueSelectedRange":return issueSelectedRange(a);
+            case "librarySealSelectedRange":return sealLargeSelection(a);
+            case "libraryStartLargeImport":return startLargeImport(a);
             case "libraryLegacyBegin":return legacyBegin(a);
             case "libraryLegacyChunk":return legacyChunk(a);
             case "libraryLegacyFinish":return legacyFinish(a);
@@ -413,8 +512,13 @@ public final class VerticalStoragePort implements AutoCloseable {
         }
     }
     public RangeResponse range(String method,String url,boolean mainFrame,String header)throws IOException{
-        require(!revoked,"Closed");if(url!=null&&url.startsWith("https://appassets.androidplatform.net/__native_range/"))return readSourceRange(method,url,mainFrame,header);return url!=null&&url.startsWith("https://appassets.androidplatform.net/__native_selected/")?selectedRange(method,url,mainFrame,header):repo.respondRange(session,method,url,mainFrame,header);
+        require(!revoked,"Closed");if(url!=null&&url.startsWith("https://appassets.androidplatform.net/__native_selected_range/"))return largeSelectedRange(method,url,mainFrame,header);if(url!=null&&url.startsWith("https://appassets.androidplatform.net/__native_range/"))return readSourceRange(method,url,mainFrame,header);return url!=null&&url.startsWith("https://appassets.androidplatform.net/__native_selected/")?selectedRange(method,url,mainFrame,header):repo.respondRange(session,method,url,mainFrame,header);
     }
-    public void revoke(){revoked=true;session.revoke();legacyUpload.close();if(picker!=null)picker.close();try{closeSourceRange();}catch(IOException ignored){}}
-    @Override public synchronized void close()throws IOException{revoke();tickets.clear();previews.clear();try{store.close();}finally{vault.close();}}
+    public void revoke(){revoked=true;closeLargeSelection();largeWork.shutdownNow();session.revoke();legacyUpload.close();if(picker!=null)picker.close();try{closeSourceRange();}catch(IOException ignored){}}
+    @Override public void close()throws IOException{
+        revoke();
+        try{if(!largeWork.awaitTermination(10,java.util.concurrent.TimeUnit.SECONDS))throw new IOException("Large worker still closing");}
+        catch(InterruptedException failure){Thread.currentThread().interrupt();throw new IOException("Large worker interrupted",failure);}
+        synchronized(this){tickets.clear();previews.clear();try{store.close();}finally{vault.close();}}
+    }
 }

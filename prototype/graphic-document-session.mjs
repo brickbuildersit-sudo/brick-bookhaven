@@ -3,12 +3,16 @@
 /** @typedef {{numPages:number}} PdfDocument */
 /** @typedef {{task:{promise:Promise<PdfDocument>},dispose:()=>Promise<void>}} PdfHandle */
 /** @typedef {{width:number,height:number,blob:Blob,name?:string}} ComicPage */
+/** @typedef {{width:number,height:number,name?:string}} ComicPageMetadata */
+/** @typedef {{pages:ReadonlyArray<ComicPageMetadata>,getPage:(index:number,options?:{signal?:AbortSignal})=>Promise<ComicPage>,close:()=>void}} LazyComic */
 /** @typedef {Record<string,unknown>} Preparation */
-/** @typedef {{getComic:(key:string)=>Promise<ComicPage[]|null>,getPdf:(key:string)=>Promise<Blob|null>,openPdf:(file:Blob)=>Promise<PdfHandle>,getPreparation:(key:string)=>Promise<Preparation|null>,prepare:(key:string,file:Blob,options:{signal:AbortSignal,onProgress:(value:Preparation)=>void})=>Promise<Preparation>}} SourcePorts */
+/** @typedef {{getComic:(key:string)=>Promise<ComicPage[]|LazyComic|null>,getPdf:(key:string)=>Promise<Blob|null>,openPdf:(file:Blob)=>Promise<PdfHandle>,getPreparation:(key:string)=>Promise<Preparation|null>,prepare:(key:string,file:Blob,options:{signal:AbortSignal,onProgress:(value:Preparation)=>void})=>Promise<Preparation>}} SourcePorts */
 /** @typedef {{onState?:(meta:Preparation|null)=>void,onLock?:(locked:boolean)=>void,onResult?:(meta:Preparation)=>void,onError?:(error:unknown)=>void,onReopen?:()=>void|Promise<void>,onReopenError?:(error:unknown)=>void}} SourceHooks */
 /** @param {{comicKey?:string,pdfKey?:string,ports:SourcePorts,hooks?:SourceHooks}} options */
 export function createGraphicDocumentSession({comicKey,pdfKey,ports,hooks={}}){
- /** @type {ComicPage[]} */ let pages=[];
+ /** @type {ReadonlyArray<ComicPageMetadata>} */ let pages=[];
+ /** @type {ComicPage[]} */ let legacy=[];
+ /** @type {LazyComic|null} */ let lazy=null;
  /** @type {PdfDocument|null} */ let doc=null;
  /** @type {Blob|null} */ let file=null;
  /** @type {Preparation|null} */ let meta=null;
@@ -18,7 +22,7 @@ export function createGraphicDocumentSession({comicKey,pdfKey,ports,hooks={}}){
  let dead=false,preparing=false,reopening=false,opening=false;
  const max=()=>doc?.numPages||total||pages.length;
  const view=Object.freeze({
-  get document(){return doc;},get pages(){return pages;},get preparation(){return meta;},
+  get document(){return doc;},get pages(){return pages;},get lazy(){return !!lazy;},get preparation(){return meta;},
   get preparing(){return preparing;},get reopening(){return reopening;},get available(){return Boolean(file);}
  });
  /** @param {Preparation|null} value */
@@ -41,11 +45,19 @@ export function createGraphicDocumentSession({comicKey,pdfKey,ports,hooks={}}){
  async function readPreparation(){
   try{return pdfKey?await ports.getPreparation(pdfKey):null;}catch{return null;}
  }
+ /** @param {string} key */
+ async function openComic(key){
+  const result=await ports.getComic(key);
+  if(dead){if(result&&!Array.isArray(result))result.close();return false;}
+  if(Array.isArray(result)){legacy=result;pages=result;}
+  else if(result){lazy=result;pages=result.pages;}
+  return true;
+ }
  async function open(){
   if(dead||opening||preparing||reopening||max())return false;
   opening=true;
   try{
-   if(comicKey){const result=await ports.getComic(comicKey);if(dead)return false;pages=result||[];}
+   if(comicKey){if(!await openComic(comicKey))return false;}
    else if(pdfKey){
     const result=await ports.getPdf(pdfKey);if(dead)return false;
     if(!result)throw Error('Missing PDF');file=result;
@@ -83,6 +95,8 @@ export function createGraphicDocumentSession({comicKey,pdfKey,ports,hooks={}}){
   }
   return !dead;
  }
- function destroy(){if(dead)return;dead=true;controller?.abort();pages=[];file=null;void release().catch(()=>{});}
- return Object.freeze({view,max,open,prepare,pause:()=>controller?.abort(),destroy});
+ /** @param {number} index @param {{signal?:AbortSignal}} options */
+ async function getPage(index,options={}){if(dead||options.signal?.aborted)throw Error("Lectura cancelada.");return lazy?lazy.getPage(index,options):legacy[index];}
+ function destroy(){if(dead)return;dead=true;controller?.abort();lazy?.close();lazy=null;legacy=[];pages=[];file=null;void release().catch(()=>{});}
+ return Object.freeze({view,max,open,getPage,prepare,pause:()=>controller?.abort(),destroy});
 }

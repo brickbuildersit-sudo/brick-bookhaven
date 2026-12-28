@@ -3,9 +3,9 @@ const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className
 
 // Canvas/image renderer owns generation and ephemeral URLs. Document loading and
 // page semantics are supplied by ports, never direct storage or native bridge.
-export function createGraphicReaderSurface({stage,stageBody,status,direction,spread,guide,scrub,readerSession,max,getDocument,getPages,getChrome,isDead,isPreparing,canRender,beforeRender,onScrollAdjustment}){
+export function createGraphicReaderSurface({stage,stageBody,status,direction,spread,guide,scrub,readerSession,max,getDocument,getPages,getPage=null,isLazy=()=>false,getChrome,isDead,isPreparing,canRender,beforeRender,onScrollAdjustment}){
  const p=readerSession.view,indicesAt=readerSession.indicesAt,urls=new Set();
- let generation=0,rendering=false,detected=[];
+ let generation=0,rendering=false,detected=[],pageController=null;
  const isCurrent=token=>!isDead()&&token===generation;
  const clear=()=>{for(const u of urls)URL.revokeObjectURL(u);urls.clear();stageBody.replaceChildren();};
  function pageWrap(i,container){
@@ -28,9 +28,11 @@ export function createGraphicReaderSurface({stage,stageBody,status,direction,spr
   catch(error){if(isCurrent(token)&&!isPreparing()&&container===stageBody)status.textContent='No se pudo mostrar esta página.';wrap.remove();return false;}
   finally{source.cleanup();}
  }
- function drawImage(i,wrap){
-  const info=getPages()[i],url=URL.createObjectURL(info.blob);urls.add(url);
-  const image=el('img');image.src=url;image.alt='Página '+(i+1);image.width=info.width;image.height=info.height;image.draggable=false;wrap.append(image);
+ async function drawImage(i,wrap,token){
+  const info=getPage?await getPage(i,{signal:pageController?.signal}):getPages()[i];
+  if(!isCurrent(token))return false;
+  const url=URL.createObjectURL(info.blob);urls.add(url);
+  const image=el('img');image.src=url;image.alt='Página '+(i+1);image.width=info.width;image.height=info.height;image.draggable=false;wrap.append(image);return true;
  }
  function fallbackRegion(){
   return {x:p.mode==='rtl'?(p.panel%2===0?.5:0):(p.panel%2)*.5,y:p.panel<2?0:.5,w:.5,h:.5};
@@ -53,7 +55,7 @@ export function createGraphicReaderSurface({stage,stageBody,status,direction,spr
   if(i<0||i>=max())return false;
   const wrap=pageWrap(i,container),doc=getDocument();
   if(doc){if(!await drawPdf(doc,i,container,wrap,token,foldRect))return false;}
-  else drawImage(i,wrap);
+  else {try{if(!await drawImage(i,wrap,token))return false;}catch{wrap.remove();if(isCurrent(token))status.textContent="No se pudo mostrar esta página.";return false;}}
   if(!isCurrent(token))return false;
   if(p.panel>=0)await drawPanel(wrap,i,token);
   else if(p.zoom>1){wrap.style.setProperty('--scale',String(p.zoom));wrap.dataset.zoom='true';}
@@ -65,10 +67,10 @@ export function createGraphicReaderSurface({stage,stageBody,status,direction,spr
   readerSession.clampIndex();status.textContent=max()?('Página '+(p.index+1)+' / '+max()+(p.panel>=0?' · Cuadrante '+(p.panel+1)+' / 4':'')):'Sin páginas';scrub.max=String(Math.max(0,max()-1));scrub.value=p.index;
  }
  async function render(){
-  if(!canRender())return;beforeRender();const token=++generation;rendering=true;stage.dataset.rendering='true';clear();display();
+  if(!canRender())return;beforeRender();pageController?.abort();pageController=new AbortController();const token=++generation;rendering=true;stage.dataset.rendering='true';clear();display();
   try{
    if(p.mode==='vertical'){
-    const start=Math.max(0,p.index-1),end=Math.min(max()-1,p.index+3);
+    const start=Math.max(0,p.index-1),end=Math.min(max()-1,p.index+(isLazy()?1:3));
     for(let i=start;i<=end;i++){if(!isCurrent(token))return;await draw(i,stageBody,token);}
     const current=stageBody.querySelector('[data-index="'+p.index+'"]');if(current){onScrollAdjustment(performance.now()+160);stageBody.scrollTop+=current.getBoundingClientRect().top-stageBody.getBoundingClientRect().top;}
    }else for(const i of indicesAt(p.index))if(isCurrent(token))await draw(i,stageBody,token);
@@ -101,5 +103,5 @@ export function createGraphicReaderSurface({stage,stageBody,status,direction,spr
   const url=URL.createObjectURL(new Blob([bytes],{type:'image/png'}));owned.add(url);const img=el('img','cr2-curl-image');img.draggable=false;img.alt='';
   await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(Error('Sin imagen del PDF.'));img.src=url;if(img.complete&&img.naturalWidth)resolve();});return img;
  }
- return Object.freeze({clear,draw,display,render,visualBounds,bitmap,isCurrent,token:()=>generation,invalidate:()=>{generation++;},isRendering:()=>rendering,panelCount:()=>detected.length||4});
+ return Object.freeze({clear,draw,display,render,visualBounds,bitmap,isCurrent,token:()=>generation,invalidate:()=>{generation++;pageController?.abort();},isRendering:()=>rendering,panelCount:()=>detected.length||4});
 }

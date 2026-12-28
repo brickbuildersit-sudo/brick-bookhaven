@@ -76,6 +76,43 @@ function comicRecord(filename,isRar,pages,comicMetadata){
  return {pages,record:{title:comicMetadata.title||filename.replace(/\.[^.]+$/,''),format:isRar?'cbr':'cbz',content:'',metadata:{...comicMetadata,pages:pages.length,author:comicMetadata.writer||'',direction:/yesandrighttoleft/i.test(comicMetadata.manga||'')?'rtl':'ltr'},embeddedCover:pages[0].blob,warnings:[]}};
 }
 /** Shared CBZ adapter accepts exact bounded source reads (native or Blob). */
+/** Admission validates every selected image/CRC serially; retains metadata and only cover. */
+export async function openComicZipIndex(source,filename,{signal}={}){
+ if(!Number.isSafeInteger(source.size)||source.size<4||source.size>maximum)throw Error('Cómic vacío o mayor a 120 MiB.');
+ const magic=await source.read(0,4,{signal});if(!(magic instanceof Uint8Array)||magic.length!==4||classifyComicArchive(magic,filename))throw Error('CBZ inválido.');
+ const {Inflate,strFromU8}=await import('./vendor/fflate/index.mjs');
+ const archive=await openZipRanges(source,{Inflate,decodeName:strFromU8,signal});
+ const selected=selectComicEntries(archive.entries),order=orderComicPages(selected.filter(e=>imageName(e.name)).map(e=>e.name));
+ if(!order.length||order.length>1000)throw Error('No hay páginas compatibles o hay demasiadas.');
+ const byName=new Map(selected.map(e=>[e.name,e])),metadata=await comicZipMetadata(archive,selected);
+ const {pages,cover}=await indexZipPages(archive,order,byName,signal);
+ const {record}=comicRecord(filename,false,pages,metadata);record.embeddedCover=cover;
+ return lazyZipHandle(archive,byName,pages,record,signal);
+}
+function checkComicSignal(signal){if(signal?.aborted)throw signal.reason||Error('Lectura cancelada.');}
+async function indexZipPages(archive,order,byName,signal){
+ const pages=[];let cover;
+ for(const name of order){
+  checkComicSignal(signal);
+  const {blob,...page}=await decodeComicPage(name,await archive.readEntry(byName.get(name),{signal}));
+  checkComicSignal(signal);if(!cover)cover=blob;pages.push(Object.freeze(page));
+ }
+ return {pages:Object.freeze(pages),cover};
+}
+function lazyZipHandle(archive,byName,pages,record,admissionSignal){
+ const owner=new AbortController();let queue=Promise.resolve();
+ async function load(index,signal){
+  const page=pages[index];if(!page||!Number.isInteger(index))throw Error('Página inválida.');
+  checkComicSignal(owner.signal);checkComicSignal(admissionSignal);checkComicSignal(signal);
+  const controller=new AbortController(),abort=()=>controller.abort();
+  const signals=[owner.signal,admissionSignal,signal].filter(Boolean);signals.forEach(s=>s.addEventListener('abort',abort,{once:true}));
+  try{
+   const bytes=await archive.readEntry(byName.get(page.name),{signal:controller.signal});
+   checkComicSignal(controller.signal);return {...page,blob:new Blob([bytes],{type:mime(page.name)})};
+  }finally{signals.forEach(s=>s.removeEventListener('abort',abort));}
+ }
+ return Object.freeze({record,pages,getPage(index,{signal}={}){const result=queue.then(()=>load(index,signal));queue=result.catch(()=>{});return result;},close(){owner.abort();}});
+}
 export async function decodeComicZipSource(source,filename,{signal}={}){
  if(!Number.isSafeInteger(source.size)||source.size<4||source.size>maximum)throw Error('Cómic vacío o mayor a 120 MiB.');
  const magic=await source.read(0,4);if(!(magic instanceof Uint8Array)||magic.length!==4||classifyComicArchive(magic,filename))throw Error('CBZ inválido.');

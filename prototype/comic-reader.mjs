@@ -10,11 +10,11 @@ import {browserReaderStorage} from './reader-storage-port.mjs';
 import {makePageTurn} from './reader-page-turn.mjs';
 import {hintSeen,markHintSeen} from './context-hints.mjs';
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
-export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},initialPage=null,onPrepared=null,showAudioHint=false}={}){
+export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},initialPage=null,onPrepared=null,showAudioHint=false,documentPorts=graphicDocumentPorts}={}){
  const storage=browserReaderStorage();const pdfMode=!!book.pdfKey&&!book.comicKey;
  const stage=el('section','cr2'),top=el('div','cr2-top'),stageBody=el('div','cr2-body'),bar=el('div','cr2-bar'),status=el('div','cr2-status','Abriendo…');
  stage.dataset.pdf=String(pdfMode);stage.append(top,stageBody,status,bar);target.append(stage);let dead=false,chrome=true,turning=null,foldLoading=false;
- const source=createGraphicDocumentSession({comicKey:book.comicKey,pdfKey:book.pdfKey,ports:graphicDocumentPorts,hooks:{onState:updateAudio,onLock:locked=>{if(locked)surface.invalidate();[prev,next,scrub,zoomIn,zoomOut].forEach(x=>x.disabled=locked);},onResult:showPreparationResult,onError:error=>showPrepMessage(error.message||'No se pudo preparar el audiolibro. Puedes reintentar.'),onReopen:()=>render(),onReopenError:()=>{status.textContent='No se pudo reabrir el PDF original.';}}});
+ const source=createGraphicDocumentSession({comicKey:book.comicKey,pdfKey:book.pdfKey,ports:documentPorts,hooks:{onState:updateAudio,onLock:locked=>{if(locked)surface.invalidate();[prev,next,scrub,zoomIn,zoomOut].forEach(x=>x.disabled=locked);},onResult:showPreparationResult,onError:error=>showPrepMessage(error.message||'No se pudo preparar el audiolibro. Puedes reintentar.'),onReopen:()=>render(),onReopenError:()=>{status.textContent='No se pudo reabrir el PDF original.';}}});
  const view=source.view,max=source.max;
  const panoramic=i=>view.pages[i]&&view.pages[i].width>view.pages[i].height*1.18;
  const readerSession=createGraphicReaderSession({pdfMode,direction:book.metadata?.direction,record:storage.graphic(book),initialPage,getTotal:max,isPanoramic:panoramic,
@@ -66,7 +66,7 @@ export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},i
  if(pdfMode){const graphic=btn('catalog','Modo gráfico del PDF',()=>{if(view.preparing||view.reopening)return;readerSession.toggleGraphic();graphic.setAttribute('aria-pressed',String(p.graphic));[direction,spread,guide].forEach(x=>x.hidden=!p.graphic);save();render();});graphic.setAttribute('aria-pressed',String(p.graphic));[direction,spread,guide].forEach(x=>x.hidden=!p.graphic);top.append(btn('left','Cerrar PDF',onClose),audioButton,graphic,direction,spread,guide,zoomOut,zoomIn);audioButton.disabled=true;audioButton.dataset.audioState='unprepared';}
  else top.append(btn('left','Cerrar cómic',onClose),direction,spread,guide,zoomOut,zoomIn);
  bar.append(prev,scrub,next,brightness);
- const surface=createGraphicReaderSurface({stage,stageBody,status,direction,spread,guide,scrub,readerSession,max,getDocument:()=>view.document,getPages:()=>view.pages,getChrome:()=>chrome,
+ const surface=createGraphicReaderSurface({stage,stageBody,status,direction,spread,guide,scrub,readerSession,max,getDocument:()=>view.document,getPages:()=>view.pages,getPage:source.getPage,isLazy:()=>view.lazy,getChrome:()=>chrome,
   isDead:()=>dead,isPreparing:()=>view.preparing,canRender:()=>!dead&&!view.preparing&&!turning,beforeRender:()=>gestures.beforeRender(),onScrollAdjustment:value=>gestures.scrollAdjusted(value)});
  const {clear,display,render}=surface;
 
@@ -87,7 +87,7 @@ export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},i
  function step(dir){if(view.preparing||view.reopening||surface.isRendering()||turning||foldLoading)return;if(p.panel>=0&&p.panel+dir>=0&&p.panel+dir<surface.panelCount()){readerSession.setPanel(p.panel+dir);render();return;}const index=targetIndex(dir);if(index===p.index)return;if(p.panel<0){const fold=startPdfCurl(dir);if(fold){fold.release(0,0,true);return;}}if(p.panel>=0)readerSession.setPanel(dir>0?0:3);emitSound('reader:page');readerSession.setIndex(index);readerSession.setZoom(1);save();render();}
  const gestures=mountGraphicReaderGestures({stageBody,p,pdfMode,surface,isPreparing:()=>view.preparing,isReopening:()=>view.reopening,isFoldLoading:()=>foldLoading,isDead:()=>dead,getTurn:()=>turning,startPdfCurl,
   setZoom:readerSession.setZoom,step,toggleChrome:()=>{chrome=!chrome;stage.dataset.chrome=String(chrome);},max,
-  onPageVisible:(i,shouldRender)=>{readerSession.setIndex(i);save();status.textContent='Página '+(i+1)+' / '+max();scrub.value=i;if(shouldRender)render();}});
+  onPageVisible:(i,shouldRender)=>{readerSession.setIndex(i);save();status.textContent='Página '+(i+1)+' / '+max();scrub.value=i;if(shouldRender||view.lazy&&p.mode==="vertical"&&i>0&&i<max()-1)render();}});
 
  function showPreparedHint(preparation){
  if(showAudioHint&&preparation?.status==='ready'&&!needsLocalOcrUpgrade(preparation)){onPrepared?.(preparation,p.index+1);return true;}if(showAudioHint&&preparation?.status==='no-text')showPrepMessage('El OCR local no detectó texto narrable. Consulta el PDF original.');else if(needsLocalOcrUpgrade(preparation))showPrepMessage('Toca los auriculares grises para completar las páginas escaneadas con OCR local.');else if(showAudioHint||(!hintSeen('pdf-audio-prepare')&&!preparation))showPrepMessage('✦ Toca los auriculares grises para preparar el audiolibro localmente, incluso PDFs escaneados.');

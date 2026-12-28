@@ -12,7 +12,7 @@ function boundedReader(source,signal){
  return async(offset,length)=>{
   cancellation(signal);
   if(!Number.isSafeInteger(offset)||!Number.isSafeInteger(length)||offset<0||length<0||length>ZIP_RANGE_MAX||offset+length>source.size)throw corrupt();
-  const bytes=await source.read(offset,length);cancellation(signal);
+  const bytes=await source.read(offset,length,{signal});cancellation(signal);
   if(!(bytes instanceof Uint8Array)||bytes.length!==length)throw corrupt();
   return bytes;
  };
@@ -84,14 +84,15 @@ async function inflateEntry(e,read,output,Inflate){
 export async function openZipRanges(source,{Inflate,decodeName,signal,maxEntries=1600,maxEntryBytes=22*1024*1024}){
  const read=boundedReader(source,signal),dir=await directory(source.size,read,maxEntries),entries=await readCentral(dir,read,decodeName),owned=new Set(entries);
  let busy=false;
- async function readEntry(e){
-  cancellation(signal);
+ async function readEntry(e,{signal:pageSignal}={}){
+  cancellation(signal);cancellation(pageSignal);
+  const scoped=pageSignal?boundedReader(source,pageSignal):read;
   if(busy||!owned.has(e)||!e.expanded||e.expanded>maxEntryBytes)throw corrupt();
   busy=true;
   try{
    const output=new Uint8Array(e.expanded);
-   if(e.method===0)await copyStored(e,read,output);else await inflateEntry(e,read,output,Inflate);
-   cancellation(signal);verifyZipOutput(output,e);return output;
+   if(e.method===0)await copyStored(e,scoped,output);else await inflateEntry(e,scoped,output,Inflate);
+   cancellation(signal);cancellation(pageSignal);verifyZipOutput(output,e);return output;
   }finally{busy=false;}
  }
  return Object.freeze({entries:Object.freeze(entries),readEntry});

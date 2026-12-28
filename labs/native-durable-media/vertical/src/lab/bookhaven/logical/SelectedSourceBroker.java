@@ -11,7 +11,7 @@ public final class SelectedSourceBroker {
     enum Stage {PENDING, READY, ISSUED, READING, READ, DONE, CANCELLED}
     static final class Claim {final String status,name;Claim(String status,String name){this.status=status;this.name=name;}}
     private final LongSupplier clock;private final Consumer<UUID> launch;
-    private UUID request;private String name;private Stage stage=Stage.DONE;private long since;private boolean closed;
+    private UUID request;private String name;private Stage stage=Stage.DONE;private long since,rangeStarted;private boolean closed;
     public SelectedSourceBroker(Consumer<UUID> launch){this(System::nanoTime,launch);}
     SelectedSourceBroker(LongSupplier clock,Consumer<UUID> launch){this.clock=clock;this.launch=launch;}
     private void expire(){if(stage!=Stage.DONE&&stage!=Stage.CANCELLED&&clock.getAsLong()-since>=(stage==Stage.PENDING?PICK_TTL:SOURCE_TTL)){stage=Stage.CANCELLED;name=null;}}
@@ -38,6 +38,14 @@ public final class SelectedSourceBroker {
     }
     synchronized void read(UUID id,String selected)throws IOException{check(id);if(stage!=Stage.ISSUED||!selected.equals(name))throw new IOException("Invalid preview");stage=Stage.READING;}
     synchronized void checkStream(UUID id,String selected)throws IOException{check(id);if(stage!=Stage.READING||!selected.equals(name))throw new IOException("Preview revoked");}
+    synchronized void startRanges(UUID id,String selected)throws IOException{
+        read(id,selected);rangeStarted=clock.getAsLong();since=rangeStarted;
+    }
+    synchronized void checkRangeStream(UUID id,String selected)throws IOException{
+        checkStream(id,selected);
+        if(clock.getAsLong()-rangeStarted>=300_000_000_000L){stage=Stage.CANCELLED;name=null;throw new IOException("Selection range lifetime");}
+        since=clock.getAsLong();
+    }
     synchronized void finished(UUID id,String selected)throws IOException{checkStream(id,selected);stage=Stage.READ;}
     public synchronized boolean consume(String selected){expire();if(closed||stage!=Stage.READ||!selected.equals(name))return false;stage=Stage.DONE;name=null;return true;}
     synchronized void cancel(UUID id)throws IOException{check(id);stage=Stage.CANCELLED;name=null;}

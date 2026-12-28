@@ -52,7 +52,10 @@ if(process.env.BOOKHAVEN_NATIVE_EPUB==='1'){
 if(process.env.BOOKHAVEN_NATIVE_CBZ){
  if(process.env.BOOKHAVEN_NATIVE_EPUB==='1'||process.env.BOOKHAVEN_NATIVE_SAF!=='1')throw Error('Separate CBZ SAF profile');
  const fixture=readFileSync(process.env.BOOKHAVEN_NATIVE_CBZ),hash=createHash('sha256').update(fixture).digest('hex');
- if(hash!=='1f150aaaf14152b846943346239b1dc0304db2bfd0da4bbc81fbbc1204f7d2c1'||fixture.length!==114490)throw Error('Exact synthetic CBZ input');
+ const large=process.env.BOOKHAVEN_NATIVE_LARGE_CBZ==='1';
+ if(large&&process.env.BOOKHAVEN_NATIVE_RANGE_CBZ!=='1')throw Error('Large range profile required');
+ const expected=large?['fcac4c966fb886f102c5503cbf53dfb191012908a2ab85a4f49bed192149b3d2',69204422]:['1f150aaaf14152b846943346239b1dc0304db2bfd0da4bbc81fbbc1204f7d2c1',114490];
+ if(hash!==expected[0]||fixture.length!==expected[1])throw Error('Exact synthetic CBZ input');
  const fflate=join(vendor,'../fflate/index.mjs');await reflowFixture(fflate); // same pinned public decoder input
  mkdirSync(join(prototype,'vendor/fflate'),{recursive:true});copyFileSync(fflate,join(prototype,'vendor/fflate/index.mjs'));copyFileSync(join(vendor,'../fflate/LICENSE'),join(prototype,'vendor/fflate/LICENSE'));
  writeFileSync(join(assets,'fixtures/new.cbz'),fixture);writeFileSync(join(out,'synthetic-cbz-enabled'),'1');console.log('Synthetic CBZ '+fixture.length+' '+hash);
@@ -198,6 +201,11 @@ if(process.env.BOOKHAVEN_NATIVE_SAF==='1'){
   writeFileSync(host,hostSource.replace(anchor,'}catch(Exception e){if(path.startsWith("/__native_")){Throwable c=e;for(int i=0;c!=null&&i<3;i++,c=c.getCause())android.util.Log.i("BH_RANGE_TRACE",c.getClass().getSimpleName()+":"+c.getMessage());}return denied();}'));
  }
  copyFileSync(join(lab,'android-saf-chooser.mjs'),join(prototype,'android-fixture-chooser.mjs'));
+ const screen=join(prototype,'library-screen.mjs'),original=readFileSync(screen,'utf8').replaceAll('\r\n','\n');
+ if(createHash('sha1').update(`blob ${Buffer.byteLength(original)}\0`).update(original).digest('hex')!=='703e3cbcb29ba2e4ca7ca50b5108564eb00bdd24')throw Error('LAB library screen preimage');
+ const register="input.onchange=()=>{const files=Array.from(input.files||[]);input.value='';if(files.length)workflow.startLocal(files);};";
+ if(original.split(register).length!==2)throw Error('LAB selection anchor');
+ writeFileSync(screen,"import {registerNativeSelection} from './android-fixture-chooser.mjs';\n"+original.replace(register,register+'\n  registerNativeSelection(input,files=>workflow.startLocal(files));'));
  writeFileSync(join(out,'synthetic-saf-enabled'),'1');
 }
 if(process.env.BOOKHAVEN_NATIVE_MULTIWRITER==='1'){
@@ -250,9 +258,19 @@ if(process.env.BOOKHAVEN_NATIVE_RANGE_CBZ==='1'){
  change(join(prototype,'game-native-authority.mjs'),[['NATIVE_SOURCE_RANGES=false','NATIVE_SOURCE_RANGES=true']]);
  change(join(target,'GameStorageOwner.java'),[['"librarySnapshot","libraryFixture"','"libraryOpenSourceRange","libraryIssueSourceRange","libraryCloseSourceRange","librarySnapshot","libraryFixture"'],['case "libraryReaderDelta":return n==7;','case "libraryIssueSourceRange":case "libraryReaderDelta":return n==7;'],['case "libraryMove":case "libraryRead":return n==4;','case "libraryOpenSourceRange":case "libraryMove":case "libraryRead":return n==4;'],['case "libraryFixture":case "libraryReleaseFixture":','case "libraryCloseSourceRange":case "libraryFixture":case "libraryReleaseFixture":']]);
  change(join(target,'NativeGameLabActivity.java'),[['path.startsWith("/__native_book/")||path.startsWith("/__native_selected/")','path.startsWith("/__native_book/")||path.startsWith("/__native_selected/")||path.startsWith("/__native_range/")'],['return new WebResourceResponse(res.mime,null,res.status,"Partial Content",res.headers,lease.body);','java.io.InputStream body=lease.body;if(path.startsWith("/__native_range/"))body=WebViewRangeInput.from(res.headers.get("Content-Range"),body);return new WebResourceResponse(res.mime,null,res.status,"Partial Content",res.headers,body);']]);
+ if(process.env.BOOKHAVEN_NATIVE_LARGE_CBZ==='1'){
+  change(join(out,'src/lab/bookhaven/logical/VerticalStoragePort.java'),[['LARGE_SELECTED=false','LARGE_SELECTED=true']]);
+  change(join(prototype,'game-native-authority.mjs'),[['LARGE_SELECTED=false','LARGE_SELECTED=true']]);
+  change(join(target,'GameStorageOwner.java'),[['"libraryOpenSourceRange","libraryIssueSourceRange"','"libraryStartLargeImport","libraryPollLargeImport","libraryIssueSelectedRange","librarySealSelectedRange","libraryOpenSourceRange","libraryIssueSourceRange"'],['case "libraryIssueSourceRange":case "libraryReaderDelta":return n==7;','case "libraryStartLargeImport":case "libraryIssueSelectedRange":return n==5;case "libraryPollLargeImport":return n==1;case "librarySealSelectedRange":return n==3;case "libraryIssueSourceRange":case "libraryReaderDelta":return n==7;']]);
+  change(join(target,'NativeGameLabActivity.java'),[['path.startsWith("/__native_selected/")||path.startsWith("/__native_range/")','path.startsWith("/__native_selected/")||path.startsWith("/__native_selected_range/")||path.startsWith("/__native_range/")'],['if(path.startsWith("/__native_range/"))body=','if(path.startsWith("/__native_range/")||path.startsWith("/__native_selected_range/"))body='],['InputStream in=getContentResolver().openInputStream(SyntheticDocumentsProvider.uri(PACKAGE,name));','InputStream in;if(name.equals("new.cbz")){android.os.ParcelFileDescriptor fd=getContentResolver().openFileDescriptor(SyntheticDocumentsProvider.uri(PACKAGE,name),"r");if(fd==null)throw new IOException("Missing selected descriptor");in=new android.os.ParcelFileDescriptor.AutoCloseInputStream(fd);}else in=getContentResolver().openInputStream(SyntheticDocumentsProvider.uri(PACKAGE,name));']]);
+  change(join(target,'SyntheticDocumentsProvider.java'),[['if(!root)try(InputStream in=','if(!root&&"new.cbz".equals(id))row.add(DocumentsContract.Document.COLUMN_SIZE,69204422L);else if(!root)try(InputStream in='],['n>4194304-total','n>(id.equals("new.cbz")?69204422:4194304)-total']]);
+  writeFileSync(join(out,'synthetic-large-cbz-enabled'),'1');
+ }
  copyFileSync(join(lab,'native-range-proof.mjs'),join(prototype,'native-range-proof.mjs'));
  change(join(prototype,'native-game-composition.mjs'),[['await activate(secure,localStorage);authority=',"await activate(secure,localStorage);await (await import('./native-range-proof.mjs')).verifyNativeRanges(secure);authority="]]);
  if(process.env.BOOKHAVEN_NATIVE_RANGE_TRACE==='1'){
+  change(join(prototype,'game-native-authority.mjs'),[["const response=await fetcher(route+token,","console.info('BH_LARGE_RANGE_FETCH '+offset+' '+count);const response=await fetcher(route+token,"]]);
+  change(join(prototype,'native-game-composition.mjs'),[["await (await import('./native-range-proof.mjs')).verifyNativeRanges(secure);","await (await import('./native-range-proof.mjs')).verifyNativeRanges(secure).catch(error=>{console.info('BH_LARGE_COLD_PROOF_ERROR '+String(error.message).slice(0,120));throw error;});"]]);
   change(join(target,'GameStorageOwner.java'),[['Object value=port.invoke(op,args);','if(op.contains("SourceRange"))android.util.Log.i("BH_NATIVE_RANGE","INVOKE "+op);Object value=port.invoke(op,args);if(op.contains("SourceRange"))android.util.Log.i("BH_NATIVE_RANGE","ACK "+op);']]);
   change(join(target,'NativeGameLabActivity.java'),[['}catch(Exception e){return denied();}','}catch(Exception e){if(path.startsWith("/__native_range/")){Throwable cause=e;for(int i=0;cause!=null&&i<4;i++,cause=cause.getCause())android.util.Log.i("BH_NATIVE_RANGE","DENIED "+cause.getClass().getSimpleName()+" "+cause.getMessage());}return denied();}']]);
   change(join(prototype,'game-native-authority.mjs'),[["console.info('BH_NATIVE_RANGE_QA requests='+requests);return decoded.pages;}","console.info('BH_NATIVE_RANGE_QA requests='+requests);return decoded.pages;}catch(error){console.info('BH_NATIVE_RANGE_ERROR '+error.message);throw error;}"]]);

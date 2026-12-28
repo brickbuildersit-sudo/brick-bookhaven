@@ -38,13 +38,15 @@ p.add_argument("--transcript",action="store_true",help="Exact native digital PDF
 p.add_argument("--cover",action="store_true",help="Exact original-page derived cover lab19")
 p.add_argument("--cbr",action="store_true",help="Exact synthetic RAR4/5 original CBR lab18")
 p.add_argument("--cbz",action="store_true",help="Exact synthetic original CBZ lab17")
+p.add_argument("--range-visible-first",action="store_true",help="Exact existing lab30 already visible page 1; observe transitions without reopening")
 p.add_argument("--range-cbz",action="store_true",help="Exact lab29 committed source range read")
+p.add_argument("--large-range-cbz",action="store_true",help="Exact lab30 synthetic large CBZ through system chooser and bounded native ranges")
 p.add_argument("--resume-range-cbz",action="store_true",help="Exact installed lab29; prior synthetic data preserved")
 p.add_argument("--range-existing-book",action="store_true",help="Previously committed exact CBZ: skip reimport")
 p.add_argument("--range-existing-page2",action="store_true",help="Existing range book persisted on page2: verify then navigate back")
 p.add_argument("--epub",action="store_true",help="Exact reflow synthetic EPUB lab16")
 p.add_argument("--adb");p.add_argument("--adb-port",type=int);p.add_argument("--serial");p.add_argument("--avd-name")
-p.add_argument("--package-name",choices=["org.brick.bookhaven.nativegamelab","org.brick.bookhaven.nativegamelab2","org.brick.bookhaven.nativegamelab3","org.brick.bookhaven.nativegamelab4","org.brick.bookhaven.nativegamelab5","org.brick.bookhaven.nativegamelab6","org.brick.bookhaven.nativegamelab7","org.brick.bookhaven.nativegamelab8","org.brick.bookhaven.nativegamelab9","org.brick.bookhaven.nativegamelab10","org.brick.bookhaven.nativegamelab11","org.brick.bookhaven.nativegamelab12","org.brick.bookhaven.nativegamelab13","org.brick.bookhaven.nativegamelab14","org.brick.bookhaven.nativegamelab15","org.brick.bookhaven.nativegamelab16","org.brick.bookhaven.nativegamelab17","org.brick.bookhaven.nativegamelab18","org.brick.bookhaven.nativegamelab19","org.brick.bookhaven.nativegamelab20","org.brick.bookhaven.nativegamelab21","org.brick.bookhaven.nativegamelab22","org.brick.bookhaven.nativegamelab23","org.brick.bookhaven.nativegamelab24","org.brick.bookhaven.nativegamelab25","org.brick.bookhaven.nativegamelab26","org.brick.bookhaven.nativegamelab27","org.brick.bookhaven.nativegamelab29"],default=PACKAGE)
+p.add_argument("--package-name",choices=["org.brick.bookhaven.nativegamelab","org.brick.bookhaven.nativegamelab2","org.brick.bookhaven.nativegamelab3","org.brick.bookhaven.nativegamelab4","org.brick.bookhaven.nativegamelab5","org.brick.bookhaven.nativegamelab6","org.brick.bookhaven.nativegamelab7","org.brick.bookhaven.nativegamelab8","org.brick.bookhaven.nativegamelab9","org.brick.bookhaven.nativegamelab10","org.brick.bookhaven.nativegamelab11","org.brick.bookhaven.nativegamelab12","org.brick.bookhaven.nativegamelab13","org.brick.bookhaven.nativegamelab14","org.brick.bookhaven.nativegamelab15","org.brick.bookhaven.nativegamelab16","org.brick.bookhaven.nativegamelab17","org.brick.bookhaven.nativegamelab18","org.brick.bookhaven.nativegamelab19","org.brick.bookhaven.nativegamelab20","org.brick.bookhaven.nativegamelab21","org.brick.bookhaven.nativegamelab22","org.brick.bookhaven.nativegamelab23","org.brick.bookhaven.nativegamelab24","org.brick.bookhaven.nativegamelab25","org.brick.bookhaven.nativegamelab26","org.brick.bookhaven.nativegamelab27","org.brick.bookhaven.nativegamelab29","org.brick.bookhaven.nativegamelab30"],default=PACKAGE)
 a=p.parse_args()
 PACKAGE=a.package_name;COMPONENT=PACKAGE+"/org.brick.bookhaven.r13.NativeGameLabActivity"
 report={"package":PACKAGE,"apk_sha256":a.sha256.lower(),"source_checkpoint":"66adc5630e9bfc4135b9dc353aa27a30ca246896","archive":"NOT_RUN","manifest":"NOT_RUN","signature":"NOT_RUN","boot":"NOT_RUN","legacy_pdf":"NOT_RUN","import_txt":"NOT_RUN","import_pdf":"NOT_RUN","marker":"NOT_RUN","note":"NOT_RUN","unfile":"NOT_RUN","cold_pdf2":"NOT_RUN","cold_marker":"NOT_RUN","cold_note":"NOT_RUN"}
@@ -63,6 +65,14 @@ def verify_zip(path):
         if a.cbr:expected.update(("assets/fixtures/small4.cbr","assets/fixtures/small5.cbr"))
         if a.legacy_derived:expected.update("assets/fixtures/"+name for name in ("new.cbz","new.epub","small4.cbr","small5.cbr"))
         assert fixtures==expected, "Unexpected fixture"
+        if a.large_range_cbz:
+            assert a.cbz and a.range_cbz and a.saf and PACKAGE.endswith("30")
+            name="assets/fixtures/new.cbz";assert z.getinfo(name).file_size==69204422
+            h=hashlib.sha256()
+            with z.open(name) as f:
+                for block in iter(lambda:f.read(65536),b""):h.update(block)
+            assert h.hexdigest()=="fcac4c966fb886f102c5503cbf53dfb191012908a2ab85a4f49bed192149b3d2"
+
         ranges=[]
         for e in entries:
             assert not e.filename.startswith("/") and "\\" not in e.filename and ".." not in e.filename.split("/"), "Unsafe ZIP name"
@@ -98,7 +108,7 @@ def preflight():
     assert adb("shell","getprop","sys.boot_completed")=="1" and adb("shell","getprop","ro.build.version.sdk")=="35","AVD not ready/API"
     installed_path=adb("shell","pm","path",PACKAGE,check=False)
     if a.resume_transcript or a.resume_legacy_derived or a.resume_native_drive or a.resume_native_combined or a.resume_range_cbz:
-        assert ((a.resume_range_cbz and a.range_cbz and PACKAGE.endswith("29")) or (a.resume_native_combined and a.native_combined and PACKAGE.endswith("27")) or (a.resume_native_drive and a.native_drive and PACKAGE.endswith("25")) or (a.transcript and PACKAGE.endswith("20")) or (a.legacy_derived and PACKAGE.endswith("23" if a.legacy_cover_recovery else "22"))) and installed_path.startswith("package:") and "\n" not in installed_path
+        assert ((a.resume_range_cbz and a.range_cbz and PACKAGE.endswith("30" if a.large_range_cbz else "29")) or (a.resume_native_combined and a.native_combined and PACKAGE.endswith("27")) or (a.resume_native_drive and a.native_drive and PACKAGE.endswith("25")) or (a.transcript and PACKAGE.endswith("20")) or (a.legacy_derived and PACKAGE.endswith("23" if a.legacy_cover_recovery else "22"))) and installed_path.startswith("package:") and "\n" not in installed_path
         assert adb("shell","sha256sum",installed_path.removeprefix("package:")).split()[0]==a.sha256.lower(),"Installed APK identity"
     else:assert "package:" not in installed_path,"Preexisting lab data"
 def find(labels,seconds=30,exact=True,button=False,packages=None):
@@ -165,6 +175,13 @@ def search(title,read=True):
         group=label("Abrir colección Lecturas QA",seconds=3) or label("Abrir librero: Lecturas QA",seconds=3)
         if group:tap(group)
         group=label("Abrir colección Lecturas QA",seconds=3)
+        if group:tap(group)
+    if a.large_range_cbz and title=="QA Range Comic" and not label("Abrir ficha de "+title,seconds=3):
+        close_search=label("Cerrar búsqueda",seconds=2)
+        if close_search:tap(close_search)
+        group=label("Abrir librero: Range series",seconds=5) or label("Abrir colección Range series",seconds=5)
+        if group:tap(group)
+        group=label("Abrir colección Range series",seconds=3)
         if group:tap(group)
     direct=label("Abrir ficha de "+title,seconds=3)
     if not direct:
@@ -401,8 +418,8 @@ def wait_checked(name,seconds=20):
                     if len(bounds)==4 and bounds[2]>bounds[0] and bounds[3]>bounds[1]:return
         except (subprocess.CalledProcessError,subprocess.TimeoutExpired,ET.ParseError):pass
     raise RuntimeError("Selected collection not positively visible: "+name)
-def ready_page(n):
-    wait_label(f"{n} / 2",exact=False)
+def ready_page(n,observation=False):
+    wait_label(f"{n} / {7 if a.large_range_cbz else 2}",exact=False,seconds=240 if observation else 120 if a.large_range_cbz else 30)
     # Require positive bounds from rendered accessible page, not a preloaded header.
     wait_label("Página "+str(n),exact=True)
 def cover_pixels():
@@ -454,9 +471,15 @@ def kill_import(fixture,phase,next_count):
     report[phase]["cold"]="PASS"
 
 def range_cbz_flow():
-    assert a.cbz and PACKAGE.endswith("29") and a.saf and not a.import_kill and not a.import_fault
-    if a.range_existing_book:
-        assert a.resume_range_cbz;wait_label("NATIVE_RANGE_NEGATIVES_PASS");library();wait_label("3 libros descargados");report["native_range_import"]="PRIOR_PASS" # prior exact source verified by preserved native DB
+    assert a.cbz and PACKAGE.endswith("30" if a.large_range_cbz else "29") and a.saf and not a.import_kill and not a.import_fault
+    if a.range_visible_first:
+        assert a.range_existing_book and a.resume_range_cbz and a.large_range_cbz
+        ready_page(1);report["native_range_import"]="PRIOR_PASS"
+    elif a.range_existing_book:
+        assert a.resume_range_cbz;library()
+        if a.large_range_cbz:pass # exact identity verified by search below, including cold root
+        else:wait_label("NATIVE_RANGE_NEGATIVES_PASS");wait_label("3 libros descargados")
+        report["native_range_import"]="PRIOR_PASS" # prior exact source verified by preserved native DB
     else:
         library();wait_label("2 libros descargados");tap(wait_label("Elegir archivo QA"));system=("com.android.documentsui","com.google.android.documentsui")
         item=find(("new.cbz",),seconds=15,packages=system)
@@ -467,13 +490,21 @@ def range_cbz_flow():
             if root:tap(root)
             item=find(("new.cbz",),seconds=15,packages=system)
         assert item,"Synthetic CBZ provider document not visible";tap(item)
-        wait_label("3 libros descargados",seconds=60);report["native_range_import"]="PASS"
-    search("new")
+        if a.large_range_cbz:wait_label("Abrir ficha de QA Range Comic",seconds=240)
+        else:wait_label("3 libros descargados",seconds=60)
+        report["native_range_import"]="PASS"
+    title="QA Range Comic" if a.large_range_cbz else "new"
+    if not a.range_visible_first:search(title)
     if a.range_existing_page2:
         assert a.range_existing_book;ready_page(2);report["native_range_prior_page2"]="PASS";tap(wait_label("Página anterior"))
     ready_page(1);report["native_range_page1"]="PASS"
     tap(wait_label("Página siguiente"));ready_page(2);report["native_range_page2"]="PASS"
-    cold();wait_label("NATIVE_RANGE_NEGATIVES_PASS");report["native_range_negatives"]="PASS";search("new");ready_page(2);report["native_range_cold2"]="PASS";return
+    if a.large_range_cbz:
+        for page in range(3,8):
+            tap(wait_label("Página siguiente"));ready_page(page)
+        report["large_last_page"]="PASS";cold();wait_label("NATIVE_RANGE_NEGATIVES_PASS");report["native_range_negatives"]="PASS"
+        search(title);ready_page(7,observation=True);report["large_cold_last"]="PASS";return
+    cold();wait_label("NATIVE_RANGE_NEGATIVES_PASS");report["native_range_negatives"]="PASS";search(title);ready_page(2);report["native_range_cold2"]="PASS";return
 
 
 def import_kill_flow():
@@ -704,6 +735,8 @@ elif a.range_cbz and not a.verify_only:
         if report.get("native_range_import")!="PRIOR_PASS":raise SystemExit(1)
     else:required.append("native_range_import")
     if a.range_existing_page2:required.append("native_range_prior_page2")
+    if a.large_range_cbz:
+        required.remove("native_range_cold2");required.extend(["large_last_page","large_cold_last"])
 elif a.cbz and not a.verify_only:
     required=["archive","manifest","signature","boot","cbz_recovered_reader","cbz_page2","cbz_cold_page2"]
     if report.get("COMMITTED_CBZ",{}).get("cold")!="PASS":raise SystemExit(1)

@@ -5,7 +5,7 @@ import {planImportCommit} from './shelf-storage.mjs';
 import {createPdfPreparationRunner} from './pdf-audio.mjs';
 import {searchDocument} from './reader-document.mjs';
 import {readLocalBook,openPdfBlob} from './local-books.mjs';
-import {decodeComic,decodeComicZipSource} from './comic-library.mjs';
+import {decodeComic,decodeComicZipSource,openComicZipIndex} from './comic-library.mjs';
 import {decodeLegacyDerived} from './legacy-derived.mjs';
 import {inspectCoverBlob} from './cover-processing.mjs';
 import {createBookHydrator} from './book-hydrator.mjs';
@@ -14,7 +14,9 @@ import {createReaderStorage} from './reader-storage-port.mjs';
 import {serialStorageTransport,readGrantWithRetry} from './serial-storage-transport.mjs';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const HASH=/^[0-9a-f]{64}$/;
-const MAX=4*1024*1024,DERIVED_COVER=false,DERIVED_TRANSCRIPT=false,LEGACY_DERIVED=false,NATIVE_SOURCE_RANGES=false;
+const MAX=4*1024*1024,DERIVED_COVER=false,DERIVED_TRANSCRIPT=false,LEGACY_DERIVED=false,NATIVE_SOURCE_RANGES=false,LARGE_SELECTED=false;
+const LARGE_SIZE=69204422,LARGE_RAW="fcac4c966fb886f102c5503cbf53dfb191012908a2ab85a4f49bed192149b3d2",LARGE_FINGERPRINT="sha256-chunks-v1:69204422:2f6d0ad7fdcd5b3c3ca0a936ea44f938d01099a7291ad3a6e07dc7097059a4bb";
+const isLarge=row=>LARGE_SELECTED&&row?.record?.format==="cbz"&&row.size===LARGE_SIZE&&row.hash===LARGE_RAW&&row.record.contentHash===LARGE_FINGERPRINT;
 const COVER_HASH='933678b10b7964e1771ef4ba9964846c8ac3ee07485b1865784935ce32c53c6a',COVER_SIZE=57153;
 const MAX_REPLY=192*1024,MAX_RECORD=8192;
 const SETTINGS='bh-native-game-lab-settings',IMPORT_INTENT='bh-native-game-import-intent-v1';
@@ -37,14 +39,14 @@ function settingsProjection(state){return Object.fromEntries(settingsKeys.filter
 function readSettings(storage){try{return JSON.parse(storage.getItem(SETTINGS)||'{}');}catch{return {};}}
 function checkedRow(row){
  const b=row?.record;require(b&&UUID.test(b.entryId)&&UUID.test(b.incarnation)&&UUID.test(mediaKey(b)),'Bad native identity');
- require(['txt','pdf','epub','cbz','cbr'].includes(b.format)&&HASH.test(row.hash)&&(b.contentHash===row.hash||LEGACY_DERIVED&&b.sourceRepresentation==='legacy-derived-v1'&&HASH.test(b.contentHash)&&b.legacyDerivedHash===row.hash)&&(b.format==='pdf'?UUID.test(b.pdfKey)&&!b.textKey&&!b.comicKey:['cbz','cbr'].includes(b.format)?UUID.test(b.comicKey)&&!b.pdfKey&&!b.textKey:UUID.test(b.textKey)&&!b.pdfKey&&!b.comicKey),'Bad native source');
+ require(['txt','pdf','epub','cbz','cbr'].includes(b.format)&&HASH.test(row.hash)&&(b.contentHash===row.hash||isLarge(row)||LEGACY_DERIVED&&b.sourceRepresentation==='legacy-derived-v1'&&HASH.test(b.contentHash)&&b.legacyDerivedHash===row.hash)&&(b.format==='pdf'?UUID.test(b.pdfKey)&&!b.textKey&&!b.comicKey:['cbz','cbr'].includes(b.format)?UUID.test(b.comicKey)&&!b.pdfKey&&!b.textKey:UUID.test(b.textKey)&&!b.pdfKey&&!b.comicKey),'Bad native source');
  const hasCover=Object.hasOwn(b,'coverFront');
  if(b.sourceRepresentation==='legacy-derived-v1'){
   const sides=['front','back'].filter(role=>b[role==='front'?'coverFront':'coverBack']);require(Object.keys(b.legacyCoverManifest||{}).length===sides.length,'Legacy cover manifest');
   for(const role of sides){const key=b[role==='front'?'coverFront':'coverBack'],c=b.legacyCoverManifest[role];require(UUID.test(key)&&c.key===key&&HASH.test(c.sha256)&&integer(c.size,350*1024)&&c.size>0,'Legacy cover witness');}
  }else require(['coverFrontColor','coverFrontKind','coverFrontHash','coverFrontSize','coverFrontSourceHash','coverFrontSourcePage'].every(k=>Object.hasOwn(b,k)===hasCover),'Incomplete cover witness');
  if(hasCover&&b.sourceRepresentation!=='legacy-derived-v1')require(DERIVED_COVER&&b.format==='cbz'&&UUID.test(b.coverFront)&&b.coverFront!==mediaKey(b)&&b.coverFrontHash===COVER_HASH&&b.coverFrontSize===COVER_SIZE&&b.coverFrontSourceHash===row.hash&&b.coverFrontSourcePage===1&&b.coverFrontKind==='embedded'&&/^#[0-9a-f]{6}$/i.test(b.coverFrontColor),'Invalid cover witness');
- require(integer(row.size,MAX)&&row.size>0&&integer(row.page,1200),'Bad native size/page');
+ require((integer(row.size,MAX)||isLarge(row))&&row.size>0&&integer(row.page,1200),'Bad native size/page');
  require(row.reader&&typeof row.reader==='object'&&!Array.isArray(row.reader)&&Object.keys(row.reader).every(k=>['text','graphic'].includes(k)),'Bad reader record');
  require(new TextEncoder().encode(JSON.stringify(b)).length<=MAX_RECORD&&new TextEncoder().encode(JSON.stringify(row.reader||{})).length<=MAX_RECORD,'Bounded row exceeded');
  return row;
@@ -79,7 +81,7 @@ function checkImportResult(next,intent){
  return next;
 }
 function checkedIntent(raw){
- const x=JSON.parse(raw);require(x&&Object.keys(x).length===9&&x.version===1&&UUID.test(x.opId)&&fixtureNames.has(x.name)&&HASH.test(x.hash)&&integer(x.revision)&&integer(x.size,MAX)&&x.size>0,'Invalid import intent');
+ const x=JSON.parse(raw);require(x&&Object.keys(x).length===9&&x.version===1&&UUID.test(x.opId)&&fixtureNames.has(x.name)&&HASH.test(x.hash)&&integer(x.revision)&&(integer(x.size,MAX)||isLarge({record:x.record,size:x.size,hash:x.hash}))&&x.size>0,'Invalid import intent');
  checkedRow({record:x.record,reader:{},hash:x.hash,size:x.size,page:x.page});
  require(Array.isArray(x.prior)&&x.prior.length<4&&x.prior.every(checkedRow),'Invalid previous catalog');
  return x;
@@ -99,6 +101,7 @@ async function recoverImport(secure,storage){
  }
  require(current.mode==='ACTIVE'&&current.books.length===intent.prior.length&&intent.prior.every(row=>same(row,findRow(current,row.record))),'Pending import unrelated mutation');
  require(current.pending===1&&current.revision===intent.revision+1||current.pending===0&&current.revision===intent.revision,'Unknown pending revision');
+ require(!isLarge({record:intent.record,size:intent.size,hash:intent.hash}),'Selección original grande requerida para recuperar; no se reabre por nombre.');
  const fixture=await secure.call('libraryFixture',intent.name);
  try{
   require(UUID.test(fixture.token)&&fixture.hash===intent.hash&&fixture.size===intent.size,'Pending source mismatch');
@@ -110,6 +113,7 @@ async function recoverImport(secure,storage){
 export async function createNativeGameAuthority({secure,storage,locks=globalThis.navigator?.locks,fetcher=fetch,notify=()=>{},writeState=()=>{}}){
  require(typeof secure?.call==='function'&&storage,'Explicit LAB transport required');secure=serialStorageTransport(secure);
  const coordinator=createMutationCoordinator(locks),prefs=createReaderStorage(storage);
+ const selections=new WeakMap();
  let snapshot=await coordinator.run(()=>recoverImport(secure,storage)),settings=readSettings(storage),blocked=null,staged=null,closed=false,pendingReader=0;
  function verifyOpen(){if(closed||blocked)throw blocked||Error('Native lab closed');}
  async function moveCommand(b,row){
@@ -141,12 +145,23 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
   const b=state.books[state.bookIndex];settings={...settingsProjection(state),selectedEntryId:b?.entryId||null};
   try{storage.setItem(SETTINGS,JSON.stringify(settings));}catch(error){notify(new Error('No se pudo guardar la preferencia local.',{cause:error}));}
  }
+ async function pollLargeImport(args,operation){
+   let status=await secure.call('libraryStartLargeImport',...args);const deadline=performance.now()+240000;
+   while(performance.now()<deadline){
+    verifyOpen();require(status?.opId===operation,'Large operation receipt mismatch');
+    if(status.status==='COMMITTED')return status.snapshot;
+    require(status.status==='PENDING','Large operation status');await new Promise(resolve=>setTimeout(resolve,500));
+    status=await secure.call('libraryPollLargeImport',operation);
+   }
+   throw Error('Large operation confirmation pending');
+ }
  async function importChange(state){
-  const b=state.books.at(-1);require(staged&&b.contentHash===staged.fixture.hash,'Synthetic source fingerprint mismatch');
+  const b=state.books.at(-1);require(staged&&b.contentHash===(staged.fixture.fingerprint||staged.fixture.hash),'Synthetic source fingerprint mismatch');
   require(state.books.slice(0,-1).every((book,i)=>sameCollectionRecord(record(book),snapshot.books[i].record)),'Import changed an existing book');
   const intent={version:1,opId:crypto.randomUUID(),revision:snapshot.revision,prior:copy(snapshot.books),page:pageFor(state,b,state.books.length-1),record:record(b),hash:staged.fixture.hash,size:staged.fixture.size,name:staged.file.name};
   require(!storage.getItem(IMPORT_INTENT),'Pending import intent exists');storage.setItem(IMPORT_INTENT,JSON.stringify(intent));
-  const next=checkedSnapshot(await secure.call('libraryImport',intent.revision,intent.record,staged.fixture.token,intent.page,intent.opId));
+  const args=[intent.revision,intent.record,staged.fixture.token,intent.page,intent.opId];
+    const next=checkedSnapshot(selections.has(staged.file)?await pollLargeImport(args,intent.opId):await secure.call('libraryImport',...args));
   verifyOpen();checkImportResult(next,intent);snapshot=next;storage.removeItem(IMPORT_INTENT);
  }
  async function existingChange(state){
@@ -211,11 +226,59 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
    while(performance.now()<deadline){
     verifyOpen();const result=await secure.call('libraryPollSelection',request);
     if(result?.status==='CANCELLED')return null;
+    if(result?.status==='READY_RANGE')return largeSelection(result,request);
     if(result?.status==='READY')return await readSelectedSource(result);
     require(result?.status==='PENDING','Selection state invalid');await new Promise(resolve=>setTimeout(resolve,700));
    }
    throw Error('Selection expired');
   }catch(error){await secure.call('libraryCancelSelection',request).catch(()=>{});throw error;}
+ }
+ function largeSelection(grant,request){
+   require(LARGE_SELECTED&&grant.request===request&&UUID.test(grant.handle)&&grant.name==='new.cbz'&&grant.kind==='cbz'&&grant.hash===LARGE_RAW&&grant.fingerprint===LARGE_FINGERPRINT&&grant.size===LARGE_SIZE&&grant.revision===snapshot.revision,'Selected large proof');
+   const file=Object.freeze({name:grant.name,size:grant.size,type:sourceMime('cbz')});selections.set(file,grant);return file;
+ }
+ async function rangeBytes(route,token,offset,count,size,signal){
+   require(UUID.test(token)&&integer(offset,size)&&integer(count,MAX)&&count>0&&offset+count<=size,'Range bounds');
+   const response=await fetcher(route+token,{headers:{Range:`bytes=${offset}-${offset+count-1}`},cache:'no-store',signal});
+   require(response.status===206&&response.headers.get('Content-Range')===`bytes ${offset}-${offset+count-1}/${size}`,'Exact range missing');
+   return new Uint8Array(await (await boundedBody(response,count)).arrayBuffer());
+ }
+ async function parseSelectedLarge(file,grant,key){
+   const source={size:file.size,read:async(offset,count,{signal}={})=>{
+    require(snapshot.revision===grant.revision&&!closed,'Selection revision changed');
+    const ticket=await secure.call('libraryIssueSelectedRange',grant.handle,grant.request,grant.revision,offset,count);
+    require(ticket.size===file.size,'Selection range size');
+    return rangeBytes('/__native_selected_range/',ticket.token,offset,count,file.size,signal);
+   }};
+   const index=await openComicZipIndex(source,file.name);
+   try{
+    const record={...index.record};require(index.pages.length===7,'Large fixture page count');delete record.embeddedCover;
+    const fixture=await secure.call('librarySealSelectedRange',grant.handle,grant.request,grant.revision);
+    require(UUID.test(fixture.token)&&fixture.hash===LARGE_RAW&&fixture.fingerprint===LARGE_FINGERPRINT&&fixture.size===LARGE_SIZE,'Large selected receipt');
+    staged.fixture=fixture;return {...record,comicKey:key};
+   }finally{index.close();}
+ }
+ async function openStoredLarge(row,{signal}={}){
+   let read=null;
+   async function access(fn,options={}){
+    return runMutation(async()=>{
+     const fresh=findRow(snapshot,row.record);require(isLarge(fresh),'Large source owner');
+     const owner=[snapshot.revision,fresh.record.entryId,fresh.record.incarnation,mediaKey(fresh.record)];
+     const grant=await secure.call('libraryOpenSourceRange',...owner);
+     require(UUID.test(grant.handle)&&grant.size===fresh.size&&grant.rawSha===fresh.hash&&grant.fingerprint===fresh.record.contentHash,'Large stored proof');
+     read=async(offset,count,{signal:pageSignal}={})=>{
+      const active=pageSignal||options.signal;
+      if(active?.aborted)throw active.reason||Error('Cancelled');
+      const ticket=await secure.call('libraryIssueSourceRange',grant.handle,...owner,offset,count);require(ticket.size===fresh.size,'Stored range size');
+      return rangeBytes('/__native_range/',ticket.token,offset,count,fresh.size,active);
+     };
+     try{return await fn();}finally{read=null;require(await secure.call('libraryCloseSourceRange',grant.handle)===true,'Large range close unconfirmed');}
+    });
+   }
+   const source={size:row.size,read:(offset,count,opts)=>{require(read,'Large range not active');return read(offset,count,opts);}};
+   const index=await access(()=>openComicZipIndex(source,row.record.title+'.cbz',{signal}),{signal});
+   require(same(index.record.metadata,row.record.metadata),'Large range metadata mismatch');
+   return {...index,getPage:(i,opts)=>access(()=>index.getPage(i,opts),opts),close:()=>index.close()};
  }
  async function readSelectedSource(grant){
   require(['new.txt','new.pdf','new.epub','new.cbz','small4.cbr','small5.cbr'].includes(grant.name)&&['txt','pdf','epub','cbz','cbr'].includes(grant.kind)&&grant.name.endsWith('.'+grant.kind)&&UUID.test(grant.token)&&HASH.test(grant.hash)&&integer(grant.size,MAX)&&grant.size>0,'Invalid selected source');
@@ -226,6 +289,7 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
  }
  const hydrator=createBookHydrator(async books=>{for(const b of books){if(b.comicKey)continue;if(b.sourceRepresentation==='legacy-derived-v1'){const parsed=await loadLegacy(b);b.content=parsed.content;b.structure=parsed.structure;continue;}const file=await loadFile(b);if(b.format==='pdf'){b.content='';continue;}const parsed=await readLocalBook(file);b.content=parsed.content;b.structure=parsed.structure;}return books;});
  async function importNativeComic(file,key){
+   if(selections.has(file))return parseSelectedLarge(file,selections.get(file),key);
   require(['new.cbz','small4.cbr','small5.cbr'].includes(file.name),'Only exact synthetic archive');const {pages,record}=await decodeComic(file);require(pages.length===2,'Synthetic comic page bound');
   if(DERIVED_COVER&&file.name==='new.cbz'){
    const blob=record.embeddedCover;require(blob?.type==='image/png'&&blob.size===COVER_SIZE&&await contentFingerprint(blob)===COVER_HASH,'Derived exact first page missing');
@@ -237,13 +301,14 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
  const services={readLocalBook,storePdf:async(file,key)=>key,storeBookText:async(content,structure,key)=>key,persistPdfCoverPair:async()=>({warnings:['Cubiertas no habilitadas en este laboratorio.']}),importComic:importNativeComic,storeCoverWithColor:storeNativeCover,importImageEpub:async file=>{require(file.name==='new.epub','Only exact synthetic reflow EPUB');return null;}};
  function createImporter(options){
   const journal={begin:()=>({keys:{pdfKey:crypto.randomUUID(),textKey:crypto.randomUUID(),comicKey:crypto.randomUUID(),coverFront:crypto.randomUUID()}}),inspect:()=> 'unknown',retain:()=>{},finish:()=>true};
-  const importer=createBookImporter({...options,services,journal,mutate:runMutation,onUncertainCommit:failClosed});
+  const importer=createBookImporter({...options,services,journal,mutate:runMutation,onUncertainCommit:failClosed,fingerprint:file=>selections.has(file)?selections.get(file).fingerprint:contentFingerprint(file)});
   return {recover:async()=>({recovered:0,blocked:!!blocked}),importBook:async(file,opts={})=>{
-   verifyOpen();require(!staged&&fixtureNames.has(file.name)&&!opts.source&&file.size>0&&file.size<=MAX,'Only named bounded offline synthetic fixtures');staged={file,fixture:null};try{
+   verifyOpen();const selection=selections.get(file);require(!staged&&fixtureNames.has(file.name)&&!opts.source&&file.size>0&&(file.size<=MAX||selection),'Only named bounded offline synthetic fixtures');staged={file,fixture:null};try{
+     if(selection)return await importer(file,opts);
    const digest=await contentFingerprint(file);require(digest,'Unsupported fixture size');
    const existing=snapshot.books.find(row=>row.hash===digest);if(existing)return {...existing.record,duplicate:true};
    const fixture=await secure.call('libraryFixture',file.name);staged.fixture=fixture;require(UUID.test(fixture.token)&&fixture.hash===digest&&fixture.size===file.size,'Synthetic fixture hash mismatch');
-   verifyOpen();staged.fixture=fixture;return await importer(file,opts);}finally{const token=staged?.fixture?.token;if(UUID.test(token))await secure.call("libraryReleaseFixture",token).catch(()=>{});staged=null;}
+   verifyOpen();staged.fixture=fixture;return await importer(file,opts);}finally{const token=staged?.fixture?.token;if(UUID.test(token))await secure.call("libraryReleaseFixture",token).catch(()=>{});else if(selection)await secure.call("libraryCancelSelection",selection.request).catch(()=>{});selections.delete(file);staged=null;}
   }};
  }
  function saveReader(b,kind,value){
@@ -272,6 +337,6 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
  });
  async function preparedPage(key,page){const r=await transcriptRead(key,page);require(r&&HASH.test(r.digest)&&r.document.sourcePage===page&&r.metadata.done===page,'Missing transcript page');return r.document;}
  const preparedPorts={getPage:preparedPage,search:async(key,meta,query,{signal}={})=>{const results=[];for(const n of meta.textPages){if(signal?.aborted)throw Error('Cancelled');results.push(...searchDocument(await preparedPage(key,n),query));if(results.length>=100)break;}return results.slice(0,100);}};
- const pdfPorts={getPdf:key=>loadFile(snapshot.books.find(row=>row.record.pdfKey===key)?.record),openPdf:openPdfBlob,getComic:async key=>{const row=snapshot.books.find(r=>r.record.comicKey===key);require(['cbz','cbr'].includes(row?.record.format),'Unknown native comic');if(row.record.sourceRepresentation==='legacy-derived-v1')return (await loadLegacy(row.record)).pages;if(NATIVE_SOURCE_RANGES&&row.record.format==='cbz')return decodeRangeComic(row);const {pages,record}=await decodeComic(await loadFile(row.record));require(pages.length===2&&same(record.metadata,row.record.metadata),'Native comic metadata mismatch');return pages;},getPreparation:DERIVED_TRANSCRIPT?transcriptMetadata:async()=>null,prepare:DERIVED_TRANSCRIPT?nativePreparation:async()=>fail('LAB preparation disabled')};
+ const pdfPorts={getPdf:key=>loadFile(snapshot.books.find(row=>row.record.pdfKey===key)?.record),openPdf:openPdfBlob,getComic:async (key,options)=>{const row=snapshot.books.find(r=>r.record.comicKey===key);require(['cbz','cbr'].includes(row?.record.format),'Unknown native comic');if(row.record.sourceRepresentation==='legacy-derived-v1')return (await loadLegacy(row.record)).pages;if(isLarge(row))return openStoredLarge(row,options);if(NATIVE_SOURCE_RANGES&&row.record.format==='cbz')return decodeRangeComic(row);const {pages,record}=await decodeComic(await loadFile(row.record));require(pages.length===2&&same(record.metadata,row.record.metadata),'Native comic metadata mismatch');return pages;},getPreparation:DERIVED_TRANSCRIPT?transcriptMetadata:async()=>null,prepare:DERIVED_TRANSCRIPT?nativePreparation:async()=>fail('LAB preparation disabled')};
  return {initial:projection(snapshot,settings),getCover,pickSyntheticFile,damaged:false,get recoveryRequired(){return blocked?.message||null;},hydrateBook:hydrator.hydrate,runMutation,persist,persistProjection:getState=>runMutation(token=>persist(getState(),token)),blockWrites:failClosed,stageImport:planImportCommit,stageRemoval:()=>fail('LAB removal disabled'),collectRemoved:async()=>false,prepareCover:()=>fail('LAB cover assignment disabled'),createImporter,readerStorage,pdfPorts,preparedPorts,loadFile,close:()=>{closed=true;secure.close?.();},snapshot:()=>copy(snapshot)};
 }

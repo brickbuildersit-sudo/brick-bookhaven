@@ -174,6 +174,13 @@ public final class NormalizedStateStore implements ListingStore,RestoreStore,Aut
             try(Cursor c=db.rawQuery(SOURCE_OWNER_SQL,args)){boolean found=c.moveToFirst();db.setTransactionSuccessful();return found;}
         }catch(RuntimeException failure){throw new IOException("Source owner unavailable",failure);}finally{db.endTransaction();}
     }
+    boolean selectionRevisionCurrent(long revision)throws IOException{
+        db.beginTransactionNonExclusive();
+        try{
+            Header h=header();if(h.mode!=Mode.ACTIVE||h.rev!=revision)return false;verifyMigration(h);
+            try(Cursor c=db.rawQuery("SELECT 1 FROM entries WHERE phase='PENDING' LIMIT 1",null)){boolean available=!c.moveToFirst();db.setTransactionSuccessful();return available;}
+        }catch(RuntimeException failure){throw new IOException("Selection revision unavailable",failure);}finally{db.endTransaction();}
+    }
     @Override public Listing listPage(long revision,int offset)throws IOException{
         db.beginTransactionNonExclusive();
         try{
