@@ -482,21 +482,21 @@
       "parent": "@tesseract.js-data/eng",
       "name": "Tessdata eng",
       "version": "4.0.0_best_int / embedded 4.00.00alpha",
-      "license": "Apache-2.0",
-      "source": "https://github.com/tesseract-ocr/tessdata_best",
-      "revision": null,
-      "status": "VERIFIED_MARKER_ONLY",
-      "note": "Official package gzip locked, marker verifies language/model lineage; exact upstream training Git commit unknown."
+      "license": "Apache-2.0 (declared upstream source); MIT npm distribution metadata",
+      "source": "https://github.com/naptha/tessdata/tree/b86746569320a6103cea84cc2b8d9ee74f0f45d3/4.0.0_best_int",
+      "revision": "b86746569320a6103cea84cc2b8d9ee74f0f45d3",
+      "status": "VERIFIED_DISTRIBUTION_GIT_BLOB",
+      "note": "Exact selected gzip SHA and Git blob match introducing commit, declared float submodule e9f15884bc503cf905c8a1dbbc9cb14458152628. Offline Tesseract5.5.0 integerization differed from default raw file; historical command/training equivalence not established. See labs/g18-model-lineage."
     },
     {
       "parent": "@tesseract.js-data/spa",
       "name": "Tessdata spa",
       "version": "4.0.0_best_int / embedded 4.00.00alpha",
-      "license": "Apache-2.0",
-      "source": "https://github.com/tesseract-ocr/tessdata_best",
-      "revision": null,
-      "status": "VERIFIED_MARKER_ONLY",
-      "note": "Official package gzip locked, marker verifies language/model lineage; exact upstream training Git commit unknown."
+      "license": "Apache-2.0 (declared upstream source); MIT npm distribution metadata",
+      "source": "https://github.com/naptha/tessdata/tree/b86746569320a6103cea84cc2b8d9ee74f0f45d3/4.0.0_best_int",
+      "revision": "b86746569320a6103cea84cc2b8d9ee74f0f45d3",
+      "status": "VERIFIED_DISTRIBUTION_GIT_BLOB",
+      "note": "Exact selected gzip SHA and Git blob match introducing commit, declared float submodule e9f15884bc503cf905c8a1dbbc9cb14458152628. Offline Tesseract5.5.0 integerization differed from default raw file; historical command/training equivalence not established. See labs/g18-model-lineage."
     }
   ],
   "fontVersionFields": [
