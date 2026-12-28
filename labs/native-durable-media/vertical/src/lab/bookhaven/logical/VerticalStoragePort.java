@@ -188,11 +188,18 @@ public final class VerticalStoragePort implements AutoCloseable {
         if(!commit)return store.transcriptRead(rev,entry,inc,media,hash,page);
         require(page>0,"Page required");return store.transcriptCommit(rev,entry,inc,media,hash,page,obj(a.get(6)),obj(a.get(7)));
     }
+    private int graphicPageCount(Book b)throws IOException,JSONException{
+        Ref source=b.refs.get("source");
+        if(!LARGE_SELECTED||!"cbz".equals(b.format)||source.size!=LARGE_SIZE)return 2;
+        require(b.representation==Representation.ORIGINAL&&LARGE_HASH.equals(source.sha)&&"cbz".equals(source.kind),"Large reader source identity");
+        JSONObject record=projectedRecord(b);require(LARGE_FINGERPRINT.equals(record.optString("contentHash")),"Large reader fingerprint");
+        validateLargeMetadata(record.getJSONObject("metadata"));return 7;
+    }
     private JSONObject readerDelta(JSONArray a)throws IOException,JSONException{
         arity(a,7);long rev=whole(a.get(0),MAX_REVISION-2);UUID entry=uuid(a.get(1)),inc=uuid(a.get(2)),op=uuid(a.get(6));int page=(int)whole(a.get(3),1200);
         String kind=text(a.get(4),8);Receipt request=new Receipt(op,entry,inc,rev,ReaderDelta.fingerprint(a),kind);
         Receipt already=repo.priorReceipt(request);if(already!=null)return receiptJson(already);
-        Book b=live(rev,entry,inc);String reader=ReaderDelta.merge(b.readerRecord,b.format,page,kind,a.get(5));
+        Book b=live(rev,entry,inc);String reader=ReaderDelta.merge(b.readerRecord,b.format,page,kind,a.get(5),graphicPageCount(b));
         return receiptJson(repo.progressReceipt(request,page,reader));
     }
     private JSONObject move(JSONArray a)throws IOException,JSONException{

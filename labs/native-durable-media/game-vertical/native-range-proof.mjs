@@ -6,6 +6,10 @@ export async function verifyNativeRanges(secure){
  const pace=()=>new Promise(resolve=>setTimeout(resolve,160));
  async function call(op,...args){await pace();return secure.call(op,...args);}
  async function denied(op,...args){let reject=false;try{await call(op,...args);}catch{reject=true;}insist(reject,'Unexpected range admission');}
+ const count=b.metadata.pages;insist(count===2||count===7,'Admitted page count');
+ const invalid={...(row.reader.graphic||{}),index:count,mode:'ltr',double:false,brightness:1};
+ await denied('libraryReaderDelta',s.revision,b.entryId,b.incarnation,0,'graphic',invalid,crypto.randomUUID());
+ insist(JSON.stringify(await secure.call('librarySnapshot'))===JSON.stringify(s),'Invalid page changed native authority');
  const source=await call('libraryOpenSourceRange',...owner);
  insist(source.rawSha===row.hash&&source.fingerprint===b.contentHash&&source.size===row.size,'Native source proof');
  const read=(token,range)=>fetch('/__native_range/'+token,{headers:{Range:range},cache:'no-store'});

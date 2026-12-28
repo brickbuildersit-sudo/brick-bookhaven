@@ -38,6 +38,7 @@ p.add_argument("--transcript",action="store_true",help="Exact native digital PDF
 p.add_argument("--cover",action="store_true",help="Exact original-page derived cover lab19")
 p.add_argument("--cbr",action="store_true",help="Exact synthetic RAR4/5 original CBR lab18")
 p.add_argument("--cbz",action="store_true",help="Exact synthetic original CBZ lab17")
+p.add_argument("--range-resume-page2",action="store_true",help="Exact lab30 prior page2 verified: check cold retained page2, then continue from page3")
 p.add_argument("--range-visible-first",action="store_true",help="Exact existing lab30 already visible page 1; observe transitions without reopening")
 p.add_argument("--range-cbz",action="store_true",help="Exact lab29 committed source range read")
 p.add_argument("--large-range-cbz",action="store_true",help="Exact lab30 synthetic large CBZ through system chooser and bounded native ranges")
@@ -495,10 +496,14 @@ def range_cbz_flow():
         report["native_range_import"]="PASS"
     title="QA Range Comic" if a.large_range_cbz else "new"
     if not a.range_visible_first:search(title)
-    if a.range_existing_page2:
-        assert a.range_existing_book;ready_page(2);report["native_range_prior_page2"]="PASS";tap(wait_label("Página anterior"))
-    ready_page(1);report["native_range_page1"]="PASS"
-    tap(wait_label("Página siguiente"));ready_page(2);report["native_range_page2"]="PASS"
+    if a.range_resume_page2:
+        assert a.range_existing_book and a.resume_range_cbz and a.large_range_cbz and not a.range_visible_first
+        ready_page(2,observation=True);report["native_range_page2"]="PASS";report["native_range_page1"]="PRIOR_PASS"
+    else:
+        if a.range_existing_page2:
+            assert a.range_existing_book;ready_page(2);report["native_range_prior_page2"]="PASS";tap(wait_label("Página anterior"))
+        ready_page(1);report["native_range_page1"]="PASS"
+        tap(wait_label("Página siguiente"));ready_page(2);report["native_range_page2"]="PASS"
     if a.large_range_cbz:
         for page in range(3,8):
             tap(wait_label("Página siguiente"));ready_page(page)
@@ -735,6 +740,9 @@ elif a.range_cbz and not a.verify_only:
         if report.get("native_range_import")!="PRIOR_PASS":raise SystemExit(1)
     else:required.append("native_range_import")
     if a.range_existing_page2:required.append("native_range_prior_page2")
+    if a.range_resume_page2:
+        required.remove("native_range_page1")
+        if report.get("native_range_page1")!="PRIOR_PASS":raise SystemExit(1)
     if a.large_range_cbz:
         required.remove("native_range_cold2");required.extend(["large_last_page","large_cold_last"])
 elif a.cbz and not a.verify_only:
