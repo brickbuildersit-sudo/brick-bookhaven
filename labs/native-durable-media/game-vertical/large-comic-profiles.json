@@ -1,0 +1,28 @@
+{
+  "seven": {
+    "packageSuffix": "30",
+    "size": 69204422,
+    "rawSha": "fcac4c966fb886f102c5503cbf53dfb191012908a2ab85a4f49bed192149b3d2",
+    "fingerprint": "sha256-chunks-v1:69204422:2f6d0ad7fdcd5b3c3ca0a936ea44f938d01099a7291ad3a6e07dc7097059a4bb",
+    "directoryDigest": "ddaeb1e3a212bb7f89009bb39bb6aecbce828fd2ae87c976e5551295ac1f7916",
+    "pages": 7,
+    "width": 1600,
+    "height": 2400,
+    "title": "QA Range Comic",
+    "series": "Range series",
+    "writer": "Original synthetic"
+  },
+  "hundred": {
+    "packageSuffix": "31",
+    "size": 73805267,
+    "rawSha": "a9e71689f1fc509a7d72d566a0fc0959872f75ac9dad3b60bb0ab9bca366fe8e",
+    "fingerprint": "sha256-chunks-v1:73805267:861970eaddd386e331362f69aecd05fe205f801da64d9054862419ca6843f39d",
+    "directoryDigest": "58ab1c00cc70a39c7938f06f89c627f9e45171b92a3a442056c09d329cfeb9a7",
+    "pages": 110,
+    "width": 1600,
+    "height": 2400,
+    "title": "QA High Count Comic",
+    "series": "High count",
+    "writer": "Original synthetic"
+  }
+}

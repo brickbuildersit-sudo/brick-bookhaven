@@ -1,3 +1,4 @@
+import {LARGE_PROFILE} from './native-large-profile.mjs';
 // Explicit staged-game LAB authority. Web/retail never imports this module.
 import {createMutationCoordinator} from './library-mutation.mjs';
 import {createBookImporter} from './library-import.mjs';
@@ -11,11 +12,11 @@ import {inspectCoverBlob} from './cover-processing.mjs';
 import {createBookHydrator} from './book-hydrator.mjs';
 import {contentFingerprint} from './content-fingerprint.mjs';
 import {createReaderStorage} from './reader-storage-port.mjs';
-import {serialStorageTransport,readGrantWithRetry} from './serial-storage-transport.mjs';
+import {serialStorageTransport,readGrantWithRetry,openSourceRangeWithRetry,closeSourceRangeRecover} from './serial-storage-transport.mjs';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const HASH=/^[0-9a-f]{64}$/;
 const MAX=4*1024*1024,DERIVED_COVER=false,DERIVED_TRANSCRIPT=false,LEGACY_DERIVED=false,NATIVE_SOURCE_RANGES=false,LARGE_SELECTED=false;
-const LARGE_SIZE=69204422,LARGE_RAW="fcac4c966fb886f102c5503cbf53dfb191012908a2ab85a4f49bed192149b3d2",LARGE_FINGERPRINT="sha256-chunks-v1:69204422:2f6d0ad7fdcd5b3c3ca0a936ea44f938d01099a7291ad3a6e07dc7097059a4bb";
+const {size:LARGE_SIZE,rawSha:LARGE_RAW,fingerprint:LARGE_FINGERPRINT}=LARGE_PROFILE;
 const isLarge=row=>LARGE_SELECTED&&row?.record?.format==="cbz"&&row.size===LARGE_SIZE&&row.hash===LARGE_RAW&&row.record.contentHash===LARGE_FINGERPRINT;
 const COVER_HASH='933678b10b7964e1771ef4ba9964846c8ac3ee07485b1865784935ce32c53c6a',COVER_SIZE=57153;
 const MAX_REPLY=192*1024,MAX_RECORD=8192;
@@ -198,8 +199,7 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
   const task=rangeTail.then(async()=>{
    verifyOpen();const revision=snapshot.revision,b=row.record,key=mediaKey(b),owner=[revision,b.entryId,b.incarnation,key];
    const current=()=>!closed&&!blocked&&snapshot.revision===revision&&snapshot.books.some(x=>same(x,row));
-   let grant;try{grant=await secure.call('libraryOpenSourceRange',...owner);}
-   catch(error){if(error.message!=='BRIDGE_TIMEOUT'||!current())throw error;grant=await secure.call('libraryOpenSourceRange',...owner);}
+   const grant=await openSourceRangeWithRetry(secure,owner,current,undefined,()=>console.info('BH_RANGE_OPEN_RETRY'));
    verifyOpen();require(current()&&UUID.test(grant?.handle)&&grant.size===row.size&&grant.rawSha===row.hash&&grant.fingerprint===b.contentHash,'Native range source proof');
    let cache=null,requests=0;
    const read=async(offset,length)=>{
@@ -213,7 +213,7 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
     cache=count<=65536?{start:offset,bytes}:null;return bytes.slice(0,length);
    };
    try{const decoded=await decodeComicZipSource({size:row.size,read},b.title+'.cbz');require(same(decoded.record.metadata,b.metadata),'Native ranged comic metadata mismatch');console.info('BH_NATIVE_RANGE_QA requests='+requests);return decoded.pages;}
-   finally{cache=null;if(!closed){const result=await secure.call('libraryCloseSourceRange',grant.handle);require(result===true,'Native range close unconfirmed');}}
+   finally{cache=null;if(!closed){await closeSourceRangeRecover(secure,owner,grant.handle);}}
   });rangeTail=task.catch(()=>{});return task;
  }
  async function loadLegacy(b){const row=findRow(snapshot,b);require(LEGACY_DERIVED&&b.sourceRepresentation==='legacy-derived-v1'&&b.legacyDerivedHash===row.hash,'Missing derived representation');const blob=await readMedia(b,mediaKey(b),row.size,row.hash,'application/x-bh-legacy');return decodeLegacyDerived(b,new Uint8Array(await blob.arrayBuffer()),row.hash);}
@@ -253,7 +253,7 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
    }};
    const index=await openComicZipIndex(source,file.name);
    try{
-    const record={...index.record};require(index.pages.length===7,'Large fixture page count');delete record.embeddedCover;
+    const record={...index.record};require(index.pages.length===LARGE_PROFILE.pages,'Large fixture page count');delete record.embeddedCover;
     const fixture=await secure.call('librarySealSelectedRange',grant.handle,grant.request,grant.revision);
     require(UUID.test(fixture.token)&&fixture.hash===LARGE_RAW&&fixture.fingerprint===LARGE_FINGERPRINT&&fixture.size===LARGE_SIZE,'Large selected receipt');
     staged.fixture=fixture;staged.index=index.cache;return {...record,comicKey:key};
@@ -276,7 +276,8 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
     return runMutation(async()=>{
      const fresh=findRow(snapshot,row.record);require(isLarge(fresh),'Large source owner');
      const owner=[snapshot.revision,fresh.record.entryId,fresh.record.incarnation,mediaKey(fresh.record)];
-     const grant=await secure.call('libraryOpenSourceRange',...owner);
+     const current=()=>!closed&&!blocked&&!options.signal?.aborted&&snapshot.revision===owner[0]&&snapshot.books.some(x=>same(x,fresh));
+      const grant=await openSourceRangeWithRetry(secure,owner,current,undefined,()=>console.info('BH_RANGE_OPEN_RETRY'));
      require(UUID.test(grant.handle)&&grant.size===fresh.size&&grant.rawSha===fresh.hash&&grant.fingerprint===fresh.record.contentHash,'Large stored proof');
      read=async(offset,count,{signal:pageSignal}={})=>{
       const active=pageSignal||options.signal;
@@ -284,7 +285,7 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
       const ticket=await secure.call('libraryIssueSourceRange',grant.handle,...owner,offset,count);require(ticket.size===fresh.size,'Stored range size');
       return rangeBytes('/__native_range/',ticket.token,offset,count,fresh.size,active);
      };
-     try{return await fn();}finally{read=null;require(await secure.call('libraryCloseSourceRange',grant.handle)===true,'Large range close unconfirmed');}
+     try{return await fn();}finally{read=null;await closeSourceRangeRecover(secure,owner,grant.handle);}
     });
    }
    const source={size:row.size,read:(offset,count,opts)=>{require(read,'Large range not active');return read(offset,count,opts);}};

@@ -9,18 +9,18 @@ import org.json.*;
 /** Reconstructable metadata-only cache. LAB permits only an independently
  * derived index witness for the exact immutable admitted synthetic archive. */
 final class ComicIndexCache {
-    static final String DIRECTORY="ddaeb1e3a212bb7f89009bb39bb6aecbce828fd2ae87c976e5551295ac1f7916";
+    static final String DIRECTORY=LargeComicProfile.DIRECTORY_DIGEST;
     private static final int MAX_BYTES=32768;
     private ComicIndexCache(){}
     static String fixed(JSONObject value)throws IOException,JSONException{
         if(value==null||value.length()!=3||!integer(value.opt("version"),1)||!DIRECTORY.equals(value.opt("directoryDigest")))throw new IOException("Comic index schema/source");
         Object raw=value.opt("dimensions");if(!(raw instanceof JSONArray))throw new IOException("Comic index dimensions");
-        JSONArray dims=(JSONArray)raw;if(dims.length()!=7)throw new IOException("Comic index count");
+        JSONArray dims=(JSONArray)raw;if(dims.length()!=LargeComicProfile.PAGES)throw new IOException("Comic index count");
         for(int i=0;i<dims.length();i++){
             Object pair=dims.get(i);if(!(pair instanceof JSONArray))throw new IOException("Comic index shape");
-            JSONArray wh=(JSONArray)pair;if(wh.length()!=2||!integer(wh.get(0),1600)||!integer(wh.get(1),2400))throw new IOException("Comic index dimensions witness");
+            JSONArray wh=(JSONArray)pair;if(wh.length()!=2||!integer(wh.get(0),LargeComicProfile.WIDTH)||!integer(wh.get(1),LargeComicProfile.HEIGHT))throw new IOException("Comic index dimensions witness");
         }
-        JSONArray canonical=new JSONArray();for(int i=0;i<7;i++)canonical.put(new JSONArray().put(1600).put(2400));
+        JSONArray canonical=new JSONArray();for(int i=0;i<LargeComicProfile.PAGES;i++)canonical.put(new JSONArray().put(LargeComicProfile.WIDTH).put(LargeComicProfile.HEIGHT));
         return new JSONObject().put("version",1).put("directoryDigest",DIRECTORY).put("dimensions",canonical).toString();
     }
     private static boolean integer(Object v,int wanted){return v instanceof Number&&((Number)v).doubleValue()==wanted;}

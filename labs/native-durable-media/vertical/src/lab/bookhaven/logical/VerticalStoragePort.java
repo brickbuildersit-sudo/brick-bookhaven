@@ -12,9 +12,9 @@ import static lab.bookhaven.logical.LogicalRepository.*;
 /** Explicit synthetic-only fixture source. Native storage is actual normalized repo+vault. */
 public final class VerticalStoragePort implements AutoCloseable {
     private static final boolean DERIVED_COVER=false,DERIVED_TRANSCRIPT=false,LEGACY_DERIVED=false,NATIVE_SOURCE_RANGES=false,LARGE_SELECTED=false;
-    private static final int LARGE_SIZE=69204422;
+    private static final int LARGE_SIZE=LargeComicProfile.SIZE;
     private static final boolean RANGE_METRICS=false;
-    private static final String LARGE_HASH="fcac4c966fb886f102c5503cbf53dfb191012908a2ab85a4f49bed192149b3d2",LARGE_FINGERPRINT="sha256-chunks-v1:69204422:2f6d0ad7fdcd5b3c3ca0a936ea44f938d01099a7291ad3a6e07dc7097059a4bb";
+    private static final String LARGE_HASH=LargeComicProfile.RAW_SHA,LARGE_FINGERPRINT=LargeComicProfile.FINGERPRINT;
     private volatile SelectedRangeSession selectedLarge;private UUID selectedLargeTicket;
     private final java.util.concurrent.ExecutorService largeWork=java.util.concurrent.Executors.newSingleThreadExecutor();
     private volatile LargePreparation largePreparation;
@@ -112,7 +112,7 @@ public final class VerticalStoragePort implements AutoCloseable {
     private static void strictMetadata(JSONObject record,Fixture f)throws IOException,JSONException{
         keys(record,"title","format","metadata","warnings","contentHash","entryId","incarnation","identityVersion","pdfKey","textKey","comicKey","hasStructure","collectionPathOverride","legacyReaderIdentity","coverFront","coverFrontColor","coverFrontKind","coverFrontHash","coverFrontSize","coverFrontSourceHash","coverFrontSourcePage","sourceRepresentation","legacyDerivedHash");
         require(whole(record.get("identityVersion"),1)==1,"Identity version");
-        String expected=LARGE_SELECTED&&f.size==LARGE_SIZE?"QA Range Comic":"cbr".equals(f.kind)?("small4.cbr".equals(f.name)?"QA RAR4":"QA RAR5"):"epub".equals(f.kind)?"QA EPUB reflow":f.name.substring(0,f.name.lastIndexOf('.'))+("pdf".equals(f.kind)?" PDF fixture":"");
+        String expected=LARGE_SELECTED&&f.size==LARGE_SIZE?LargeComicProfile.TITLE:"cbr".equals(f.kind)?("small4.cbr".equals(f.name)?"QA RAR4":"QA RAR5"):"epub".equals(f.kind)?"QA EPUB reflow":f.name.substring(0,f.name.lastIndexOf('.'))+("pdf".equals(f.kind)?" PDF fixture":"");
         require(expected.equals(text(record.get("title"),200)),"Fixture title mismatch");
         JSONObject metadata=obj(record.get("metadata"));keys(metadata,"pages","title","author","language","chapters","direction","series","writer");
         if("pdf".equals(f.kind)){
@@ -128,7 +128,7 @@ public final class VerticalStoragePort implements AutoCloseable {
         if(record.has("hasStructure"))require(record.get("hasStructure") instanceof Boolean,"Structure flag");
     }
     private static void validateLargeMetadata(JSONObject metadata)throws IOException,JSONException{
-        require(metadata.length()==6&&whole(metadata.get("pages"),7)==7&&"QA Range Comic".equals(metadata.get("title"))&&"Range series".equals(metadata.get("series"))&&"Original synthetic".equals(metadata.get("writer"))&&"Original synthetic".equals(metadata.get("author"))&&"ltr".equals(metadata.get("direction")),"Large fixture metadata mismatch");
+        require(metadata.length()==6&&whole(metadata.get("pages"),LargeComicProfile.PAGES)==LargeComicProfile.PAGES&&LargeComicProfile.TITLE.equals(metadata.get("title"))&&LargeComicProfile.SERIES.equals(metadata.get("series"))&&LargeComicProfile.WRITER.equals(metadata.get("writer"))&&LargeComicProfile.WRITER.equals(metadata.get("author"))&&"ltr".equals(metadata.get("direction")),"Large fixture metadata mismatch");
     }
     private static void distinctBook(Set<UUID> ids,Set<String> contents,Book book)throws IOException{
         Ref source=book.refs.get("source");require(ids.add(book.id)&&ids.add(book.incarnation)&&contents.add(source.sha),"Duplicate fixture identity/content");for(Ref ref:book.refs.values())require(ids.add(ref.id),"Duplicate fixture media identity");
@@ -194,7 +194,7 @@ public final class VerticalStoragePort implements AutoCloseable {
         if(!LARGE_SELECTED||!"cbz".equals(b.format)||source.size!=LARGE_SIZE)return 2;
         require(b.representation==Representation.ORIGINAL&&LARGE_HASH.equals(source.sha)&&"cbz".equals(source.kind),"Large reader source identity");
         JSONObject record=projectedRecord(b);require(LARGE_FINGERPRINT.equals(record.optString("contentHash")),"Large reader fingerprint");
-        validateLargeMetadata(record.getJSONObject("metadata"));return 7;
+        validateLargeMetadata(record.getJSONObject("metadata"));return LargeComicProfile.PAGES;
     }
     private JSONObject readerDelta(JSONArray a)throws IOException,JSONException{
         arity(a,7);long rev=whole(a.get(0),MAX_REVISION-2);UUID entry=uuid(a.get(1)),inc=uuid(a.get(2)),op=uuid(a.get(6));int page=(int)whole(a.get(3),1200);
@@ -225,7 +225,7 @@ public final class VerticalStoragePort implements AutoCloseable {
     private Object comicIndex(JSONArray a,boolean write)throws IOException,JSONException{
         arity(a,write?5:4);require(LARGE_SELECTED,"Comic index unavailable");
         SourceRangeSession.Owner owner=new SourceRangeSession.Owner(navigation,uuid(a.get(1)),uuid(a.get(2)),uuid(a.get(3)),whole(a.get(0),MAX_REVISION-2));
-        Book b=admitSourceOwner(owner);require(graphicPageCount(b)==7,"Exact comic index source");Ref ref=b.refs.get("source");
+        Book b=admitSourceOwner(owner);require(graphicPageCount(b)==LargeComicProfile.PAGES,"Exact comic index source");Ref ref=b.refs.get("source");
         if(write){require(a.get(4) instanceof JSONObject,"Comic index object");return store.comicIndexWrite(owner,b,ref,a.getJSONObject(4));}
         return store.comicIndexRead(owner,b,ref);
     }
@@ -266,6 +266,12 @@ public final class VerticalStoragePort implements AutoCloseable {
     }
     private void closeSourceRange()throws IOException{
         RangeBinding binding=rangeSource.getAndSet(null);if(binding!=null)binding.source.close();
+    }
+    private boolean cancelSourceRange(JSONArray a)throws IOException,JSONException{
+        arity(a,4);require(NATIVE_SOURCE_RANGES,"Range source unavailable");
+        SourceRangeSession.Owner owner=new SourceRangeSession.Owner(navigation,uuid(a.get(1)),uuid(a.get(2)),uuid(a.get(3)),whole(a.get(0),MAX_REVISION-2));
+        RangeBinding binding=rangeSource.get();if(binding==null)return true;
+        require(binding.owner.same(owner),"Cancel range owner mismatch");if(rangeSource.compareAndSet(binding,null))binding.source.close();return true;
     }
     private boolean closeSourceRange(JSONArray a)throws IOException,JSONException{
         arity(a,1);RangeBinding binding=rangeSource.get();require(NATIVE_SOURCE_RANGES&&binding!=null&&binding.handle.equals(uuid(a.get(0))),"Unknown source handle");if(rangeSource.compareAndSet(binding,null))binding.source.close();return true;
@@ -525,6 +531,7 @@ public final class VerticalStoragePort implements AutoCloseable {
             case "libraryComicIndexWrite":return comicIndex(a,true);
             case "libraryOpenSourceRange":return openSourceRange(a);
             case "libraryIssueSourceRange":return issueSourceRange(a);
+            case "libraryCancelSourceRange":return cancelSourceRange(a);
             case "libraryCloseSourceRange":return closeSourceRange(a);
             case "libraryRead":return read(a);
             case "libraryTestReport":arity(a,1);String result=text(a.get(0),160);require(result.matches("(PASS|FAIL) [a-zA-Z0-9 _=:-]{1,150}"),"Proof schema");android.util.Log.i("BH_VERTICAL",result);return JSONObject.NULL;

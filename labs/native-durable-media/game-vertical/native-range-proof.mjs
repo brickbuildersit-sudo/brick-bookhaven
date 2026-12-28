@@ -1,3 +1,4 @@
+import {LARGE_PROFILE} from './native-large-profile.mjs';
 // Exact synthetic CBZ cold-runtime proof only; no game state writes.
 const insist=(condition,message)=>{if(!condition)throw Error(message);};
 export async function verifyNativeRanges(secure){
@@ -6,17 +7,17 @@ export async function verifyNativeRanges(secure){
  const pace=()=>new Promise(resolve=>setTimeout(resolve,160));
  async function call(op,...args){await pace();return secure.call(op,...args);}
  async function denied(op,...args){let reject=false;try{await call(op,...args);}catch{reject=true;}insist(reject,'Unexpected range admission');}
- const count=b.metadata.pages;insist(count===2||count===7,'Admitted page count');
+ const count=b.metadata.pages;insist(count===2||count===LARGE_PROFILE.pages,'Admitted page count');
  const invalid={...(row.reader.graphic||{}),index:count,mode:'ltr',double:false,brightness:1};
  await denied('libraryReaderDelta',s.revision,b.entryId,b.incarnation,0,'graphic',invalid,crypto.randomUUID());
  insist(JSON.stringify(await secure.call('librarySnapshot'))===JSON.stringify(s),'Invalid page changed native authority');
- if(count===7){
-  const before=await call('libraryComicIndexRead',...owner),expected={version:1,directoryDigest:'ddaeb1e3a212bb7f89009bb39bb6aecbce828fd2ae87c976e5551295ac1f7916',dimensions:Array.from({length:7},()=>[1600,2400])};
+ if(count===LARGE_PROFILE.pages){
+  const before=await call('libraryComicIndexRead',...owner),expected={version:1,directoryDigest:LARGE_PROFILE.directoryDigest,dimensions:Array.from({length:LARGE_PROFILE.pages},()=>[LARGE_PROFILE.width,LARGE_PROFILE.height])};
   await denied('libraryComicIndexRead',s.revision,b.entryId,crypto.randomUUID(),b.comicKey);
   await denied('libraryComicIndexWrite',s.revision+1,b.entryId,b.incarnation,b.comicKey,expected);
   await denied('libraryComicIndexWrite',...owner,{...expected,directoryDigest:'0'.repeat(64)});
   await denied('libraryComicIndexWrite',...owner,{...expected,dimensions:expected.dimensions.slice(1)});
-  await denied('libraryComicIndexWrite',...owner,{...expected,dimensions:[[1601,2400],...expected.dimensions.slice(1)]});
+  await denied('libraryComicIndexWrite',...owner,{...expected,dimensions:[[LARGE_PROFILE.width+1,LARGE_PROFILE.height],...expected.dimensions.slice(1)]});
   const after=await call('libraryComicIndexRead',...owner);insist(JSON.stringify(after)===JSON.stringify(before),'Invalid index changed cache');
   insist(JSON.stringify(await call('librarySnapshot'))===JSON.stringify(s),'Invalid index changed authority');console.info('BH_COMIC_INDEX_NEGATIVES_PASS cache='+Boolean(after));
  }
@@ -42,7 +43,8 @@ export async function verifyNativeRanges(secure){
   insist(await call('libraryCloseSourceRange',source.handle)===true,'Lease not closed');
   await deniedRead(pending.token,'bytes=0-3');
   const fresh=await call('libraryOpenSourceRange',...owner);insist(fresh.handle!==source.handle,'Source handle reused');
-  insist(await call('libraryCloseSourceRange',fresh.handle)===true,'Rotated lease not closed');
+  await denied('libraryCancelSourceRange',s.revision,b.entryId,crypto.randomUUID(),b.comicKey);const cancellable=await call('libraryIssueSourceRange',fresh.handle,...owner,0,4);
+  insist(await call('libraryCancelSourceRange',...owner)===true,'Exact owner cancellation failed');await deniedRead(cancellable.token,'bytes=0-3');insist(await call('libraryCancelSourceRange',...owner)===true,'Cancel replay failed');
  }catch(error){await call('libraryCloseSourceRange',source.handle).catch(()=>{});throw error;}
  const proof=document.createElement('p');proof.textContent='NATIVE_RANGE_NEGATIVES_PASS';proof.style.cssText='position:fixed;top:90px;left:4px;font-size:11px;z-index:999999;color:white;background:black;pointer-events:none';document.body.append(proof);
 }
