@@ -95,3 +95,6 @@ Por corte: identificar caso y contrato, medir baseline, formular hipótesis, rep
 ## Salida esperada
 
 Plan de trabajo ejecutable por cortes, con progreso acumulado reproducible y comparación directa de la candidata vs R50.5 oficial. En cada gate cerrado incluir prueba exacta, revisor independiente, CI y riesgos; conservar las ramas, las evidencias y los errores anteriores. Mantener 65/100 hasta nuevos cierres literales. **Sólo cuando los 20 criterios PASS=100/100** se entrega un dictamen para que Berna evalúe la aprobación y eventual promoción. No desplegar ni fusionar automáticamente ni iniciar multiusuario por alcanzar la puntuación. Si queda un bloqueo físico o de alcance humano, describir el requisito pendiente y obtener autorización específica después de terminar todo lo que sí pueda comprobarse en laboratorio.
+
+
+Corte más reciente y orden de cierre de seis gates: [REFACTOR-20261228-CLOSEOUT.md](REFACTOR-20261228-CLOSEOUT.md). Prevalece QUALITY-GATES.json; sin nuevos puntos.
