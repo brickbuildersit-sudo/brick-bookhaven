@@ -79,6 +79,18 @@ def vendor_payload(args,a,n):
         files['ocr-raw/PROVENANCE/'+name]=a[name]
     for name in ('mode-engine.mjs','profile.worker.js'):
         files['ocr-raw/'+name]=(ROOT/'labs/ocr-raw-wasm'/name).read_bytes()
+    # Retain independent exact model distribution/quantization evidence, without changing model bytes.
+    evidence_root=ROOT/'labs/g18-model-lineage'
+    comparison=(evidence_root/'training-state-evidence.json').read_bytes()
+    report=json.loads(comparison)
+    ensure({r['language'] for r in report['models']}==set(MODEL),'Model comparison languages')
+    model_records={r['path'].split('/')[-1].split('.')[0]:r for r in read_json(ROOT/'docs/PUBLIC-LINKED-PROVENANCE.json')['models']}
+    for row in report['models']:
+        raw=model_records[row['language']]['uncompressedSha256']
+        ensure(row['nonTrainingStateBytesExact'] is True and row['nonTrainingMutationDenied'] is True and row['rawTargetSha256']==row['normalizedComparisonSha256']==raw and len(row['trainingFlags'])==13,'Model comparison evidence')
+    license=(ROOT/'docs/third-party/TESSERACT-MODEL-UPSTREAM-LICENSE.txt').read_bytes()
+    ensure(hashlib.sha1(b'blob '+str(len(license)).encode()+b'\0'+license).hexdigest()=='d9a10c0d8e868ebf8da0b3dc95bb0be634c34bfe','Upstream model license')
+    files.update({'ocr-raw/PROVENANCE/MODEL-TRAINING-STATE-EVIDENCE.json':comparison,'ocr-raw/PROVENANCE/MODEL-CONVERSION-EVIDENCE.json':(evidence_root/'conversion-evidence.json').read_bytes(),'ocr-raw/LICENSES/MODEL-UPSTREAM-LICENSE.txt':license})
     return base,files
 def sbom(args,archives,n):
     with __import__('tempfile').TemporaryDirectory() as temp:
@@ -92,7 +104,7 @@ def sbom(args,archives,n):
         if c.get('name') in ('Tessdata eng','Tessdata spa'):
             lang=c['name'].split()[-1];prov=json.loads(n[f'Models/{lang}-provenance.json'])
             c['hashes']=[{'alg':'SHA-256','content':prov['modelSHA256']}]
-            c['properties']=[{'name':'bookhaven:provenance-status','value':'exact distributor Git blob; upstream model training/quantization lineage UNKNOWN'}]
+            c['properties']=[{'name':'bookhaven:provenance-status','value':'exact distributor Git blob; integerization reproduces non-training-state bytes, 13 state flags differ; historical training implementation UNKNOWN'}]
             c['externalReferences']=[{'type':'vcs','url':prov['sourceURL']}]
     bom['dependencies']=[{'ref':d['ref'],'dependsOn':[r for r in d['dependsOn'] if r not in old]} for d in bom['dependencies'] if d['ref'] not in old]
     rows={'libtesseract.a':('Tesseract','5.5.6','Apache-2.0','fd17c671c51d6f752f5497345b8cd789297042a6'),'libleptonica.a':('Leptonica','1.88.0','BSD-2-Clause with source notices','c493a776e6bc6cfb1d8d15152a0b74f3d15b33fd')}
@@ -106,7 +118,7 @@ def sbom(args,archives,n):
     bom['dependencies'].append({'ref':ID,'dependsOn':['bookhaven:ocr-linked:'+x for x in archives]+[c['bom-ref'] for c in bom['components'] if c['name'].startswith('@tesseract.js-data/')]})
     next(d for d in bom['dependencies'] if d['ref']=='bookhaven:public-runtime')['dependsOn'].append(ID)
     bom['metadata']['component']['name']='BookHaven experimental raw OCR stage'
-    bom['metadata']['properties']=[{'name':'bookhaven:coverage','value':'PARTIAL: private stage only; compiler/header closure, model upstream lineage and APK inventory pending'},{'name':'bookhaven:cve-assessment','value':'NOT_RUN for this exact stage; old OCR runtime absent only here'}]
+    bom['metadata']['properties']=[{'name':'bookhaven:coverage','value':'PARTIAL: private stage only; compiler/header closure, historical model training provenance and APK inventory pending'},{'name':'bookhaven:cve-assessment','value':'NOT_RUN for this exact stage; old OCR runtime absent only here'}]
     refs=[c['bom-ref'] for c in bom['components']]+['bookhaven:public-runtime']
     ensure(len(refs)==len(set(refs)) and all(d['ref'] in refs and all(x in refs for x in d['dependsOn']) for d in bom['dependencies']),'SBOM reference integrity')
     return encoded(bom)
@@ -119,11 +131,11 @@ def derived_file_row(path,record,base):
     return {'path':path,'component':component,**record}
 def profile(args):
     a,n,archives=inputs(args);base,files=vendor_payload(args,a,n)
-    meta={'profile':ID,'scope':'HOLD: isolated synthetic stage, no release or public distribution','inputZipsSha256':PINS,'baseVendorLockSha256':sha((ROOT/'docs/PUBLIC-VENDOR-LOCK.json').read_bytes()),'baseLinkedProvenanceSha256':sha((ROOT/'docs/PUBLIC-LINKED-PROVENANCE.json').read_bytes()),'linkedArchiveMembers':{k:len(v) for k,v in archives.items()},'linkedSourceUnits':200,'sourceNoticeLedgerRows':465,'modelUpstreamTrainingCommit':None,'compilerHeaderClosure':'PARTIAL','files':{k:record(v) for k,v in sorted(files.items())}}
+    meta={'profile':ID,'scope':'HOLD: isolated synthetic stage, no release or public distribution','inputZipsSha256':PINS,'baseVendorLockSha256':sha((ROOT/'docs/PUBLIC-VENDOR-LOCK.json').read_bytes()),'baseLinkedProvenanceSha256':sha((ROOT/'docs/PUBLIC-LINKED-PROVENANCE.json').read_bytes()),'linkedArchiveMembers':{k:len(v) for k,v in archives.items()},'linkedSourceUnits':200,'sourceNoticeLedgerRows':465,'modelUpstreamTrainingCommit':None,'modelDistributionCommit':'b86746569320a6103cea84cc2b8d9ee74f0f45d3','modelQuantizationEvidenceSha256':sha(files['ocr-raw/PROVENANCE/MODEL-TRAINING-STATE-EVIDENCE.json']),'compilerHeaderClosure':'PARTIAL','files':{k:record(v) for k,v in sorted(files.items())}}
     derived={k:v for k,v in meta['files'].items() if k.startswith('ocr-raw/')}
     kept=[r for r in base['files'] if not r['path'].startswith('ocr/')]
     lock={'schema':1,'baseVendorLockSha256':meta['baseVendorLockSha256'],'scope':meta['scope'],'npmComponents':[c for c in base['components'] if c['name'] not in LEGACY],'derivedArtifact':{'id':ID,'sourceRevision':IDENTITY.split()[0],'core':CORE},'files':kept+[derived_file_row(k,v,base) for k,v in derived.items()]}
-    prov=read_json(ROOT/'docs/PUBLIC-LINKED-PROVENANCE.json');prov['linked']=[r for r in prov['linked'] if r['parent'] not in LEGACY];prov['ocrDerivedProfile']={'id':ID,'archiveMembers':meta['linkedArchiveMembers'],'noticeManifestSha256':sha(n['NOTICE-MANIFEST.json']),'models':{lang:json.loads(n[f'Models/{lang}-provenance.json']) for lang in MODEL},'implicitCompilerInputs':'PARTIAL','oldOcrRuntime':'absent only in exact stage'}
+    prov=read_json(ROOT/'docs/PUBLIC-LINKED-PROVENANCE.json');prov['linked']=[r for r in prov['linked'] if r['parent'] not in LEGACY];prov['ocrDerivedProfile']={'id':ID,'archiveMembers':meta['linkedArchiveMembers'],'noticeManifestSha256':sha(n['NOTICE-MANIFEST.json']),'models':{lang:json.loads(n[f'Models/{lang}-provenance.json']) for lang in MODEL},'modelQuantizationEvidenceSha256':meta['modelQuantizationEvidenceSha256'],'modelTrainingCommit':None,'implicitCompilerInputs':'PARTIAL','oldOcrRuntime':'absent only in exact stage'}
     outputs={'PUBLIC-VENDOR-LOCK.json':encoded(lock),'PUBLIC-LINKED-PROVENANCE.json':encoded(prov),'public-runtime.cdx.json':sbom(args,archives,n)}
     meta['metadataFiles']={k:record(v) for k,v in outputs.items()}
     return meta,{**{'prototype/vendor/'+k:v for k,v in files.items()},**outputs}
@@ -138,8 +150,12 @@ def verify(root,files):
 def main():
     p=argparse.ArgumentParser()
     for k in ('a','b','evidence-a','evidence-b','notices','base-vendor','out'):p.add_argument('--'+k,type=pathlib.Path,required=True)
-    p.add_argument('--verify-existing',action='store_true');a=p.parse_args()
-    meta,files=profile(a);pin=read_json(LOCK);ensure(meta==pin,'Derived profile lock differs')
+    p.add_argument('--verify-existing',action='store_true');p.add_argument('--emit-lock',type=pathlib.Path);a=p.parse_args()
+    ensure(not(a.emit_lock and a.verify_existing),'Cannot emit lock while verifying')
+    meta,files=profile(a)
+    if a.emit_lock:
+        ensure(not a.emit_lock.exists(),'Lock output already exists');a.emit_lock.write_bytes(encoded(meta))
+    else:ensure(meta==read_json(LOCK),'Derived profile lock differs')
     files['OCR-DERIVED-PROFILE-LOCK.json']=encoded(meta)
     if not a.verify_existing:
         ensure(not a.out.exists(),'Stage must be new')

@@ -14,7 +14,7 @@ def main():
     m.verify(a.out,files);m.verify(a.compare,files)
     with tempfile.TemporaryDirectory() as tmp:
         root=pathlib.Path(tmp)/'stage';shutil.copytree(a.out,root)
-        for name in ['prototype/vendor/ocr-raw/bookhaven-raw-plain.wasm','prototype/vendor/ocr-raw/LICENSES/Tesseract/LICENSE','prototype/vendor/ocr-raw/LICENSES/Models/eng-provenance.json','public-runtime.cdx.json','prototype/vendor/libarchive-r49/bsdtar-core.wasm']:
+        for name in ['prototype/vendor/ocr-raw/bookhaven-raw-plain.wasm','prototype/vendor/ocr-raw/LICENSES/Tesseract/LICENSE','prototype/vendor/ocr-raw/LICENSES/Models/eng-provenance.json','prototype/vendor/ocr-raw/PROVENANCE/MODEL-TRAINING-STATE-EVIDENCE.json','prototype/vendor/ocr-raw/LICENSES/MODEL-UPSTREAM-LICENSE.txt','public-runtime.cdx.json','prototype/vendor/libarchive-r49/bsdtar-core.wasm']:
             target=root/name;original=target.read_bytes();target.write_bytes(original[:-1]+bytes([original[-1]^1]))
             rejected(lambda:m.verify(root,files),name);target.write_bytes(original)
         target=root/'prototype/vendor/ocr/worker.min.js';target.parent.mkdir();target.write_bytes(b'legacy fixture')
@@ -22,5 +22,5 @@ def main():
         m.verify(root,files)
         bad=pathlib.Path(tmp)/'bad.zip';raw=a.notices.read_bytes();bad.write_bytes(raw[:-1]+bytes([raw[-1]^1]))
         rejected(lambda:m.zip_bytes(bad,'notices'),'notice ZIP identity')
-    print('PASS exact two-stage restore and seven artifact/inventory tamper negatives')
+    print('PASS exact two-stage restore and nine artifact/inventory tamper negatives')
 if __name__=='__main__':main()

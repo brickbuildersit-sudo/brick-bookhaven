@@ -1,5 +1,5 @@
 {
-  "baseLinkedProvenanceSha256": "cefa0c94a036c6c2930ebde91bcd1a011dfea92fc0c43f6c0f28bcbc0a56e014",
+  "baseLinkedProvenanceSha256": "dbf7d55380edaa237397454aa54d25c3d56b5c9200bea5c00eea970e7f4451d8",
   "baseVendorLockSha256": "1c740f3d2418917a37ceecc4440ffd1fe2cf46fa9095ae699200e086ea570b30",
   "compilerHeaderClosure": "PARTIAL",
   "files": {
@@ -223,6 +223,10 @@
       "sha256": "87829abb5bbb00b55a107365da89e9a33f86c4250169e5a1e5588505be7d5806",
       "size": 1521
     },
+    "ocr-raw/LICENSES/MODEL-UPSTREAM-LICENSE.txt": {
+      "sha256": "a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9",
+      "size": 10173
+    },
     "ocr-raw/LICENSES/Models/TESSDATA-BEST-APACHE-LICENSE.txt": {
       "sha256": "a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9",
       "size": 10173
@@ -282,6 +286,14 @@
     "ocr-raw/LICENSES/Tesseract/SOURCE-NOTICES.txt": {
       "sha256": "f43c5af6e819953e699bd2d569400ff2a2400d82bd3dbdcba6262081a8c3223e",
       "size": 328055
+    },
+    "ocr-raw/PROVENANCE/MODEL-CONVERSION-EVIDENCE.json": {
+      "sha256": "cce574aef973bf89746b1b66bddcad5000bef6dbf719296221bb8071239fe02f",
+      "size": 5281
+    },
+    "ocr-raw/PROVENANCE/MODEL-TRAINING-STATE-EVIDENCE.json": {
+      "sha256": "1f5ea2ed746d119d85c847ec98f930105284aeacce5686d01f90c96458d19f1f",
+      "size": 4654
     },
     "ocr-raw/PROVENANCE/SHA256SUMS": {
       "sha256": "0daecf6fc3bc44135bb68003ddac05c22e57b55d446c43c0fcc27b1ed1dcc86f",
@@ -1181,18 +1193,20 @@
   "linkedSourceUnits": 200,
   "metadataFiles": {
     "PUBLIC-LINKED-PROVENANCE.json": {
-      "sha256": "4870b8893d337ce7f4efc220d704eab9078df541c4192b9c9af91a332e252a3c",
-      "size": 9832
+      "sha256": "0653f909ea05c12187fc73e62a5acac9f6059401e2eb891b2fc72528b708c8ec",
+      "size": 12167
     },
     "PUBLIC-VENDOR-LOCK.json": {
-      "sha256": "b3d96c2437a3a02643a40a5fe196fd64af5ae871e5baffa6a0b0a620602c797d",
-      "size": 76461
+      "sha256": "3ad03a8a4cc0fb7d047afb268d2a49208d0b080f987b9c8db44b924e693e2923",
+      "size": 77147
     },
     "public-runtime.cdx.json": {
-      "sha256": "e6bbe92b69eba981fe8ed83e3dcbf2396c6fc7b0e9943d5f2fbb8867aa284ecd",
-      "size": 24719
+      "sha256": "2472b9410adcc5c67247d00ecbf78919d73ed0ef111bea289a288281e2a13876",
+      "size": 27333
     }
   },
+  "modelDistributionCommit": "b86746569320a6103cea84cc2b8d9ee74f0f45d3",
+  "modelQuantizationEvidenceSha256": "1f5ea2ed746d119d85c847ec98f930105284aeacce5686d01f90c96458d19f1f",
   "modelUpstreamTrainingCommit": null,
   "profile": "bookhaven:ocr-raw@5.5.6",
   "scope": "HOLD: isolated synthetic stage, no release or public distribution",

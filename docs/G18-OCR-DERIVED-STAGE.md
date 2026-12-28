@@ -150,3 +150,7 @@ no exploitability assertion. Default runtime original register unchanged.
 Source-only per-row evidence bundle SHA256
 6829248a76a72bec1f9a959d23d90bb2eb39afbc4645dab36e9f26567d89a1dd.
 No legal release clearance or G18 gate increase.
+
+## Current provenance re-pin, no engine change
+
+After default model lineage and training-state-only differential were independently verified, the previous stage lock's baseline provenance hash became stale. Explicit `--emit-lock` mode now permits a reviewed fresh candidate metadata lock (never silently overwrite), preserving the original five pinned A/B/evidence/notice ZIP inputs. Repeated exact restoration of 296 paths, 425 link-map members; adds independent model conversion and state-comparison JSON and exact upstream source license as additional stage evidence. Two full isolated stage restorations and nine tamper negatives PASS, including the added model differential evidence/license files. Candidate engine/glue and selected eng/spa gzip hashes unchanged, original audit ZIP unchanged, default runtime unchanged. Model quantization lineage proven for all non-training-state bytes; historical training and original quantizer command still UNKNOWN. Stage remains HOLD, no distribution/G18 score increase.
