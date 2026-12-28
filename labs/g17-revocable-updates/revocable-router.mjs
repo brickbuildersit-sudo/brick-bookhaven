@@ -14,16 +14,17 @@ async function guardedSuccess(response,active){
  if(!await active()){await response.body?.cancel();return reply(401);}
  if(!response.body)return response;
  const reader=response.body.getReader();
- const revoke=async controller=>{try{await reader.cancel();}catch{}finally{controller.error(Error('UPDATE_GRANT_REVOKED'));}};
+ const cancel=async reason=>{try{await reader.cancel(reason);}finally{reader.releaseLock();}};
+ const revoke=async controller=>{try{await cancel();}catch{}finally{controller.error(Error('UPDATE_GRANT_REVOKED'));}};
  const body=new ReadableStream({
   async pull(controller){
    try{
     if(!await active()){await revoke(controller);return;}
     const result=await reader.read();
     if(!await active()){await revoke(controller);return;}
-    if(result.done)controller.close();else controller.enqueue(result.value);
-   }catch(error){try{await reader.cancel();}catch{}controller.error(error);}
-  },cancel(reason){return reader.cancel(reason);}
+    if(result.done){reader.releaseLock();controller.close();}else controller.enqueue(result.value);
+   }catch(error){try{await cancel();}catch{}controller.error(error);}
+  },cancel(reason){return cancel(reason);}
  },{highWaterMark:0});
  return new Response(body,{status:response.status,statusText:response.statusText,headers:response.headers});
 }
@@ -33,12 +34,13 @@ export function createRevocableUpdates(options,{sessionIdentity,grants}){
  const core=createPrivateUpdates({...options,session:req=>contexts.get(req)?.role||null});
  async function enroll(req,env,url,now){
   if(req.method!=='POST'||req.headers.get('Origin')!==url.origin||req.headers.has('Authorization'))return reply(404);
-  const identity=await sessionIdentity(req,env,url.origin,now);if(!identityOkay(identity))return reply(404);
+  const raw=await sessionIdentity(req,env,url.origin,now);if(!raw)return reply(404);
+  const identity=Object.freeze({key:raw.key,role:raw.role,epoch:raw.epoch});if(!identityOkay(identity))return reply(404);
   contexts.set(req,identity);let response;
   try{response=await core(req,env);}finally{contexts.delete(req);}
   if(response.status!==200)return response;
-  const body=await response.json();if(!grantOkay(body,now))return reply(503);
-  const key=await digest(body.token);if(!await grants.register({key,identity,expiresAt:body.expiresAt,now}))return reply(503);
+  const body=await response.json(),admittedAt=clock();if(!grantOkay(body,admittedAt))return reply(503);
+  const key=await digest(body.token);if(!await grants.register({key,identity,expiresAt:body.expiresAt,now:admittedAt}))return reply(503);
   return new Response(JSON.stringify(body),{status:response.status,headers:response.headers});
  }
  return async(req,env)=>{

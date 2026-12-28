@@ -75,3 +75,15 @@ test('independent processes race duplicate grant and session revocation on same 
   console.log('PASS actual independent Node processes: one duplicate grant winner, session revocation dominates all later access.');
  }finally{x.close();rmSync(dir,{recursive:true,force:true});}
 });
+
+test('real asynchronous enrollment clock and mutable callback identity cannot bind a minted grant to another session',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'bh-g17-grants-time-'));const db=new SqliteGrants(join(dir,'time.sqlite'));
+ try{
+  assert(db.createSession(a.key,a.role));assert(db.createSession(b.key,b.role));let clock=now;const mutable={...a};
+  const router=createRevocableUpdates({previewOnly:false,available:()=>true,clock:()=>clock,release:now-1},{sessionIdentity:async()=>{clock+=11;return mutable;},grants:{
+   register(value){Object.assign(mutable,b);assert(Object.isFrozen(value.identity));assert.deepEqual(value.identity,a);return db.register(value);},active:(...args)=>db.active(...args),revokeToken:(...args)=>db.revokeToken(...args)
+  }});
+  const origin='https://synthetic.invalid';const r=await router(new Request(origin+root+'/enroll',{method:'POST',headers:{Origin:origin}}),env);assert.equal(r.status,200);const grant=await r.json();assert.equal(grant.expiresAt,now+11+90*86400e3);
+  Object.assign(mutable,b);assert(db.revokeSession(a.key,1));assert.equal((await router(new Request(origin+root+'/latest',{headers:bearer(grant.token)}),env)).status,401);
+ }finally{db.close();rmSync(dir,{recursive:true,force:true});}
+});
