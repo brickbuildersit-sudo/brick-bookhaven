@@ -28,6 +28,21 @@ public final class RangeLeaseTest {
         try{other.available();throw new AssertionError("Revocation concealed");}catch(IOException expected){}
         try{other.read();throw new AssertionError("Revoked read");}catch(IOException expected){}
     }
+    private static void webViewTransport()throws Exception{
+        Probe raw=new Probe();
+        WebViewRangeInput window=WebViewRangeInput.from("bytes 49-50/200",new BoundedRangeInput(raw,2,raw::close));
+        check(window.available()==200&&window.skip(17)==17&&window.skip(32)==32,"Virtual seek");
+        check(raw.remaining==3&&window.available()==2,"No unauthorized prefix read");
+        byte[] data=new byte[4];check(window.read(data,0,4)==2&&raw.remaining==1&&window.read()==-1&&raw.closed==1,"Exact range body");
+        Probe prefix=new Probe();WebViewRangeInput denied=WebViewRangeInput.from("bytes 1-2/3",new BoundedRangeInput(prefix,2,prefix::close));
+        try{denied.read();throw new AssertionError("Prefix access");}catch(IOException expected){}
+        check(prefix.remaining==3&&prefix.closed==1,"Prefix failure closes");
+        Probe skip=new Probe();WebViewRangeInput invalid=WebViewRangeInput.from("bytes 1-2/3",new BoundedRangeInput(skip,2,skip::close));
+        try{invalid.skip(2);throw new AssertionError("Excess seek");}catch(IOException expected){}
+        check(skip.remaining==3&&skip.closed==1,"Excess seek closes");
+        Probe zero=new Probe();WebViewRangeInput start=WebViewRangeInput.from("bytes 0-1/3",new BoundedRangeInput(zero,2,zero::close));
+        check(start.read()==7&&start.read()==7&&start.read()==-1&&zero.closed==1,"Zero range");
+    }
     public static void main(String[] args)throws Exception{
         RangeLease<Resource> lease=new RangeLease<>();RangeLease<Resource>.Ticket first=lease.begin();unavailable(lease);
         try{first.await(1,TimeUnit.MILLISECONDS);throw new AssertionError("Expected timeout");}catch(TimeoutException expected){}
@@ -36,7 +51,7 @@ public final class RangeLeaseTest {
         second.cancel();second.cancel();check(open.closes==1,"Double close");
         RangeLease<Resource>.Ticket third=lease.begin();lease.retire();Resource retired=new Resource();third.publish(retired);check(retired.closes==1,"Close during open");unavailable(lease);
         RangeLease<Resource> failed=new RangeLease<>();RangeLease<Resource>.Ticket ticket=failed.begin();ticket.fail(new IOException("open failed"));failed.begin();
-        bounded();
+        bounded();webViewTransport();
         System.out.println("PASS bounded EOF availability and active revocation; one active lease, timeout before publication, close late resource, idempotent release, retired generation and failed open");
     }
 }

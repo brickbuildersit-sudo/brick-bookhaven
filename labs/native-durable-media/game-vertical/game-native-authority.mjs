@@ -5,7 +5,7 @@ import {planImportCommit} from './shelf-storage.mjs';
 import {createPdfPreparationRunner} from './pdf-audio.mjs';
 import {searchDocument} from './reader-document.mjs';
 import {readLocalBook,openPdfBlob} from './local-books.mjs';
-import {decodeComic} from './comic-library.mjs';
+import {decodeComic,decodeComicZipSource} from './comic-library.mjs';
 import {decodeLegacyDerived} from './legacy-derived.mjs';
 import {inspectCoverBlob} from './cover-processing.mjs';
 import {createBookHydrator} from './book-hydrator.mjs';
@@ -14,7 +14,7 @@ import {createReaderStorage} from './reader-storage-port.mjs';
 import {serialStorageTransport,readGrantWithRetry} from './serial-storage-transport.mjs';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const HASH=/^[0-9a-f]{64}$/;
-const MAX=4*1024*1024,DERIVED_COVER=false,DERIVED_TRANSCRIPT=false,LEGACY_DERIVED=false;
+const MAX=4*1024*1024,DERIVED_COVER=false,DERIVED_TRANSCRIPT=false,LEGACY_DERIVED=false,NATIVE_SOURCE_RANGES=false;
 const COVER_HASH='933678b10b7964e1771ef4ba9964846c8ac3ee07485b1865784935ce32c53c6a',COVER_SIZE=57153;
 const MAX_REPLY=192*1024,MAX_RECORD=8192;
 const SETTINGS='bh-native-game-lab-settings',IMPORT_INTENT='bh-native-game-import-intent-v1';
@@ -178,6 +178,28 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
    require(await contentFingerprint(blob)===hash,'Native media hash mismatch');verifyOpen();return blob;
   });rangeTail=task.catch(()=>{});return task;
  }
+ async function decodeRangeComic(row){
+  const task=rangeTail.then(async()=>{
+   verifyOpen();const revision=snapshot.revision,b=row.record,key=mediaKey(b),owner=[revision,b.entryId,b.incarnation,key];
+   const current=()=>!closed&&!blocked&&snapshot.revision===revision&&snapshot.books.some(x=>same(x,row));
+   let grant;try{grant=await secure.call('libraryOpenSourceRange',...owner);}
+   catch(error){if(error.message!=='BRIDGE_TIMEOUT'||!current())throw error;grant=await secure.call('libraryOpenSourceRange',...owner);}
+   verifyOpen();require(current()&&UUID.test(grant?.handle)&&grant.size===row.size&&grant.rawSha===row.hash&&grant.fingerprint===b.contentHash,'Native range source proof');
+   let cache=null,requests=0;
+   const read=async(offset,length)=>{
+    require(current()&&Number.isSafeInteger(offset)&&Number.isSafeInteger(length)&&offset>=0&&length>0&&length<=MAX&&offset+length<=row.size,'Native source range bounds');
+    if(cache&&offset>=cache.start&&offset+length<=cache.start+cache.bytes.length)return cache.bytes.slice(offset-cache.start,offset-cache.start+length);
+    const count=length<65536?Math.min(65536,row.size-offset):length;
+    const token=await secure.call('libraryIssueSourceRange',grant.handle,...owner,offset,count);require(UUID.test(token?.token)&&token.size===row.size,'Native source range ticket');
+    const response=await fetcher('/__native_range/'+token.token,{headers:{Range:`bytes=${offset}-${offset+count-1}`},cache:'no-store'});
+    require(response.status===206&&response.headers.get('Content-Range')===`bytes ${offset}-${offset+count-1}/${row.size}`,'Native source range missing');
+    const body=await boundedBody(response,count),bytes=new Uint8Array(await body.arrayBuffer());require(current(),'Native source range owner changed');requests++;
+    cache=count<=65536?{start:offset,bytes}:null;return bytes.slice(0,length);
+   };
+   try{const decoded=await decodeComicZipSource({size:row.size,read},b.title+'.cbz');require(same(decoded.record.metadata,b.metadata),'Native ranged comic metadata mismatch');console.info('BH_NATIVE_RANGE_QA requests='+requests);return decoded.pages;}
+   finally{cache=null;if(!closed){const result=await secure.call('libraryCloseSourceRange',grant.handle);require(result===true,'Native range close unconfirmed');}}
+  });rangeTail=task.catch(()=>{});return task;
+ }
  async function loadLegacy(b){const row=findRow(snapshot,b);require(LEGACY_DERIVED&&b.sourceRepresentation==='legacy-derived-v1'&&b.legacyDerivedHash===row.hash,'Missing derived representation');const blob=await readMedia(b,mediaKey(b),row.size,row.hash,'application/x-bh-legacy');return decodeLegacyDerived(b,new Uint8Array(await blob.arrayBuffer()),row.hash);}
  async function loadFile(b){require(b.sourceRepresentation!=='legacy-derived-v1','No original source available');const row=findRow(snapshot,b);const blob=await readMedia(b,mediaKey(b),row.size,row.hash,sourceMime(b.format));return new File([blob],b.title+'.'+b.format,{type:blob.type});}
  async function getCover(key){if(LEGACY_DERIVED){const row=snapshot.books.find(r=>r.record.coverFront===key||r.record.coverBack===key);if(!row)return null;const b=row.record,role=b.coverFront===key?'front':'back',decoded=await loadLegacy(b),blob=decoded.covers[role],witness=b.legacyCoverManifest[role];require(blob&&blob.size===witness.size&&await contentFingerprint(blob)===witness.sha256,'Historical cover bytes');return blob;}
@@ -250,6 +272,6 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
  });
  async function preparedPage(key,page){const r=await transcriptRead(key,page);require(r&&HASH.test(r.digest)&&r.document.sourcePage===page&&r.metadata.done===page,'Missing transcript page');return r.document;}
  const preparedPorts={getPage:preparedPage,search:async(key,meta,query,{signal}={})=>{const results=[];for(const n of meta.textPages){if(signal?.aborted)throw Error('Cancelled');results.push(...searchDocument(await preparedPage(key,n),query));if(results.length>=100)break;}return results.slice(0,100);}};
- const pdfPorts={getPdf:key=>loadFile(snapshot.books.find(row=>row.record.pdfKey===key)?.record),openPdf:openPdfBlob,getComic:async key=>{const row=snapshot.books.find(r=>r.record.comicKey===key);require(['cbz','cbr'].includes(row?.record.format),'Unknown native comic');if(row.record.sourceRepresentation==='legacy-derived-v1')return (await loadLegacy(row.record)).pages;const {pages,record}=await decodeComic(await loadFile(row.record));require(pages.length===2&&same(record.metadata,row.record.metadata),'Native comic metadata mismatch');return pages;},getPreparation:DERIVED_TRANSCRIPT?transcriptMetadata:async()=>null,prepare:DERIVED_TRANSCRIPT?nativePreparation:async()=>fail('LAB preparation disabled')};
+ const pdfPorts={getPdf:key=>loadFile(snapshot.books.find(row=>row.record.pdfKey===key)?.record),openPdf:openPdfBlob,getComic:async key=>{const row=snapshot.books.find(r=>r.record.comicKey===key);require(['cbz','cbr'].includes(row?.record.format),'Unknown native comic');if(row.record.sourceRepresentation==='legacy-derived-v1')return (await loadLegacy(row.record)).pages;if(NATIVE_SOURCE_RANGES&&row.record.format==='cbz')return decodeRangeComic(row);const {pages,record}=await decodeComic(await loadFile(row.record));require(pages.length===2&&same(record.metadata,row.record.metadata),'Native comic metadata mismatch');return pages;},getPreparation:DERIVED_TRANSCRIPT?transcriptMetadata:async()=>null,prepare:DERIVED_TRANSCRIPT?nativePreparation:async()=>fail('LAB preparation disabled')};
  return {initial:projection(snapshot,settings),getCover,pickSyntheticFile,damaged:false,get recoveryRequired(){return blocked?.message||null;},hydrateBook:hydrator.hydrate,runMutation,persist,persistProjection:getState=>runMutation(token=>persist(getState(),token)),blockWrites:failClosed,stageImport:planImportCommit,stageRemoval:()=>fail('LAB removal disabled'),collectRemoved:async()=>false,prepareCover:()=>fail('LAB cover assignment disabled'),createImporter,readerStorage,pdfPorts,preparedPorts,loadFile,close:()=>{closed=true;secure.close?.();},snapshot:()=>copy(snapshot)};
 }

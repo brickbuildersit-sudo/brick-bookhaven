@@ -11,13 +11,18 @@ import static lab.bookhaven.logical.LogicalRepository.*;
 
 /** Explicit synthetic-only fixture source. Native storage is actual normalized repo+vault. */
 public final class VerticalStoragePort implements AutoCloseable {
-    private static final boolean DERIVED_COVER=false,DERIVED_TRANSCRIPT=false,LEGACY_DERIVED=false;
+    private static final boolean DERIVED_COVER=false,DERIVED_TRANSCRIPT=false,LEGACY_DERIVED=false,NATIVE_SOURCE_RANGES=false;
     private static final int MAX_BOOKS=4,MAX_BYTES=4*1024*1024,MAX_RECORD=8192;
     private static final long MAX_REVISION=9007199254740991L;
     public interface Source { InputStream open(String name)throws IOException; }
     public interface Selection { boolean consume(String name); }
     private final Source source;private final Selection selection;private final SelectedSourceBroker picker;private long selectedRevision=-1; private final AndroidCatalog vault;private final NormalizedStateStore store;private final LogicalRepository repo;
-    private final NativeBlobPort blobs;private final Session session;private final String phase;
+    private final NativeBlobPort blobs;private final Session session;private final String phase;private final UUID navigation;
+    private final java.util.concurrent.atomic.AtomicReference<RangeBinding> rangeSource=new java.util.concurrent.atomic.AtomicReference<>();
+    private static final class RangeBinding{
+        final UUID handle=UUID.randomUUID();final SourceRangeSession source;final SourceRangeSession.Owner owner;final Ref ref;
+        RangeBinding(SourceRangeSession source,SourceRangeSession.Owner owner,Ref ref){this.source=source;this.owner=owner;this.ref=ref;}
+    }
     private final LegacyUpload legacyUpload=new LegacyUpload(System::nanoTime);
     private final SourceTickets<Fixture> tickets=new SourceTickets<>();private final SourceTickets<Preview> previews=new SourceTickets<>();private volatile boolean revoked;
     private UUID authorizedOperation,authorizedMedia,authorizedToken;private Fixture authorizedFixture;private byte[] authorizedCover;
@@ -33,7 +38,7 @@ public final class VerticalStoragePort implements AutoCloseable {
         this(root,source,selection,null,nonce,phase);
     }
     public VerticalStoragePort(Path root,Source source,Selection selection,SelectedSourceBroker picker,String nonce,String phase)throws IOException{
-        this.source=source;this.selection=selection;this.picker=picker;this.phase=phase;session=new Session(nonce);
+        this.source=source;this.selection=selection;this.picker=picker;this.phase=phase;session=new Session(nonce);navigation=UUID.fromString(nonce);
         vault=AndroidCatalog.open(root,true,LEGACY_DERIVED);store=NormalizedStateStore.open(root,p->{},LEGACY_DERIVED);if(DERIVED_TRANSCRIPT)store.enableTranscript();blobs=new NativeBlobPort(root,vault,LEGACY_DERIVED?new LegacyDerivedPolicy():new StrictDerivedPolicy(),p->{},()->revoked);
         repo=new LogicalRepository(store,blobs,(token,operation,media)->{
             if(!operation.equals(authorizedOperation)||!media.equals(authorizedMedia)||!token.equals(authorizedToken)||(authorizedFixture==null&&authorizedCover==null)||revoked)throw new IOException("Unauthorized source");
@@ -182,6 +187,48 @@ public final class VerticalStoragePort implements AutoCloseable {
         require(current.mode==Mode.ACTIVE&&current.revision==rev&&current.pending.isEmpty()&&b!=null,"Stale read");
         if(a.length()==4)require(b.incarnation.equals(uuid(a.get(2))),"Stale read incarnation");
         Ref ref=b.refs.get("source");if(!ref.id.equals(media)){ref=b.refs.get("coverFront");require(DERIVED_COVER&&ref!=null&&ref.id.equals(media),"Unlisted derived read");}UUID token=repo.readCapability(rev,entry,media,session);return new JSONObject().put("token",token.toString()).put("size",ref.size);
+    }
+    private boolean sourceRangeCurrent(SourceRangeSession.Owner owner)throws IOException{
+        if(revoked)return false;State state=store.read();Book book=state.books.get(owner.entry);
+        return state.mode==Mode.ACTIVE&&state.revision==owner.revision&&state.pending.isEmpty()&&book!=null&&book.incarnation.equals(owner.incarnation)&&book.refs.get("source").id.equals(owner.media);
+    }
+    private JSONObject openSourceRange(JSONArray a)throws IOException,JSONException{
+        arity(a,4);require(NATIVE_SOURCE_RANGES,"Range source unavailable");
+        SourceRangeSession.Owner owner=new SourceRangeSession.Owner(navigation,uuid(a.get(1)),uuid(a.get(2)),uuid(a.get(3)),whole(a.get(0),MAX_REVISION-2));
+        require(sourceRangeCurrent(owner),"Stale source owner");Book book=store.read().books.get(owner.entry);Ref ref=book.refs.get("source");
+        RangeBinding prior=rangeSource.get();if(prior!=null){require(prior.owner.same(owner),"Range source busy");return sourceRangeDescriptor(prior,projectedRecord(book).getString("contentHash"));}
+        require("cbz".equals(book.format)&&book.representation==Representation.ORIGINAL,"Original CBZ source required");
+        VerifiedRangeReader reader=blobs.openVerifiedRead(ref);
+        try{
+            require(reader.proof.fingerprint.equals(projectedRecord(book).get("contentHash"))&&sourceRangeCurrent(owner),"Content identity mismatch");
+            RangeBinding binding=new RangeBinding(new SourceRangeSession(owner,reader,this::sourceRangeCurrent,System::nanoTime),owner,ref);
+            require(rangeSource.compareAndSet(null,binding),"Range source busy");if(revoked){closeSourceRange();throw new IOException("Source owner closed");}
+            return sourceRangeDescriptor(binding,reader.proof.fingerprint);
+        }catch(IOException|JSONException|RuntimeException failure){reader.close();throw failure;}
+    }
+    private JSONObject sourceRangeDescriptor(RangeBinding binding,String fingerprint)throws JSONException{
+        return new JSONObject().put("handle",binding.handle.toString()).put("size",binding.ref.size).put("rawSha",binding.ref.sha).put("fingerprint",fingerprint);
+    }
+    private JSONObject issueSourceRange(JSONArray a)throws IOException,JSONException{
+        arity(a,7);RangeBinding binding=rangeSource.get();require(NATIVE_SOURCE_RANGES&&binding!=null&&uuid(a.get(0)).equals(binding.handle),"Unknown range source");
+        SourceRangeSession.Owner owner=new SourceRangeSession.Owner(navigation,uuid(a.get(2)),uuid(a.get(3)),uuid(a.get(4)),whole(a.get(1),MAX_REVISION-2));
+        SourceRangeSession.Grant grant=binding.source.issue(owner,whole(a.get(5),SourceProof.SOURCE_LIMIT),(int)whole(a.get(6),VerifiedRangeReader.MAX_RANGE));
+        return new JSONObject().put("token",grant.token.toString()).put("size",binding.ref.size);
+    }
+    private RangeResponse readSourceRange(String method,String url,boolean mainFrame,String header)throws IOException{
+        require(NATIVE_SOURCE_RANGES&&!mainFrame&&"GET".equals(method)&&url.matches("https://appassets\\.androidplatform\\.net/__native_range/[a-f0-9-]{36}"),"Source range route denied");
+        require(header!=null&&header.matches("bytes=[0-9]{1,10}-[0-9]{1,10}"),"Source range header");
+        int dash=header.indexOf('-');long start=Long.parseLong(header.substring(6,dash)),end=Long.parseLong(header.substring(dash+1));
+        require(end>=start&&end-start<VerifiedRangeReader.MAX_RANGE,"Source range bound");
+        RangeBinding binding=rangeSource.get();require(binding!=null,"Closed range source");
+        int length=(int)(end-start+1);InputStream stream=binding.source.consume(binding.owner,uuid(url.substring(url.lastIndexOf('/')+1)),start,length);
+        return new RangeResponse(binding.ref,start,length,stream);
+    }
+    private void closeSourceRange()throws IOException{
+        RangeBinding binding=rangeSource.getAndSet(null);if(binding!=null)binding.source.close();
+    }
+    private boolean closeSourceRange(JSONArray a)throws IOException,JSONException{
+        arity(a,1);RangeBinding binding=rangeSource.get();require(NATIVE_SOURCE_RANGES&&binding!=null&&binding.handle.equals(uuid(a.get(0))),"Unknown source handle");if(rangeSource.compareAndSet(binding,null))binding.source.close();return true;
     }
     private void legacyAdmission()throws IOException{
         State s=store.read();require(LEGACY_DERIVED&&strictGame()&&(s.mode==Mode.EMPTY||s.mode==Mode.SHADOW)&&s.pending.isEmpty(),"Legacy migration closed");
@@ -353,14 +400,17 @@ public final class VerticalStoragePort implements AutoCloseable {
             case "libraryTranscriptRead":return transcript(a,false);
             case "libraryTranscriptCommit":return transcript(a,true);
             case "libraryMove":return move(a);
+            case "libraryOpenSourceRange":return openSourceRange(a);
+            case "libraryIssueSourceRange":return issueSourceRange(a);
+            case "libraryCloseSourceRange":return closeSourceRange(a);
             case "libraryRead":return read(a);
             case "libraryTestReport":arity(a,1);String result=text(a.get(0),160);require(result.matches("(PASS|FAIL) [a-zA-Z0-9 _=:-]{1,150}"),"Proof schema");android.util.Log.i("BH_VERTICAL",result);return JSONObject.NULL;
             default:throw new IllegalArgumentException("Unknown storage op");
         }
     }
     public RangeResponse range(String method,String url,boolean mainFrame,String header)throws IOException{
-        require(!revoked,"Closed");return url!=null&&url.startsWith("https://appassets.androidplatform.net/__native_selected/")?selectedRange(method,url,mainFrame,header):repo.respondRange(session,method,url,mainFrame,header);
+        require(!revoked,"Closed");if(url!=null&&url.startsWith("https://appassets.androidplatform.net/__native_range/"))return readSourceRange(method,url,mainFrame,header);return url!=null&&url.startsWith("https://appassets.androidplatform.net/__native_selected/")?selectedRange(method,url,mainFrame,header):repo.respondRange(session,method,url,mainFrame,header);
     }
-    public void revoke(){revoked=true;session.revoke();legacyUpload.close();if(picker!=null)picker.close();}
+    public void revoke(){revoked=true;session.revoke();legacyUpload.close();if(picker!=null)picker.close();try{closeSourceRange();}catch(IOException ignored){}}
     @Override public synchronized void close()throws IOException{revoke();tickets.clear();previews.clear();try{store.close();}finally{vault.close();}}
 }

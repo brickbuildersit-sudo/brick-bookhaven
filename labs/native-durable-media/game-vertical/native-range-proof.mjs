@@ -1,0 +1,34 @@
+// Exact synthetic CBZ cold-runtime proof only; no game state writes.
+const insist=(condition,message)=>{if(!condition)throw Error(message);};
+export async function verifyNativeRanges(secure){
+ const s=await secure.call('librarySnapshot'),row=s.books.find(r=>r.record.format==='cbz');if(!row)return;
+ const b=row.record,owner=[s.revision,b.entryId,b.incarnation,b.comicKey];
+ const pace=()=>new Promise(resolve=>setTimeout(resolve,160));
+ async function call(op,...args){await pace();return secure.call(op,...args);}
+ async function denied(op,...args){let reject=false;try{await call(op,...args);}catch{reject=true;}insist(reject,'Unexpected range admission');}
+ const source=await call('libraryOpenSourceRange',...owner);
+ insist(source.rawSha===row.hash&&source.fingerprint===b.contentHash&&source.size===row.size,'Native source proof');
+ const read=(token,range)=>fetch('/__native_range/'+token,{headers:{Range:range},cache:'no-store'});
+ async function deniedRead(token,range){try{insist((await read(token,range)).status===404,'Denied range returned content');}catch(error){if(!(error instanceof TypeError&&/fetch|network/i.test(error.message)))throw error;}}
+ try{
+  await denied('libraryIssueSourceRange',source.handle,s.revision,b.entryId,crypto.randomUUID(),b.comicKey,0,4);
+  await denied('libraryIssueSourceRange',source.handle,...owner,source.size,1);
+  const wrong=await call('libraryIssueSourceRange',source.handle,...owner,0,4);
+  await deniedRead(wrong.token,'bytes=1-4');
+  await deniedRead(wrong.token,'bytes=0-3');
+  const exact=await call('libraryIssueSourceRange',source.handle,...owner,0,4),response=await read(exact.token,'bytes=0-3');
+  insist(response.status===206&&response.headers.get('Content-Range')===`bytes 0-3/${row.size}`,'Exact range missing');
+  const bytes=new Uint8Array(await response.arrayBuffer());insist(bytes.length===4&&bytes[0]===80&&bytes[1]===75,'CBZ magic');
+  await deniedRead(exact.token,'bytes=0-3');
+  const shifted=await call('libraryIssueSourceRange',source.handle,...owner,1,3),shiftedResponse=await read(shifted.token,'bytes=1-3');
+  insist(shiftedResponse.status===206&&shiftedResponse.headers.get('Content-Range')===`bytes 1-3/${row.size}`,'Exact shifted range missing');
+  const shiftedBytes=new Uint8Array(await shiftedResponse.arrayBuffer());insist(shiftedBytes.join(',')==='75,3,4','Shifted CBZ bytes differ');
+  await deniedRead(shifted.token,'bytes=1-3');
+  const pending=await call('libraryIssueSourceRange',source.handle,...owner,0,4);
+  insist(await call('libraryCloseSourceRange',source.handle)===true,'Lease not closed');
+  await deniedRead(pending.token,'bytes=0-3');
+  const fresh=await call('libraryOpenSourceRange',...owner);insist(fresh.handle!==source.handle,'Source handle reused');
+  insist(await call('libraryCloseSourceRange',fresh.handle)===true,'Rotated lease not closed');
+ }catch(error){await call('libraryCloseSourceRange',source.handle).catch(()=>{});throw error;}
+ const proof=document.createElement('p');proof.textContent='NATIVE_RANGE_NEGATIVES_PASS';proof.style.cssText='position:fixed;top:90px;left:4px;font-size:11px;z-index:999999;color:white;background:black;pointer-events:none';document.body.append(proof);
+}
