@@ -1,7 +1,7 @@
 // Actual composed game host only: CSP, raw malformed ingress and unchanged authority.
 const assert=(ok,msg)=>{if(!ok)throw Error(msg);};
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
-async function blockedFrame(source){
+async function blockedFrame(){
  const frame=document.createElement('iframe');frame.hidden=true;
  const denied=new Promise(resolve=>{
   const onViolation=e=>{if(e.effectiveDirective==='frame-src'||e.violatedDirective==='frame-src'){cleanup();resolve(true);}};
@@ -9,8 +9,20 @@ async function blockedFrame(source){
   function cleanup(){clearTimeout(timer);document.removeEventListener('securitypolicyviolation',onViolation);}
   document.addEventListener('securitypolicyviolation',onViolation);
  });
- if(source==='opaque'){frame.sandbox='';frame.srcdoc='<p>synthetic</p>';}else frame.src='/prototype/hostile-frame.html';
+ frame.src='/prototype/hostile-frame.html';
  document.body.append(frame);try{return await denied;}finally{frame.remove();}
+}
+async function opaqueFrame(){
+ const frame=document.createElement('iframe');frame.hidden=true;frame.sandbox='allow-scripts';
+ const observed=new Promise(resolve=>{
+  const listen=e=>{if(e.source!==frame.contentWindow||e.origin!=='null'||e.data?.kind!=='BH_OPAQUE_NEGATIVE')return;cleanup();resolve(e.data);};
+  const timer=setTimeout(()=>{cleanup();resolve(null);},5000);
+  function cleanup(){clearTimeout(timer);window.removeEventListener('message',listen);}
+  window.addEventListener('message',listen);
+ });
+ frame.srcdoc='<script src="/prototype/opaque-frame-test.js"></script>';
+ document.body.append(frame);
+ try{return await observed;}finally{frame.remove();}
 }
 function rawCases(nav){
  const valid=JSON.stringify({id:0,nav,op:'librarySnapshot',args:[]});
@@ -30,8 +42,8 @@ export async function proveComposedHost(secure){
  const nav=new URL(location.href).searchParams.get('nav');
  for(const payload of rawCases(nav)){window.BookhavenSecureNative.postMessage(payload);await delay(200);}
  await delay(800);
- assert(await blockedFrame('same'),'Same-origin frame not CSP blocked');
- assert(await blockedFrame('opaque'),'Opaque frame not CSP blocked');
+ assert(await blockedFrame(),'Same-origin frame not CSP blocked');
+ const opaque=await opaqueFrame();assert(opaque!==null,'Opaque script not witnessed');assert(opaque.bridge===false&&opaque.parentDenied===true,'Opaque frame authority reachable');
  for(const path of ['/prototype/hostile-frame.html?unexpected=1','/prototype/%2Fhostile-frame.html','/__native_book/00000000-0000-0000-0000-000000000000']){
   const response=await fetch(path,{cache:'no-store'});assert(response.status===404,'Rejected route not 404');
  }
