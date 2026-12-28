@@ -123,7 +123,7 @@ async function recoverImport(secure,storage){
  }finally{if(UUID.test(fixture?.token))await secure.call('libraryReleaseFixture',fixture.token).catch(()=>{});}
 }
 
-export async function createNativeGameAuthority({secure,storage,locks=globalThis.navigator?.locks,fetcher=fetch,notify=()=>{},writeState=()=>{}}){
+export async function createNativeGameAuthority({secure,storage,locks=globalThis.navigator?.locks,fetcher=fetch,notify=()=>{},writeState=()=>{},projectReaderDelta=false}){
  require(typeof secure?.call==='function'&&storage,'Explicit LAB transport required');secure=serialStorageTransport(secure);
  const coordinator=createMutationCoordinator(locks),prefs=createReaderStorage(storage);
  const selections=new WeakMap();
@@ -143,9 +143,9 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
  }
  async function readerDelta(row,page,kind,value){
   verifyOpen();const previous=snapshot,revision=previous.revision,opId=crypto.randomUUID(),b=row.record;
-  const receipt=await secure.call('libraryReaderDelta',revision,b.entryId,b.incarnation,page,kind,value,opId);
+  const receipt=await secure.call(projectReaderDelta?'libraryReaderDeltaProjection':'libraryReaderDelta',revision,b.entryId,b.incarnation,page,kind,value,opId);
   verifyOpen();require(receipt&&receipt.opId===opId&&receipt.entryId===b.entryId&&receipt.incarnation===b.incarnation&&receipt.revision===revision+1&&receipt.kind===kind,'Reader receipt mismatch');
-  const next=checkedSnapshot(await secure.call('librarySnapshot')),expected=kind==='page'?row.reader:{...row.reader,[kind]:value};
+  const next=checkedSnapshot(projectReaderDelta&&Object.hasOwn(receipt,'projection')?receipt.projection:await secure.call('librarySnapshot')),expected=kind==='page'?row.reader:{...row.reader,[kind]:value};
   verifyOpen();require(next.revision===revision+1&&next.books.length===previous.books.length,'Reader reconciliation revision');
   const actual=findRow(next,b);
   require(actual.page===page&&same(actual.reader,expected)&&same(actual.record,row.record)&&actual.hash===row.hash&&actual.size===row.size,'Reader reconciliation mismatch');

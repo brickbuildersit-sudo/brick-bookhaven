@@ -306,14 +306,27 @@ public final class LogicalRepository {
         require(found==null||found.matches(requested),"Operation ID collision");
         return found;
     }
+    static final class ProgressCommit{
+        final Receipt receipt;final State verifiedState;
+        private ProgressCommit(Receipt receipt,State verifiedState){this.receipt=receipt;this.verifiedState=verifiedState;}
+    }
     Receipt progressReceipt(Receipt requested,int page,String reader)throws IOException{
+        return progressCommit(requested,page,reader,false).receipt;
+    }
+    ProgressCommit progressCommit(Receipt requested,int page,String reader,boolean project)throws IOException{
         require(Arrays.asList("page","text","graphic").contains(requested.kind),"Reader receipt kind");
-        Receipt found=priorReceipt(requested);if(found!=null)return found;
+        Receipt found=priorReceipt(requested);if(found!=null)return new ProgressCommit(found,null);
         State s=writable(requested.before);Book b=s.books.get(requested.entry);
         require(b!=null&&b.incarnation.equals(requested.incarnation),"Stale book");
         Map<UUID,Book> books=new LinkedHashMap<>(s.books);books.put(b.id,b.progress(page,reader));
-        ((ReceiptStore)store).compareAndSetReceipt(s.revision,s.next(s.mode,s.exportDigest,books,s.pending),requested);
-        return requested;
+        State next=s.next(s.mode,s.exportDigest,books,s.pending);
+        ((ReceiptStore)store).compareAndSetReceipt(s.revision,next,requested);
+        if(!project)return new ProgressCommit(requested,null);
+        Receipt committed=priorReceipt(requested);
+        require(committed!=null,"Committed receipt unavailable");
+        State actual=store.read();
+        // Any other writer or malfunction makes this projection unavailable; the existing full snapshot must reconcile.
+        return new ProgressCommit(committed,Arrays.equals(Codec.encode(next),Codec.encode(actual))?actual:null);
     }
     void move(long rev,UUID id,UUID incarnation,List<String> path)throws IOException{
         State s=writable(rev);Book b=s.books.get(id);require(b!=null&&b.incarnation.equals(incarnation),"Stale book");

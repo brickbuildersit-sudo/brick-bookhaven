@@ -26,6 +26,12 @@ for(const filename of readdirSync(join(root,'prototype'))){
  const staged=stagedSource(root,filename);if(staged!==null)writeFileSync(join(prototype,filename),staged);else copyFileSync(join(root,'prototype',filename),join(prototype,filename));
 }
 for(const filename of ['native-game-bootstrap.mjs','native-game-composition.mjs','game-native-authority.mjs','native-large-profile.mjs','native-cbr-pages.mjs','secure-host-contract.mjs','android-fixture-chooser.mjs','serial-storage-transport.mjs','legacy-derived.mjs','legacy-derived-migration.mjs','native-activation-receipt.mjs'])copyFileSync(join(lab,filename),join(prototype,filename));
+if(process.env.BOOKHAVEN_NATIVE_READER_PROJECTION==='1'){
+ const composition=join(prototype,'native-game-composition.mjs');let source=readFileSync(composition,'utf8');
+ const marker='writeState:state=>';
+ if(source.split(marker).length!==2)throw Error('Reader projection stage anchor');
+ source=source.replace(marker,'projectReaderDelta:true,'+marker);writeFileSync(composition,source);
+}
 // Touch fix now belongs to candidate source; diagnostic trace is historical only.
 if(process.env.BOOKHAVEN_NATIVE_TOUCH_TRACE==='1')throw Error('Replay diagnostic trace at 3446c3e');
 if(process.env.BOOKHAVEN_NATIVE_PROOF==='1'){
@@ -406,6 +412,12 @@ if(process.env.BOOKHAVEN_NATIVE_RANGE_CBZ==='1'){
 if(process.env.BOOKHAVEN_NATIVE_CBR_RASTER==='1'&&process.env.BOOKHAVEN_NATIVE_CBR_PHASE!=='1')throw Error('CBR raster requires exact phase diagnostic');
 if(process.env.BOOKHAVEN_NATIVE_CBR_PHASE==='1'){if(!largeCbr)throw Error('Exact CBR phase profile');const {stageCbrPhaseDiagnostic}=await import('./stage-cbr-phase-diagnostic.mjs');stageCbrPhaseDiagnostic(out);}
 if(process.env.BOOKHAVEN_NATIVE_PDF_WARM_DIAGNOSTIC==='1'){if(!foreground||!updateStatus||process.env.BOOKHAVEN_NATIVE_COMBINED!=='1'||process.env.BOOKHAVEN_NATIVE_RANGE_CBZ)throw Error('Exact composed warm PDF diagnostic');const {stagePdfWarmDiagnostic}=await import('./stage-pdf-warm-diagnostic.mjs');stagePdfWarmDiagnostic(out);}
+if(process.env.BOOKHAVEN_NATIVE_READER_PROJECTION==='1'){
+ const port=join(out,'src/lab/bookhaven/logical/VerticalStoragePort.java');let source=readFileSync(port,'utf8');
+ const marker='READER_PROJECTION=false';
+ if(source.split(marker).length!==2)throw Error('Native reader projection stage anchor');
+ writeFileSync(port,source.replace(marker,'READER_PROJECTION=true'));writeFileSync(join(out,'synthetic-reader-projection-enabled'),'1');
+}
 console.log('PASS staged actual game + native SQLite source (not runtime)');
 
 mkdirSync(join(assets,'motion-assets'),{recursive:true});writeFileSync(join(assets,'motion-assets/flow-manifest.json'),'{"schema":1,"clips":{}}');

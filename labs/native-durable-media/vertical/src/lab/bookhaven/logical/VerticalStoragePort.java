@@ -13,6 +13,7 @@ import static lab.bookhaven.logical.LogicalRepository.*;
 public final class VerticalStoragePort implements AutoCloseable {
     private static final boolean DERIVED_COVER=false,DERIVED_TRANSCRIPT=false,LEGACY_DERIVED=false,NATIVE_SOURCE_RANGES=false,LARGE_SELECTED=false,CBR_PACK=false;
     private static final int LARGE_SIZE=LargeComicProfile.SIZE;
+    private static final boolean READER_PROJECTION=false;
     private static final boolean RANGE_METRICS=false;
     private static final String LARGE_HASH=LargeComicProfile.RAW_SHA,LARGE_FINGERPRINT=LargeComicProfile.FINGERPRINT;
     private final CbrPackPreparer cbrPreparer;private final CbrPageBridge cbrPages;private final Path authorityRoot;private final CbrPendingStage cbrPending;private final CbrRemoval cbrRemoval;
@@ -107,11 +108,12 @@ public final class VerticalStoragePort implements AutoCloseable {
     private JSONObject snapshot()throws IOException,JSONException{
         return snapshotOf(store.read());
     }
-    private JSONObject snapshotOf(State s)throws IOException,JSONException{
+    private JSONObject snapshotOf(State s)throws IOException,JSONException{return projectSnapshot(s,true);}
+    private JSONObject projectSnapshot(State s,boolean verifyMedia)throws IOException,JSONException{
         JSONArray rows=new JSONArray();
         if(s.mode==Mode.ACTIVE)for(Book b:s.books.values()){
             require(s.books.size()<=MAX_BOOKS,"Lab bound");
-            Ref ref=b.refs.get("source");require(blobs.verify(ref),"Missing referenced bytes");for(Ref derived:b.refs.values())if(derived!=ref)require(blobs.verify(derived),"Missing derived bytes");
+            Ref ref=b.refs.get("source");if(verifyMedia){require(blobs.verify(ref),"Missing referenced bytes");for(Ref derived:b.refs.values())if(derived!=ref)require(blobs.verify(derived),"Missing derived bytes");}
             JSONObject record=projectedRecord(b);
             JSONObject reader=new JSONObject(b.readerRecord);
             text(record.toString(),MAX_RECORD);text(reader.toString(),MAX_RECORD);
@@ -215,12 +217,21 @@ public final class VerticalStoragePort implements AutoCloseable {
         JSONObject record=projectedRecord(b);require(LARGE_FINGERPRINT.equals(record.optString("contentHash")),"Large reader fingerprint");
         if("cbz".equals(b.format)||CBR_PACK&&"cbr".equals(b.format))validateLargeMetadata(record.getJSONObject("metadata"));else require(whole(record.getJSONObject("metadata").get("pages"),LargeComicProfile.PAGES)==LargeComicProfile.PAGES,"PDF page count");return LargeComicProfile.PAGES;
     }
-    private JSONObject readerDelta(JSONArray a)throws IOException,JSONException{
+    private JSONObject readerDelta(JSONArray a)throws IOException,JSONException{return readerDelta(a,false);}
+    private JSONObject readerDelta(JSONArray a,boolean projection)throws IOException,JSONException{
         arity(a,7);long rev=whole(a.get(0),MAX_REVISION-2);UUID entry=uuid(a.get(1)),inc=uuid(a.get(2)),op=uuid(a.get(6));int page=(int)whole(a.get(3),1200);
         String kind=text(a.get(4),8);Receipt request=new Receipt(op,entry,inc,rev,ReaderDelta.fingerprint(a),kind);
         Receipt already=repo.priorReceipt(request);if(already!=null)return receiptJson(already);
         Book b=live(rev,entry,inc);String reader=ReaderDelta.merge(b.readerRecord,b.format,page,kind,a.get(5),graphicPageCount(b));
-        return receiptJson(repo.progressReceipt(request,page,reader));
+        LogicalRepository.ProgressCommit commit=repo.progressCommit(request,page,reader,projection);
+        JSONObject result=receiptJson(commit.receipt);
+        if(projection&&commit.verifiedState!=null)result.put("projection",projectSnapshot(commit.verifiedState,false));
+        return result;
+    }
+    private JSONObject projectedReaderDelta(JSONArray a)throws IOException,JSONException{
+        try{return lab.bookhaven.LogicalOperationLock.run(authorityRoot,()->readerDelta(a,true));}
+        catch(IOException|JSONException failure){throw failure;}
+        catch(Exception failure){throw new IOException("Reader mutation projection unavailable",failure);}
     }
     private JSONObject move(JSONArray a)throws IOException,JSONException{
         arity(a,4);long rev=whole(a.get(0),MAX_REVISION-2);UUID entry=uuid(a.get(1)),inc=uuid(a.get(2));Book b=live(rev,entry,inc);
@@ -641,6 +652,7 @@ public final class VerticalStoragePort implements AutoCloseable {
             case "libraryResumeImport":return importBook(a,true);
             case "libraryPendingImport":return pendingImport(a);
             case "libraryProgress":return progress(a);
+            case "libraryReaderDeltaProjection":require(READER_PROJECTION&&strictGame(),"Projection profile denied");return projectedReaderDelta(a);
             case "libraryReaderDelta":return readerDelta(a);
             case "libraryTranscriptRead":return transcript(a,false);
             case "libraryTranscriptCommit":return transcript(a,true);

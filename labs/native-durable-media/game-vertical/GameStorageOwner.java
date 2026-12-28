@@ -18,7 +18,7 @@ import lab.bookhaven.logical.LogicalRepository.RangeResponse;
 /** One document, one owner, one background queue. No arbitrary or legacy bridge. */
 final class GameStorageOwner {
     interface Reply {void done(boolean success,Object value);}
-    private static final Set<String> OPS=new HashSet<>(Arrays.asList("librarySnapshot","libraryFixture","libraryReleaseFixture","libraryShadow","libraryActivate","libraryImport","libraryResumeImport","libraryPendingImport","libraryStartSelection","libraryPollSelection","libraryCancelSelection","libraryReaderDelta","libraryMove","libraryRead","libraryTranscriptRead","libraryTranscriptCommit","libraryLegacyBegin","libraryLegacyChunk","libraryLegacyFinish"));
+    private static final Set<String> OPS=new HashSet<>(Arrays.asList("librarySnapshot","libraryFixture","libraryReleaseFixture","libraryShadow","libraryActivate","libraryImport","libraryResumeImport","libraryPendingImport","libraryStartSelection","libraryPollSelection","libraryCancelSelection","libraryReaderDeltaProjection","libraryReaderDelta","libraryMove","libraryRead","libraryTranscriptRead","libraryTranscriptCommit","libraryLegacyBegin","libraryLegacyChunk","libraryLegacyFinish"));
     private final ExecutorService queue=Executors.newSingleThreadExecutor();
     private final Path root;private final lab.bookhaven.logical.CbrPackPreparer cbrPreparer;
     private final AssetManager assets;private final VerticalStoragePort.Source source;private final SelectedSourceBroker picker;
@@ -42,6 +42,7 @@ final class GameStorageOwner {
             case "libraryFixture":case "libraryReleaseFixture":case "libraryShadow":case "libraryActivate":case "libraryPendingImport":case "libraryPollSelection":case "libraryCancelSelection":return n==1;
             case "libraryImport":case "libraryResumeImport":return n==5;
             case "libraryMove":case "libraryRead":return n==4;
+            case "libraryReaderDeltaProjection":
             case "libraryReaderDelta":return n==7;
             case "libraryTranscriptRead":return n==6;
             case "libraryTranscriptCommit":return n==8;

@@ -10,7 +10,7 @@ public final class LogicalRepositoryTest {
     interface Call{void call()throws Exception;}
     static void rejects(Call c)throws Exception{boolean rejected=false;try{c.call();}catch(IOException|IllegalArgumentException e){rejected=true;}check(rejected,"Expected rejection");}
     static final class StoreFixture implements RestoreStore{
-        byte[] bytes;boolean fault,afterCommit;final Map<UUID,Receipt> receipts=new HashMap<>();final Map<UUID,RestoreRecord> restores=new HashMap<>();
+        byte[] bytes;boolean fault,afterCommit,advanceAfterReceipt;final Map<UUID,Receipt> receipts=new HashMap<>();final Map<UUID,RestoreRecord> restores=new HashMap<>();
         StoreFixture()throws IOException{bytes=Codec.encode(State.empty());}
         public synchronized State read()throws IOException{return Codec.decode(bytes);}
         public synchronized void compareAndSet(long rev,State next)throws IOException{if(fault||read().revision!=rev)throw new IOException("CAS refused");bytes=Codec.encode(next);}
@@ -18,6 +18,7 @@ public final class LogicalRepositoryTest {
         public synchronized void compareAndSetReceipt(long rev,State next,Receipt receipt)throws IOException{
             if(receipts.containsKey(receipt.op))throw new IOException("Operation collision");
             compareAndSet(rev,next);receipts.put(receipt.op,receipt);
+            if(advanceAfterReceipt)compareAndSet(next.revision,next.next(next.mode,next.exportDigest,next.books,next.pending));
             if(afterCommit)throw new IOException("Lost ACK");
         }
         public synchronized RestoreRecord restore(UUID op){return restores.get(op);}
@@ -66,19 +67,32 @@ public final class LogicalRepositoryTest {
         repo.copyShadow(export.digest,image.id,()->new ByteArrayInputStream(cover));repo.activate(export.digest,true);
         long before=store.read().revision;
         Receipt delta=new Receipt(UUID.randomUUID(),a.id,a.incarnation,before,sha256(bytes("profile-delta")),"page");
-        blobs.resetCounters();repo.progressReceipt(delta,2,a.readerRecord);
+        blobs.resetCounters();ProgressCommit committed=repo.progressCommit(delta,2,a.readerRecord,true);
         check(blobs.hashCalls==2&&blobs.hashBytes==src.length+cover.length,"Distinct live media full SHA once per mutation");
+        check(committed.receipt.matches(delta)&&committed.verifiedState!=null&&committed.verifiedState.books.get(a.id).page==2&&Arrays.equals(Codec.encode(committed.verifiedState),Codec.encode(store.read())),"Exact committed projection");
         System.out.println("Metadata mutation health: "+blobs.hashCalls+" hashes, "+blobs.hashBytes+" bytes (synthetic JVM)");
-        blobs.resetCounters();repo.progressReceipt(delta,2,a.readerRecord);
+        blobs.resetCounters();ProgressCommit replay=repo.progressCommit(delta,2,a.readerRecord,true);
+        check(replay.receipt.matches(delta)&&replay.verifiedState==null,"Replay cannot project a new verified state");
         check(blobs.hashCalls==0&&blobs.hashBytes==0,"Exact replay receipt is proof of prior commit, not a new health audit");
         Receipt next=new Receipt(UUID.randomUUID(),a.id,a.incarnation,before+1,sha256(bytes("next-delta")),"page");
         byte[] altered=cover.clone();altered[0]^=1;blobs.data.put(image.id,altered);
-        rejects(()->repo.progressReceipt(next,3,a.readerRecord));
+        rejects(()->repo.progressCommit(next,3,a.readerRecord,true));
         check(store.read().revision==before+1&&store.receipt(next.op)==null&&store.read().books.get(a.id).page==2,
             "Same-size unrelated media tamper prevents metadata write");
         blobs.data.put(image.id,cover);
         repo.progressReceipt(next,3,a.readerRecord);
         check(store.read().revision==before+2&&store.read().books.get(b.id).page==2,"Repair and unrelated row intact");
+        Receipt lost=new Receipt(UUID.randomUUID(),a.id,a.incarnation,before+2,sha256(bytes("lost-projection-ack")),"page");
+        store.afterCommit=true;rejects(()->repo.progressCommit(lost,4,a.readerRecord,true));store.afterCommit=false;
+        ProgressCommit recovered=repo.progressCommit(lost,4,a.readerRecord,true);
+        check(recovered.receipt.matches(lost)&&recovered.verifiedState==null&&store.read().books.get(a.id).page==4,"Lost ACK returns only durable receipt");
+        long concurrentBefore=store.read().revision;
+        Receipt concurrent=new Receipt(UUID.randomUUID(),a.id,a.incarnation,concurrentBefore,sha256(bytes("concurrent-projection")),"page");
+        store.advanceAfterReceipt=true;
+        ProgressCommit advanced=repo.progressCommit(concurrent,5,a.readerRecord,true);
+        store.advanceAfterReceipt=false;
+        check(advanced.receipt.matches(concurrent)&&advanced.verifiedState==null&&store.read().revision==concurrentBefore+2,
+            "Foreign revision after receipt cannot project older state");
     }
     public static void main(String[] args)throws Exception{
         profileMetadataVerification();
