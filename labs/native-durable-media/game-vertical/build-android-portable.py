@@ -3,13 +3,16 @@
 import argparse,pathlib,subprocess,os,sys,json,zipfile,hashlib,re
 p=argparse.ArgumentParser()
 for k in ('checkout','stage','sdk','jdk','deps','package'):p.add_argument('--'+k,required=True)
-a=p.parse_args()
+p.add_argument('--ecj');a=p.parse_args()
 source,stage,sdk,jdk,deps=map(lambda x:pathlib.Path(x).resolve(),(a.checkout,a.stage,a.sdk,a.jdk,a.deps))
 assert re.fullmatch(r'org\.brick\.bookhaven\.nativegamelab[0-9]{1,3}',a.package)
 assert (stage/'assets/prototype/game.mjs').is_file() and (stage/'src').is_dir()
 for d in ('gen','classes','dex','jars','res'):assert not (stage/d).exists()
 assert not (stage/'AndroidManifest.xml').exists()
 bt=sdk/'build-tools/android-15';android=sdk/'platforms/android-35-ext15/android.jar'
+if a.ecj:
+ bt=sdk/'android-15';android=sdk/'android-35/android.jar'
+ assert hashlib.sha256(pathlib.Path(a.ecj).read_bytes()).hexdigest()=='05cc22a24e7982970f63a405fc6c820bc80b806f27f3c5a6236fc475f8f7152b'
 env=dict(os.environ,JAVA_HOME=str(jdk),PATH=str(jdk/'bin')+os.pathsep+os.environ['PATH'])
 def tool(root,name):
  for ext in ('.exe','.bat',''):
@@ -22,7 +25,7 @@ def build(name):return tool(bt,name)
 lab=source/'labs/native-durable-media/game-vertical'
 if (stage/'large-profile-name').is_file():
  profile_name=(stage/'large-profile-name').read_text(encoding='utf8')
- profiles=json.loads((lab/'large-comic-profiles.json').read_bytes());assert profile_name in ('seven','hundred','pdf')
+ profiles=json.loads((lab/'large-comic-profiles.json').read_bytes());assert profile_name in ('seven','hundred','pdf','cbr')
  assert a.package=='org.brick.bookhaven.nativegamelab'+profiles[profile_name]['packageSuffix'],'Exact large synthetic package'
 
 lock=json.loads((source/'android-build/lab/g17-webkit/dependencies.lock.json').read_bytes())
@@ -58,17 +61,26 @@ if (stage/'synthetic-combined-writers-enabled').exists():
  assert a.package=='org.brick.bookhaven.nativegamelab27' and manifest.count('</application>')==1
  services=''.join(' <service android:name="lab.bookhaven.logical.CombinedWriter$Writer'+role+'" android:exported="false" android:process=":combinedWriter'+role+'"/>' for role in ('A','B'))
  manifest=manifest.replace('</application>',services+'\n </application>')
+if (stage/'synthetic-cbr-pack-enabled').exists():
+ assert a.package=='org.brick.bookhaven.nativegamelab34' and manifest.count('</application>')==1
+ manifest=manifest.replace('</application>','<service android:name="lab.bookhaven.cbr.CbrService" android:exported="false" android:isolatedProcess="true"/>\n </application>')
 (stage/'AndroidManifest.xml').write_text(manifest.replace('package="org.brick.bookhaven.nativegamelab"','package="'+a.package+'"'),encoding='utf8')
 activity=stage/'src/org/brick/bookhaven/r13/NativeGameLabActivity.java'
 text=activity.read_text(encoding='utf8');anchor='PACKAGE="org.brick.bookhaven.nativegamelab"'
 assert text.count(anchor)==1;activity.write_text(text.replace(anchor,'PACKAGE="'+a.package+'"'),encoding='utf8')
 run(build('aapt2'),'link','-I',android,'--manifest',stage/'AndroidManifest.xml','--java',stage/'gen','--extra-packages','androidx.core','--auto-add-overlay','-o',stage/'undexed.apk',*sorted(flat))
 cp=os.pathsep.join(map(str,[android]+compile));files=sorted((stage/'src').rglob('*.java'))+sorted((stage/'gen').rglob('*.java'))
-run(java('javac'),'-source','8','-target','8','-encoding','UTF-8','-classpath',cp,'-d',stage/'classes',*files)
-run(java('jar'),'cf',stage/'lab-code.jar','-C',stage/'classes','.')
+if a.ecj:
+ run(java('java'),'-jar',a.ecj,'-8','-proc:none','-encoding','UTF-8','-cp',cp,'-d',stage/'classes',*files)
+ with zipfile.ZipFile(stage/'lab-code.jar','w') as z:
+  for f in sorted((stage/'classes').rglob('*.class')):z.write(f,f.relative_to(stage/'classes').as_posix())
+else:
+ run(java('javac'),'-source','8','-target','8','-encoding','UTF-8','-classpath',cp,'-d',stage/'classes',*files)
+ run(java('jar'),'cf',stage/'lab-code.jar','-C',stage/'classes','.')
 run(build('d8'),'--min-api','26','--lib',android,'--output',stage/'dex',stage/'lab-code.jar',*runtime)
 run(sys.executable,lab/'append-forward-assets.py','--base',stage/'undexed.apk','--stage',stage,'--out',stage/'unsigned.apk')
-run(build('zipalign'),'-f','-p','4',stage/'unsigned.apk',stage/'aligned.apk')
+alignment=['-P','16'] if (stage/'synthetic-cbr-pack-enabled').exists() else ['-p']
+run(build('zipalign'),'-f',*alignment,'4',stage/'unsigned.apk',stage/'aligned.apk')
 key=stage/'disposable.p12';assert not key.exists()
 run(java('keytool'),'-genkeypair','-storetype','PKCS12','-keystore',key,'-alias','synthetic','-keyalg','RSA','-keysize','2048','-validity','10','-storepass','synthetic-lab-only','-keypass','synthetic-lab-only','-dname','CN=Disposable '+a.package)
 apk=stage/'NativeGameLab.apk';run(build('apksigner'),'sign','--ks',key,'--ks-pass','pass:synthetic-lab-only','--out',apk,stage/'aligned.apk')
@@ -76,6 +88,6 @@ sig=run(build('apksigner'),'verify','--verbose','--print-certs',apk,capture=True
 assert 'Verified using v2 scheme (APK Signature Scheme v2): true' in sig and 'Verified using v3 scheme (APK Signature Scheme v3): true' in sig and 'Number of signers: 1' in sig
 match=re.search(r'certificate SHA-256 digest: ([a-f0-9]{64})',sig);assert match
 perms=run(build('aapt2'),'dump','permissions',apk,capture=True).decode().strip();assert perms=='package: '+a.package
-run(build('zipalign'),'-c','-p','4',apk)
+run(build('zipalign'),'-c',*alignment,'4',apk)
 report={'package':a.package,'sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'bytes':apk.stat().st_size,'signerSha256':match.group(1),'sdk':'35','permissions':[],'compile':'PASS','runtime':'NOT_RUN'}
 (stage/'build-report.json').write_text(json.dumps(report,indent=2));print(json.dumps(report,indent=2))

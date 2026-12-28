@@ -14,7 +14,8 @@ import {reflowFixture} from './reflow-epub-fixture.mjs';
 const [root,vendor,out]=process.argv.slice(2).map(x=>resolve(x));
 const lab=join(root,'labs/native-durable-media/game-vertical'),base=join(root,'labs/native-durable-media');
 const largeName=process.env.BOOKHAVEN_NATIVE_LARGE_PROFILE||'seven',largeProfile=loadLargeProfile(lab,largeName).chosen;
-const largePdf=largeName==='pdf';
+const largePdf=largeName==='pdf',largeCbr=largeName==='cbr';
+if(largeCbr&&(!process.env.BOOKHAVEN_NATIVE_CBR_PACK||process.env.BOOKHAVEN_NATIVE_CBZ||process.env.BOOKHAVEN_NATIVE_CBR||largePdf||process.env.BOOKHAVEN_NATIVE_SAF!=='1'||process.env.BOOKHAVEN_NATIVE_RANGE_CBZ!=='1'))throw Error('Exact CBR pack profile');
 if(largeName!=='seven'&&process.env.BOOKHAVEN_NATIVE_LARGE_CBZ!=='1')throw Error('High count requires explicit large profile');
 if(largePdf&&(!process.env.BOOKHAVEN_NATIVE_PDF||process.env.BOOKHAVEN_NATIVE_CBZ||process.env.BOOKHAVEN_NATIVE_RANGE_CBZ!=='1'||process.env.BOOKHAVEN_NATIVE_SAF!=='1'||process.env.BOOKHAVEN_NATIVE_TRANSCRIPT))throw Error('Exact isolated large PDF profile');
 const assets=join(out,'assets'),prototype=join(assets,'prototype'),target=join(out,'src/org/brick/bookhaven/r13');
@@ -23,7 +24,7 @@ for(const filename of readdirSync(join(root,'prototype'))){
  if(!/\.(mjs|js|html|css|json)$/.test(filename))continue;
  const staged=stagedSource(root,filename);if(staged!==null)writeFileSync(join(prototype,filename),staged);else copyFileSync(join(root,'prototype',filename),join(prototype,filename));
 }
-for(const filename of ['native-game-bootstrap.mjs','native-game-composition.mjs','game-native-authority.mjs','native-large-profile.mjs','android-fixture-chooser.mjs','serial-storage-transport.mjs','legacy-derived.mjs','legacy-derived-migration.mjs','native-activation-receipt.mjs'])copyFileSync(join(lab,filename),join(prototype,filename));
+for(const filename of ['native-game-bootstrap.mjs','native-game-composition.mjs','game-native-authority.mjs','native-large-profile.mjs','native-cbr-pages.mjs','android-fixture-chooser.mjs','serial-storage-transport.mjs','legacy-derived.mjs','legacy-derived-migration.mjs','native-activation-receipt.mjs'])copyFileSync(join(lab,filename),join(prototype,filename));
 // Touch fix now belongs to candidate source; diagnostic trace is historical only.
 if(process.env.BOOKHAVEN_NATIVE_TOUCH_TRACE==='1')throw Error('Replay diagnostic trace at 3446c3e');
 if(process.env.BOOKHAVEN_NATIVE_PROOF==='1'){
@@ -69,6 +70,15 @@ if(largePdf){
  const fixture=readFileSync(process.env.BOOKHAVEN_NATIVE_PDF),hash=createHash('sha256').update(fixture).digest('hex');
  if(hash!==largeProfile.rawSha||fixture.length!==largeProfile.size)throw Error('Exact synthetic PDF fixture');
  writeFileSync(join(assets,'fixtures/new.pdf'),fixture);console.log('Synthetic PDF '+fixture.length+' '+hash);
+}
+if(largeCbr){
+ const source=readFileSync(process.env.BOOKHAVEN_NATIVE_CBR_PACK),sha=createHash('sha256').update(source).digest('hex');
+ if(sha!==largeProfile.rawSha||source.length!==largeProfile.size)throw Error('Exact synthetic CBR source');
+ writeFileSync(join(assets,'fixtures/new.cbr'),source);writeFileSync(join(out,'synthetic-cbr-pack-enabled'),'1');
+ for(const [abi,env,sha] of [['x86_64','BOOKHAVEN_NATIVE_CBR_X86_SO','787030990303a483c95da7ad18bd55cc128fdaa0529a4fb13c42c433766d2ac7'],['arm64-v8a','BOOKHAVEN_NATIVE_CBR_ARM_SO','127a0361c81577de8362cb2439fb9d7a52f8ca6e0b1a61385b091226d1c19ae7']]){
+  const lib=readFileSync(process.env[env]);if(createHash('sha256').update(lib).digest('hex')!==sha)throw Error('Exact tested JNI artifact');
+  mkdirSync(join(out,'lib',abi),{recursive:true});writeFileSync(join(out,'lib',abi,'libcbrfd.so'),lib);
+ }
 }
 if(process.env.BOOKHAVEN_NATIVE_CBR){
  if(process.env.BOOKHAVEN_NATIVE_EPUB==='1'||process.env.BOOKHAVEN_NATIVE_CBZ||process.env.BOOKHAVEN_NATIVE_SAF!=='1')throw Error('Separate CBR SAF profile');
@@ -188,9 +198,9 @@ if(process.env.BOOKHAVEN_NATIVE_LEGACY_DERIVED==='1'){
 if(process.env.BOOKHAVEN_NATIVE_SAF==='1'){
  const host=join(target,'NativeGameLabActivity.java');writeFileSync(host,stageSafActivity(readFileSync(host,'utf8')));
  copyFileSync(join(lab,'SyntheticDocumentsProvider.java'),join(target,'SyntheticDocumentsProvider.java'));
- if(process.env.BOOKHAVEN_NATIVE_EPUB==='1'||process.env.BOOKHAVEN_NATIVE_CBZ||process.env.BOOKHAVEN_NATIVE_CBR){
+ if(process.env.BOOKHAVEN_NATIVE_EPUB==='1'||process.env.BOOKHAVEN_NATIVE_CBZ||process.env.BOOKHAVEN_NATIVE_CBR||largeCbr){
   const provider=join(target,'SyntheticDocumentsProvider.java'),source=readFileSync(provider,'utf8'),anchor='FILES={"new.txt","new.pdf"}';
-  if(source.split(anchor).length!==2)throw Error('EPUB provider preimage');writeFileSync(provider,source.replace(anchor,process.env.BOOKHAVEN_NATIVE_CBR?'FILES={"new.txt","new.pdf","small4.cbr","small5.cbr"}':process.env.BOOKHAVEN_NATIVE_CBZ?'FILES={"new.txt","new.pdf","new.cbz"}':'FILES={"new.txt","new.pdf","new.epub"}'));
+  if(source.split(anchor).length!==2)throw Error('EPUB provider preimage');writeFileSync(provider,source.replace(anchor,largeCbr?'FILES={"new.txt","new.pdf","new.cbr"}':process.env.BOOKHAVEN_NATIVE_CBR?'FILES={"new.txt","new.pdf","small4.cbr","small5.cbr"}':process.env.BOOKHAVEN_NATIVE_CBZ?'FILES={"new.txt","new.pdf","new.cbz"}':'FILES={"new.txt","new.pdf","new.epub"}'));
  }
  if(process.env.BOOKHAVEN_NATIVE_CBR){
   const hostSource=readFileSync(host,'utf8'),anchor="script-src 'self'; worker-src";
@@ -262,7 +272,7 @@ if(process.env.BOOKHAVEN_NATIVE_COMBINED_QUOTA==='1'){
  writeFileSync(store,sql);writeFileSync(join(out,'synthetic-combined-quota-enabled'),'1');
 }
 if(process.env.BOOKHAVEN_NATIVE_RANGE_CBZ==='1'){
- if((!process.env.BOOKHAVEN_NATIVE_CBZ&&!largePdf)||process.env.BOOKHAVEN_NATIVE_SAF!=='1'||process.env.BOOKHAVEN_NATIVE_DRIVE||process.env.BOOKHAVEN_NATIVE_COMBINED)throw Error('Exact CBZ SAF range profile');
+ if((!process.env.BOOKHAVEN_NATIVE_CBZ&&!largePdf&&!largeCbr)||process.env.BOOKHAVEN_NATIVE_SAF!=='1'||process.env.BOOKHAVEN_NATIVE_DRIVE||process.env.BOOKHAVEN_NATIVE_COMBINED)throw Error('Exact CBZ SAF range profile');
  function change(file,edits){let v=readFileSync(file,'utf8');for(const [old,next] of edits){if(v.split(old).length!==2)throw Error('Range stage preimage '+old.slice(0,60));v=v.replace(old,next);}writeFileSync(file,v);}
  change(join(out,'src/lab/bookhaven/logical/VerticalStoragePort.java'),[['NATIVE_SOURCE_RANGES=false','NATIVE_SOURCE_RANGES=true'],['p->{},()->revoked);','p->{},()->revoked,true);']]);
  change(join(prototype,'game-native-authority.mjs'),[['NATIVE_SOURCE_RANGES=false','NATIVE_SOURCE_RANGES=true']]);
@@ -275,6 +285,15 @@ if(process.env.BOOKHAVEN_NATIVE_RANGE_CBZ==='1'){
   change(join(target,'GameStorageOwner.java'),[['"libraryOpenSourceRange","libraryIssueSourceRange"','"libraryComicIndexRead","libraryComicIndexWrite","libraryStartLargeImport","libraryPollLargeImport","libraryIssueSelectedRange","librarySealSelectedRange","libraryOpenSourceRange","libraryIssueSourceRange"'],['case "libraryIssueSourceRange":case "libraryReaderDelta":return n==7;','case "libraryComicIndexRead":return n==4;case "libraryComicIndexWrite":case "libraryStartLargeImport":case "libraryIssueSelectedRange":return n==5;case "libraryPollLargeImport":return n==1;case "librarySealSelectedRange":return n==3;case "libraryIssueSourceRange":case "libraryReaderDelta":return n==7;']]);
   change(join(target,'NativeGameLabActivity.java'),[['path.startsWith("/__native_selected/")||path.startsWith("/__native_range/")','path.startsWith("/__native_selected/")||path.startsWith("/__native_selected_range/")||path.startsWith("/__native_range/")'],['if(path.startsWith("/__native_range/"))body=','if(path.startsWith("/__native_range/")||path.startsWith("/__native_selected_range/"))body='],['InputStream in=getContentResolver().openInputStream(SyntheticDocumentsProvider.uri(PACKAGE,name));',`InputStream in;if(name.equals("${largeProfile.fixtureName}")){android.os.ParcelFileDescriptor fd=getContentResolver().openFileDescriptor(SyntheticDocumentsProvider.uri(PACKAGE,name),"r");if(fd==null)throw new IOException("Missing selected descriptor");in=new android.os.ParcelFileDescriptor.AutoCloseInputStream(fd);}else in=getContentResolver().openInputStream(SyntheticDocumentsProvider.uri(PACKAGE,name));`]]);
   change(join(target,'SyntheticDocumentsProvider.java'),[['if(!root)try(InputStream in=',`if(!root&&"${largeProfile.fixtureName}".equals(id))row.add(DocumentsContract.Document.COLUMN_SIZE,${largeProfile.size}L);else if(!root)try(InputStream in=`],['n>4194304-total',`n>(id.equals("${largeProfile.fixtureName}")?${largeProfile.size}:4194304)-total`]]);
+  if(largeCbr){
+   change(join(out,'src/lab/bookhaven/logical/VerticalStoragePort.java'),[['CBR_PACK=false','CBR_PACK=true']]);
+   change(join(prototype,'game-native-authority.mjs'),[['CBR_PACK=false','CBR_PACK=true']]);
+   change(join(target,'GameStorageOwner.java'),[['"librarySnapshot","libraryFixture"','"libraryCbrOpen","libraryCbrCatalogue","libraryCbrIssue","libraryCbrClose","librarySnapshot","libraryFixture"'],['case "libraryComicIndexRead":return n==4;','case "libraryCbrOpen":case "libraryComicIndexRead":return n==4;case "libraryCbrCatalogue":return n==7;case "libraryCbrIssue":return n==9;case "libraryCbrClose":return n==6;']]);
+   change(join(target,'NativeGameLabActivity.java'),[[ '},picker);','},picker,new GameCbrPreparer(this));'],['path.startsWith("/__native_range/")){','path.startsWith("/__native_range/")||path.startsWith("/__native_cbr_page/")){'],['||path.startsWith("/__native_selected_range/"))body=','||path.startsWith("/__native_selected_range/")||path.startsWith("/__native_cbr_page/"))body=']]);
+   copyFileSync(join(lab,'GameCbrPreparer.java'),join(target,'GameCbrPreparer.java'));
+   const cbr=join(out,'src/lab/bookhaven/cbr');mkdirSync(cbr,{recursive:true});
+   for(const name of ['CbrService.java','CbrPipeReader.java'])copyFileSync(join(root,'labs/cbr-native-fd/android',name),join(cbr,name));
+  }
   if(largePdf){
    change(join(out,'src/lab/bookhaven/logical/LogicalRepository.java'),[['size>ProfileLimits.maxBytes(kind)||!(FORMATS.contains(kind)','size>ProfileLimits.maxBytes(kind)&&!("pdf".equals(kind)&&size=='+largeProfile.size+'L&&"'+largeProfile.rawSha+'".equals(sha))||!(FORMATS.contains(kind)']]);
    change(join(out,'src/lab/bookhaven/MediaLab.java'),[['case "pdf": cap = 64 * MIB; break;','case "pdf": cap = size=='+largeProfile.size+'L&&"'+largeProfile.rawSha+'".equals(hash)?size:64*MIB; break;']]);
@@ -293,7 +312,7 @@ if(process.env.BOOKHAVEN_NATIVE_RANGE_CBZ==='1'){
   change(join(prototype,'native-range-proof.mjs'),[[proofAnchor,proofAnchor+"if(!localStorage.getItem('bh-native-lab-cache-fault-v1')){insist(Boolean(after),'Expected exact cache');insist(await call('libraryComicIndexFault',...owner)===true,'Cache fault failed');insist(await call('libraryComicIndexRead',...owner)===null,'Damaged cache accepted');insist(JSON.stringify(await call('librarySnapshot'))===JSON.stringify(s),'Cache fault changed authority');localStorage.setItem('bh-native-lab-cache-fault-v1','1');console.info('BH_COMIC_INDEX_CORRUPT_PASS');}"]]);
  }
 
- change(join(prototype,'native-game-composition.mjs'),[['await activate(secure,localStorage);authority=',"await activate(secure,localStorage);await (await import('./native-range-proof.mjs')).verifyNativeRanges(secure);authority="]]);
+ if(!largeCbr)change(join(prototype,'native-game-composition.mjs'),[['await activate(secure,localStorage);authority=',"await activate(secure,localStorage);await (await import('./native-range-proof.mjs')).verifyNativeRanges(secure);authority="]]);
  if(process.env.BOOKHAVEN_NATIVE_RANGE_TRACE==='1'){
   change(join(out,'src/lab/bookhaven/logical/VerticalStoragePort.java'),[['RANGE_METRICS=false','RANGE_METRICS=true']]);
   change(join(prototype,'game-native-authority.mjs'),[["const response=await fetcher(route+token,","console.info('BH_LARGE_RANGE_FETCH '+offset+' '+count);const response=await fetcher(route+token,"]]);

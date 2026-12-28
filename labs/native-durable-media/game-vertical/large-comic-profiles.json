@@ -46,5 +46,24 @@
     "centralDigest": "",
     "kind": "pdf",
     "fixtureName": "new.pdf"
+  },
+  "cbr": {
+    "packageSuffix": "34",
+    "size": 77114319,
+    "rawSha": "fcc425af2314f7bb111f842875002f8f0d116b8d76ce6325d5939869cf0733e7",
+    "fingerprint": "sha256-chunks-v1:77114319:2953b52483073252dc5882db0b7a393431b759a3f3d1383a5b90c1cf84b9c547",
+    "directoryDigest": "",
+    "centralDigest": "",
+    "pages": 110,
+    "width": 512,
+    "height": 456,
+    "title": "QA Large CBR",
+    "series": "",
+    "writer": "",
+    "kind": "cbr",
+    "fixtureName": "new.cbr",
+    "packSha": "8a7f134ec0b46fe08f2c9825880f444bc77d5a743d7e71bc8326ab7b4f877199",
+    "indexSha": "a60ab97bab82f19d304a66e2dfb5d0f5c266da5bd132dc9652fa8e140df7084b",
+    "packSize": 77116924
   }
 }

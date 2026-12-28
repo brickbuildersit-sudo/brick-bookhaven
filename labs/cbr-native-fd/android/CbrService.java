@@ -13,8 +13,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** One-shot isolated worker. Only two FDs cross Binder; no names, paths or bytes. */
 public final class CbrService extends Service {
-    static final String DESCRIPTOR="lab.bookhaven.cbr.FdReader";
-    static final int START=IBinder.FIRST_CALL_TRANSACTION, CANCEL=START+1;
+    public static final String DESCRIPTOR="lab.bookhaven.cbr.FdReader";
+    public static final int START=IBinder.FIRST_CALL_TRANSACTION, CANCEL=START+1;
     private final AtomicBoolean used=new AtomicBoolean();
     private volatile boolean running;
     private static native int parse(int source,int sink);

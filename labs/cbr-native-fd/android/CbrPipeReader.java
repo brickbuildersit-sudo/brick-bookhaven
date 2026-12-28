@@ -7,12 +7,12 @@ import java.security.MessageDigest;
 import java.util.*;
 
 /** Untrusted isolated-worker frames. No archive name is used as a path. */
-final class CbrPipeReader {
+public final class CbrPipeReader {
     static final int MAX_ENTRY=22*1024*1024,MAX_PAGES=1000,MAX_SELECTED=1600;
     static final long MAX_TOTAL=400L*1024*1024;
-    interface PageProof { void verify(File file,String name,String sha,int role) throws Exception; }
-    interface Progress { void staged(int rows) throws Exception; }
-    static int receive(InputStream raw,File stage,PageProof proof,Progress progress) throws Exception {
+    public interface PageProof { void verify(File file,String name,String sha,int role) throws Exception; }
+    public interface Progress { void staged(int rows) throws Exception; }
+    public static int receive(InputStream raw,File stage,PageProof proof,Progress progress) throws Exception {
         DataInputStream input=new DataInputStream(new BufferedInputStream(raw,65536));
         Set<String> names=new HashSet<>();int pages=0,rows=0;long total=0;
         byte[] buffer=new byte[65536];

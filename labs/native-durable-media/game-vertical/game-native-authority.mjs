@@ -1,4 +1,5 @@
 import {LARGE_PROFILE} from './native-large-profile.mjs';
+import {openNativeCbrPages} from './native-cbr-pages.mjs';
 // Explicit staged-game LAB authority. Web/retail never imports this module.
 import {createMutationCoordinator} from './library-mutation.mjs';
 import {createBookImporter} from './library-import.mjs';
@@ -15,14 +16,14 @@ import {createReaderStorage} from './reader-storage-port.mjs';
 import {serialStorageTransport,readGrantWithRetry,openSourceRangeWithRetry,closeSourceRangeRecover,cancelSourceRange} from './serial-storage-transport.mjs';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const HASH=/^[0-9a-f]{64}$/;
-const MAX=4*1024*1024,DERIVED_COVER=false,DERIVED_TRANSCRIPT=false,LEGACY_DERIVED=false,NATIVE_SOURCE_RANGES=false,LARGE_SELECTED=false;
+const MAX=4*1024*1024,DERIVED_COVER=false,DERIVED_TRANSCRIPT=false,LEGACY_DERIVED=false,NATIVE_SOURCE_RANGES=false,LARGE_SELECTED=false,CBR_PACK=false;
 const {size:LARGE_SIZE,rawSha:LARGE_RAW,fingerprint:LARGE_FINGERPRINT}=LARGE_PROFILE;
 const isLarge=row=>LARGE_SELECTED&&row?.record?.format===LARGE_PROFILE.kind&&row.size===LARGE_SIZE&&row.hash===LARGE_RAW&&row.record.contentHash===LARGE_FINGERPRINT;
 const COVER_HASH='933678b10b7964e1771ef4ba9964846c8ac3ee07485b1865784935ce32c53c6a',COVER_SIZE=57153;
 const MAX_REPLY=192*1024,MAX_RECORD=8192;
 const SETTINGS='bh-native-game-lab-settings',IMPORT_INTENT='bh-native-game-import-intent-v1';
 const settingsKeys=['motion','fire','window','windowOpen','chair','telescope','decorItems','packSettings','chispas'];
-const fixtureNames=new Set(['legacy.txt','legacy.pdf','new.txt','new.pdf','new.epub','new.cbz','small4.cbr','small5.cbr']);
+const fixtureNames=new Set(['legacy.txt','legacy.pdf','new.txt','new.pdf','new.epub','new.cbz','small4.cbr','small5.cbr']);if(CBR_PACK)fixtureNames.add('new.cbr');
 const fail=(message)=>{throw Error(message);};
 const require=(v,m)=>{if(!v)fail(m);};
 const copy=v=>structuredClone(v);
@@ -258,6 +259,10 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
    require(UUID.test(fixture.token)&&fixture.hash===LARGE_RAW&&fixture.fingerprint===LARGE_FINGERPRINT&&fixture.size===LARGE_SIZE,'Large selected receipt');staged.fixture=fixture;
  }
  async function parseSelectedLarge(file,grant,key){
+   if(CBR_PACK&&LARGE_PROFILE.kind==='cbr'){
+    await sealSelectedLarge(grant);
+    return {title:LARGE_PROFILE.title,format:'cbr',content:'',comicKey:key,metadata:{title:LARGE_PROFILE.title,series:LARGE_PROFILE.series,writer:LARGE_PROFILE.writer,author:LARGE_PROFILE.writer,pages:LARGE_PROFILE.pages,direction:'ltr'},warnings:[]};
+   }
    const source=selectedRangeSource(file,grant);
    const index=await openComicZipIndex(source,file.name);
    try{
@@ -388,12 +393,21 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
   },async close(){retired=true;await coordinator.run(()=>release());}};
   return Object.freeze(descriptor);
  }
+ function openStoredCbr(row,options={}){
+  const access=action=>runMutation(async()=>{
+   const fresh=findRow(snapshot,row.record);require(isLarge(fresh)&&fresh.record.format==='cbr','CBR source owner changed');
+   const owner=[snapshot.revision,fresh.record.entryId,fresh.record.incarnation,mediaKey(fresh.record)];
+   const current=()=>!closed&&!blocked&&snapshot.revision===owner[0]&&snapshot.books.some(x=>same(x,fresh));
+   return action(owner,current);
+  });
+  return openNativeCbrPages({secure,access,rangeBytes,expected:{pages:LARGE_PROFILE.pages,indexSha:LARGE_PROFILE.indexSha},signal:options.signal});
+ }
  function getNativePdf(key){const row=snapshot.books.find(r=>r.record.pdfKey===key);require(row,'Missing native PDF');return isLarge(row)?storedPdfSource(row):loadFile(row.record);}
  async function openNativePdf(file){
   if(file instanceof Blob)return openPdfBlob(file);
   try{const opened=await openPdfRangeSource(file);return {...opened,dispose:async()=>{try{await opened.dispose();}finally{await file.close();}}};}
   catch(error){await file.close();throw error;}
  }
- const pdfPorts={getPdf:getNativePdf,openPdf:openNativePdf,getComic:async (key,options)=>{const row=snapshot.books.find(r=>r.record.comicKey===key);require(['cbz','cbr'].includes(row?.record.format),'Unknown native comic');if(row.record.sourceRepresentation==='legacy-derived-v1')return (await loadLegacy(row.record)).pages;if(isLarge(row))return openStoredLarge(row,options);if(NATIVE_SOURCE_RANGES&&row.record.format==='cbz')return decodeRangeComic(row);const {pages,record}=await decodeComic(await loadFile(row.record));require(pages.length===2&&same(record.metadata,row.record.metadata),'Native comic metadata mismatch');return pages;},getPreparation:DERIVED_TRANSCRIPT?transcriptMetadata:async()=>null,prepare:DERIVED_TRANSCRIPT?nativePreparation:async()=>fail('LAB preparation disabled')};
+ const pdfPorts={getPdf:getNativePdf,openPdf:openNativePdf,getComic:async (key,options)=>{const row=snapshot.books.find(r=>r.record.comicKey===key);require(['cbz','cbr'].includes(row?.record.format),'Unknown native comic');if(row.record.sourceRepresentation==='legacy-derived-v1')return (await loadLegacy(row.record)).pages;if(isLarge(row))return CBR_PACK&&row.record.format==='cbr'?openStoredCbr(row,options):openStoredLarge(row,options);if(NATIVE_SOURCE_RANGES&&row.record.format==='cbz')return decodeRangeComic(row);const {pages,record}=await decodeComic(await loadFile(row.record));require(pages.length===2&&same(record.metadata,row.record.metadata),'Native comic metadata mismatch');return pages;},getPreparation:DERIVED_TRANSCRIPT?transcriptMetadata:async()=>null,prepare:DERIVED_TRANSCRIPT?nativePreparation:async()=>fail('LAB preparation disabled')};
  return {initial:projection(snapshot,settings),getCover,pickSyntheticFile,damaged:false,get recoveryRequired(){return blocked?.message||null;},hydrateBook:hydrator.hydrate,runMutation,persist,persistProjection:getState=>runMutation(token=>persist(getState(),token)),blockWrites:failClosed,stageImport:planImportCommit,stageRemoval:()=>fail('LAB removal disabled'),collectRemoved:async()=>false,prepareCover:()=>fail('LAB cover assignment disabled'),createImporter,readerStorage,pdfPorts,preparedPorts,loadFile,close:()=>{closed=true;secure.close?.();},snapshot:()=>copy(snapshot)};
 }

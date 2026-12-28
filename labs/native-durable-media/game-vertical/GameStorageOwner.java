@@ -20,14 +20,15 @@ final class GameStorageOwner {
     interface Reply {void done(boolean success,Object value);}
     private static final Set<String> OPS=new HashSet<>(Arrays.asList("librarySnapshot","libraryFixture","libraryReleaseFixture","libraryShadow","libraryActivate","libraryImport","libraryResumeImport","libraryPendingImport","libraryStartSelection","libraryPollSelection","libraryCancelSelection","libraryReaderDelta","libraryMove","libraryRead","libraryTranscriptRead","libraryTranscriptCommit","libraryLegacyBegin","libraryLegacyChunk","libraryLegacyFinish"));
     private final ExecutorService queue=Executors.newSingleThreadExecutor();
-    private final Path root;
+    private final Path root;private final lab.bookhaven.logical.CbrPackPreparer cbrPreparer;
     private final AssetManager assets;private final VerticalStoragePort.Source source;private final SelectedSourceBroker picker;
     private volatile VerticalStoragePort port;
     private volatile boolean closed;
     private final RangeLease<RangeResponse> ranges=new RangeLease<>();
     private String nonce;
     GameStorageOwner(Path path,AssetManager manager){this(path,manager,null,null);}
-    GameStorageOwner(Path path,AssetManager manager,VerticalStoragePort.Source source,SelectedSourceBroker picker){root=path;assets=manager;this.source=source;this.picker=picker;}
+    GameStorageOwner(Path path,AssetManager manager,VerticalStoragePort.Source source,SelectedSourceBroker picker){this(path,manager,source,picker,null);}
+    GameStorageOwner(Path path,AssetManager manager,VerticalStoragePort.Source source,SelectedSourceBroker picker,lab.bookhaven.logical.CbrPackPreparer preparer){root=path;assets=manager;this.source=source;this.picker=picker;cbrPreparer=preparer;}
     synchronized void bind(String value){if(nonce!=null||closed)throw new IllegalStateException("Bound");nonce=value;}
     synchronized void submit(String op,JSONArray args,Reply reply){
         if(closed||nonce==null||!OPS.contains(op)||!arity(op,args.length())){reply.done(false,"STORAGE_DENIED");return;}
@@ -50,7 +51,7 @@ final class GameStorageOwner {
     private void execute(String op,JSONArray args,Reply reply){
         try{
             if(closed)return;
-            if(port==null)port=source==null?new VerticalStoragePort(root,assets,nonce,"actual-game"):new VerticalStoragePort(root,source,picker==null?null:picker::consume,picker,nonce,"actual-game");
+            if(port==null)port=source==null?new VerticalStoragePort(root,assets,nonce,"actual-game"):new VerticalStoragePort(root,source,picker==null?null:picker::consume,picker,nonce,"actual-game",cbrPreparer);
             if(closed){port.revoke();return;}
             Object value=port.invoke(op,args);
             if(!closed)reply.done(true,value);
