@@ -402,6 +402,7 @@ if(process.env.BOOKHAVEN_NATIVE_RANGE_CBZ==='1'){
  }
  writeFileSync(join(out,'synthetic-range-cbz-enabled'),'1');
 }
+if(process.env.BOOKHAVEN_NATIVE_PDF_WARM_DIAGNOSTIC==='1'){if(!foreground||!updateStatus||process.env.BOOKHAVEN_NATIVE_COMBINED!=='1'||process.env.BOOKHAVEN_NATIVE_RANGE_CBZ)throw Error('Exact composed warm PDF diagnostic');const {stagePdfWarmDiagnostic}=await import('./stage-pdf-warm-diagnostic.mjs');stagePdfWarmDiagnostic(out);}
 console.log('PASS staged actual game + native SQLite source (not runtime)');
 
 mkdirSync(join(assets,'motion-assets'),{recursive:true});writeFileSync(join(assets,'motion-assets/flow-manifest.json'),'{"schema":1,"clips":{}}');
