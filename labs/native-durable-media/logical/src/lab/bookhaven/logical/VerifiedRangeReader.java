@@ -25,7 +25,7 @@ final class VerifiedRangeReader implements AutoCloseable {
     }
     private void check()throws IOException{if(closed||revoked.getAsBoolean())throw new IOException("Read owner revoked");}
     synchronized InputStream range(long offset,int length)throws IOException{
-        check();if(transferred||active!=null||offset<0||length<1||length>MAX_RANGE||offset>proof.size-length)throw new IOException("Read range denied");
+        check();if(file.size()!=proof.size||transferred||active!=null||offset<0||length<1||length>MAX_RANGE||offset>proof.size-length)throw new IOException("Read range denied");
         active=new Window(offset,length);return active;
     }
     /** Transfer the same seekable selected descriptor to native ingestion, never JS.

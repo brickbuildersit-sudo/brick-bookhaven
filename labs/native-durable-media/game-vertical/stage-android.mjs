@@ -14,7 +14,9 @@ import {reflowFixture} from './reflow-epub-fixture.mjs';
 const [root,vendor,out]=process.argv.slice(2).map(x=>resolve(x));
 const lab=join(root,'labs/native-durable-media/game-vertical'),base=join(root,'labs/native-durable-media');
 const largeName=process.env.BOOKHAVEN_NATIVE_LARGE_PROFILE||'seven',largeProfile=loadLargeProfile(lab,largeName).chosen;
-if(largeName!=='seven'&&process.env.BOOKHAVEN_NATIVE_LARGE_CBZ!=='1')throw Error('High count requires explicit large CBZ profile');
+const largePdf=largeName==='pdf';
+if(largeName!=='seven'&&process.env.BOOKHAVEN_NATIVE_LARGE_CBZ!=='1')throw Error('High count requires explicit large profile');
+if(largePdf&&(!process.env.BOOKHAVEN_NATIVE_PDF||process.env.BOOKHAVEN_NATIVE_CBZ||process.env.BOOKHAVEN_NATIVE_RANGE_CBZ!=='1'||process.env.BOOKHAVEN_NATIVE_SAF!=='1'||process.env.BOOKHAVEN_NATIVE_TRANSCRIPT))throw Error('Exact isolated large PDF profile');
 const assets=join(out,'assets'),prototype=join(assets,'prototype'),target=join(out,'src/org/brick/bookhaven/r13');
 mkdirSync(prototype,{recursive:true});mkdirSync(target,{recursive:true});
 for(const filename of readdirSync(join(root,'prototype'))){
@@ -62,6 +64,11 @@ if(process.env.BOOKHAVEN_NATIVE_CBZ){
  const fflate=join(vendor,'../fflate/index.mjs');await reflowFixture(fflate); // same pinned public decoder input
  mkdirSync(join(prototype,'vendor/fflate'),{recursive:true});copyFileSync(fflate,join(prototype,'vendor/fflate/index.mjs'));copyFileSync(join(vendor,'../fflate/LICENSE'),join(prototype,'vendor/fflate/LICENSE'));
  writeFileSync(join(assets,'fixtures/new.cbz'),fixture);writeFileSync(join(out,'synthetic-cbz-enabled'),'1');console.log('Synthetic CBZ '+fixture.length+' '+hash);
+}
+if(largePdf){
+ const fixture=readFileSync(process.env.BOOKHAVEN_NATIVE_PDF),hash=createHash('sha256').update(fixture).digest('hex');
+ if(hash!==largeProfile.rawSha||fixture.length!==largeProfile.size)throw Error('Exact synthetic PDF fixture');
+ writeFileSync(join(assets,'fixtures/new.pdf'),fixture);console.log('Synthetic PDF '+fixture.length+' '+hash);
 }
 if(process.env.BOOKHAVEN_NATIVE_CBR){
  if(process.env.BOOKHAVEN_NATIVE_EPUB==='1'||process.env.BOOKHAVEN_NATIVE_CBZ||process.env.BOOKHAVEN_NATIVE_SAF!=='1')throw Error('Separate CBR SAF profile');
@@ -255,7 +262,7 @@ if(process.env.BOOKHAVEN_NATIVE_COMBINED_QUOTA==='1'){
  writeFileSync(store,sql);writeFileSync(join(out,'synthetic-combined-quota-enabled'),'1');
 }
 if(process.env.BOOKHAVEN_NATIVE_RANGE_CBZ==='1'){
- if(!process.env.BOOKHAVEN_NATIVE_CBZ||process.env.BOOKHAVEN_NATIVE_SAF!=='1'||process.env.BOOKHAVEN_NATIVE_DRIVE||process.env.BOOKHAVEN_NATIVE_COMBINED)throw Error('Exact CBZ SAF range profile');
+ if((!process.env.BOOKHAVEN_NATIVE_CBZ&&!largePdf)||process.env.BOOKHAVEN_NATIVE_SAF!=='1'||process.env.BOOKHAVEN_NATIVE_DRIVE||process.env.BOOKHAVEN_NATIVE_COMBINED)throw Error('Exact CBZ SAF range profile');
  function change(file,edits){let v=readFileSync(file,'utf8');for(const [old,next] of edits){if(v.split(old).length!==2)throw Error('Range stage preimage '+old.slice(0,60));v=v.replace(old,next);}writeFileSync(file,v);}
  change(join(out,'src/lab/bookhaven/logical/VerticalStoragePort.java'),[['NATIVE_SOURCE_RANGES=false','NATIVE_SOURCE_RANGES=true'],['p->{},()->revoked);','p->{},()->revoked,true);']]);
  change(join(prototype,'game-native-authority.mjs'),[['NATIVE_SOURCE_RANGES=false','NATIVE_SOURCE_RANGES=true']]);
@@ -266,9 +273,14 @@ if(process.env.BOOKHAVEN_NATIVE_RANGE_CBZ==='1'){
   change(join(out,'src/lab/bookhaven/logical/VerticalStoragePort.java'),[['LARGE_SELECTED=false','LARGE_SELECTED=true']]);
   change(join(prototype,'game-native-authority.mjs'),[['LARGE_SELECTED=false','LARGE_SELECTED=true']]);
   change(join(target,'GameStorageOwner.java'),[['"libraryOpenSourceRange","libraryIssueSourceRange"','"libraryComicIndexRead","libraryComicIndexWrite","libraryStartLargeImport","libraryPollLargeImport","libraryIssueSelectedRange","librarySealSelectedRange","libraryOpenSourceRange","libraryIssueSourceRange"'],['case "libraryIssueSourceRange":case "libraryReaderDelta":return n==7;','case "libraryComicIndexRead":return n==4;case "libraryComicIndexWrite":case "libraryStartLargeImport":case "libraryIssueSelectedRange":return n==5;case "libraryPollLargeImport":return n==1;case "librarySealSelectedRange":return n==3;case "libraryIssueSourceRange":case "libraryReaderDelta":return n==7;']]);
-  change(join(target,'NativeGameLabActivity.java'),[['path.startsWith("/__native_selected/")||path.startsWith("/__native_range/")','path.startsWith("/__native_selected/")||path.startsWith("/__native_selected_range/")||path.startsWith("/__native_range/")'],['if(path.startsWith("/__native_range/"))body=','if(path.startsWith("/__native_range/")||path.startsWith("/__native_selected_range/"))body='],['InputStream in=getContentResolver().openInputStream(SyntheticDocumentsProvider.uri(PACKAGE,name));','InputStream in;if(name.equals("new.cbz")){android.os.ParcelFileDescriptor fd=getContentResolver().openFileDescriptor(SyntheticDocumentsProvider.uri(PACKAGE,name),"r");if(fd==null)throw new IOException("Missing selected descriptor");in=new android.os.ParcelFileDescriptor.AutoCloseInputStream(fd);}else in=getContentResolver().openInputStream(SyntheticDocumentsProvider.uri(PACKAGE,name));']]);
-  change(join(target,'SyntheticDocumentsProvider.java'),[['if(!root)try(InputStream in=',`if(!root&&"new.cbz".equals(id))row.add(DocumentsContract.Document.COLUMN_SIZE,${largeProfile.size}L);else if(!root)try(InputStream in=`],['n>4194304-total',`n>(id.equals("new.cbz")?${largeProfile.size}:4194304)-total`]]);
-  writeFileSync(join(out,'synthetic-large-cbz-enabled'),'1');
+  change(join(target,'NativeGameLabActivity.java'),[['path.startsWith("/__native_selected/")||path.startsWith("/__native_range/")','path.startsWith("/__native_selected/")||path.startsWith("/__native_selected_range/")||path.startsWith("/__native_range/")'],['if(path.startsWith("/__native_range/"))body=','if(path.startsWith("/__native_range/")||path.startsWith("/__native_selected_range/"))body='],['InputStream in=getContentResolver().openInputStream(SyntheticDocumentsProvider.uri(PACKAGE,name));',`InputStream in;if(name.equals("${largeProfile.fixtureName}")){android.os.ParcelFileDescriptor fd=getContentResolver().openFileDescriptor(SyntheticDocumentsProvider.uri(PACKAGE,name),"r");if(fd==null)throw new IOException("Missing selected descriptor");in=new android.os.ParcelFileDescriptor.AutoCloseInputStream(fd);}else in=getContentResolver().openInputStream(SyntheticDocumentsProvider.uri(PACKAGE,name));`]]);
+  change(join(target,'SyntheticDocumentsProvider.java'),[['if(!root)try(InputStream in=',`if(!root&&"${largeProfile.fixtureName}".equals(id))row.add(DocumentsContract.Document.COLUMN_SIZE,${largeProfile.size}L);else if(!root)try(InputStream in=`],['n>4194304-total',`n>(id.equals("${largeProfile.fixtureName}")?${largeProfile.size}:4194304)-total`]]);
+  if(largePdf){
+   change(join(out,'src/lab/bookhaven/logical/LogicalRepository.java'),[['size>ProfileLimits.maxBytes(kind)||!(FORMATS.contains(kind)','size>ProfileLimits.maxBytes(kind)&&!("pdf".equals(kind)&&size=='+largeProfile.size+'L&&"'+largeProfile.rawSha+'".equals(sha))||!(FORMATS.contains(kind)']]);
+   change(join(out,'src/lab/bookhaven/MediaLab.java'),[['case "pdf": cap = 64 * MIB; break;','case "pdf": cap = size=='+largeProfile.size+'L&&"'+largeProfile.rawSha+'".equals(hash)?size:64*MIB; break;']]);
+   change(join(out,'src/lab/bookhaven/logical/NormalizedSchema.java'),[["WHEN 'pdf' THEN 67108864","WHEN 'pdf' THEN CASE WHEN size="+largeProfile.size+" AND sha256='"+largeProfile.rawSha+"' THEN "+largeProfile.size+" ELSE 67108864 END"]]);
+  }
+  writeFileSync(join(out,largePdf?'synthetic-large-pdf-enabled':'synthetic-large-cbz-enabled'),'1');
  }
  copyFileSync(join(lab,'native-range-proof.mjs'),join(prototype,'native-range-proof.mjs'));
  if(process.env.BOOKHAVEN_NATIVE_COMIC_INDEX_FAULT==='1'){
@@ -287,6 +299,7 @@ if(process.env.BOOKHAVEN_NATIVE_RANGE_CBZ==='1'){
   change(join(prototype,'game-native-authority.mjs'),[["const response=await fetcher(route+token,","console.info('BH_LARGE_RANGE_FETCH '+offset+' '+count);const response=await fetcher(route+token,"]]);
   change(join(prototype,'native-game-composition.mjs'),[["await (await import('./native-range-proof.mjs')).verifyNativeRanges(secure);","await (await import('./native-range-proof.mjs')).verifyNativeRanges(secure).catch(error=>{console.info('BH_LARGE_COLD_PROOF_ERROR '+String(error.message).slice(0,120));throw error;});"]]);
   change(join(target,'GameStorageOwner.java'),[['Object value=port.invoke(op,args);','if(op.contains("SourceRange"))android.util.Log.i("BH_NATIVE_RANGE","INVOKE "+op);Object value=port.invoke(op,args);if(op.contains("SourceRange"))android.util.Log.i("BH_NATIVE_RANGE","ACK "+op);']]);
+  if(largePdf)change(join(target,'GameStorageOwner.java'),[['android.util.Log.i("BH_NATIVE_GAME","STORAGE_FAILURE "+failure.getClass().getSimpleName());','android.util.Log.i("BH_NATIVE_GAME","STORAGE_FAILURE "+op+" "+failure.getClass().getSimpleName());for(Throwable c=failure;c!=null;c=c.getCause())android.util.Log.i("BH_PDF_RANGE_DIAG",c.getClass().getSimpleName()+" "+String.valueOf(c.getMessage()).replaceAll("[^a-zA-Z0-9 _:=<>.-]","?").substring(0,Math.min(180,String.valueOf(c.getMessage()).length())));']]);
   change(join(target,'NativeGameLabActivity.java'),[['}catch(Exception e){return denied();}','}catch(Exception e){if(path.startsWith("/__native_range/")){Throwable cause=e;for(int i=0;cause!=null&&i<4;i++,cause=cause.getCause())android.util.Log.i("BH_NATIVE_RANGE","DENIED "+cause.getClass().getSimpleName()+" "+cause.getMessage());}return denied();}']]);
   change(join(prototype,'game-native-authority.mjs'),[["console.info('BH_NATIVE_RANGE_QA requests='+requests);return decoded.pages;}","console.info('BH_NATIVE_RANGE_QA requests='+requests);return decoded.pages;}catch(error){console.info('BH_NATIVE_RANGE_ERROR '+error.message);throw error;}"]]);
   change(join(out,'src/lab/bookhaven/logical/VerticalStoragePort.java'),[["return new RangeResponse(binding.ref,start,length,stream);","android.util.Log.i(\"BH_NATIVE_RANGE\",\"OPEN_WINDOW \"+start+\" \"+length);return new RangeResponse(binding.ref,start,length,stream);"]]);

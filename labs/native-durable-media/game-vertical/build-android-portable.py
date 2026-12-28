@@ -22,7 +22,7 @@ def build(name):return tool(bt,name)
 lab=source/'labs/native-durable-media/game-vertical'
 if (stage/'large-profile-name').is_file():
  profile_name=(stage/'large-profile-name').read_text(encoding='utf8')
- profiles=json.loads((lab/'large-comic-profiles.json').read_bytes());assert profile_name in ('seven','hundred')
+ profiles=json.loads((lab/'large-comic-profiles.json').read_bytes());assert profile_name in ('seven','hundred','pdf')
  assert a.package=='org.brick.bookhaven.nativegamelab'+profiles[profile_name]['packageSuffix'],'Exact large synthetic package'
 
 lock=json.loads((source/'android-build/lab/g17-webkit/dependencies.lock.json').read_bytes())

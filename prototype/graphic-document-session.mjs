@@ -6,15 +6,19 @@
 /** @typedef {{width:number,height:number,name?:string}} ComicPageMetadata */
 /** @typedef {{pages:ReadonlyArray<ComicPageMetadata>,getPage:(index:number,options?:{signal?:AbortSignal})=>Promise<ComicPage>,close:()=>void}} LazyComic */
 /** @typedef {Record<string,unknown>} Preparation */
-/** @typedef {{getComic:(key:string)=>Promise<ComicPage[]|LazyComic|null>,getPdf:(key:string)=>Promise<Blob|null>,openPdf:(file:Blob)=>Promise<PdfHandle>,getPreparation:(key:string)=>Promise<Preparation|null>,prepare:(key:string,file:Blob,options:{signal:AbortSignal,onProgress:(value:Preparation)=>void})=>Promise<Preparation>}} SourcePorts */
+/** @typedef {{size:number,read:(offset:number,length:number,options?:{signal?:AbortSignal})=>Promise<Uint8Array>,close:()=>Promise<void>,preparationSupported:false}} PdfRangeSource */
+/** @typedef {Blob|PdfRangeSource} PdfSource */
+/** @typedef {{getComic:(key:string)=>Promise<ComicPage[]|LazyComic|null>,getPdf:(key:string)=>Promise<PdfSource|null>,openPdf:(file:PdfSource)=>Promise<PdfHandle>,getPreparation:(key:string)=>Promise<Preparation|null>,prepare:(key:string,file:PdfSource,options:{signal:AbortSignal,onProgress:(value:Preparation)=>void})=>Promise<Preparation>}} SourcePorts */
 /** @typedef {{onState?:(meta:Preparation|null)=>void,onLock?:(locked:boolean)=>void,onResult?:(meta:Preparation)=>void,onError?:(error:unknown)=>void,onReopen?:()=>void|Promise<void>,onReopenError?:(error:unknown)=>void}} SourceHooks */
+/** @param {PdfSource|null} file @returns {file is Blob} */
+function isPreparable(file){return file!==null&&!("preparationSupported" in file);}
 /** @param {{comicKey?:string,pdfKey?:string,ports:SourcePorts,hooks?:SourceHooks}} options */
 export function createGraphicDocumentSession({comicKey,pdfKey,ports,hooks={}}){
  /** @type {ReadonlyArray<ComicPageMetadata>} */ let pages=[];
  /** @type {ComicPage[]} */ let legacy=[];
  /** @type {LazyComic|null} */ let lazy=null;
  /** @type {PdfDocument|null} */ let doc=null;
- /** @type {Blob|null} */ let file=null;
+ /** @type {PdfSource|null} */ let file=null;
  /** @type {Preparation|null} */ let meta=null;
  /** @type {PdfHandle|null} */ let opened=null;
  /** @type {AbortController|null} */ let controller=null;
@@ -23,7 +27,7 @@ export function createGraphicDocumentSession({comicKey,pdfKey,ports,hooks={}}){
  const max=()=>doc?.numPages||total||pages.length;
  const view=Object.freeze({
   get document(){return doc;},get pages(){return pages;},get lazy(){return !!lazy;},get preparation(){return meta;},
-  get preparing(){return preparing;},get reopening(){return reopening;},get available(){return Boolean(file);}
+  get preparing(){return preparing;},get reopening(){return reopening;},get available(){return isPreparable(file);}
  });
  /** @param {Preparation|null} value */
  function update(value){if(dead)return;meta=value||null;hooks.onState?.(meta);}
@@ -78,7 +82,7 @@ export function createGraphicDocumentSession({comicKey,pdfKey,ports,hooks={}}){
    }
  }
  async function prepare(){
-  if(dead||opening||preparing||reopening||!file||!pdfKey)return false;
+  if(dead||opening||preparing||reopening||!isPreparable(file)||!pdfKey)return false;
   preparing=true;controller=new AbortController();hooks.onLock?.(true);update(meta);
   const job=controller,signal=job.signal;
   try{

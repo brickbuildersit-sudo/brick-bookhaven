@@ -15,4 +15,6 @@ final class LargeComicProfile {
     static final String SERIES="Range series";
     static final String WRITER="Original synthetic";
     static final String CENTRAL_DIGEST="bb3852be62da46e94c1fb93aae83d059e4e2597c60e0784933eb76d4b768b4cb";
+    static final String KIND="cbz";
+    static final String FIXTURE_NAME="new.cbz";
 }

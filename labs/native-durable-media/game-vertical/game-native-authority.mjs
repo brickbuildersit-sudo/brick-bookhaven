@@ -5,7 +5,7 @@ import {createBookImporter} from './library-import.mjs';
 import {planImportCommit} from './shelf-storage.mjs';
 import {createPdfPreparationRunner} from './pdf-audio.mjs';
 import {searchDocument} from './reader-document.mjs';
-import {readLocalBook,openPdfBlob} from './local-books.mjs';
+import {readLocalBook,openPdfBlob,openPdfRangeSource,readPdfMetadata} from './local-books.mjs';
 import {decodeComic,decodeComicZipSource,openComicZipIndex} from './comic-library.mjs';
 import {decodeLegacyDerived} from './legacy-derived.mjs';
 import {inspectCoverBlob} from './cover-processing.mjs';
@@ -17,7 +17,7 @@ const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const HASH=/^[0-9a-f]{64}$/;
 const MAX=4*1024*1024,DERIVED_COVER=false,DERIVED_TRANSCRIPT=false,LEGACY_DERIVED=false,NATIVE_SOURCE_RANGES=false,LARGE_SELECTED=false;
 const {size:LARGE_SIZE,rawSha:LARGE_RAW,fingerprint:LARGE_FINGERPRINT}=LARGE_PROFILE;
-const isLarge=row=>LARGE_SELECTED&&row?.record?.format==="cbz"&&row.size===LARGE_SIZE&&row.hash===LARGE_RAW&&row.record.contentHash===LARGE_FINGERPRINT;
+const isLarge=row=>LARGE_SELECTED&&row?.record?.format===LARGE_PROFILE.kind&&row.size===LARGE_SIZE&&row.hash===LARGE_RAW&&row.record.contentHash===LARGE_FINGERPRINT;
 const COVER_HASH='933678b10b7964e1771ef4ba9964846c8ac3ee07485b1865784935ce32c53c6a',COVER_SIZE=57153;
 const MAX_REPLY=192*1024,MAX_RECORD=8192;
 const SETTINGS='bh-native-game-lab-settings',IMPORT_INTENT='bh-native-game-import-intent-v1';
@@ -236,8 +236,8 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
   }catch(error){await secure.call('libraryCancelSelection',request).catch(()=>{});throw error;}
  }
  function largeSelection(grant,request){
-   require(LARGE_SELECTED&&grant.request===request&&UUID.test(grant.handle)&&grant.name==='new.cbz'&&grant.kind==='cbz'&&grant.hash===LARGE_RAW&&grant.fingerprint===LARGE_FINGERPRINT&&grant.size===LARGE_SIZE&&grant.revision===snapshot.revision,'Selected large proof');
-   const file=Object.freeze({name:grant.name,size:grant.size,type:sourceMime('cbz')});selections.set(file,grant);return file;
+   require(LARGE_SELECTED&&grant.request===request&&UUID.test(grant.handle)&&grant.name===LARGE_PROFILE.fixtureName&&grant.kind===LARGE_PROFILE.kind&&grant.hash===LARGE_RAW&&grant.fingerprint===LARGE_FINGERPRINT&&grant.size===LARGE_SIZE&&grant.revision===snapshot.revision,'Selected large proof');
+   const file=Object.freeze({name:grant.name,size:grant.size,type:sourceMime(LARGE_PROFILE.kind)});selections.set(file,grant);return file;
  }
  async function rangeBytes(route,token,offset,count,size,signal){
    require(UUID.test(token)&&integer(offset,size)&&integer(count,MAX)&&count>0&&offset+count<=size,'Range bounds');
@@ -245,20 +245,34 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
    require(response.status===206&&response.headers.get('Content-Range')===`bytes ${offset}-${offset+count-1}/${size}`,'Exact range missing');
    return new Uint8Array(await (await boundedBody(response,count)).arrayBuffer());
  }
- async function parseSelectedLarge(file,grant,key){
-   const source={size:file.size,read:async(offset,count,{signal}={})=>{
+ function selectedRangeSource(file,grant){
+   return {size:file.size,read:async(offset,count,{signal}={})=>{
     require(snapshot.revision===grant.revision&&!closed,'Selection revision changed');
     const ticket=await secure.call('libraryIssueSelectedRange',grant.handle,grant.request,grant.revision,offset,count);
     require(ticket.size===file.size,'Selection range size');
     return rangeBytes('/__native_selected_range/',ticket.token,offset,count,file.size,signal);
    }};
+ }
+ async function sealSelectedLarge(grant){
+   const fixture=await secure.call('librarySealSelectedRange',grant.handle,grant.request,grant.revision);
+   require(UUID.test(fixture.token)&&fixture.hash===LARGE_RAW&&fixture.fingerprint===LARGE_FINGERPRINT&&fixture.size===LARGE_SIZE,'Large selected receipt');staged.fixture=fixture;
+ }
+ async function parseSelectedLarge(file,grant,key){
+   const source=selectedRangeSource(file,grant);
    const index=await openComicZipIndex(source,file.name);
    try{
     const record={...index.record};require(index.pages.length===LARGE_PROFILE.pages,'Large fixture page count');delete record.embeddedCover;
-    const fixture=await secure.call('librarySealSelectedRange',grant.handle,grant.request,grant.revision);
-    require(UUID.test(fixture.token)&&fixture.hash===LARGE_RAW&&fixture.fingerprint===LARGE_FINGERPRINT&&fixture.size===LARGE_SIZE,'Large selected receipt');
-    staged.fixture=fixture;staged.index=index.cache;return {...record,comicKey:key};
+    await sealSelectedLarge(grant);staged.index=index.cache;return {...record,comicKey:key};
    }finally{index.close();}
+ }
+ async function parseSelectedPdf(file,grant){
+  require(LARGE_PROFILE.kind==='pdf','PDF profile denied');
+  const opened=await openPdfRangeSource(selectedRangeSource(file,grant));
+  try{
+   const doc=await opened.task.promise;require(doc.numPages===LARGE_PROFILE.pages,'Large PDF page count');
+   const metadata=await readPdfMetadata(doc);await sealSelectedLarge(grant);
+   return {title:LARGE_PROFILE.title,format:'pdf',content:'',structure:null,metadata,warnings:[]};
+  }finally{await opened.dispose();}
  }
  function comicIndexArgs(row){return [snapshot.revision,row.record.entryId,row.record.incarnation,mediaKey(row.record)];}
  async function saveComicIndex(row,index){
@@ -302,7 +316,7 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
   const blob=await boundedBody(response,grant.size);verifyOpen();const file=new File([blob],grant.name,{type:sourceMime(grant.kind)});
   require(await contentFingerprint(file)===grant.hash,'Selected source hash mismatch');verifyOpen();return file;
  }
- const hydrator=createBookHydrator(async books=>{for(const b of books){if(b.comicKey)continue;if(b.sourceRepresentation==='legacy-derived-v1'){const parsed=await loadLegacy(b);b.content=parsed.content;b.structure=parsed.structure;continue;}const file=await loadFile(b);if(b.format==='pdf'){b.content='';continue;}const parsed=await readLocalBook(file);b.content=parsed.content;b.structure=parsed.structure;}return books;});
+ const hydrator=createBookHydrator(async books=>{for(const b of books){if(b.comicKey||b.format==='pdf'&&isLarge(findRow(snapshot,b)))continue;if(b.sourceRepresentation==='legacy-derived-v1'){const parsed=await loadLegacy(b);b.content=parsed.content;b.structure=parsed.structure;continue;}const file=await loadFile(b);if(b.format==='pdf'){b.content='';continue;}const parsed=await readLocalBook(file);b.content=parsed.content;b.structure=parsed.structure;}return books;});
  async function importNativeComic(file,key){
    if(selections.has(file))return parseSelectedLarge(file,selections.get(file),key);
   require(['new.cbz','small4.cbr','small5.cbr'].includes(file.name),'Only exact synthetic archive');const {pages,record}=await decodeComic(file);require(pages.length===2,'Synthetic comic page bound');
@@ -313,7 +327,7 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
   return {...record,comicKey:key};
  }
  async function storeNativeCover(blob,key){require(DERIVED_COVER&&UUID.test(key)&&blob.type==='image/png'&&blob.size===COVER_SIZE&&await contentFingerprint(blob)===COVER_HASH,'Only exact original page cover');return {key,color:await inspectCoverBlob(blob)};}
- const services={readLocalBook,storePdf:async(file,key)=>key,storeBookText:async(content,structure,key)=>key,persistPdfCoverPair:async()=>({warnings:['Cubiertas no habilitadas en este laboratorio.']}),importComic:importNativeComic,storeCoverWithColor:storeNativeCover,importImageEpub:async file=>{require(file.name==='new.epub','Only exact synthetic reflow EPUB');return null;}};
+ const services={readLocalBook:(file,options)=>selections.has(file)?parseSelectedPdf(file,selections.get(file)):readLocalBook(file,options),storePdf:async(file,key)=>key,storeBookText:async(content,structure,key)=>key,persistPdfCoverPair:async()=>({warnings:['Cubiertas no habilitadas en este laboratorio.']}),importComic:importNativeComic,storeCoverWithColor:storeNativeCover,importImageEpub:async file=>{require(file.name==='new.epub','Only exact synthetic reflow EPUB');return null;}};
  function createImporter(options){
   const journal={begin:()=>({keys:{pdfKey:crypto.randomUUID(),textKey:crypto.randomUUID(),comicKey:crypto.randomUUID(),coverFront:crypto.randomUUID()}}),inspect:()=> 'unknown',retain:()=>{},finish:()=>true};
   const importer=createBookImporter({...options,services,journal,mutate:runMutation,onUncertainCommit:failClosed,fingerprint:file=>selections.has(file)?selections.get(file).fingerprint:contentFingerprint(file)});
@@ -352,6 +366,34 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
  });
  async function preparedPage(key,page){const r=await transcriptRead(key,page);require(r&&HASH.test(r.digest)&&r.document.sourcePage===page&&r.metadata.done===page,'Missing transcript page');return r.document;}
  const preparedPorts={getPage:preparedPage,search:async(key,meta,query,{signal}={})=>{const results=[];for(const n of meta.textPages){if(signal?.aborted)throw Error('Cancelled');results.push(...searchDocument(await preparedPage(key,n),query));if(results.length>=100)break;}return results.slice(0,100);}};
- const pdfPorts={getPdf:key=>loadFile(snapshot.books.find(row=>row.record.pdfKey===key)?.record),openPdf:openPdfBlob,getComic:async (key,options)=>{const row=snapshot.books.find(r=>r.record.comicKey===key);require(['cbz','cbr'].includes(row?.record.format),'Unknown native comic');if(row.record.sourceRepresentation==='legacy-derived-v1')return (await loadLegacy(row.record)).pages;if(isLarge(row))return openStoredLarge(row,options);if(NATIVE_SOURCE_RANGES&&row.record.format==='cbz')return decodeRangeComic(row);const {pages,record}=await decodeComic(await loadFile(row.record));require(pages.length===2&&same(record.metadata,row.record.metadata),'Native comic metadata mismatch');return pages;},getPreparation:DERIVED_TRANSCRIPT?transcriptMetadata:async()=>null,prepare:DERIVED_TRANSCRIPT?nativePreparation:async()=>fail('LAB preparation disabled')};
+ function storedPdfSource(row){
+  let binding=null,retired=false;
+  async function release(){const old=binding;binding=null;if(old)await closeSourceRangeRecover(secure,old.owner,old.handle);}
+  const descriptor={size:row.size,preparationSupported:false,async read(offset,count,{signal}={}){
+   return runMutation(async()=>{
+    require(!retired&&!signal?.aborted,'PDF source closed');const fresh=findRow(snapshot,row.record);
+    require(isLarge(fresh)&&fresh.record.format==='pdf'&&fresh.hash===row.hash&&fresh.size===row.size,'PDF immutable owner changed');
+    const owner=[snapshot.revision,fresh.record.entryId,fresh.record.incarnation,mediaKey(fresh.record)];
+    const current=()=>!retired&&!signal?.aborted&&!closed&&!blocked&&snapshot.revision===owner[0];
+    if(binding&&!same(binding.owner,owner))await release();
+    if(!binding){
+     const grant=await openSourceRangeWithRetry(secure,owner,current);
+     try{require(current()&&UUID.test(grant?.handle)&&grant.size===fresh.size&&grant.rawSha===fresh.hash&&grant.fingerprint===fresh.record.contentHash,'PDF range proof');}
+     catch(error){await cancelSourceRange(secure,owner).catch(()=>{});throw error;}
+     binding={owner,handle:grant.handle};
+    }
+    const ticket=await secure.call('libraryIssueSourceRange',binding.handle,...owner,offset,count);require(ticket.size===fresh.size,'PDF range size');
+    const bytes=await rangeBytes('/__native_range/',ticket.token,offset,count,fresh.size,signal);require(current(),'PDF range owner retired');return bytes;
+   });
+  },async close(){retired=true;await coordinator.run(()=>release());}};
+  return Object.freeze(descriptor);
+ }
+ function getNativePdf(key){const row=snapshot.books.find(r=>r.record.pdfKey===key);require(row,'Missing native PDF');return isLarge(row)?storedPdfSource(row):loadFile(row.record);}
+ async function openNativePdf(file){
+  if(file instanceof Blob)return openPdfBlob(file);
+  try{const opened=await openPdfRangeSource(file);return {...opened,dispose:async()=>{try{await opened.dispose();}finally{await file.close();}}};}
+  catch(error){await file.close();throw error;}
+ }
+ const pdfPorts={getPdf:getNativePdf,openPdf:openNativePdf,getComic:async (key,options)=>{const row=snapshot.books.find(r=>r.record.comicKey===key);require(['cbz','cbr'].includes(row?.record.format),'Unknown native comic');if(row.record.sourceRepresentation==='legacy-derived-v1')return (await loadLegacy(row.record)).pages;if(isLarge(row))return openStoredLarge(row,options);if(NATIVE_SOURCE_RANGES&&row.record.format==='cbz')return decodeRangeComic(row);const {pages,record}=await decodeComic(await loadFile(row.record));require(pages.length===2&&same(record.metadata,row.record.metadata),'Native comic metadata mismatch');return pages;},getPreparation:DERIVED_TRANSCRIPT?transcriptMetadata:async()=>null,prepare:DERIVED_TRANSCRIPT?nativePreparation:async()=>fail('LAB preparation disabled')};
  return {initial:projection(snapshot,settings),getCover,pickSyntheticFile,damaged:false,get recoveryRequired(){return blocked?.message||null;},hydrateBook:hydrator.hydrate,runMutation,persist,persistProjection:getState=>runMutation(token=>persist(getState(),token)),blockWrites:failClosed,stageImport:planImportCommit,stageRemoval:()=>fail('LAB removal disabled'),collectRemoved:async()=>false,prepareCover:()=>fail('LAB cover assignment disabled'),createImporter,readerStorage,pdfPorts,preparedPorts,loadFile,close:()=>{closed=true;secure.close?.();},snapshot:()=>copy(snapshot)};
 }

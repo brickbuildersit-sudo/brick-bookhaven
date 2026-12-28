@@ -11,7 +11,9 @@
     "title": "QA Range Comic",
     "series": "Range series",
     "writer": "Original synthetic",
-    "centralDigest": "bb3852be62da46e94c1fb93aae83d059e4e2597c60e0784933eb76d4b768b4cb"
+    "centralDigest": "bb3852be62da46e94c1fb93aae83d059e4e2597c60e0784933eb76d4b768b4cb",
+    "kind": "cbz",
+    "fixtureName": "new.cbz"
   },
   "hundred": {
     "packageSuffix": "31",
@@ -25,6 +27,24 @@
     "title": "QA High Count Comic",
     "series": "High count",
     "writer": "Original synthetic",
-    "centralDigest": "1fe3957e5da05ac9c139404272e725c88c1b6d0570d6ce68b50d8fe2949328bd"
+    "centralDigest": "1fe3957e5da05ac9c139404272e725c88c1b6d0570d6ce68b50d8fe2949328bd",
+    "kind": "cbz",
+    "fixtureName": "new.cbz"
+  },
+  "pdf": {
+    "packageSuffix": "33",
+    "size": 77102871,
+    "rawSha": "471f507c51da34be9eeabf7a7071b466fd747b90b4cfac0a19541bcf3c67f0b3",
+    "fingerprint": "sha256-chunks-v1:77102871:01e37a7303b2b4f673b9efd082c1e2048f1ecd8952c35c0702274a3c1f5e916b",
+    "directoryDigest": "",
+    "pages": 110,
+    "width": 512,
+    "height": 456,
+    "title": "QA Large PDF",
+    "series": "",
+    "writer": "",
+    "centralDigest": "",
+    "kind": "pdf",
+    "fixtureName": "new.pdf"
   }
 }

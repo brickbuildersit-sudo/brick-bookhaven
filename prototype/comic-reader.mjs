@@ -45,6 +45,7 @@ export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},i
   prepProgress.max=Math.max(1,meta?.total||max()||1);prepProgress.value=meta?.done||0;prepText.textContent=meta?.processingPage?'OCR local · página '+meta.processingPage+' · '+(meta.done||0)+' / '+meta.total+' guardadas. Puedes pausar.':'Preparando el texto · '+(meta?.done||0)+' / '+(meta?.total||max()||'…')+' páginas. OCR local si falta texto. Puedes pausar.';
  }
  function updateAudio(meta){
+  if(!view.available&&view.document){audioButton.disabled=true;audioButton.setAttribute('aria-label','Preparación de audiolibro no disponible en esta prueba');audioButton.title=audioButton.getAttribute('aria-label');return;}
   const phase=preparationPhase(meta);
   audioButton.dataset.audioState=phase;audioButton.setAttribute('aria-pressed','false');
   audioButton.setAttribute('aria-label',preparationLabel(phase,meta));
@@ -90,6 +91,7 @@ export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},i
   onPageVisible:(i,shouldRender)=>{readerSession.setIndex(i);save();status.textContent='Página '+(i+1)+' / '+max();scrub.value=i;if(shouldRender||view.lazy&&p.mode==="vertical"&&i>0&&i<max()-1)render();}});
 
  function showPreparedHint(preparation){
+ if(!view.available&&view.document){showPrepMessage('La preparación de audiolibros para este PDF por rangos aún no está habilitada en el laboratorio.');return false;}
  if(showAudioHint&&preparation?.status==='ready'&&!needsLocalOcrUpgrade(preparation)){onPrepared?.(preparation,p.index+1);return true;}if(showAudioHint&&preparation?.status==='no-text')showPrepMessage('El OCR local no detectó texto narrable. Consulta el PDF original.');else if(needsLocalOcrUpgrade(preparation))showPrepMessage('Toca los auriculares grises para completar las páginas escaneadas con OCR local.');else if(showAudioHint||(!hintSeen('pdf-audio-prepare')&&!preparation))showPrepMessage('✦ Toca los auriculares grises para preparar el audiolibro localmente, incluso PDFs escaneados.');
  return false;
  }

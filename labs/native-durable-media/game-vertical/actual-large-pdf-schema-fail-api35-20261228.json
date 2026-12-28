@@ -1,0 +1,27 @@
+{
+  "package": "org.brick.bookhaven.nativegamelab32",
+  "apk_sha256": "c6ad95358c4d095e22797e02c02e033e8830cc8bbd176573de611ceff34c79da",
+  "source_checkpoint": "Native range source profile; exact APK hash pinned by runner",
+  "archive": "PASS",
+  "manifest": "PASS",
+  "signature": "PASS",
+  "boot": "PASS",
+  "legacy_pdf": "NOT_RUN",
+  "import_txt": "NOT_RUN",
+  "import_pdf": "NOT_RUN",
+  "marker": "NOT_RUN",
+  "note": "NOT_RUN",
+  "unfile": "NOT_RUN",
+  "cold_pdf2": "NOT_RUN",
+  "cold_marker": "NOT_RUN",
+  "cold_note": "NOT_RUN",
+  "zip_entries": 398,
+  "fixtures": [
+    "assets/fixtures/legacy.pdf",
+    "assets/fixtures/legacy.txt",
+    "assets/fixtures/new.pdf",
+    "assets/fixtures/new.txt"
+  ],
+  "error": "RuntimeError: Missing expected UI label: Abrir ficha de QA Large PDF",
+  "cleanup": "Package and synthetic data retained; no uninstall or emulator shutdown by runner"
+}

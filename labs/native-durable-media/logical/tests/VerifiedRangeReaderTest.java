@@ -29,6 +29,20 @@ public final class VerifiedRangeReaderTest {
             require(lease.get()&&!fd.isOpen());
             AtomicBoolean badLease=new AtomicBoolean(false);FileChannel bad=FileChannel.open(path,StandardOpenOption.READ);
             denied(()->new VerifiedRangeReader(bad,()->badLease.set(true),"0".repeat(64),sample.length,()->false));require(badLease.get()&&!bad.isOpen());
+            // A verified descriptor never adopts a different file found by path.
+            Path replacement=Files.createTempFile("bh-replacement-source-",".bin");
+            Files.write(replacement,new byte[sample.length]);
+            try(FileChannel held=FileChannel.open(path,StandardOpenOption.READ);
+                VerifiedRangeReader reader=new VerifiedRangeReader(held,()->{},hash(sample),sample.length,()->false)){
+                boolean replaced=false;
+                try{Files.move(replacement,path,StandardCopyOption.REPLACE_EXISTING);replaced=true;}catch(IOException deniedByHost){System.out.println("Host denied replacement of held file");}
+                try(InputStream bytes=reader.range(9,8)){require(Arrays.equals(bytes.readAllBytes(),Arrays.copyOfRange(sample,9,17)));}
+                if(replaced){FileChannel changed=FileChannel.open(path,StandardOpenOption.READ);denied(()->new VerifiedRangeReader(changed,()->{},hash(sample),sample.length,()->false));}
+            }finally{Files.deleteIfExists(replacement);}
+            Files.write(path,sample);
+            try(VerifiedRangeReader reader=new VerifiedRangeReader(FileChannel.open(path,StandardOpenOption.READ),()->{},hash(sample),sample.length,()->false)){
+                Files.write(path,new byte[]{99},StandardOpenOption.APPEND);denied(()->reader.range(0,1));
+            }
             if(args.length==1){Path big=Path.of(args[0]);long size=Files.size(big);String expected="fcac4c966fb886f102c5503cbf53dfb191012908a2ab85a4f49bed192149b3d2";
                 try(VerifiedRangeReader reader=new VerifiedRangeReader(FileChannel.open(big,StandardOpenOption.READ),()->{},expected,size,()->false)){
                     byte[] bytes=new byte[65536];long total=0;for(long offset=0;offset<size;offset+=VerifiedRangeReader.MAX_RANGE){
