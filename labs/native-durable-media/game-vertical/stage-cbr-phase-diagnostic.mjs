@@ -1,5 +1,6 @@
 import {readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
+import {stageShelfTiming} from './stage-shelf-timing.mjs';
 export function stageCbrPhaseDiagnostic(out){
  const proto=join(out,'assets/prototype'),native=join(out,'src/org/brick/bookhaven/r13'),logical=join(out,'src/lab/bookhaven/logical');
  function change(path,edits){let s=readFileSync(path,'utf8');for(const [before,after] of edits){if(s.split(before).length!==2)throw Error('CBR phase preimage: '+before.slice(0,65));s=s.replace(before,after);}writeFileSync(path,s);}
@@ -11,6 +12,11 @@ export function stageCbrPhaseDiagnostic(out){
   ["}catch(error){await secure.call('libraryCancelSelection',request).catch(()=>{});throw error;}","}catch(error){cbrTrace(error?.message==='BRIDGE_TIMEOUT'?'picker-timeout':'picker-error');await secure.call('libraryCancelSelection',request).catch(()=>{});throw error;}"],
   ["let status=await secure.call('libraryStartLargeImport',...args);","cbrTrace('import-send');let status=await secure.call('libraryStartLargeImport',...args);cbrTrace('import-ack');"]
  ]);
+ change(join(proto,'secure-native.mjs'),[
+  ["const timer=setTimeout(()=>finish(id,'reject',new Error('BRIDGE_TIMEOUT')),timeout);","const traced=typeof op==='string'&&['librarySealSelectedRange','libraryCbrOpen','libraryCbrCatalogue','libraryCbrIssue','libraryCbrClose','libraryCbrRemove','libraryCbrCollect'].includes(op);const trace=phase=>{if(traced)console.info('BH_CBR_PHASE '+phase+'-'+op+' '+Math.round(performance.now()));};const timer=setTimeout(()=>{trace('wire-timeout');finish(id,'reject',new Error('BRIDGE_TIMEOUT'));},timeout);"],
+  ["pending.set(id,{resolve,reject,timer});","pending.set(id,{resolve,reject,timer,trace});trace('wire-send');"],
+  ["finish(reply.id,reply.ok?'resolve':'reject',reply.ok?reply.value:new Error(String(reply.error||'DENIED')));","pending.get(reply.id)?.trace?.(reply.ok?'wire-ack':'wire-denied');finish(reply.id,reply.ok?'resolve':'reject',reply.ok?reply.value:new Error(String(reply.error||'DENIED')));"]
+ ]);
  change(join(proto,'android-fixture-chooser.mjs'),[
   ['const file=await nativeGameAuthority().pickSyntheticFile();if(!file)return;',"const file=await nativeGameAuthority().pickSyntheticFile();console.info('BH_CBR_PHASE chooser-return '+Math.round(performance.now()));if(!file)return;"],
   ['submit([file]);',"console.info('BH_CBR_PHASE importer-submit '+Math.round(performance.now()));submit([file]);"]
@@ -19,12 +25,12 @@ export function stageCbrPhaseDiagnostic(out){
   ['web.setWebViewClient(new WebViewClient(){','web.setWebChromeClient(new WebChromeClient(){@Override public boolean onConsoleMessage(ConsoleMessage m){String message=m.message();if(message.matches("BH_CBR_PHASE [A-Za-z0-9_-]+ [0-9]+"))android.util.Log.i("BH_CBR_PHASE",message);return true;}});web.setWebViewClient(new WebViewClient(){']
  ]);
  change(join(native,'SecureNativeChannel.java'),[
-  ['lastId=id;eventProxy=reply;','lastId=id;eventProxy=reply;boolean phaseOp=java.util.Arrays.asList("libraryStartSelection","libraryPollSelection","libraryCancelSelection","libraryStartLargeImport","libraryPollLargeImport").contains((String)op);if(phaseOp)android.util.Log.i("BH_CBR_PHASE","WIRE "+op);'],
+  ['lastId=id;eventProxy=reply;','lastId=id;eventProxy=reply;boolean phaseOp=java.util.Arrays.asList("libraryStartSelection","libraryPollSelection","libraryCancelSelection","libraryStartLargeImport","libraryPollLargeImport","librarySealSelectedRange","libraryCbrOpen","libraryCbrCatalogue","libraryCbrIssue","libraryCbrClose","libraryCbrRemove","libraryCbrCollect").contains((String)op);if(phaseOp)android.util.Log.i("BH_CBR_PHASE","WIRE "+op);'],
   ['dispatcher.submit((String)op,(JSONArray)args,(success,value)->owner.post(()->{','dispatcher.submit((String)op,(JSONArray)args,(success,value)->owner.post(()->{if(phaseOp)android.util.Log.i("BH_CBR_PHASE","OWNER "+op+" "+success);']
  ]);
  change(join(native,'GameStorageOwner.java'),[
   ['queue.execute(()->execute(op,args,reply));','if(diag(op))android.util.Log.i("BH_CBR_PHASE","QUEUE "+op);queue.execute(()->execute(op,args,reply));'],
-  ['private static boolean arity(String op,int n){','private static boolean diag(String op){return java.util.Arrays.asList("libraryStartSelection","libraryPollSelection","libraryCancelSelection","libraryStartLargeImport","libraryPollLargeImport").contains(op);}private static boolean arity(String op,int n){'],
+  ['private static boolean arity(String op,int n){','private static boolean diag(String op){return java.util.Arrays.asList("libraryStartSelection","libraryPollSelection","libraryCancelSelection","libraryStartLargeImport","libraryPollLargeImport","librarySealSelectedRange","libraryCbrOpen","libraryCbrCatalogue","libraryCbrIssue","libraryCbrClose","libraryCbrRemove","libraryCbrCollect").contains(op);}private static boolean arity(String op,int n){'],
   ['Object value=port.invoke(op,args);','if(diag(op))android.util.Log.i("BH_CBR_PHASE","EXEC "+op);Object value=port.invoke(op,args);if(diag(op))android.util.Log.i("BH_CBR_PHASE","ACK "+op);']
  ]);
  change(join(logical,'VerticalStoragePort.java'),[
@@ -42,5 +48,6 @@ export function stageCbrPhaseDiagnostic(out){
   ['Path pack=stage.resolve("pages.bhp");','android.util.Log.i("BH_CBR_PHASE","SPOOL_COMPLETE");Path pack=stage.resolve("pages.bhp");'],
   ['return new Prepared(pack,proof);','android.util.Log.i("BH_CBR_PHASE","PACK_COMPLETE");return new Prepared(pack,proof);']
  ]);
+ stageShelfTiming(out,'BH_CBR_PHASE');
  writeFileSync(join(out,'synthetic-cbr-phase-enabled'),'1');
 }

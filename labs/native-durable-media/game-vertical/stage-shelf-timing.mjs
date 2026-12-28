@@ -1,7 +1,8 @@
 import {readFileSync,writeFileSync,copyFileSync} from 'node:fs';
 import {join,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
-export function stageShelfTiming(out){
+export function stageShelfTiming(out,tag='BH_PDF_WARM'){
+ if(!['BH_PDF_WARM','BH_CBR_PHASE'].includes(tag))throw Error('Unexpected fixed diagnostic tag');
  const proto=join(out,'assets/prototype');
  copyFileSync(join(dirname(fileURLToPath(import.meta.url)),'shelf-timing.mjs'),join(proto,'shelf-timing.mjs'));
  function patch(name,edits){
@@ -36,8 +37,8 @@ if(typeof window!=='undefined'){
  window.addEventListener('pagehide',()=>{clearInterval(timer);shelfTiming.flush();},{once:true});
 }`);
  const activity=join(out,'src/org/brick/bookhaven/r13/NativeGameLabActivity.java');
- const s=readFileSync(activity,'utf8');const anchor='android.util.Log.i("BH_PDF_WARM",message);return true;';
+ const s=readFileSync(activity,'utf8');const anchor=`android.util.Log.i("${tag}",message);return true;`;
  if(s.split(anchor).length!==2)throw Error('Shelf log preimage');
- writeFileSync(activity,s.replace(anchor,'android.util.Log.i("BH_PDF_WARM",message);else if(message.matches("BH_SHELF_TIMING [a-z-]+ [0-9]+ [0-9]+ [0-9]+"))android.util.Log.i("BH_SHELF_TIMING",message);return true;'));
+ writeFileSync(activity,s.replace(anchor,`android.util.Log.i("${tag}",message);else if(message.matches("BH_SHELF_TIMING [a-z-]+ [0-9]+ [0-9]+ [0-9]+"))android.util.Log.i("BH_SHELF_TIMING",message);return true;`));
  writeFileSync(join(out,'synthetic-shelf-timing-enabled'),'1');
 }
