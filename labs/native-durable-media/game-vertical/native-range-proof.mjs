@@ -10,6 +10,16 @@ export async function verifyNativeRanges(secure){
  const invalid={...(row.reader.graphic||{}),index:count,mode:'ltr',double:false,brightness:1};
  await denied('libraryReaderDelta',s.revision,b.entryId,b.incarnation,0,'graphic',invalid,crypto.randomUUID());
  insist(JSON.stringify(await secure.call('librarySnapshot'))===JSON.stringify(s),'Invalid page changed native authority');
+ if(count===7){
+  const before=await call('libraryComicIndexRead',...owner),expected={version:1,directoryDigest:'ddaeb1e3a212bb7f89009bb39bb6aecbce828fd2ae87c976e5551295ac1f7916',dimensions:Array.from({length:7},()=>[1600,2400])};
+  await denied('libraryComicIndexRead',s.revision,b.entryId,crypto.randomUUID(),b.comicKey);
+  await denied('libraryComicIndexWrite',s.revision+1,b.entryId,b.incarnation,b.comicKey,expected);
+  await denied('libraryComicIndexWrite',...owner,{...expected,directoryDigest:'0'.repeat(64)});
+  await denied('libraryComicIndexWrite',...owner,{...expected,dimensions:expected.dimensions.slice(1)});
+  await denied('libraryComicIndexWrite',...owner,{...expected,dimensions:[[1601,2400],...expected.dimensions.slice(1)]});
+  const after=await call('libraryComicIndexRead',...owner);insist(JSON.stringify(after)===JSON.stringify(before),'Invalid index changed cache');
+  insist(JSON.stringify(await call('librarySnapshot'))===JSON.stringify(s),'Invalid index changed authority');console.info('BH_COMIC_INDEX_NEGATIVES_PASS cache='+Boolean(after));
+ }
  const source=await call('libraryOpenSourceRange',...owner);
  insist(source.rawSha===row.hash&&source.fingerprint===b.contentHash&&source.size===row.size,'Native source proof');
  const read=(token,range)=>fetch('/__native_range/'+token,{headers:{Range:range},cache:'no-store'});

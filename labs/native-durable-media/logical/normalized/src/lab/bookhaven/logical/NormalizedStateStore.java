@@ -12,7 +12,7 @@ import static lab.bookhaven.logical.LogicalRepository.*;
 /** Additive lab normalized relational authority. No media bytes stored in SQLite. */
 public final class NormalizedStateStore implements ListingStore,RestoreStore,AutoCloseable {
     private final SQLiteDatabase db;
-    private final Fault fault;private boolean removalsEnabled,restoresEnabled;
+    private final Fault fault;private boolean removalsEnabled,restoresEnabled,comicIndexEnabled;
     @FunctionalInterface public interface Fault { void phase(String phase)throws IOException; }
     private NormalizedStateStore(SQLiteDatabase db,Fault fault){this.db=db;this.fault=fault;}
     public static NormalizedStateStore open(Path root,Fault fault)throws IOException{return open(root,fault,false);}
@@ -79,6 +79,34 @@ public final class NormalizedStateStore implements ListingStore,RestoreStore,Aut
         if(restore(r.op)!=null||receipt(r.op)!=null||restorationForRemoval(r.removal)!=null)throw new IOException("Restore operation collision");
         ContentValues v=new ContentValues();v.put("op_id",r.op.toString());v.put("removal_op",r.removal.toString());v.put("old_entry",r.oldEntry.toString());v.put("old_incarnation",r.oldIncarnation.toString());v.put("new_entry",r.newEntry.toString());v.put("new_incarnation",r.newIncarnation.toString());v.put("media_id",r.media.toString());v.put("before_revision",r.before);v.put("sha256",r.sha);v.put("format",r.kind);v.put("size",r.size);v.put("phase","pending");
         db.insertOrThrow("restore_intents",null,v);
+    }
+    private static final String COMIC_INDEX_DDL="CREATE TABLE lab_comic_index(entry_id TEXT NOT NULL,incarnation TEXT NOT NULL,source_id TEXT NOT NULL,source_hash TEXT NOT NULL CHECK(length(source_hash)=64),source_size INTEGER NOT NULL CHECK(source_size>0),payload TEXT NOT NULL CHECK(length(CAST(payload AS BLOB))<=32768),digest TEXT NOT NULL CHECK(length(digest)=64),PRIMARY KEY(entry_id,incarnation,source_id))";
+    public void enableComicIndex()throws IOException{
+        db.beginTransaction();try{
+            String existing=null;try(Cursor c=db.rawQuery("SELECT sql FROM sqlite_master WHERE type='table' AND name='lab_comic_index'",null)){if(c.moveToFirst())existing=c.getString(0);}
+            if(existing==null)db.execSQL(COMIC_INDEX_DDL);else if(!COMIC_INDEX_DDL.equals(existing))throw new IOException("Comic index schema mismatch");
+            db.setTransactionSuccessful();comicIndexEnabled=true;
+        }catch(RuntimeException failure){throw new IOException("Comic index schema",failure);}finally{db.endTransaction();}
+    }
+    private void indexOwner(SourceRangeSession.Owner owner,Book book,Ref ref)throws IOException{
+        if(!comicIndexEnabled||!sourceOwnerCurrent(owner,book,ref))throw new IOException("Comic index owner revoked");
+    }
+    Object comicIndexRead(SourceRangeSession.Owner owner,Book book,Ref ref)throws IOException,JSONException{
+        db.beginTransactionNonExclusive();try{
+            indexOwner(owner,book,ref);JSONObject result=null;
+            try(Cursor c=db.rawQuery("SELECT source_hash,source_size,payload,digest FROM lab_comic_index WHERE entry_id=? AND incarnation=? AND source_id=?",new String[]{owner.entry.toString(),owner.incarnation.toString(),owner.media.toString()})){
+                if(c.moveToFirst()&&ref.sha.equals(c.getString(0))&&ref.size==c.getLong(1))try{result=ComicIndexCache.restore(c.getString(2),c.getString(3));}catch(IOException|JSONException invalid){/* derived cache only: reconstruct from verified source */}
+            }
+            db.setTransactionSuccessful();return result==null?JSONObject.NULL:result;
+        }finally{db.endTransaction();}
+    }
+    JSONObject comicIndexWrite(SourceRangeSession.Owner owner,Book book,Ref ref,JSONObject index)throws IOException,JSONException{
+        String payload=ComicIndexCache.fixed(index),digest=ComicIndexCache.digest(payload);
+        db.beginTransaction();try{
+            indexOwner(owner,book,ref);
+            db.execSQL("INSERT OR REPLACE INTO lab_comic_index VALUES(?,?,?,?,?,?,?)",new Object[]{owner.entry.toString(),owner.incarnation.toString(),owner.media.toString(),ref.sha,ref.size,payload,digest});
+            db.setTransactionSuccessful();return new JSONObject().put("index",new JSONObject(payload)).put("digest",digest);
+        }finally{db.endTransaction();}
     }
     public void enableTranscript()throws IOException{
         try{db.execSQL("CREATE TABLE IF NOT EXISTS lab_transcript_pages(entry_id TEXT NOT NULL,incarnation TEXT NOT NULL,source_id TEXT NOT NULL,source_hash TEXT NOT NULL,page INTEGER NOT NULL CHECK(page BETWEEN 1 AND 2),document TEXT NOT NULL,metadata TEXT NOT NULL,digest TEXT NOT NULL,PRIMARY KEY(entry_id,incarnation,source_id,page))");}catch(RuntimeException e){throw new IOException("Transcript schema",e);}
@@ -164,22 +192,20 @@ public final class NormalizedStateStore implements ListingStore,RestoreStore,Aut
     }
     // Range admission performs a complete state read. During the lease, recheck only
     // the exact revision, migration witness and live immutable source owner.
-    static final String SOURCE_OWNER_SQL="SELECT 1 FROM entries e JOIN progress p ON p.entry_id=e.entry_id JOIN refs r ON r.entry_id=e.entry_id AND r.slot='source' JOIN media m ON m.media_id=r.media_id WHERE e.phase='LIVE' AND e.entry_id=? AND e.incarnation=? AND e.format=? AND e.metadata=? AND m.media_id=? AND m.sha256=? AND m.kind=? AND m.size=? AND NOT EXISTS(SELECT 1 FROM entries WHERE phase='PENDING')";
+    // One SQLite statement observes authority, migration witness, and pending state
+    // from the same MVCC snapshot. No authorization result is cached between reads.
+    static final String SELECTION_SQL="SELECT 1 FROM authority a JOIN migration_intent m ON m.singleton=a.singleton AND m.digest=a.export_digest AND m.phase=a.mode WHERE a.singleton=1 AND a.mode='ACTIVE' AND a.revision=? AND m.started_revision<=a.revision AND m.activated_revision IS NOT NULL AND m.activated_revision<=a.revision AND NOT EXISTS(SELECT 1 FROM entries WHERE phase='PENDING')";
+    static final String SOURCE_OWNER_SQL="SELECT 1 FROM entries e JOIN progress p ON p.entry_id=e.entry_id JOIN refs r ON r.entry_id=e.entry_id AND r.slot='source' JOIN media m ON m.media_id=r.media_id WHERE e.phase='LIVE' AND e.entry_id=? AND e.incarnation=? AND e.format=? AND e.metadata=? AND m.media_id=? AND m.sha256=? AND m.kind=? AND m.size=? AND EXISTS ("+SELECTION_SQL+")";
     boolean sourceOwnerCurrent(SourceRangeSession.Owner owner,Book expected,Ref ref)throws IOException{
-        db.beginTransactionNonExclusive();
-        try{
-            Header h=header();if(h.mode!=Mode.ACTIVE||h.rev!=owner.revision)return false;
-            verifyMigration(h);
-            String[] args={owner.entry.toString(),owner.incarnation.toString(),expected.format,expected.legacyMetadata,owner.media.toString(),ref.sha,ref.kind,Long.toString(ref.size)};
-            try(Cursor c=db.rawQuery(SOURCE_OWNER_SQL,args)){boolean found=c.moveToFirst();db.setTransactionSuccessful();return found;}
-        }catch(RuntimeException failure){throw new IOException("Source owner unavailable",failure);}finally{db.endTransaction();}
+        String[] args={owner.entry.toString(),owner.incarnation.toString(),expected.format,expected.legacyMetadata,owner.media.toString(),ref.sha,ref.kind,Long.toString(ref.size),Long.toString(owner.revision)};
+        return currentRangeOwner(SOURCE_OWNER_SQL,args);
     }
     boolean selectionRevisionCurrent(long revision)throws IOException{
-        db.beginTransactionNonExclusive();
-        try{
-            Header h=header();if(h.mode!=Mode.ACTIVE||h.rev!=revision)return false;verifyMigration(h);
-            try(Cursor c=db.rawQuery("SELECT 1 FROM entries WHERE phase='PENDING' LIMIT 1",null)){boolean available=!c.moveToFirst();db.setTransactionSuccessful();return available;}
-        }catch(RuntimeException failure){throw new IOException("Selection revision unavailable",failure);}finally{db.endTransaction();}
+        return currentRangeOwner(SELECTION_SQL,new String[]{Long.toString(revision)});
+    }
+    private boolean currentRangeOwner(String sql,String[] args)throws IOException{
+        try(Cursor c=db.rawQuery(sql,args)){return c.moveToFirst();}
+        catch(RuntimeException failure){throw new IOException("Range authority unavailable",failure);}
     }
     @Override public Listing listPage(long revision,int offset)throws IOException{
         db.beginTransactionNonExclusive();

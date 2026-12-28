@@ -163,6 +163,7 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
   const args=[intent.revision,intent.record,staged.fixture.token,intent.page,intent.opId];
     const next=checkedSnapshot(selections.has(staged.file)?await pollLargeImport(args,intent.opId):await secure.call('libraryImport',...args));
   verifyOpen();checkImportResult(next,intent);snapshot=next;storage.removeItem(IMPORT_INTENT);
+  if(staged.index)await saveComicIndex(findRow(snapshot,b),staged.index);
  }
  async function existingChange(state){
   require(state.books.length===snapshot.books.length,'Unsupported native removal');
@@ -255,8 +256,19 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
     const record={...index.record};require(index.pages.length===7,'Large fixture page count');delete record.embeddedCover;
     const fixture=await secure.call('librarySealSelectedRange',grant.handle,grant.request,grant.revision);
     require(UUID.test(fixture.token)&&fixture.hash===LARGE_RAW&&fixture.fingerprint===LARGE_FINGERPRINT&&fixture.size===LARGE_SIZE,'Large selected receipt');
-    staged.fixture=fixture;return {...record,comicKey:key};
+    staged.fixture=fixture;staged.index=index.cache;return {...record,comicKey:key};
    }finally{index.close();}
+ }
+ function comicIndexArgs(row){return [snapshot.revision,row.record.entryId,row.record.incarnation,mediaKey(row.record)];}
+ async function saveComicIndex(row,index){
+  try{const receipt=await secure.call('libraryComicIndexWrite',...comicIndexArgs(row),index);require(HASH.test(receipt?.digest)&&same(receipt.index,index),'Comic index receipt');console.info('BH_COMIC_INDEX_SAVED');}
+  catch(error){console.info('BH_COMIC_INDEX_WRITE_SKIPPED '+String(error.message).slice(0,80));}
+ }
+ async function loadComicIndex(row,source,signal){
+  const cache=await secure.call('libraryComicIndexRead',...comicIndexArgs(row)),onMetric=m=>console.info('BH_COMIC_INDEX_METRIC '+JSON.stringify(m));
+  const open=options=>openComicZipIndex(source,row.record.title+'.cbz',{signal,onMetric,...options});
+  if(cache){try{const index=await open({cache});console.info('BH_COMIC_INDEX_HIT');return index;}catch(error){if(error.code!=='INVALID_COMIC_INDEX')throw error;console.info('BH_COMIC_INDEX_REBUILD');}}
+  const index=await open({});await saveComicIndex(row,index.cache);return index;
  }
  async function openStoredLarge(row,{signal}={}){
    let read=null;
@@ -276,7 +288,7 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
     });
    }
    const source={size:row.size,read:(offset,count,opts)=>{require(read,'Large range not active');return read(offset,count,opts);}};
-   const index=await access(()=>openComicZipIndex(source,row.record.title+'.cbz',{signal}),{signal});
+   const index=await access(()=>loadComicIndex(findRow(snapshot,row.record),source,signal),{signal});
    require(same(index.record.metadata,row.record.metadata),'Large range metadata mismatch');
    return {...index,getPage:(i,opts)=>access(()=>index.getPage(i,opts),opts),close:()=>index.close()};
  }

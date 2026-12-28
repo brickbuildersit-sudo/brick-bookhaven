@@ -38,6 +38,7 @@ p.add_argument("--transcript",action="store_true",help="Exact native digital PDF
 p.add_argument("--cover",action="store_true",help="Exact original-page derived cover lab19")
 p.add_argument("--cbr",action="store_true",help="Exact synthetic RAR4/5 original CBR lab18")
 p.add_argument("--cbz",action="store_true",help="Exact synthetic original CBZ lab17")
+p.add_argument("--range-cache-proof",action="store_true",help="Exact lab30 retained page7: cache miss then cold hit and 6/7 transitions")
 p.add_argument("--range-resume-page2",action="store_true",help="Exact lab30 prior page2 verified: check cold retained page2, then continue from page3")
 p.add_argument("--range-visible-first",action="store_true",help="Exact existing lab30 already visible page 1; observe transitions without reopening")
 p.add_argument("--range-cbz",action="store_true",help="Exact lab29 committed source range read")
@@ -471,8 +472,25 @@ def kill_import(fixture,phase,next_count):
     wait_label("NATIVE_GAME_READY",seconds=90)
     report[phase]["cold"]="PASS"
 
+def range_cache_flow():
+    assert a.large_range_cbz and a.resume_range_cbz and a.range_existing_book and PACKAGE.endswith("30")
+    def logs():
+        pid=adb("shell","pidof",PACKAGE);assert pid.isdecimal();return adb("logcat","-d","--pid="+pid,"-s","chromium","BH_RANGE_METRIC")
+    wait_label("NATIVE_RANGE_NEGATIVES_PASS");assert "BH_COMIC_INDEX_NEGATIVES_PASS cache=false" in logs(),"Expected absent derived cache"
+    started=time.monotonic();search("QA Range Comic");ready_page(7,observation=True);report["cache_miss_ui_ms"]=round((time.monotonic()-started)*1000)
+    assert "BH_COMIC_INDEX_SAVED" in logs() and "all-pages-validate" in logs(),"Actual derived cache receipt"
+    report["cache_first_validated"]="PASS";cold();wait_label("NATIVE_RANGE_NEGATIVES_PASS")
+    assert "BH_COMIC_INDEX_NEGATIVES_PASS cache=true" in logs(),"Cache persisted and negative proof"
+    started=time.monotonic();search("QA Range Comic");ready_page(7,observation=True);report["cache_hit_ui_ms"]=round((time.monotonic()-started)*1000)
+    assert "BH_COMIC_INDEX_HIT" in logs() and "cache-validate" in logs() and "all-pages-validate" not in logs(),"Cache used on cold page7"
+    report["cache_cold_last"]="PASS"
+    started=time.monotonic();tap(wait_label("Página anterior"));ready_page(6);report["cache_page6_ui_ms"]=round((time.monotonic()-started)*1000)
+    started=time.monotonic();tap(wait_label("Página siguiente"));ready_page(7);report["cache_page7_ui_ms"]=round((time.monotonic()-started)*1000)
+    wait_label("Guardado");report["cache_navigation"]="PASS";report["cache_negatives"]="PASS"
+
 def range_cbz_flow():
     assert a.cbz and PACKAGE.endswith("30" if a.large_range_cbz else "29") and a.saf and not a.import_kill and not a.import_fault
+    if a.range_cache_proof:range_cache_flow();return
     if a.range_visible_first:
         assert a.range_existing_book and a.resume_range_cbz and a.large_range_cbz
         ready_page(1);report["native_range_import"]="PRIOR_PASS"
@@ -734,6 +752,8 @@ elif a.cover and not a.verify_only:
 elif a.cbr and not a.verify_only:
     required=["archive","manifest","signature","boot","cbr4_reader","cbr5_reader","cbr4_cold","cbr5_cold"]
     if any(report.get(phase,{}).get("cold")!="PASS" for phase in ("COMMITTED_CBR4","COMMITTED_CBR5")):raise SystemExit(1)
+elif a.range_cache_proof and not a.verify_only:
+    required=["archive","manifest","signature","boot","cache_first_validated","cache_cold_last","cache_navigation","cache_negatives"]
 elif a.range_cbz and not a.verify_only:
     required=["archive","manifest","signature","boot","native_range_page1","native_range_page2","native_range_negatives","native_range_cold2"]
     if a.range_existing_book:

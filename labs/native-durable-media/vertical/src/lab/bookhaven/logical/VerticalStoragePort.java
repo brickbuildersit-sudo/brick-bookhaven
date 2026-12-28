@@ -13,6 +13,7 @@ import static lab.bookhaven.logical.LogicalRepository.*;
 public final class VerticalStoragePort implements AutoCloseable {
     private static final boolean DERIVED_COVER=false,DERIVED_TRANSCRIPT=false,LEGACY_DERIVED=false,NATIVE_SOURCE_RANGES=false,LARGE_SELECTED=false;
     private static final int LARGE_SIZE=69204422;
+    private static final boolean RANGE_METRICS=false;
     private static final String LARGE_HASH="fcac4c966fb886f102c5503cbf53dfb191012908a2ab85a4f49bed192149b3d2",LARGE_FINGERPRINT="sha256-chunks-v1:69204422:2f6d0ad7fdcd5b3c3ca0a936ea44f938d01099a7291ad3a6e07dc7097059a4bb";
     private volatile SelectedRangeSession selectedLarge;private UUID selectedLargeTicket;
     private final java.util.concurrent.ExecutorService largeWork=java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -54,7 +55,7 @@ public final class VerticalStoragePort implements AutoCloseable {
     }
     public VerticalStoragePort(Path root,Source source,Selection selection,SelectedSourceBroker picker,String nonce,String phase)throws IOException{
         this.source=source;this.selection=selection;this.picker=picker;this.phase=phase;session=new Session(nonce);navigation=UUID.fromString(nonce);
-        vault=AndroidCatalog.open(root,true,LEGACY_DERIVED);store=NormalizedStateStore.open(root,p->{},LEGACY_DERIVED);if(DERIVED_TRANSCRIPT)store.enableTranscript();blobs=new NativeBlobPort(root,vault,LEGACY_DERIVED?new LegacyDerivedPolicy():new StrictDerivedPolicy(),p->{},()->revoked);
+        vault=AndroidCatalog.open(root,true,LEGACY_DERIVED);store=NormalizedStateStore.open(root,p->{},LEGACY_DERIVED);if(DERIVED_TRANSCRIPT)store.enableTranscript();if(LARGE_SELECTED)store.enableComicIndex();blobs=new NativeBlobPort(root,vault,LEGACY_DERIVED?new LegacyDerivedPolicy():new StrictDerivedPolicy(),p->{},()->revoked);
         repo=new LogicalRepository(store,blobs,(token,operation,media)->{
             if(!operation.equals(authorizedOperation)||!media.equals(authorizedMedia)||!token.equals(authorizedToken)||(authorizedFixture==null&&authorizedCover==null)||revoked)throw new IOException("Unauthorized source");
             if(authorizedCover!=null){byte[] page=authorizedCover;authorizedCover=null;return ()->new ByteArrayInputStream(page);}
@@ -221,6 +222,13 @@ public final class VerticalStoragePort implements AutoCloseable {
         require(!revoked&&state.mode==Mode.ACTIVE&&state.revision==owner.revision&&state.pending.isEmpty()&&book!=null&&book.incarnation.equals(owner.incarnation)&&book.refs.get("source").id.equals(owner.media),"Stale source owner");
         return book;
     }
+    private Object comicIndex(JSONArray a,boolean write)throws IOException,JSONException{
+        arity(a,write?5:4);require(LARGE_SELECTED,"Comic index unavailable");
+        SourceRangeSession.Owner owner=new SourceRangeSession.Owner(navigation,uuid(a.get(1)),uuid(a.get(2)),uuid(a.get(3)),whole(a.get(0),MAX_REVISION-2));
+        Book b=admitSourceOwner(owner);require(graphicPageCount(b)==7,"Exact comic index source");Ref ref=b.refs.get("source");
+        if(write){require(a.get(4) instanceof JSONObject,"Comic index object");return store.comicIndexWrite(owner,b,ref,a.getJSONObject(4));}
+        return store.comicIndexRead(owner,b,ref);
+    }
     private JSONObject openSourceRange(JSONArray a)throws IOException,JSONException{
         arity(a,4);require(NATIVE_SOURCE_RANGES,"Range source unavailable");
         SourceRangeSession.Owner owner=new SourceRangeSession.Owner(navigation,uuid(a.get(1)),uuid(a.get(2)),uuid(a.get(3)),whole(a.get(0),MAX_REVISION-2));
@@ -230,10 +238,13 @@ public final class VerticalStoragePort implements AutoCloseable {
         VerifiedRangeReader reader=blobs.openVerifiedRead(ref);
         try{
             require(reader.proof.fingerprint.equals(projectedRecord(book).get("contentHash"))&&sourceRangeCurrent(owner,book,ref),"Content identity mismatch");
-            RangeBinding binding=new RangeBinding(new SourceRangeSession(owner,reader,caller->sourceRangeCurrent(caller,book,ref),System::nanoTime),owner,ref);
+            RangeBinding binding=new RangeBinding(new SourceRangeSession(owner,reader,caller->sourceRangeCurrent(caller,book,ref),System::nanoTime,RANGE_METRICS?VerticalStoragePort::rangeMetric:null),owner,ref);
             require(rangeSource.compareAndSet(null,binding),"Range source busy");if(revoked){closeSourceRange();throw new IOException("Source owner closed");}
             return sourceRangeDescriptor(binding,reader.proof.fingerprint);
         }catch(IOException|JSONException|RuntimeException failure){reader.close();throw failure;}
+    }
+    private static void rangeMetric(SourceRangeSession.ReadMetrics value){
+        android.util.Log.i("BH_RANGE_METRIC","requested="+value.requested+" bytes="+value.bytes+" calls="+value.calls+" authNs="+value.authorizationNanos+" ioNs="+value.ioNanos);
     }
     private JSONObject sourceRangeDescriptor(RangeBinding binding,String fingerprint)throws JSONException{
         return new JSONObject().put("handle",binding.handle.toString()).put("size",binding.ref.size).put("rawSha",binding.ref.sha).put("fingerprint",fingerprint);
@@ -510,6 +521,8 @@ public final class VerticalStoragePort implements AutoCloseable {
             case "libraryTranscriptRead":return transcript(a,false);
             case "libraryTranscriptCommit":return transcript(a,true);
             case "libraryMove":return move(a);
+            case "libraryComicIndexRead":return comicIndex(a,false);
+            case "libraryComicIndexWrite":return comicIndex(a,true);
             case "libraryOpenSourceRange":return openSourceRange(a);
             case "libraryIssueSourceRange":return issueSourceRange(a);
             case "libraryCloseSourceRange":return closeSourceRange(a);
