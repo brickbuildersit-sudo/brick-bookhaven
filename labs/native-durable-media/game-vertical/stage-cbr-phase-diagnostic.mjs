@@ -1,6 +1,7 @@
 import {readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {stageShelfTiming} from './stage-shelf-timing.mjs';
+import {stageLibraryRasterCoverage} from './stage-library-raster-coverage.mjs';
 export function stageCbrPhaseDiagnostic(out){
  const proto=join(out,'assets/prototype'),native=join(out,'src/org/brick/bookhaven/r13'),logical=join(out,'src/lab/bookhaven/logical');
  function change(path,edits){let s=readFileSync(path,'utf8');for(const [before,after] of edits){if(s.split(before).length!==2)throw Error('CBR phase preimage: '+before.slice(0,65));s=s.replace(before,after);}writeFileSync(path,s);}
@@ -49,5 +50,6 @@ export function stageCbrPhaseDiagnostic(out){
   ['return new Prepared(pack,proof);','android.util.Log.i("BH_CBR_PHASE","PACK_COMPLETE");return new Prepared(pack,proof);']
  ]);
  stageShelfTiming(out,'BH_CBR_PHASE');
+ if(process.env.BOOKHAVEN_NATIVE_CBR_RASTER==='1')stageLibraryRasterCoverage(out,'BH_CBR_PHASE');
  writeFileSync(join(out,'synthetic-cbr-phase-enabled'),'1');
 }
