@@ -15,7 +15,7 @@ public final class VerticalStoragePort implements AutoCloseable {
     private static final int LARGE_SIZE=LargeComicProfile.SIZE;
     private static final boolean RANGE_METRICS=false;
     private static final String LARGE_HASH=LargeComicProfile.RAW_SHA,LARGE_FINGERPRINT=LargeComicProfile.FINGERPRINT;
-    private final CbrPackPreparer cbrPreparer;private final CbrPageBridge cbrPages;
+    private final CbrPackPreparer cbrPreparer;private final CbrPageBridge cbrPages;private final Path authorityRoot;private final CbrPendingStage cbrPending;private final CbrRemoval cbrRemoval;
     private volatile CbrPackPreparer.Prepared preparedCbr;private Path authorizedPack;
     private volatile SelectedRangeSession selectedLarge;private UUID selectedLargeTicket;
     private final java.util.concurrent.ExecutorService largeWork=java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -62,13 +62,15 @@ public final class VerticalStoragePort implements AutoCloseable {
         this.cbrPreparer=preparer;require(!CBR_PACK||preparer!=null,"CBR pack preparation unavailable");
         this.source=source;this.selection=selection;this.picker=picker;this.phase=phase;session=new Session(nonce);navigation=UUID.fromString(nonce);
         vault=AndroidCatalog.open(root,true,LEGACY_DERIVED,CBR_PACK);store=NormalizedStateStore.open(root,p->{},LEGACY_DERIVED,CBR_PACK);if(DERIVED_TRANSCRIPT)store.enableTranscript();if(LARGE_SELECTED&&"cbz".equals(LargeComicProfile.KIND))store.enableComicIndex();blobs=new NativeBlobPort(root,vault,CBR_PACK?new CbrPackPolicy():LEGACY_DERIVED?new LegacyDerivedPolicy():new StrictDerivedPolicy(),p->{},()->revoked);
-        cbrPages=CBR_PACK?new CbrPageBridge(store,blobs,navigation,()->revoked):null;
+        authorityRoot=root;cbrPages=CBR_PACK?new CbrPageBridge(store,blobs,navigation,()->revoked):null;
+        cbrPending=CBR_PACK?new CbrPendingStage(root):null;if(CBR_PACK){store.enableRemovals();vault.enableGc();}
         repo=new LogicalRepository(store,blobs,(token,operation,media)->{
             if(!operation.equals(authorizedOperation)||!media.equals(authorizedMedia)||!token.equals(authorizedToken)||(authorizedFixture==null&&authorizedCover==null&&authorizedPack==null)||revoked)throw new IOException("Unauthorized source");
             if(authorizedPack!=null){Path file=authorizedPack;authorizedPack=null;return ()->Files.newInputStream(file,LinkOption.NOFOLLOW_LINKS);}
             if(authorizedCover!=null){byte[] page=authorizedCover;authorizedCover=null;return ()->new ByteArrayInputStream(page);}
             Fixture fixture=authorizedFixture;authorizedFixture=null;return ()->open(fixture);
         });
+        cbrRemoval=CBR_PACK?new CbrRemoval(root,store,repo,blobs):null;
     }
     private static void require(boolean ok,String message)throws IOException{if(!ok)throw new IOException(message);}
     private InputStream open(Fixture f)throws IOException{return f.selected==null?source.open(f.name):f.selected.takeForIngest();}
@@ -156,12 +158,10 @@ public final class VerticalStoragePort implements AutoCloseable {
         Map<String,Ref> refs=new LinkedHashMap<>();refs.put("source",ref);Ref cover=coverRef(record,fixture);if(cover!=null){require(!cover.id.equals(ref.id)&&!cover.id.equals(id)&&!cover.id.equals(inc),"Cover identity collision");refs.put("coverFront",cover);}
         if(CBR_PACK&&"cbr".equals(fixture.kind)&&fixture.size==LARGE_SIZE){
             // Generated native witness properties read independently from renderer.
-            CbrPackPreparer.Prepared prepared=preparedCbr;require(prepared!=null&&prepared.built.index.source.sha.equals(fixture.hash),"Prepared pack missing");
-            CbrPack.Built built=prepared.built;
-            UUID packId=UUID.nameUUIDFromBytes(("CBR-PACK:"+ref.id+":"+built.packSha).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            UUID packId=UUID.nameUUIDFromBytes(("CBR-PACK:"+ref.id+":"+CbrPreparedProfile.PACK_SHA).getBytes(java.nio.charset.StandardCharsets.UTF_8));
             require(!packId.equals(ref.id)&&!packId.equals(id)&&!packId.equals(inc),"Pack collision");
-            refs.put("comicPages",new Ref(packId,built.packSha,CbrPack.KIND,built.index.packSize));
-            JSONObject nativeRecord=new JSONObject(record.toString()).put("cbrIndexSha",built.index.digest).put("cbrPageCount",built.index.pages.size());
+            refs.put("comicPages",new Ref(packId,CbrPreparedProfile.PACK_SHA,CbrPack.KIND,CbrPreparedProfile.PACK_SIZE));
+            JSONObject nativeRecord=new JSONObject(record.toString()).put("cbrIndexSha",CbrPreparedProfile.INDEX_SHA).put("cbrPageCount",LargeComicProfile.PAGES);
             return new Book(id,inc,text(record.get("title"),200),kind,aliases,collections,page,"{}",nativeRecord.toString(),refs);
         }
         return new Book(id,inc,text(record.get("title"),200),kind,aliases,collections,page,"{}",record.toString(),refs);
@@ -399,6 +399,11 @@ public final class VerticalStoragePort implements AutoCloseable {
         JSONObject before=snapshotOf(s);return new JSONObject().put("version",1).put("opId",operation.getKey().toString()).put("name",f.name).put("hash",ref.sha).put("size",ref.size).put("revision",rev-1).put("record",record).put("page",b.page).put("prior",before.getJSONArray("books"));
     }
     private Object importBook(JSONArray a,boolean resume)throws IOException,JSONException{
+        if(!CBR_PACK)return importBookInside(a,resume);
+        try{return lab.bookhaven.LogicalOperationLock.run(authorityRoot,()->importBookInside(a,resume));}
+        catch(IOException|JSONException e){throw e;}catch(Exception e){throw new IOException("CBR import lock",e);}
+    }
+    private Object importBookInside(JSONArray a,boolean resume)throws IOException,JSONException{
         require(resume?a.length()==5:a.length()==4||a.length()==5,"Import arity");
         long rev=whole(a.get(0),MAX_REVISION-2);UUID token=uuid(a.get(2)),op=a.length()==5?uuid(a.get(4)):UUID.randomUUID();
         Fixture f=tickets.take(token);
@@ -411,12 +416,32 @@ public final class VerticalStoragePort implements AutoCloseable {
         }else{
             require(current.revision==rev&&current.pending.isEmpty(),"Stale or unresolved pending");
             if(strictGame()){Set<UUID> ids=new HashSet<>();Set<String> hashes=new HashSet<>();for(Book existing:current.books.values())distinctBook(ids,hashes,existing);distinctBook(ids,hashes,b);require(f.name.equals("new.txt")||f.name.equals("new.pdf")||f.name.equals("new.epub")||f.name.equals("new.cbz")||f.name.equals("small4.cbr")||f.name.equals("small5.cbr")||CBR_PACK&&f.name.equals("new.cbr"),"Only new fixture import");}
+            if(CBR_PACK&&b.refs.containsKey("comicPages")){for(Book old:current.retired.values())require(!old.refs.get("source").sha.equals(f.hash),"Retired CBR requires exact restoration");require(preparedCbr!=null&&CbrPreparedProfile.exact(preparedCbr.built),"CBR prepared source");cbrPending.record(op,rev,b,preparedCbr);}
             repo.begin(rev,op,b);
         }
         authorizedOperation=op;authorizedMedia=ref.id;authorizedToken=token;authorizedFixture=f;
         try{if(!blobs.verify(ref))repo.ingest(rev+1,op,ref.id,token);ingestDerived(rev+1,op,b,f,token);if(CBR_PACK&&b.refs.containsKey("comicPages"))commitPreparedCbr(rev+1,op,b,token);else repo.commit(rev+1,op);}
         finally{authorizedFixture=null;authorizedCover=null;authorizedPack=null;authorizedOperation=authorizedMedia=authorizedToken=null;if(f.selected!=null)closeLargeSelection();}
         return snapshot();
+    }
+    private Object cbrRemove(JSONArray a,boolean collect)throws IOException,JSONException{
+        require(CBR_PACK,"CBR removal profile denied");arity(a,collect?3:4);
+        long rev=whole(a.get(0),MAX_REVISION-2);UUID entry=uuid(a.get(1)),inc=uuid(a.get(2));
+        try{return collect?cbrRemoval.collect(rev,entry,inc):receiptJson(cbrRemoval.remove(rev,entry,inc,uuid(a.get(3))));}
+        catch(IOException|JSONException e){throw e;}catch(Exception e){throw new IOException("CBR removal authority",e);}
+    }
+    private JSONObject resumeCbrPending(JSONArray a)throws IOException,JSONException{
+        require(CBR_PACK,"CBR profile denied");arity(a,2);
+        long rev=whole(a.get(0),MAX_REVISION-2);UUID op=uuid(a.get(1));
+        try{return lab.bookhaven.LogicalOperationLock.run(authorityRoot,()->{
+            State state=store.read();require(state.mode==Mode.ACTIVE&&state.revision==rev&&state.pending.size()==1,"CBR pending revision");
+            Book pending=state.pending.get(op);require(pending!=null&&pending.refs.containsKey("comicPages"),"CBR exact pending owner");
+            Ref raw=pending.refs.get("source");require(blobs.verify(raw),"Original source must be reselected; no automatic source read");
+            CbrPackPreparer.Prepared prepared=cbrPending.recover(op,rev-1,pending);require(CbrPreparedProfile.exact(prepared.built),"Recovered pack proof");
+            preparedCbr=prepared;UUID token=UUID.randomUUID();authorizedOperation=op;authorizedToken=token;
+            try{commitPreparedCbr(rev,op,pending,token);return snapshot();}
+            finally{authorizedOperation=authorizedMedia=authorizedToken=null;authorizedPack=null;preparedCbr=null;}
+        });}catch(IOException|JSONException e){throw e;}catch(Exception e){throw new IOException("CBR recovery lock",e);}
     }
     private void commitPreparedCbr(long rev,UUID op,Book book,UUID token)throws IOException{
         CbrPackPreparer.Prepared prepared=preparedCbr;Ref source=book.refs.get("source"),pack=book.refs.get("comicPages");
@@ -568,6 +593,9 @@ public final class VerticalStoragePort implements AutoCloseable {
             case "libraryIssueSourceRange":return issueSourceRange(a);
             case "libraryCancelSourceRange":return cancelSourceRange(a);
             case "libraryCloseSourceRange":return closeSourceRange(a);
+            case "libraryCbrRemove":return cbrRemove(a,false);
+            case "libraryCbrCollect":return cbrRemove(a,true);
+            case "libraryResumeCbrPending":return resumeCbrPending(a);
             case "libraryCbrOpen":require(CBR_PACK,"CBR profile denied");return cbrPages.open(a);
             case "libraryCbrCatalogue":require(CBR_PACK,"CBR profile denied");return cbrPages.catalogue(a);
             case "libraryCbrIssue":require(CBR_PACK,"CBR profile denied");return cbrPages.issue(a);

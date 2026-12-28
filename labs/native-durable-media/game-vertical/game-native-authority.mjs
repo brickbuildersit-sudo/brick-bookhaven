@@ -4,6 +4,7 @@ import {openNativeCbrPages} from './native-cbr-pages.mjs';
 import {createMutationCoordinator} from './library-mutation.mjs';
 import {createBookImporter} from './library-import.mjs';
 import {planImportCommit} from './shelf-storage.mjs';
+import {planRemoval} from './shelf-organization.mjs';
 import {createPdfPreparationRunner} from './pdf-audio.mjs';
 import {searchDocument} from './reader-document.mjs';
 import {readLocalBook,openPdfBlob,openPdfRangeSource,readPdfMetadata} from './local-books.mjs';
@@ -103,6 +104,9 @@ async function recoverImport(secure,storage){
  }
  require(current.mode==='ACTIVE'&&current.books.length===intent.prior.length&&intent.prior.every(row=>same(row,findRow(current,row.record))),'Pending import unrelated mutation');
  require(current.pending===1&&current.revision===intent.revision+1||current.pending===0&&current.revision===intent.revision,'Unknown pending revision');
+ if(CBR_PACK&&intent.record.format==='cbr'&&current.pending===1&&isLarge({record:intent.record,size:intent.size,hash:intent.hash})){
+  const next=checkedSnapshot(await secure.call('libraryResumeCbrPending',current.revision,intent.opId));checkImportResult(next,intent);storage.removeItem(IMPORT_INTENT);return next;
+ }
  require(!isLarge({record:intent.record,size:intent.size,hash:intent.hash}),'Selección original grande requerida para recuperar; no se reabre por nombre.');
  const fixture=await secure.call('libraryFixture',intent.name);
  try{
@@ -167,6 +171,23 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
   verifyOpen();checkImportResult(next,intent);snapshot=next;storage.removeItem(IMPORT_INTENT);
   if(staged.index)await saveComicIndex(findRow(snapshot,b),staged.index);
  }
+ async function removeCbrChange(state){
+  verifyOpen();const previous=snapshot;require(CBR_PACK&&state.books.length===previous.books.length-1,'CBR removal count');
+  const remaining=new Set(state.books.map(b=>b.entryId)),removed=previous.books.filter(row=>!remaining.has(row.record.entryId));
+  require(removed.length===1&&isLarge(removed[0])&&removed[0].record.format==='cbr','Exact packed CBR removal');
+  for(const [i,b] of state.books.entries()){const old=findRow(previous,b);require(sameCollectionRecord(record(b),old.record)&&pageFor(state,b,i)===old.page,'Removal changed unrelated book');}
+  const b=removed[0].record,op=crypto.randomUUID(),args=[previous.revision,b.entryId,b.incarnation,op];let receipt;
+  try{receipt=await secure.call('libraryCbrRemove',...args);}catch(error){if(error.message!=='BRIDGE_TIMEOUT')throw error;verifyOpen();receipt=await secure.call('libraryCbrRemove',...args);}
+  verifyOpen();require(receipt?.opId===op&&receipt.entryId===b.entryId&&receipt.incarnation===b.incarnation&&receipt.kind==='remove'&&receipt.revision===previous.revision+1,'CBR unconfirmed removal');
+  const next=checkedSnapshot(await secure.call('librarySnapshot'));verifyOpen();require(next.revision===previous.revision+1&&next.books.length===state.books.length&&!next.books.some(r=>r.record.entryId===b.entryId),'CBR removal reconciliation');
+  require(previous.books.every(row=>row.record.entryId===b.entryId||same(row,findRow(next,row.record))),'CBR unrelated entry changed');snapshot=next;
+ }
+ function stageCbrRemoval(state,book,identity,demo){require(CBR_PACK&&book.format==='cbr','LAB removal disabled');return planRemoval(state,book,identity,demo);}
+ async function collectCbr(book){
+  verifyOpen();if(!CBR_PACK||book?.format!=='cbr')return false;
+  try{return await secure.call('libraryCbrCollect',snapshot.revision,book.entryId,book.incarnation)===true;}
+  catch(error){notify(error);return false;}
+ }
  async function existingChange(state){
   require(state.books.length===snapshot.books.length,'Unsupported native removal');
   for(let i=0;i<state.books.length;i++){
@@ -182,7 +203,7 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
  }
  async function persist(state,token){
   coordinator.assertHeld(token);verifyOpen();
-  try{if(staged&&state.books.length===snapshot.books.length+1)await importChange(state);else await existingChange(state);storePreferences(state);return projection(snapshot,settings);}
+  try{if(staged&&state.books.length===snapshot.books.length+1)await importChange(state);else if(CBR_PACK&&state.books.length===snapshot.books.length-1)await removeCbrChange(state);else await existingChange(state);storePreferences(state);return projection(snapshot,settings);}
   catch(error){failClosed(error);throw error;}
  }
  let rangeTail=Promise.resolve();
@@ -409,5 +430,5 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
   catch(error){await file.close();throw error;}
  }
  const pdfPorts={getPdf:getNativePdf,openPdf:openNativePdf,getComic:async (key,options)=>{const row=snapshot.books.find(r=>r.record.comicKey===key);require(['cbz','cbr'].includes(row?.record.format),'Unknown native comic');if(row.record.sourceRepresentation==='legacy-derived-v1')return (await loadLegacy(row.record)).pages;if(isLarge(row))return CBR_PACK&&row.record.format==='cbr'?openStoredCbr(row,options):openStoredLarge(row,options);if(NATIVE_SOURCE_RANGES&&row.record.format==='cbz')return decodeRangeComic(row);const {pages,record}=await decodeComic(await loadFile(row.record));require(pages.length===2&&same(record.metadata,row.record.metadata),'Native comic metadata mismatch');return pages;},getPreparation:DERIVED_TRANSCRIPT?transcriptMetadata:async()=>null,prepare:DERIVED_TRANSCRIPT?nativePreparation:async()=>fail('LAB preparation disabled')};
- return {initial:projection(snapshot,settings),getCover,pickSyntheticFile,damaged:false,get recoveryRequired(){return blocked?.message||null;},hydrateBook:hydrator.hydrate,runMutation,persist,persistProjection:getState=>runMutation(token=>persist(getState(),token)),blockWrites:failClosed,stageImport:planImportCommit,stageRemoval:()=>fail('LAB removal disabled'),collectRemoved:async()=>false,prepareCover:()=>fail('LAB cover assignment disabled'),createImporter,readerStorage,pdfPorts,preparedPorts,loadFile,close:()=>{closed=true;secure.close?.();},snapshot:()=>copy(snapshot)};
+ return {initial:projection(snapshot,settings),getCover,pickSyntheticFile,damaged:false,get recoveryRequired(){return blocked?.message||null;},hydrateBook:hydrator.hydrate,runMutation,persist,persistProjection:getState=>runMutation(token=>persist(getState(),token)),blockWrites:failClosed,stageImport:planImportCommit,stageRemoval:CBR_PACK?stageCbrRemoval:()=>fail('LAB removal disabled'),collectRemoved:CBR_PACK?collectCbr:async()=>false,prepareCover:()=>fail('LAB cover assignment disabled'),createImporter,readerStorage,pdfPorts,preparedPorts,loadFile,close:()=>{closed=true;secure.close?.();},snapshot:()=>copy(snapshot)};
 }

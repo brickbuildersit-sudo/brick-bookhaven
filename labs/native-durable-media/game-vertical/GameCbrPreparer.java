@@ -47,6 +47,7 @@ final class GameCbrPreparer implements CbrPackPreparer {
             if(cancelled.getAsBoolean())throw new IOException("CBR preparation retired");
             Path pack=stage.resolve("pages.bhp");CbrPack.Built proof=CbrPack.build(pack,source,pages);
             if(cancelled.getAsBoolean())throw new IOException("CBR preparation retired");
+            lab.bookhaven.AndroidCatalog.forceDirectory(stage);lab.bookhaven.AndroidCatalog.forceDirectory(root);
             return new Prepared(pack,proof);
         }catch(InterruptedException interrupted){Thread.currentThread().interrupt();throw new IOException("CBR preparation interrupted",interrupted);}
         catch(Exception failure){throw new IOException("CBR preparation failed",failure);}

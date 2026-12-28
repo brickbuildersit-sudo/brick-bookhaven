@@ -16,7 +16,6 @@ export function stageNativeRemoval(out){
   ['case "libraryMove":case "libraryRead":return n==4;','case "libraryMove":case "libraryRead":case "libraryRemove":return n==4;']
  ]);
  patch(join(proto,'game-native-authority.mjs'),[
-  ["import {planImportCommit} from './shelf-storage.mjs';","import {planImportCommit} from './shelf-storage.mjs';\nimport {planRemoval} from './shelf-organization.mjs';"],
   [' async function existingChange(state){',` async function removeChange(state){
   verifyOpen();const previous=snapshot;require(state.books.length===previous.books.length-1&&state.books.length>0,'Removal count');
   const remaining=new Set(state.books.map(b=>b.entryId));const removed=previous.books.filter(row=>!remaining.has(row.record.entryId));require(removed.length===1,'Exact removal owner');
@@ -29,7 +28,7 @@ export function stageNativeRemoval(out){
  }
  async function existingChange(state){`],
   ['else await existingChange(state);','else if(state.books.length===snapshot.books.length-1)await removeChange(state);else await existingChange(state);'],
-  ["stageRemoval:()=>fail('LAB removal disabled')","stageRemoval:planRemoval"]
+  ["stageRemoval:CBR_PACK?stageCbrRemoval:()=>fail('LAB removal disabled'),collectRemoved:CBR_PACK?collectCbr:async()=>false","stageRemoval:planRemoval,collectRemoved:async()=>false"]
  ]);
  patch(join(proto,'library-management.mjs'),[
   ["+' Se conserva el progreso cuando se reconoce el libro al reimportarlo.';","+' El registro y el progreso quedan retenidos. Restauración y limpieza de archivos pendientes en este laboratorio.';"]
