@@ -1,0 +1,724 @@
+{
+  "apk": "f934ea881f54773cbcddb528b9a26a452088e81024c819e6d8ec232c628d3372",
+  "firstColdHarness": "opened before correct current title/ready; none; preserved separately, not counted",
+  "fixture": "a9e71689f1fc509a7d72d566a0fc0959872f75ac9dad3b60bb0ab9bca366fe8e",
+  "maxDecoded": 1,
+  "maxNodes": 1,
+  "memoryIntervals": [
+    {
+      "processes": [
+        {
+          "pss": 90444,
+          "rss": 254320
+        },
+        {
+          "pss": 172276,
+          "rss": 304308
+        }
+      ],
+      "pss": 262720.0,
+      "rss": 558628.0
+    },
+    {
+      "processes": [
+        {
+          "pss": 93689,
+          "rss": 260060
+        },
+        {
+          "pss": 179453,
+          "rss": 315072
+        }
+      ],
+      "pss": 273142.0,
+      "rss": 575132.0
+    },
+    {
+      "processes": [
+        {
+          "pss": 94845,
+          "rss": 261372
+        },
+        {
+          "pss": 177607,
+          "rss": 313324
+        }
+      ],
+      "pss": 272452.0,
+      "rss": 574696.0
+    },
+    {
+      "processes": [
+        {
+          "pss": 93735,
+          "rss": 260272
+        },
+        {
+          "pss": 180091,
+          "rss": 315816
+        }
+      ],
+      "pss": 273826.0,
+      "rss": 576088.0
+    },
+    {
+      "processes": [
+        {
+          "pss": 94963,
+          "rss": 261508
+        },
+        {
+          "pss": 181109,
+          "rss": 316844
+        }
+      ],
+      "pss": 276072.0,
+      "rss": 578352.0
+    },
+    {
+      "processes": [
+        {
+          "pss": 93959,
+          "rss": 260624
+        },
+        {
+          "pss": 180385,
+          "rss": 316192
+        }
+      ],
+      "pss": 274344.0,
+      "rss": 576816.0
+    },
+    {
+      "processes": [
+        {
+          "pss": 95539,
+          "rss": 262236
+        },
+        {
+          "pss": 181107,
+          "rss": 316928
+        }
+      ],
+      "pss": 276646.0,
+      "rss": 579164.0
+    },
+    {
+      "processes": [
+        {
+          "pss": 93404,
+          "rss": 260104
+        },
+        {
+          "pss": 179251,
+          "rss": 315080
+        }
+      ],
+      "pss": 272655.0,
+      "rss": 575184.0
+    },
+    {
+      "processes": [
+        {
+          "pss": 94660,
+          "rss": 261372
+        },
+        {
+          "pss": 180492,
+          "rss": 316332
+        }
+      ],
+      "pss": 275152.0,
+      "rss": 577704.0
+    },
+    {
+      "processes": [
+        {
+          "pss": 92464,
+          "rss": 259240
+        },
+        {
+          "pss": 175544,
+          "rss": 309556
+        }
+      ],
+      "pss": 268008.0,
+      "rss": 568796.0
+    },
+    {
+      "processes": [
+        {
+          "pss": 91916,
+          "rss": 256816
+        },
+        {
+          "pss": 179528,
+          "rss": 313552
+        }
+      ],
+      "pss": 271444.0,
+      "rss": 570368.0
+    },
+    {
+      "processes": [
+        {
+          "pss": 91806,
+          "rss": 256720
+        },
+        {
+          "pss": 181488,
+          "rss": 317400
+        }
+      ],
+      "pss": 273294.0,
+      "rss": 574120.0
+    },
+    {
+      "processes": [
+        {
+          "pss": 93474,
+          "rss": 258400
+        },
+        {
+          "pss": 181730,
+          "rss": 317652
+        }
+      ],
+      "pss": 275204.0,
+      "rss": 576052.0
+    },
+    {
+      "processes": [
+        {
+          "pss": 93942,
+          "rss": 260824
+        },
+        {
+          "pss": 180530,
+          "rss": 316520
+        }
+      ],
+      "pss": 274472.0,
+      "rss": 577344.0
+    },
+    {
+      "processes": [
+        {
+          "pss": 94202,
+          "rss": 261096
+        },
+        {
+          "pss": 180496,
+          "rss": 316496
+        }
+      ],
+      "pss": 274698.0,
+      "rss": 577592.0
+    },
+    {
+      "processes": [
+        {
+          "pss": 95442,
+          "rss": 262352
+        },
+        {
+          "pss": 184922,
+          "rss": 320940
+        }
+      ],
+      "pss": 280364.0,
+      "rss": 583292.0
+    },
+    {
+      "processes": [
+        {
+          "pss": 98180,
+          "rss": 265104
+        },
+        {
+          "pss": 182388,
+          "rss": 318416
+        }
+      ],
+      "pss": 280568.0,
+      "rss": 583520.0
+    },
+    {
+      "processes": [
+        {
+          "pss": 95322,
+          "rss": 262256
+        },
+        {
+          "pss": 184540,
+          "rss": 320580
+        }
+      ],
+      "pss": 279862.0,
+      "rss": 582836.0
+    },
+    {
+      "processes": [
+        {
+          "pss": 93100,
+          "rss": 260052
+        },
+        {
+          "pss": 179384,
+          "rss": 315436
+        }
+      ],
+      "pss": 272484.0,
+      "rss": 575488.0
+    },
+    {
+      "processes": [
+        {
+          "pss": 94366,
+          "rss": 261328
+        },
+        {
+          "pss": 180048,
+          "rss": 316112
+        }
+      ],
+      "pss": 274414.0,
+      "rss": 577440.0
+    },
+    {
+      "processes": [
+        {
+          "pss": 92780,
+          "rss": 259752
+        },
+        {
+          "pss": 179604,
+          "rss": 313788
+        }
+      ],
+      "pss": 272384.0,
+      "rss": 573540.0
+    },
+    {
+      "processes": [
+        {
+          "pss": 92042,
+          "rss": 257136
+        },
+        {
+          "pss": 180554,
+          "rss": 314748
+        }
+      ],
+      "pss": 272596.0,
+      "rss": 571884.0
+    },
+    {
+      "processes": [
+        {
+          "pss": 93712,
+          "rss": 260700
+        },
+        {
+          "pss": 180156,
+          "rss": 316244
+        }
+      ],
+      "pss": 273868.0,
+      "rss": 576944.0
+    },
+    {
+      "processes": [
+        {
+          "pss": 94446,
+          "rss": 261584
+        },
+        {
+          "pss": 180526,
+          "rss": 316764
+        }
+      ],
+      "pss": 274972.0,
+      "rss": 578348.0
+    },
+    {
+      "processes": [
+        {
+          "pss": 95706,
+          "rss": 262856
+        },
+        {
+          "pss": 184762,
+          "rss": 321012
+        }
+      ],
+      "pss": 280468.0,
+      "rss": 583868.0
+    },
+    {
+      "processes": [
+        {
+          "pss": 94818,
+          "rss": 261996
+        },
+        {
+          "pss": 180464,
+          "rss": 316736
+        }
+      ],
+      "pss": 275282.0,
+      "rss": 578732.0
+    },
+    {
+      "processes": [
+        {
+          "pss": 97176,
+          "rss": 264504
+        },
+        {
+          "pss": 184856,
+          "rss": 321276
+        }
+      ],
+      "pss": 282032.0,
+      "rss": 585780.0
+    },
+    {
+      "processes": [
+        {
+          "pss": 94764,
+          "rss": 262108
+        },
+        {
+          "pss": 179896,
+          "rss": 316332
+        }
+      ],
+      "pss": 274660.0,
+      "rss": 578440.0
+    }
+  ],
+  "memorySha256": "29a36b862eb3add94cf62d04ab90d0adc87df43765ebfcc1942a75500c163c2a",
+  "n": 30,
+  "oracles": {
+    "battery": "NOT_RUN",
+    "coldPage110": "PASS after native ready",
+    "coldPage110RgbExactPixels": 640075,
+    "page1RgbExactPixels": 645343,
+    "ready": "NATIVE_GAME_READY and NATIVE_RANGE_NEGATIVES_PASS",
+    "scope": "synthetic AVD, exact existing store, current source explicit stage, no real device",
+    "warmColdP95": "NOT_RUN"
+  },
+  "p50": 2880.600000000006,
+  "p95": 3195.2000000000116,
+  "pssMinMedianMax": [
+    262720.0,
+    274443.0,
+    282032.0
+  ],
+  "readings": [
+    {
+      "elapsed": 3142.4000000000087,
+      "first": 3090.899999999994,
+      "iteration": 1,
+      "kind": "transition",
+      "maxDecoded": 1,
+      "maxNodes": 1,
+      "page": 2,
+      "status": "P\u00e1gina 2 / 110"
+    },
+    {
+      "elapsed": 2909.600000000006,
+      "first": 2848.5999999999913,
+      "iteration": 2,
+      "kind": "transition",
+      "maxDecoded": 1,
+      "maxNodes": 1,
+      "page": 1,
+      "status": "P\u00e1gina 1 / 110"
+    },
+    {
+      "elapsed": 2751.7000000000116,
+      "first": 2710.4000000000087,
+      "iteration": 3,
+      "kind": "transition",
+      "maxDecoded": 1,
+      "maxNodes": 1,
+      "page": 2,
+      "status": "P\u00e1gina 2 / 110"
+    },
+    {
+      "elapsed": 3019.600000000006,
+      "first": 2909.100000000006,
+      "iteration": 4,
+      "kind": "transition",
+      "maxDecoded": 1,
+      "maxNodes": 1,
+      "page": 1,
+      "status": "P\u00e1gina 1 / 110"
+    },
+    {
+      "elapsed": 2743.7000000000116,
+      "first": 2689.0000000000146,
+      "iteration": 5,
+      "kind": "transition",
+      "maxDecoded": 1,
+      "maxNodes": 1,
+      "page": 2,
+      "status": "P\u00e1gina 2 / 110"
+    },
+    {
+      "elapsed": 2999.2999999999884,
+      "first": 2943.300000000003,
+      "iteration": 6,
+      "kind": "transition",
+      "maxDecoded": 1,
+      "maxNodes": 1,
+      "page": 1,
+      "status": "P\u00e1gina 1 / 110"
+    },
+    {
+      "elapsed": 2870.899999999994,
+      "first": 2803.8999999999796,
+      "iteration": 7,
+      "kind": "transition",
+      "maxDecoded": 1,
+      "maxNodes": 1,
+      "page": 2,
+      "status": "P\u00e1gina 2 / 110"
+    },
+    {
+      "elapsed": 2869.5,
+      "first": 2818.5999999999913,
+      "iteration": 8,
+      "kind": "transition",
+      "maxDecoded": 1,
+      "maxNodes": 1,
+      "page": 1,
+      "status": "P\u00e1gina 1 / 110"
+    },
+    {
+      "elapsed": 2705,
+      "first": 2652.0000000000146,
+      "iteration": 9,
+      "kind": "transition",
+      "maxDecoded": 1,
+      "maxNodes": 1,
+      "page": 2,
+      "status": "P\u00e1gina 2 / 110"
+    },
+    {
+      "elapsed": 2982.5,
+      "first": 2858.5999999999913,
+      "iteration": 10,
+      "kind": "transition",
+      "maxDecoded": 1,
+      "maxNodes": 1,
+      "page": 1,
+      "status": "P\u00e1gina 1 / 110"
+    },
+    {
+      "elapsed": 2797.4000000000233,
+      "first": 2735.0000000000146,
+      "iteration": 11,
+      "kind": "transition",
+      "maxDecoded": 1,
+      "maxNodes": 1,
+      "page": 2,
+      "status": "P\u00e1gina 2 / 110"
+    },
+    {
+      "elapsed": 2747.5,
+      "first": 2677.0999999999913,
+      "iteration": 12,
+      "kind": "transition",
+      "maxDecoded": 1,
+      "maxNodes": 1,
+      "page": 1,
+      "status": "P\u00e1gina 1 / 110"
+    },
+    {
+      "elapsed": 3303.5,
+      "first": 3192.600000000006,
+      "iteration": 13,
+      "kind": "transition",
+      "maxDecoded": 1,
+      "maxNodes": 1,
+      "page": 2,
+      "status": "P\u00e1gina 2 / 110"
+    },
+    {
+      "elapsed": 2993.3000000000175,
+      "first": 2960.300000000003,
+      "iteration": 14,
+      "kind": "transition",
+      "maxDecoded": 1,
+      "maxNodes": 1,
+      "page": 1,
+      "status": "P\u00e1gina 1 / 110"
+    },
+    {
+      "elapsed": 2788,
+      "first": 2689.100000000006,
+      "iteration": 15,
+      "kind": "transition",
+      "maxDecoded": 1,
+      "maxNodes": 1,
+      "page": 2,
+      "status": "P\u00e1gina 2 / 110"
+    },
+    {
+      "elapsed": 3027.4000000000087,
+      "first": 2901.4000000000087,
+      "iteration": 16,
+      "kind": "transition",
+      "maxDecoded": 1,
+      "maxNodes": 1,
+      "page": 1,
+      "status": "P\u00e1gina 1 / 110"
+    },
+    {
+      "elapsed": 2857.5999999999767,
+      "first": 2792.5999999999767,
+      "iteration": 17,
+      "kind": "transition",
+      "maxDecoded": 1,
+      "maxNodes": 1,
+      "page": 2,
+      "status": "P\u00e1gina 2 / 110"
+    },
+    {
+      "elapsed": 2907.2999999999884,
+      "first": 2853.2000000000116,
+      "iteration": 18,
+      "kind": "transition",
+      "maxDecoded": 1,
+      "maxNodes": 1,
+      "page": 1,
+      "status": "P\u00e1gina 1 / 110"
+    },
+    {
+      "elapsed": 3007.9000000000233,
+      "first": 2923.3000000000175,
+      "iteration": 19,
+      "kind": "transition",
+      "maxDecoded": 1,
+      "maxNodes": 1,
+      "page": 2,
+      "status": "P\u00e1gina 2 / 110"
+    },
+    {
+      "elapsed": 2878.2000000000116,
+      "first": 2745.600000000006,
+      "iteration": 20,
+      "kind": "transition",
+      "maxDecoded": 1,
+      "maxNodes": 1,
+      "page": 1,
+      "status": "P\u00e1gina 1 / 110"
+    },
+    {
+      "elapsed": 2933.2999999999884,
+      "first": 2777.499999999971,
+      "iteration": 21,
+      "kind": "transition",
+      "maxDecoded": 1,
+      "maxNodes": 1,
+      "page": 2,
+      "status": "P\u00e1gina 2 / 110"
+    },
+    {
+      "elapsed": 2881,
+      "first": 2771.7999999999884,
+      "iteration": 22,
+      "kind": "transition",
+      "maxDecoded": 1,
+      "maxNodes": 1,
+      "page": 1,
+      "status": "P\u00e1gina 1 / 110"
+    },
+    {
+      "elapsed": 2643.4000000000233,
+      "first": 2586.7999999999884,
+      "iteration": 23,
+      "kind": "transition",
+      "maxDecoded": 1,
+      "maxNodes": 1,
+      "page": 2,
+      "status": "P\u00e1gina 2 / 110"
+    },
+    {
+      "elapsed": 2836.9000000000233,
+      "first": 2663.9000000000233,
+      "iteration": 24,
+      "kind": "transition",
+      "maxDecoded": 1,
+      "maxNodes": 1,
+      "page": 1,
+      "status": "P\u00e1gina 1 / 110"
+    },
+    {
+      "elapsed": 2827.7000000000116,
+      "first": 2767.7000000000116,
+      "iteration": 25,
+      "kind": "transition",
+      "maxDecoded": 1,
+      "maxNodes": 1,
+      "page": 2,
+      "status": "P\u00e1gina 2 / 110"
+    },
+    {
+      "elapsed": 2690.2000000000116,
+      "first": 2629.2000000000116,
+      "iteration": 26,
+      "kind": "transition",
+      "maxDecoded": 1,
+      "maxNodes": 1,
+      "page": 1,
+      "status": "P\u00e1gina 1 / 110"
+    },
+    {
+      "elapsed": 2893.5,
+      "first": 2853.899999999994,
+      "iteration": 27,
+      "kind": "transition",
+      "maxDecoded": 1,
+      "maxNodes": 1,
+      "page": 2,
+      "status": "P\u00e1gina 2 / 110"
+    },
+    {
+      "elapsed": 3195.2000000000116,
+      "first": 3071.600000000035,
+      "iteration": 28,
+      "kind": "transition",
+      "maxDecoded": 1,
+      "maxNodes": 1,
+      "page": 1,
+      "status": "P\u00e1gina 1 / 110"
+    },
+    {
+      "elapsed": 2895.9000000000233,
+      "first": 2859,
+      "iteration": 29,
+      "kind": "transition",
+      "maxDecoded": 1,
+      "maxNodes": 1,
+      "page": 2,
+      "status": "P\u00e1gina 2 / 110"
+    },
+    {
+      "elapsed": 2880.2000000000116,
+      "first": 2828.2999999999884,
+      "iteration": 30,
+      "kind": "transition",
+      "maxDecoded": 1,
+      "maxNodes": 1,
+      "page": 1,
+      "status": "P\u00e1gina 1 / 110"
+    }
+  ],
+  "signer": "878f4a172408b0ff3485157b1fac593fb153cb3da3df53966876089ca6c28f2a",
+  "source": "92ed5294dd34ab2407df396ce6a92d0bba9fb3f0",
+  "traceSha256": "469e455aff9eb11c7e5baa595f9b508b003555f0e79fac363b7be4f74a5a3a48"
+}
