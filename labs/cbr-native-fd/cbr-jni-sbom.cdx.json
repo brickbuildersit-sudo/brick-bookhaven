@@ -1,0 +1,209 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "properties": [
+      {
+        "name": "bookhaven:scope",
+        "value": "G18 experimental CBR JNI only, not whole-app BOM, not vulnerability clearance"
+      },
+      {
+        "name": "bookhaven:notice-packet-sha256",
+        "value": "42472e28dca87a098583e64f34569b4359e5e3eaacdf863002662874abb9787b"
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "cbr-jni-aarch64",
+      "name": "BookHaven synthetic CBR JNI",
+      "version": "lab-aarch64",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "127a0361c81577de8362cb2439fb9d7a52f8ca6e0b1a61385b091226d1c19ae7"
+        }
+      ],
+      "properties": [
+        {
+          "name": "bookhaven:scope",
+          "value": "isolated synthetic candidate; not release"
+        },
+        {
+          "name": "bookhaven:abi",
+          "value": "aarch64"
+        },
+        {
+          "name": "bookhaven:min-sdk",
+          "value": "26"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "cbr-jni-x86_64",
+      "name": "BookHaven synthetic CBR JNI",
+      "version": "lab-x86_64",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "787030990303a483c95da7ad18bd55cc128fdaa0529a4fb13c42c433766d2ac7"
+        }
+      ],
+      "properties": [
+        {
+          "name": "bookhaven:scope",
+          "value": "isolated synthetic candidate; not release"
+        },
+        {
+          "name": "bookhaven:abi",
+          "value": "x86_64"
+        },
+        {
+          "name": "bookhaven:min-sdk",
+          "value": "26"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "libarchive-3.8.12",
+      "name": "libarchive",
+      "version": "3.8.12",
+      "purl": "pkg:github/libarchive/libarchive@v3.8.12",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6f7a14d9988277aa115ef9b6c83a4aaae8e0ff0aa5861ed1e743dbd81f4d7454"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://github.com/libarchive/libarchive/releases/download/v3.8.12/libarchive-3.8.12.tar.gz"
+        }
+      ],
+      "properties": [
+        {
+          "name": "bookhaven:license-scope",
+          "value": "mixed source notices; do not infer single license"
+        },
+        {
+          "name": "bookhaven:linkage",
+          "value": "19 selected static objects; see exact ledger"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "blake2-reference",
+      "name": "BLAKE2 reference C",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "bookhaven:version",
+          "value": "bundled libarchive 3.8.12; upstream independent version unknown"
+        },
+        {
+          "name": "bookhaven:license",
+          "value": "Apache-2.0 option selected for notice packet; source attribution retained"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "ppmd7",
+      "name": "PPMd7",
+      "properties": [
+        {
+          "name": "bookhaven:license",
+          "value": "Source states Public domain; Igor Pavlov and Dmitry Shkarin"
+        },
+        {
+          "name": "bookhaven:version",
+          "value": "bundled libarchive 3.8.12, source date 2010-03-12"
+        }
+      ]
+    },
+    {
+      "type": "framework",
+      "bom-ref": "ndk-r30",
+      "name": "Android NDK",
+      "version": "30.0.16248370",
+      "scope": "excluded",
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://developer.android.com/ndk/downloads"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "753611f410d002cfcd3f3dc2ef49aad532089d3180b436c060a90bf0fcb64df2"
+        }
+      ],
+      "properties": [
+        {
+          "name": "bookhaven:scope",
+          "value": "build toolchain; exact CRT objects and headers inventoried separately; NOTICE packet retained"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "platform-libc",
+      "name": "Android libc.so",
+      "properties": [
+        {
+          "name": "bookhaven:scope",
+          "value": "platform-provided dynamic dependency; exact device version unknown"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "platform-libdl",
+      "name": "Android libdl.so",
+      "properties": [
+        {
+          "name": "bookhaven:scope",
+          "value": "platform-provided dynamic dependency; exact device version unknown"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "cbr-jni-aarch64",
+      "dependsOn": [
+        "libarchive-3.8.12",
+        "platform-libc",
+        "platform-libdl"
+      ]
+    },
+    {
+      "ref": "cbr-jni-x86_64",
+      "dependsOn": [
+        "libarchive-3.8.12",
+        "platform-libc",
+        "platform-libdl"
+      ]
+    },
+    {
+      "ref": "libarchive-3.8.12",
+      "dependsOn": [
+        "blake2-reference",
+        "ppmd7"
+      ]
+    }
+  ]
+}
