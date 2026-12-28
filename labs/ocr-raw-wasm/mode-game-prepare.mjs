@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 
 const [mode,vendorDir,candidateA,candidateB,report]=process.argv.slice(2);
-assert(['legacy','folio'].includes(mode));
+assert(['legacy','folio','profile'].includes(mode));
 const root=resolve('prototype'),vendor=resolve(vendorDir),origin='https://appassets.androidplatform.net';
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const read=p=>readFileSync(p);
@@ -22,6 +22,15 @@ if(mode==='folio'){
  }
  const a=read(resolve(candidateA,'matrix-identity.txt')).toString().trim().split(' '),b=read(resolve(candidateB,'matrix-identity.txt')).toString().trim().split(' ');
  assert.deepEqual(a.slice(0,3),b.slice(0,3));assert.equal(a[0],'f63c3f590937483cc520fa6f896c2578d9abe4cf');assert.equal(a[1],'52188635550');assert.equal(a[2],'1');assert.equal(a[3],'a');assert.equal(b[3],'b');
+}
+if(mode==='profile'){
+ const locked=JSON.parse(read(resolve('docs/OCR-DERIVED-PROFILE-LOCK.json')));
+ assert.deepEqual(JSON.parse(read(resolve(candidateA,'OCR-DERIVED-PROFILE-LOCK.json'))),locked);
+ assert.equal(vendor,resolve(candidateA,'prototype/vendor'));
+ const profileRoot=resolve(vendor,'ocr-raw');
+ for(const [name,expected] of Object.entries(locked.files)){const data=read(resolve(vendor,name));assert.equal(data.length,expected.size);assert.equal(sha(data),expected.sha256);}
+ for(const n of coreNames)core[n]=read(resolve(profileRoot,n));
+ assert(!existsSync(resolve(vendor,'ocr')),'Legacy OCR must not be staged');
 }
 function replaceOnce(source,needle,text){assert.equal(source.split(needle).length,2,'stage preimage '+needle);return source.replace(needle,text)}
 function stageOcr(source){
@@ -45,16 +54,16 @@ try{
   if(u.pathname==='/motion-assets/flow-manifest.json')return r.fulfill({contentType:'application/json',body:'{"schema":1,"clips":{}}'});
   if(u.pathname==='/assets/r24/asset-manifest.json')return r.fulfill({contentType:'application/json',body:JSON.stringify({schema:1,cabinet:{width:904,height:1482,carcass:'assets/cabinet/synthetic-carcass.png',doorLeft:{file:'assets/cabinet/synthetic-left.png',closedRect:[60,180,392,960],pivotInDoorNormalized:[0,.5],swingDeg:-105},doorRight:{file:'assets/cabinet/synthetic-right.png',closedRect:[452,180,392,960],pivotInDoorNormalized:[1,.5],swingDeg:105},shelfOpenings:[200,520,840].map(y=>({rect:[80,y,744,300],baseY:y+300}))}})});
   if(u.pathname.startsWith('/assets/')&&/\.(png|webp|svg)$/.test(u.pathname))return r.fulfill({contentType:'image/svg+xml',body:asset(u.pathname)});
-  if(mode==='folio'){
-   if(u.pathname==='/lab-engine.mjs')return r.fulfill({contentType:'text/javascript',body:read(resolve('labs/ocr-raw-wasm/mode-engine.mjs'))});
-   if(u.pathname==='/raw.worker.js')return r.fulfill({contentType:'text/javascript',body:read(resolve('labs/ocr-raw-wasm/raw.mode.worker.js'))});
+  if(mode!=='legacy'){
+   if(u.pathname==='/lab-engine.mjs')return r.fulfill({contentType:'text/javascript',body:read(mode==='profile'?resolve(vendor,'ocr-raw/mode-engine.mjs'):resolve('labs/ocr-raw-wasm/mode-engine.mjs'))});
+   if(u.pathname==='/raw.worker.js')return r.fulfill({contentType:'text/javascript',body:read(mode==='profile'?resolve(vendor,'ocr-raw/profile.worker.js'):resolve('labs/ocr-raw-wasm/raw.mode.worker.js'))});
    if(core[u.pathname.slice(1)])return r.fulfill({contentType:u.pathname.endsWith('.wasm')?'application/wasm':'text/javascript',body:core[u.pathname.slice(1)]});
-   if(/^\/models\/(eng|spa)\.traineddata\.gz$/.test(u.pathname))return r.fulfill({contentType:'application/octet-stream',body:read(resolve(vendor,'ocr',u.pathname.slice(1)))});
+   if(/^\/models\/(eng|spa)\.traineddata\.gz$/.test(u.pathname))return r.fulfill({contentType:'application/octet-stream',body:read(resolve(vendor,mode==='profile'?'ocr-raw':'ocr',u.pathname.slice(1)))});
   }
   if(!/^\/prototype\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_.-]+$/.test(u.pathname))return r.fulfill({status:404});
   const name=u.pathname.slice('/prototype/'.length),f=name.startsWith('vendor/')?resolve(vendor,name.slice(7)):resolve(root,name);
   if(!existsSync(f))return r.fulfill({status:404});
-  const body=mode==='folio'&&name==='pdf-ocr.mjs'?stageOcr(read(f).toString().replace(/\r\n/g,'\n')):read(f);
+  const body=mode!=='legacy'&&name==='pdf-ocr.mjs'?stageOcr(read(f).toString().replace(/\r\n/g,'\n')):read(f);
   return r.fulfill({contentType:contentType[extname(name)]||'application/octet-stream',body});
  });
  async function boot(){await page.goto(origin+'/prototype/index.html');await page.waitForFunction(()=>window.bookhavenQA?.ready&&window.bookhavenQA.snapshot().frames>1,{timeout:30000});}
