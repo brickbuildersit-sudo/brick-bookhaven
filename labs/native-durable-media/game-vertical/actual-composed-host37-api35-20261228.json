@@ -1,0 +1,151 @@
+{
+  "source": "bb939ac2348637938594201bc4b423dc802f132e",
+  "apk": {
+    "package": "org.brick.bookhaven.nativegamelab37",
+    "sha256": "2bdee91a8b7fcb35108736ef379788e21bc9293769594f612739addc49458ebe",
+    "bytes": 4723926,
+    "signerSha256": "2ddcac7e50b1537718d9f1a3a7fa1c2d6fa2a1a28ce00d946149da303822dbb2",
+    "sdk": "35",
+    "permissions": [],
+    "compile": "PASS",
+    "runtime": "NOT_RUN"
+  },
+  "device": {
+    "api": 35,
+    "avd": "BookHavenLab35",
+    "serial": "emulator-5580",
+    "qemu": true,
+    "privateAdb": 5039
+  },
+  "fixtures": {
+    "new.pdf": {
+      "sha256": "449c6bcbbb36d5da66da51c5ec3b5f9c94d6a8a82cfeec52d86b884ff0338496",
+      "bytes": 946
+    },
+    "new.txt": {
+      "sha256": "799e45afabd1656d81a11d2e780d776f5452ba9e1c0b02fa90847f44222e9e46",
+      "bytes": 10519
+    },
+    "legacy.pdf": {
+      "sha256": "70f874f2dcc7e1a5fa6056186686e5d7625cda9a688a0cd25058d170728457d1",
+      "bytes": 955
+    },
+    "legacy.txt": {
+      "sha256": "4aa54505e01c9b03b2f3b2e428b457a46d0bc1569bf89b887bdb6bfeb2577268",
+      "bytes": 78
+    }
+  },
+  "screenshots": [
+    {
+      "name": "launch-screen.png",
+      "sha256": "f8b3c9f80e2afb29cfa57ea0efa234a0e01ddc3e028aeea8722e98980c400d05",
+      "bytes": 214213
+    },
+    {
+      "name": "update-status-screen.png",
+      "sha256": "7a98e9c14544c6240f36babc22979a6ab6be03a1d4a686f7e6488f40555351b7",
+      "bytes": 293358
+    },
+    {
+      "name": "drive-books.png",
+      "sha256": "74a5bef7aa7b7fb158af9986b767e5dfe2d330ee053ff7f0e1932167c643be3e",
+      "bytes": 204587
+    },
+    {
+      "name": "drive-bad.png",
+      "sha256": "2278256ee013b84d4a4c8f44c8fcfc27217b7a7fdacd479dc859d1f19350321d",
+      "bytes": 213351
+    },
+    {
+      "name": "cold-after-denial.png",
+      "sha256": "21c73f9a83cde027297c5643be572e5a841b9e11bd7693048bc36c65bca5e9fa",
+      "bytes": 213251
+    },
+    {
+      "name": "legacy-reader.png",
+      "sha256": "91dcefffb39632670c219e4fb109350eb3427fce6abcaeb4a85a68b410051a0d",
+      "bytes": 110247
+    },
+    {
+      "name": "voice-play.png",
+      "sha256": "6fae611c6317551aaa32915b555a24300b941e14e3e9454422bbfbc94adf7e0a",
+      "bytes": 154663
+    },
+    {
+      "name": "drive-good-result.png",
+      "sha256": "d8ac1e1d086f52d3ffcb34f72e13fdf6e2d720b71790e88234f6a84aaa5169a4",
+      "bytes": 191217
+    },
+    {
+      "name": "drive-reader-ready.png",
+      "sha256": "ca5ffb8c8ac18cf261925700b8cf0bd4dea4d39c515b8db9fad9f61d423e50fd",
+      "bytes": 261464
+    },
+    {
+      "name": "drive-mark-saved.png",
+      "sha256": "78ee5052e5a46a01cd36489864b7ea04a73d3ef48013d30c4839718269dd9934",
+      "bytes": 359865
+    },
+    {
+      "name": "drive-cold-mark.png",
+      "sha256": "e0909915f7b7b9bd373ebda6dcae14f2573b164d68a5b7c4da05113c475dfa87",
+      "bytes": 363032
+    },
+    {
+      "name": "saf-own-root.png",
+      "sha256": "f8b8bf99a12e547be3f4d327d53df76f46f74ab14a99fc63522d3d169f17f9f6",
+      "bytes": 49767
+    },
+    {
+      "name": "saf-collection.png",
+      "sha256": "428f262bdf295639d0c5c83f793bbe6750dfc0b02a827024b29c304455dff0c0",
+      "bytes": 209980
+    },
+    {
+      "name": "saf-pdf-reader-later.png",
+      "sha256": "c6fc11ddf8342439b38ee1c739a5fe0cb19be0af3e7b9b6c8084b8fab9a11348",
+      "bytes": 41885
+    },
+    {
+      "name": "saf-cold-reader.png",
+      "sha256": "d764f3958838cf224fb6b7f0a846fb9f41af445d8a7333dcb6e927f3e0f2687d",
+      "bytes": 63247
+    },
+    {
+      "name": "saf-cold-page2.png",
+      "sha256": "dc02db9605035bfc7124fee52481010a8aeb719d880c55cb497bad3ecbd5372c",
+      "bytes": 61950
+    },
+    {
+      "name": "saf-page2-cold-home.png",
+      "sha256": "7c06246ce029c7e22ac6286ec0e1004209225451e9e6867073b998a56bd8d84b",
+      "bytes": 216369
+    },
+    {
+      "name": "saf-page2-cold-render.png",
+      "sha256": "873ee6cf469484e52baf9018099891d5532eff3c544320bb44228850301fdf5b",
+      "bytes": 64340
+    }
+  ],
+  "results": {
+    "install_exact": "PASS",
+    "game_visible": "PASS",
+    "unlinked_update_status_actual": "PASS",
+    "drive_nested_catalog": "PASS",
+    "drive_bad_range_no_download": "PASS",
+    "drive_good_download_render": "PASS",
+    "drive_bookmark_cold": "PASS",
+    "legacy_TXT_render_cold": "PASS",
+    "TTS_engine_unavailable": "OBSERVED_NO_SERVICES",
+    "acoustic_tts": "NOT_RUN",
+    "SAF_own_selected_PDF_and_catalog": "PASS",
+    "first_warm_PDF_open": "FAIL",
+    "cold_PDF_page1_and_page2": "PASS",
+    "cold_again_PDF_page2": "PASS",
+    "actual_caller_frame_DAST": "NOT_RUN",
+    "accessibility": "PARTIAL_NO_WEBVIEW_LABELS",
+    "actual_Android_API26": "NOT_RUN",
+    "raw_DB_media_receipts": "NOT_RUN",
+    "PDF_first_open_cause": "UNKNOWN"
+  }
+}
