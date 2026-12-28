@@ -30,7 +30,9 @@ public final class LogicalRepositoryTest {
     }
     static final class BlobFixture implements Blobs{
         final Map<UUID,byte[]> data=new HashMap<>();
-        public boolean verify(Ref r)throws IOException{byte[] b=data.get(r.id);return b!=null&&b.length==r.size&&sha256(b).equals(r.sha);}
+        long hashCalls,hashBytes;
+        void resetCounters(){hashCalls=hashBytes=0;}
+        public boolean verify(Ref r)throws IOException{byte[] b=data.get(r.id);if(b==null||b.length!=r.size)return false;hashCalls++;hashBytes+=b.length;return sha256(b).equals(r.sha);}
         public void ingest(Ref r,MediaLab.Source s)throws IOException{
             byte[] b;try(InputStream in=s.open()){ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buf=new byte[16];int n;while((n=in.read(buf))!=-1){out.write(buf,0,n);if(out.size()>r.size)throw new IOException("Bound");}b=out.toByteArray();}
             if(b.length!=r.size||!sha256(b).equals(r.sha))throw new IOException("Bad bytes");
@@ -53,7 +55,33 @@ public final class LogicalRepositoryTest {
     static final String NAV=UUID.randomUUID().toString();
     static int serial=0;
     static CommandFacade.Admission ok(){return new CommandFacade.Admission(true,true,true,ORIGIN,NAV,NAV,"r"+(++serial),500);}
+    static void profileMetadataVerification()throws Exception{
+        StoreFixture store=new StoreFixture();BlobFixture blobs=new BlobFixture();Broker broker=new Broker();
+        LogicalRepository repo=new LogicalRepository(store,blobs,broker);
+        byte[] src=bytes("synthetic shared source"),cover=bytes("synthetic cover");
+        Ref shared=ref("pdf",src),image=ref("image/png",cover);
+        Book a=book("A",shared,image,1),b=book("B",shared,null,2);
+        LegacyExport export=new LegacyExport(Arrays.asList(a,b));repo.prepareShadow(export);
+        repo.copyShadow(export.digest,shared.id,()->new ByteArrayInputStream(src));
+        repo.copyShadow(export.digest,image.id,()->new ByteArrayInputStream(cover));repo.activate(export.digest,true);
+        long before=store.read().revision;
+        Receipt delta=new Receipt(UUID.randomUUID(),a.id,a.incarnation,before,sha256(bytes("profile-delta")),"page");
+        blobs.resetCounters();repo.progressReceipt(delta,2,a.readerRecord);
+        check(blobs.hashCalls==2&&blobs.hashBytes==src.length+cover.length,"Distinct live media full SHA once per mutation");
+        System.out.println("Metadata mutation health: "+blobs.hashCalls+" hashes, "+blobs.hashBytes+" bytes (synthetic JVM)");
+        blobs.resetCounters();repo.progressReceipt(delta,2,a.readerRecord);
+        check(blobs.hashCalls==0&&blobs.hashBytes==0,"Exact replay receipt is proof of prior commit, not a new health audit");
+        Receipt next=new Receipt(UUID.randomUUID(),a.id,a.incarnation,before+1,sha256(bytes("next-delta")),"page");
+        byte[] altered=cover.clone();altered[0]^=1;blobs.data.put(image.id,altered);
+        rejects(()->repo.progressReceipt(next,3,a.readerRecord));
+        check(store.read().revision==before+1&&store.receipt(next.op)==null&&store.read().books.get(a.id).page==2,
+            "Same-size unrelated media tamper prevents metadata write");
+        blobs.data.put(image.id,cover);
+        repo.progressReceipt(next,3,a.readerRecord);
+        check(store.read().revision==before+2&&store.read().books.get(b.id).page==2,"Repair and unrelated row intact");
+    }
     public static void main(String[] args)throws Exception{
+        profileMetadataVerification();
         StoreFixture db=new StoreFixture();BlobFixture blobs=new BlobFixture();Broker broker=new Broker();
         byte[] original=bytes("synthetic source original"),cover=bytes("synthetic image bytes"),different=bytes("new source");
         Ref shared=ref("pdf",original),image=ref("image/png",cover);
