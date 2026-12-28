@@ -176,11 +176,54 @@ public final class LogicalRepository {
     }
     RestoreRecord commitRestore(RestoreRecord record)throws IOException{
         RestoreStore backing=restoreStore();RestoreRecord actual=backing.restore(record.op);require(actual!=null&&actual.same(record),"Restore intent mismatch");
-        if(actual.done)return actual;
+        if(actual.done){retiredForRestore(store.read(),backing.receipt(record.removal));return actual;}
         State s=writable(record.before+1);Receipt receipt=backing.receipt(record.removal);Book old=retiredForRestore(s,receipt),next=s.pending.get(record.op);
         require(next!=null&&s.pending.size()==1&&old.id.equals(record.oldEntry)&&old.incarnation.equals(record.oldIncarnation)&&next.id.equals(record.newEntry)&&next.incarnation.equals(record.newIncarnation),"Restore pending identity");
         Ref ref=next.refs.get("source");require(ref.id.equals(record.media)&&ref.sha.equals(record.sha)&&ref.kind.equals(record.kind)&&ref.size==record.size&&sameRestoredBook(old,next,old.refs.get("source"))&&blobs.verify(ref),"Restore source/reader mismatch");
         Map<UUID,Book> books=new LinkedHashMap<>(s.books),pending=new LinkedHashMap<>(s.pending);books.put(next.id,next);pending.remove(record.op);
+        RestoreRecord result=record.completed();backing.compareAndSetRestore(s.revision,s.next(s.mode,s.exportDigest,books,pending),result);return result;
+    }
+    /** Separate native-only packed restoration: no generic import or single-ref restore may commit it. */
+    interface CbrRestoreMetadataProof { void verify(Book retired,Book replacement)throws IOException; }
+    private Book retiredCbrForRestore(State s,Receipt removed)throws IOException{
+        require(removed!=null&&"remove".equals(removed.kind)&&removed.after<=s.revision,"CBR restoration receipt");
+        Receipt actual=restoreStore().receipt(removed.op);require(actual!=null&&actual.matches(removed),"Unverified CBR removal");
+        Book old=s.retired.get(actual.entry);require(old!=null&&old.incarnation.equals(actual.incarnation)&&hasCbrPack(old)&&old.refs.size()==2&&old.representation==Representation.ORIGINAL,"Unsupported retired CBR owner");return old;
+    }
+    static UUID cbrPackIdentity(Ref source,Ref pack){return UUID.nameUUIDFromBytes(("CBR-PACK:"+source.id+":"+pack.sha).getBytes(StandardCharsets.UTF_8));}
+    private static boolean sameMedia(Ref a,Ref b){return a!=null&&b!=null&&a.sha.equals(b.sha)&&a.kind.equals(b.kind)&&a.size==b.size;}
+    private static void exactCbrReplacement(Book old,Book next,CbrRestoreMetadataProof metadata)throws IOException{
+        require(metadata!=null&&next.refs.size()==2&&hasCbrPack(next)&&next.representation==Representation.ORIGINAL,"Typed CBR replacement");
+        require(old.title.equals(next.title)&&old.format.equals(next.format)&&old.page==next.page&&old.readerRecord.equals(next.readerRecord)&&old.collections.equals(next.collections)&&old.aliases.equals(next.aliases),"CBR reader/metadata mismatch");
+        Ref source=next.refs.get("source"),pack=next.refs.get("comicPages");
+        require(sameMedia(old.refs.get("source"),source)&&sameMedia(old.refs.get("comicPages"),pack)&&cbrPackIdentity(source,pack).equals(pack.id),"CBR exact source/pack witness");
+        metadata.verify(old,next);
+    }
+    private static void distinctCbrRestore(State s,Book next)throws IOException{
+        Ref source=next.refs.get("source"),pack=next.refs.get("comicPages");distinctRestore(s,next,source);
+        Set<UUID> ids=new HashSet<>(Arrays.asList(next.id,next.incarnation,source.id,pack.id));require(ids.size()==4,"CBR restoration identity collision");
+        List<Book> all=new ArrayList<>(s.books.values());all.addAll(s.retired.values());all.addAll(s.pending.values());
+        for(Book b:all){require(!pack.id.equals(b.id)&&!pack.id.equals(b.incarnation),"CBR pack reused owner");for(Ref ref:b.refs.values())require(!pack.id.equals(ref.id),"CBR pack reused media");}
+    }
+    RestoreRecord beginCbrRestore(long rev,UUID operation,Receipt removed,Book next,CbrRestoreMetadataProof metadata)throws IOException{
+        State s=writable(rev);RestoreStore backing=restoreStore();Book old=retiredCbrForRestore(s,removed);
+        require(s.pending.isEmpty()&&backing.restore(operation)==null&&backing.receipt(operation)==null&&backing.restorationForRemoval(removed.op)==null,"CBR restore operation or retirement already used");
+        exactCbrReplacement(old,next,metadata);distinctCbrRestore(s,next);Ref ref=next.refs.get("source");
+        RestoreRecord record=new RestoreRecord(operation,removed.op,old.id,old.incarnation,next.id,next.incarnation,ref.id,rev,ref.sha,ref.kind,ref.size,false);
+        Map<UUID,Book> pending=new LinkedHashMap<>(s.pending);pending.put(operation,next);
+        backing.compareAndSetRestore(rev,s.next(s.mode,s.exportDigest,s.books,pending),record);return record;
+    }
+    RestoreRecord commitCbrRestore(RestoreRecord record,CbrRestoreMetadataProof metadata,CbrCommitProof proof)throws IOException{
+        RestoreStore backing=restoreStore();RestoreRecord actual=backing.restore(record.op);
+        require(actual!=null&&actual.same(record)&&"cbr".equals(record.kind)&&proof!=null,"CBR restore intent mismatch");
+        State s=actual.done?store.read():writable(record.before+1);Receipt removed=backing.receipt(record.removal);Book old=retiredCbrForRestore(s,removed);
+        Book next=actual.done?s.books.get(record.newEntry):s.pending.get(record.op);
+        require(s.mode==Mode.ACTIVE&&next!=null&&old.id.equals(record.oldEntry)&&old.incarnation.equals(record.oldIncarnation)&&next.id.equals(record.newEntry)&&next.incarnation.equals(record.newIncarnation),"CBR restore owner mismatch");
+        exactCbrReplacement(old,next,metadata);Ref ref=next.refs.get("source");
+        require(ref.id.equals(record.media)&&ref.sha.equals(record.sha)&&ref.kind.equals(record.kind)&&ref.size==record.size,"CBR restore source mismatch");
+        for(Ref media:next.refs.values())require(blobs.verify(media),"CBR restored media missing");proof.verify(next);
+        if(actual.done)return actual;
+        require(s.pending.size()==1,"CBR restore pending authority");Map<UUID,Book> books=new LinkedHashMap<>(s.books),pending=new LinkedHashMap<>(s.pending);books.put(next.id,next);pending.remove(record.op);
         RestoreRecord result=record.completed();backing.compareAndSetRestore(s.revision,s.next(s.mode,s.exportDigest,books,pending),result);return result;
     }
     void ingest(long rev,UUID operation,UUID media,UUID token)throws IOException{
@@ -201,6 +244,7 @@ public final class LogicalRepository {
     interface CbrCommitProof { void verify(Book pending)throws IOException; }
     Book commitCbrPack(long rev,UUID operation,Book expected,CbrCommitProof proof)throws IOException{
         require(store instanceof ReceiptStore&&hasCbrPack(expected)&&proof!=null,"CBR typed receipt authority");
+        require(!(store instanceof RestoreStore)||((RestoreStore)store).restore(operation)==null,"Explicit CBR restoration commit required");
         ReceiptStore backing=(ReceiptStore)store;
         String digest=Codec.digestBooks(Collections.singletonMap(expected.id,expected));
         Receipt receipt=new Receipt(operation,expected.id,expected.incarnation,rev,digest,"cbr-import");
