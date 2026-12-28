@@ -36,4 +36,4 @@ final class OfflineUpdateStatus implements ForegroundUpdateCapabilities.Port {
 }
 '''
 assert not any(x in out for x in ('UpdateVault','PrivateUpdateClient','OriginalDriveClient','PackageInstaller','AlertDialog','startActivity','token','candidate','busy'))
-(target/'OfflineUpdateStatus.java').write_text(out)
+(target/'OfflineUpdateStatus.java').write_text(out,encoding="utf-8",newline="\n")

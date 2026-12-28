@@ -41,7 +41,7 @@ def stage_speech():
   else:replacement=line[:len(line)-len(line.lstrip())]+new
   s=replace(s,line,replacement)
  if 'window.dispatchEvent' in s or 'window.__bookhaven' in s:raise SystemExit('Legacy speech script remains')
- p.write_text(s)
+ p.write_text(s,encoding="utf-8",newline="\n")
 if len(sys.argv)==3 and sys.argv[2]=='--speech-only':
  stage_speech()
  raise SystemExit(0)
@@ -49,7 +49,7 @@ p,s=read('NativeDriveController.java','4ee5942f511155eddff503f2b46d10da0b54dcb2'
 s=s.replace('java.util.function.Consumer<String> emit','java.util.function.BiConsumer<String,Object> emit')
 s=replace(s,'emit.accept("window.dispatchEvent(new CustomEvent(\'bh-original-library\',{detail:"+data.toString()+"}))");','emit.accept("bh-original-library",data);')
 if 'window.dispatchEvent' in s:raise SystemExit('Legacy Drive script remains')
-p.write_text(s)
+p.write_text(s,encoding="utf-8",newline="\n")
 stage_speech()
 # The disposable lab cannot materialize an unbounded native position map. Do not
 # silently truncate: 513th row or SQLite failure rejects the command explicitly.
@@ -57,7 +57,7 @@ p,s=read('ReadingPositionStore.java','641c823e242bf97e544870ecee2af28d4328d57e')
 s=replace(s,'null, null, null, null, null)) {','null, null, null, null, null, "513")) {')
 s=replace(s,'                while (rows.moveToNext()) {','                int count=0;while (rows.moveToNext()) {\n                    if(++count>512)throw new IllegalStateException("LAB_POSITION_LIMIT");')
 s=replace(s,'            } catch (Exception ignored) { }\n            return result.toString();','            } catch (Exception failure) {throw new IllegalStateException("LAB_POSITION_SNAPSHOT_UNAVAILABLE",failure);}\n            return result.toString();')
-p.write_text(s)
+p.write_text(s,encoding="utf-8",newline="\n")
 p,s=read('MainActivity.java') # prior stage.py checked exact MainActivity git blob already
 s=replace(s,'js->{if(view!=null&&trustedDrivePage())view.evaluateJavascript(js,null);}','this::emitSecureEvent') if s.count('js->{if(view!=null&&trustedDrivePage())view.evaluateJavascript(js,null);}')==1 else s.replace('js->{if(view!=null&&trustedDrivePage())view.evaluateJavascript(js,null);}','this::emitSecureEvent')
 if s.count('this::emitSecureEvent')!=2:raise SystemExit('Main callback mismatch')
@@ -69,4 +69,4 @@ if len(old)!=1:raise SystemExit('Resume callback mismatch')
 s=replace(s,old[0],'''    @Override protected void onResume(){super.onResume();if(view!=null){view.onResume();emitSecureEvent("bh-native-resume",org.json.JSONObject.NULL);}if(speech!=null)speech.resume();}
     private void emitSecureEvent(String name,Object detail){if(trustedBridgeCall())secure.event(name,detail);}''')
 if 'evaluateJavascript(' in s or 'addJavascriptInterface(' in s:raise SystemExit('Legacy script/interface registration remains')
-p.write_text(s)
+p.write_text(s,encoding="utf-8",newline="\n")
