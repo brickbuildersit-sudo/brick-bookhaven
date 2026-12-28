@@ -1,5 +1,6 @@
 // This file is staged only into the synthetic actual-game experiment.
 import {createSecureNative} from './secure-native.mjs';
+import {requireSecureHost} from './secure-host-contract.mjs';
 import {createNativeGameAuthority} from './game-native-authority.mjs';
 import {createShelfStorage,planImportCommit,SHELF_KEY} from './shelf-storage.mjs';
 import {readLocalBook} from './local-books.mjs';
@@ -94,8 +95,7 @@ async function readyFrame(){
 }
 export async function startNativeGame(){
  const main=document.querySelector('main');if(main)main.inert=true;
- assert(window.top===window&&window.location.origin==='https://appassets.androidplatform.net','Untrusted LAB origin');
- let secure;try{secure=createSecureNative(window.BookhavenSecureNative,new URL(location.href).searchParams.get('nav'),{timeout:5000,maxPending:8});}catch(error){notify(error);document.documentElement.dataset.nativeAuthority='blocked';throw error;}
+ let secure;try{requireSecureHost(window);secure=createSecureNative(window.BookhavenSecureNative,new URL(location.href).searchParams.get('nav'),{timeout:5000,maxPending:8});}catch(error){notify(error);document.documentElement.dataset.nativeAuthority='blocked';throw error;}
  try{
   await activate(secure,localStorage);authority=await createNativeGameAuthority({secure,storage:localStorage,notify,writeState:state=>{const p=document.getElementById("native-authority-state");if(p){p.hidden=false;p.dataset.state=state;p.textContent=state==="pending"?"Guardando…":"Guardado";}}});
   window.addEventListener('pagehide',()=>authority?.close(),{once:true});

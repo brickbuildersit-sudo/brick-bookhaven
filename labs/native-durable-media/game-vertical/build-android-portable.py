@@ -77,6 +77,7 @@ if a.ecj:
 else:
  run(java('javac'),'-source','8','-target','8','-encoding','UTF-8','-classpath',cp,'-d',stage/'classes',*files)
  run(java('jar'),'cf',stage/'lab-code.jar','-C',stage/'classes','.')
+run(sys.executable,lab/'verify-secure-host.py',stage/'classes')
 run(build('d8'),'--min-api','26','--lib',android,'--output',stage/'dex',stage/'lab-code.jar',*runtime)
 run(sys.executable,lab/'append-forward-assets.py','--base',stage/'undexed.apk','--stage',stage,'--out',stage/'unsigned.apk')
 alignment=['-P','16'] if (stage/'synthetic-cbr-pack-enabled').exists() else ['-p']

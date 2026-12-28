@@ -24,7 +24,7 @@ for(const filename of readdirSync(join(root,'prototype'))){
  if(!/\.(mjs|js|html|css|json)$/.test(filename))continue;
  const staged=stagedSource(root,filename);if(staged!==null)writeFileSync(join(prototype,filename),staged);else copyFileSync(join(root,'prototype',filename),join(prototype,filename));
 }
-for(const filename of ['native-game-bootstrap.mjs','native-game-composition.mjs','game-native-authority.mjs','native-large-profile.mjs','native-cbr-pages.mjs','android-fixture-chooser.mjs','serial-storage-transport.mjs','legacy-derived.mjs','legacy-derived-migration.mjs','native-activation-receipt.mjs'])copyFileSync(join(lab,filename),join(prototype,filename));
+for(const filename of ['native-game-bootstrap.mjs','native-game-composition.mjs','game-native-authority.mjs','native-large-profile.mjs','native-cbr-pages.mjs','secure-host-contract.mjs','android-fixture-chooser.mjs','serial-storage-transport.mjs','legacy-derived.mjs','legacy-derived-migration.mjs','native-activation-receipt.mjs'])copyFileSync(join(lab,filename),join(prototype,filename));
 // Touch fix now belongs to candidate source; diagnostic trace is historical only.
 if(process.env.BOOKHAVEN_NATIVE_TOUCH_TRACE==='1')throw Error('Replay diagnostic trace at 3446c3e');
 if(process.env.BOOKHAVEN_NATIVE_PROOF==='1'){

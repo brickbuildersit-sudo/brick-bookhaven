@@ -30,7 +30,7 @@ try{
   if(overlay!==null)return r.fulfill({contentType:contentType[extname(name)],body:overlay});
   if(chooser&&name==='native-game-bootstrap.mjs')return r.fulfill({contentType:'text/javascript',body:"import {startNativeGame} from './native-game-composition.mjs';import {installChooser} from './android-fixture-chooser.mjs';startNativeGame().then(installChooser).catch(()=>{});"});
   let f=resolve(root,'prototype',name);
-  if(['game-native-authority.mjs','native-large-profile.mjs','native-cbr-pages.mjs','native-game-composition.mjs','native-game-bootstrap.mjs','android-fixture-chooser.mjs','serial-storage-transport.mjs','legacy-derived.mjs','legacy-derived-migration.mjs','native-activation-receipt.mjs'].includes(name))f=resolve(lab,name);
+  if(['game-native-authority.mjs','native-large-profile.mjs','native-cbr-pages.mjs','secure-host-contract.mjs','native-game-composition.mjs','native-game-bootstrap.mjs','android-fixture-chooser.mjs','serial-storage-transport.mjs','legacy-derived.mjs','legacy-derived-migration.mjs','native-activation-receipt.mjs'].includes(name))f=resolve(lab,name);
   else if(name==='secure-native.mjs')f=resolve(root,'android-build/lab/g17-real-adapter/assets/prototype/secure-native.mjs');
   else if(name.startsWith('vendor/pdfjs/'))f=resolve(vendor,name.slice('vendor/'.length));
   if(!existsSync(f))return r.fulfill({status:404});
@@ -93,5 +93,12 @@ try{
  await page.evaluate(()=>localStorage.setItem('bookhaven.reader.v2','{malformed'));await assert.rejects(boot());
  assert.deepEqual(mock.get(),finalNative);await page.evaluate(raw=>localStorage.setItem('bookhaven.reader.v2',raw),interruptedRaw[0]);
  await boot();assert.deepEqual(mock.get(),finalNative);console.log('PASS malformed legacy record fails closed without mutation; exact restore reopens');
+ const beforeLegacyAdmission=mock.get(),beforeLegacyCalls=mock.log.length;
+ await ctx.addInitScript(()=>{window.BookhavenAndroid={};});await assert.rejects(boot());
+ assert.equal(await page.locator('html').getAttribute('data-native-authority'),'blocked');
+ assert.equal(await page.locator('main').evaluate(x=>x.inert),true);
+ assert.match(await page.locator('#native-authority-state').innerText(),/Legacy LAB bridge present/);
+ assert.deepEqual(mock.get(),beforeLegacyAdmission);assert.equal(mock.log.length,beforeLegacyCalls);
+ console.log('PASS actual game rejects injected legacy interface before native operation');
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);console.log('PASS actual staged game; native transport MOCK only, Android NOT_RUN.');
 }finally{await browser.close();}
