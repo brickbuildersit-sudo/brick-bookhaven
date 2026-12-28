@@ -27,7 +27,7 @@ public final class CbrAuthorityActivity extends CbrActivity {
             if(!built.packSha.equals(spec.getString("packSha"))||!built.index.digest.equals(spec.getString("indexSha")))throw new IOException("Fixture pack parity");
             Files.move(stage,pack,StandardCopyOption.ATOMIC_MOVE);
         }
-        String result=CbrAuthorityLab.importExact(new File(getFilesDir(),"authority-v4").toPath(),original.toPath(),pack,source,built,mode);
+        String result=CbrAuthorityLab.importExact(new File(getFilesDir().getCanonicalFile(),"authority-v4").toPath(),original.toPath(),pack,source,built,mode);
         return " "+result;
     }
 }
