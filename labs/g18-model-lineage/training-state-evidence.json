@@ -1,0 +1,191 @@
+{
+  "scope": "comparison in memory only; exact float sources; not historical quantizer/training tool identity",
+  "networkSerializeSource": {
+    "5.5.0": "cfddbfd43ae0e0ba79e254aa7bbd0a194234e9aa",
+    "5.3.0": "23a6c35410e2787414b44e7615f239c5d839f3ef"
+  },
+  "trainingStateEnumSource": {
+    "5.5.0": "feb1206f58379b1de02ddcdf9a0975e368280544",
+    "5.3.0": "0a62baf29b9a09fecbe5eaf39b0056df4ee7e969"
+  },
+  "models": [
+    {
+      "language": "eng",
+      "lstmBytes": 1487596,
+      "rawBytes": 5199098,
+      "trainingFlags": [
+        {
+          "offset": 11,
+          "networkType": "Series",
+          "default": 0,
+          "candidate": 2
+        },
+        {
+          "offset": 53,
+          "networkType": "Input",
+          "default": 0,
+          "candidate": 2
+        },
+        {
+          "offset": 111,
+          "networkType": "Series",
+          "default": 0,
+          "candidate": 2
+        },
+        {
+          "offset": 160,
+          "networkType": "Convolve",
+          "default": 0,
+          "candidate": 2
+        },
+        {
+          "offset": 207,
+          "networkType": "Tanh",
+          "default": 0,
+          "candidate": 2
+        },
+        {
+          "offset": 561,
+          "networkType": "Maxpool",
+          "default": 0,
+          "candidate": 2
+        },
+        {
+          "offset": 614,
+          "networkType": "XYTranspose",
+          "default": 0,
+          "candidate": 2
+        },
+        {
+          "offset": 664,
+          "networkType": "SummLSTM",
+          "default": 0,
+          "candidate": 2
+        },
+        {
+          "offset": 23553,
+          "networkType": "LSTM",
+          "default": 0,
+          "candidate": 2
+        },
+        {
+          "offset": 88552,
+          "networkType": "RTLReversed",
+          "default": 0,
+          "candidate": 2
+        },
+        {
+          "offset": 88594,
+          "networkType": "LSTM",
+          "default": 0,
+          "candidate": 2
+        },
+        {
+          "offset": 165882,
+          "networkType": "LSTM",
+          "default": 0,
+          "candidate": 2
+        },
+        {
+          "offset": 1429598,
+          "networkType": "Softmax",
+          "default": 0,
+          "candidate": 2
+        }
+      ],
+      "rawTargetSha256": "5dc5d8d640a212c9d6184921ba103b186f50e0fed9ee716c53e6b312b400d747",
+      "normalizedComparisonSha256": "5dc5d8d640a212c9d6184921ba103b186f50e0fed9ee716c53e6b312b400d747",
+      "nonTrainingStateBytesExact": true,
+      "nonTrainingMutationDenied": true
+    },
+    {
+      "language": "spa",
+      "lstmBytes": 1486057,
+      "rawBytes": 3379457,
+      "trainingFlags": [
+        {
+          "offset": 11,
+          "networkType": "Series",
+          "default": 0,
+          "candidate": 2
+        },
+        {
+          "offset": 53,
+          "networkType": "Input",
+          "default": 0,
+          "candidate": 2
+        },
+        {
+          "offset": 111,
+          "networkType": "Series",
+          "default": 0,
+          "candidate": 2
+        },
+        {
+          "offset": 160,
+          "networkType": "Convolve",
+          "default": 0,
+          "candidate": 2
+        },
+        {
+          "offset": 207,
+          "networkType": "Tanh",
+          "default": 0,
+          "candidate": 2
+        },
+        {
+          "offset": 561,
+          "networkType": "Maxpool",
+          "default": 0,
+          "candidate": 2
+        },
+        {
+          "offset": 614,
+          "networkType": "XYTranspose",
+          "default": 0,
+          "candidate": 2
+        },
+        {
+          "offset": 664,
+          "networkType": "SummLSTM",
+          "default": 0,
+          "candidate": 2
+        },
+        {
+          "offset": 23553,
+          "networkType": "LSTM",
+          "default": 0,
+          "candidate": 2
+        },
+        {
+          "offset": 88552,
+          "networkType": "RTLReversed",
+          "default": 0,
+          "candidate": 2
+        },
+        {
+          "offset": 88594,
+          "networkType": "LSTM",
+          "default": 0,
+          "candidate": 2
+        },
+        {
+          "offset": 165882,
+          "networkType": "LSTM",
+          "default": 0,
+          "candidate": 2
+        },
+        {
+          "offset": 1429598,
+          "networkType": "Softmax",
+          "default": 0,
+          "candidate": 2
+        }
+      ],
+      "rawTargetSha256": "0062377729b81cc268b1822f09eb1c08c09f3f7f1c6b422540b51555a7eeea70",
+      "normalizedComparisonSha256": "0062377729b81cc268b1822f09eb1c08c09f3f7f1c6b422540b51555a7eeea70",
+      "nonTrainingStateBytesExact": true,
+      "nonTrainingMutationDenied": true
+    }
+  ]
+}

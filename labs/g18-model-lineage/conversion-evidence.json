@@ -1,0 +1,117 @@
+{
+  "scope": "pinned default eng/spa distribution and offline candidate, not upstream training reproduction",
+  "distributionCommit": "b86746569320a6103cea84cc2b8d9ee74f0f45d3",
+  "declaredFloatSubmodule": "e9f15884bc503cf905c8a1dbbc9cb14458152628",
+  "models": [
+    {
+      "language": "eng",
+      "distributionGitBlob": "730a6a59010b9440e38dd85f9fe6b6bf0637e6eb",
+      "gzipSha256": "45b4cb346724ac1774f1c36f42f182b887bcdb28ebe63e6fff90ac41f3fcff91",
+      "rawSha256": "5dc5d8d640a212c9d6184921ba103b186f50e0fed9ee716c53e6b312b400d747",
+      "npmLicenseField": "MIT",
+      "declaredSourceGitBlob": "176dc3220de7db34d3b3aecbfa42043a6038348b",
+      "rebuiltSha256": "651409a6c81603f8565bceb773e3d34f1a77d3fa4e42c6a8458db04810f3bfb2",
+      "equal": false,
+      "tool": "tesseract 5.5.0",
+      "components": [
+        {
+          "name": "model.lstm",
+          "defaultSha256": "98174ddb48d3c1815c3ef404ed912b8ff1fef7bc2a9b1a99d9d41525b68bd703",
+          "candidateSha256": "c773ceccc779b1ea81842c21af8fcac0208d3b2cff6416798f46636c304b86b3",
+          "equal": false
+        },
+        {
+          "name": "model.lstm-number-dawg",
+          "defaultSha256": "7104fc60ebd9093f2ebfefd5bd27347a68fe9b6ce03be3135c8cbdabcdd99994",
+          "candidateSha256": "7104fc60ebd9093f2ebfefd5bd27347a68fe9b6ce03be3135c8cbdabcdd99994",
+          "equal": true
+        },
+        {
+          "name": "model.lstm-punc-dawg",
+          "defaultSha256": "c3e90e22c6bfc25365e5f5cdf09397e9e3fd58e07903b6d1f76a4450893601bf",
+          "candidateSha256": "c3e90e22c6bfc25365e5f5cdf09397e9e3fd58e07903b6d1f76a4450893601bf",
+          "equal": true
+        },
+        {
+          "name": "model.lstm-recoder",
+          "defaultSha256": "a481e4cb27c2b832269a0578a1438c243a13228a70f9556162b7f06131d2e664",
+          "candidateSha256": "a481e4cb27c2b832269a0578a1438c243a13228a70f9556162b7f06131d2e664",
+          "equal": true
+        },
+        {
+          "name": "model.lstm-unicharset",
+          "defaultSha256": "3a18fb4e5d2df0ffa66092609a4b07434c23160c90c2b9a315e3992e389a95fa",
+          "candidateSha256": "3a18fb4e5d2df0ffa66092609a4b07434c23160c90c2b9a315e3992e389a95fa",
+          "equal": true
+        },
+        {
+          "name": "model.lstm-word-dawg",
+          "defaultSha256": "a5dabb1725487e85b364a49b095b5a9af5cc2720ef29c962189e4cf5294fc81c",
+          "candidateSha256": "a5dabb1725487e85b364a49b095b5a9af5cc2720ef29c962189e4cf5294fc81c",
+          "equal": true
+        },
+        {
+          "name": "model.version",
+          "defaultSha256": "ed5d7a9fb300e22e52a742a84c8e700733065cb85c4f71f29460c27a4f6b740e",
+          "candidateSha256": "ed5d7a9fb300e22e52a742a84c8e700733065cb85c4f71f29460c27a4f6b740e",
+          "equal": true
+        }
+      ]
+    },
+    {
+      "language": "spa",
+      "distributionGitBlob": "7cfdbef8c50d1f4c76581e98c5b1956cb349f979",
+      "gzipSha256": "40be52f97b5d4eb7460073dc1f94cd546b27150333c0bf854ed7e7132db6bceb",
+      "rawSha256": "0062377729b81cc268b1822f09eb1c08c09f3f7f1c6b422540b51555a7eeea70",
+      "npmLicenseField": "MIT",
+      "declaredSourceGitBlob": "18ceb5679049d25f9e5486a1571359829530e7e0",
+      "rebuiltSha256": "b0285b62d7da46424396b4b117ad15488934b1a309281ef42bbb09aec5ca12cc",
+      "equal": false,
+      "tool": "tesseract 5.5.0",
+      "components": [
+        {
+          "name": "model.lstm",
+          "defaultSha256": "a021b6ab19bd9376bbdee24f06053365a6c875cd8dc0578c2d1dbf1cfc8f7fd3",
+          "candidateSha256": "97b200b1bb461fc002ce8fa8a058b2c633614ec26d251c5aeec3fd393566f000",
+          "equal": false
+        },
+        {
+          "name": "model.lstm-number-dawg",
+          "defaultSha256": "d97fce3c0608a248d3c3b28a07df1a7dc3065a89b298aedf079bf70fb6bf55f1",
+          "candidateSha256": "d97fce3c0608a248d3c3b28a07df1a7dc3065a89b298aedf079bf70fb6bf55f1",
+          "equal": true
+        },
+        {
+          "name": "model.lstm-punc-dawg",
+          "defaultSha256": "de564d62f1c52791c1a9b46e08a5b919ecfd4b2fe32ab85719d57e0e6b80ab56",
+          "candidateSha256": "de564d62f1c52791c1a9b46e08a5b919ecfd4b2fe32ab85719d57e0e6b80ab56",
+          "equal": true
+        },
+        {
+          "name": "model.lstm-recoder",
+          "defaultSha256": "367f594b7074081a805d76d2d488da0ca2985472efb4e1015964b4b5104ea0e9",
+          "candidateSha256": "367f594b7074081a805d76d2d488da0ca2985472efb4e1015964b4b5104ea0e9",
+          "equal": true
+        },
+        {
+          "name": "model.lstm-unicharset",
+          "defaultSha256": "551b6d445e44d1d659fad7339437ba00c92962ac868c7667d553554f8bdc7e8a",
+          "candidateSha256": "551b6d445e44d1d659fad7339437ba00c92962ac868c7667d553554f8bdc7e8a",
+          "equal": true
+        },
+        {
+          "name": "model.lstm-word-dawg",
+          "defaultSha256": "62a50ffef02a5cd61233d84e79f2c4f2214811eb8d92d418e4d1113725359a65",
+          "candidateSha256": "62a50ffef02a5cd61233d84e79f2c4f2214811eb8d92d418e4d1113725359a65",
+          "equal": true
+        },
+        {
+          "name": "model.version",
+          "defaultSha256": "41689f3ca9e1ea984702d06a304278614aa0108b6790db91beff1bb75a4ae7ff",
+          "candidateSha256": "41689f3ca9e1ea984702d06a304278614aa0108b6790db91beff1bb75a4ae7ff",
+          "equal": true
+        }
+      ]
+    }
+  ]
+}

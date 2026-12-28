@@ -486,7 +486,7 @@
       "source": "https://github.com/naptha/tessdata/tree/b86746569320a6103cea84cc2b8d9ee74f0f45d3/4.0.0_best_int",
       "revision": "b86746569320a6103cea84cc2b8d9ee74f0f45d3",
       "status": "VERIFIED_DISTRIBUTION_GIT_BLOB",
-      "note": "Exact selected gzip SHA and Git blob match introducing commit, declared float submodule e9f15884bc503cf905c8a1dbbc9cb14458152628. Offline Tesseract5.5.0 integerization differed from default raw file; historical command/training equivalence not established. See labs/g18-model-lineage."
+      "note": "Exact selected gzip SHA and Git blob match introducing commit, declared float submodule e9f15884bc503cf905c8a1dbbc9cb14458152628. Offline Tesseract5.5.0 integerization reproduces all non-training-state bytes; 13 flags differ (TS_DISABLED vs TS_TEMP_DISABLE), in-memory comparison yields exact original raw hash. Historical training/quantizer implementation identity not asserted. See labs/g18-model-lineage."
     },
     {
       "parent": "@tesseract.js-data/spa",
@@ -496,7 +496,7 @@
       "source": "https://github.com/naptha/tessdata/tree/b86746569320a6103cea84cc2b8d9ee74f0f45d3/4.0.0_best_int",
       "revision": "b86746569320a6103cea84cc2b8d9ee74f0f45d3",
       "status": "VERIFIED_DISTRIBUTION_GIT_BLOB",
-      "note": "Exact selected gzip SHA and Git blob match introducing commit, declared float submodule e9f15884bc503cf905c8a1dbbc9cb14458152628. Offline Tesseract5.5.0 integerization differed from default raw file; historical command/training equivalence not established. See labs/g18-model-lineage."
+      "note": "Exact selected gzip SHA and Git blob match introducing commit, declared float submodule e9f15884bc503cf905c8a1dbbc9cb14458152628. Offline Tesseract5.5.0 integerization reproduces all non-training-state bytes; 13 flags differ (TS_DISABLED vs TS_TEMP_DISABLE), in-memory comparison yields exact original raw hash. Historical training/quantizer implementation identity not asserted. See labs/g18-model-lineage."
     }
   ],
   "fontVersionFields": [
