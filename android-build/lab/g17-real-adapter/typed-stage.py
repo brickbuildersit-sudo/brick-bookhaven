@@ -12,40 +12,45 @@ def read(name,expected=None):
 def replace(s,a,b):
  if s.count(a)!=1:raise SystemExit('Typed overlay anchor mismatch: '+a[:100])
  return s.replace(a,b)
+def stage_speech():
+ p,s=read('NativeSpeechController.java','4ac073877100a11b4ed38f0c958578a08aa4b51a')
+ s=s.replace('java.util.function.Consumer<String> dispatch','java.util.function.BiConsumer<String,Object> dispatch')
+ s=replace(s,'private void emit(String javascript,Object ignored){if(trusted.getAsBoolean())dispatch.accept(javascript);}', '''private void emit(String event,Object detail){if(trusted.getAsBoolean())dispatch.accept(event,detail);}
+     private static JSONObject detail(Object... fields){
+         JSONObject result=new JSONObject();try{for(int i=0;i<fields.length;i+=2)result.put((String)fields[i],fields[i+1]);}catch(Exception ignored){}
+         return result;
+     }''')
+ # Match exact pinned statement by its source line; no evaluated strings from callbacks.
+ replacements={
+  'emit("window.__bookhavenVoicesChanged': 'emit("bh-native-tts",detail("type","voices","id",""));',
+  'emit("window.dispatchEvent(new CustomEvent(\'bh-media-control\'': 'emit("bh-media-control",command);',
+  'emit("window.dispatchEvent(new CustomEvent(\'bh-wav-export\'': 'emit("bh-wav-export",detail("state",state,"message",message));',
+  'emit("window.dispatchEvent(new CustomEvent(\'bh-native-tts\',{detail:{id:"+JSONObject.quote(id)+",type:\'range\'': 'emit("bh-native-tts",detail("id",id,"type","range","offset",offset));',
+  'emit("window.dispatchEvent(new CustomEvent(\'bh-native-tts\',{detail:{id:"+JSONObject.quote(id)+",type:"+JSONObject.quote(event)': 'emit("bh-native-tts",detail("id",id,"type",event));',
+  'emit("window.__bookhavenSpeechEvent': 'emit("bh-local-speech",detail("id",id,"type",event));',
+  'emit("(function(){if(window.__bookhavenSpeechInstalled': '// JS shim is bundled; no injected script.'
+ }
+ for anchor,new in replacements.items():
+  lines=[x for x in s.splitlines() if anchor in x]
+  if len(lines)!=1:raise SystemExit('Speech callback mismatch: '+anchor)
+  line=lines[0]
+  if anchor.startswith('emit("window.__bookhavenVoicesChanged'):
+   replacement='            activity.runOnUiThread(() -> { '+new+' });'
+  elif "bh-media-control" in anchor:
+   replacement=line[:line.index(anchor)]+new+'}'
+  else:replacement=line[:len(line)-len(line.lstrip())]+new
+  s=replace(s,line,replacement)
+ if 'window.dispatchEvent' in s or 'window.__bookhaven' in s:raise SystemExit('Legacy speech script remains')
+ p.write_text(s)
+if len(sys.argv)==3 and sys.argv[2]=='--speech-only':
+ stage_speech()
+ raise SystemExit(0)
 p,s=read('NativeDriveController.java','4ee5942f511155eddff503f2b46d10da0b54dcb2')
 s=s.replace('java.util.function.Consumer<String> emit','java.util.function.BiConsumer<String,Object> emit')
 s=replace(s,'emit.accept("window.dispatchEvent(new CustomEvent(\'bh-original-library\',{detail:"+data.toString()+"}))");','emit.accept("bh-original-library",data);')
 if 'window.dispatchEvent' in s:raise SystemExit('Legacy Drive script remains')
 p.write_text(s)
-p,s=read('NativeSpeechController.java','4ac073877100a11b4ed38f0c958578a08aa4b51a')
-s=s.replace('java.util.function.Consumer<String> dispatch','java.util.function.BiConsumer<String,Object> dispatch')
-s=replace(s,'private void emit(String javascript,Object ignored){if(trusted.getAsBoolean())dispatch.accept(javascript);}', '''private void emit(String event,Object detail){if(trusted.getAsBoolean())dispatch.accept(event,detail);}
-    private static JSONObject detail(Object... fields){
-        JSONObject result=new JSONObject();try{for(int i=0;i<fields.length;i+=2)result.put((String)fields[i],fields[i+1]);}catch(Exception ignored){}
-        return result;
-    }''')
-# Match exact pinned statement by its source line; no evaluated strings from callbacks.
-replacements={
- 'emit("window.__bookhavenVoicesChanged': 'emit("bh-native-tts",detail("type","voices","id",""));',
- 'emit("window.dispatchEvent(new CustomEvent(\'bh-media-control\'': 'emit("bh-media-control",command);',
- 'emit("window.dispatchEvent(new CustomEvent(\'bh-wav-export\'': 'emit("bh-wav-export",detail("state",state,"message",message));',
- 'emit("window.dispatchEvent(new CustomEvent(\'bh-native-tts\',{detail:{id:"+JSONObject.quote(id)+",type:\'range\'': 'emit("bh-native-tts",detail("id",id,"type","range","offset",offset));',
- 'emit("window.dispatchEvent(new CustomEvent(\'bh-native-tts\',{detail:{id:"+JSONObject.quote(id)+",type:"+JSONObject.quote(event)': 'emit("bh-native-tts",detail("id",id,"type",event));',
- 'emit("window.__bookhavenSpeechEvent': 'emit("bh-local-speech",detail("id",id,"type",event));',
- 'emit("(function(){if(window.__bookhavenSpeechInstalled': '// JS shim is bundled; no injected script.'
-}
-for anchor,new in replacements.items():
- lines=[x for x in s.splitlines() if anchor in x]
- if len(lines)!=1:raise SystemExit('Speech callback mismatch: '+anchor)
- line=lines[0]
- if anchor.startswith('emit("window.__bookhavenVoicesChanged'):
-  replacement='            activity.runOnUiThread(() -> { '+new+' });'
- elif "bh-media-control" in anchor:
-  replacement=line[:line.index(anchor)]+new+'}'
- else:replacement=line[:len(line)-len(line.lstrip())]+new
- s=replace(s,line,replacement)
-if 'window.dispatchEvent' in s or 'window.__bookhaven' in s:raise SystemExit('Legacy speech script remains')
-p.write_text(s)
+stage_speech()
 # The disposable lab cannot materialize an unbounded native position map. Do not
 # silently truncate: 513th row or SQLite failure rejects the command explicitly.
 p,s=read('ReadingPositionStore.java','641c823e242bf97e544870ecee2af28d4328d57e')

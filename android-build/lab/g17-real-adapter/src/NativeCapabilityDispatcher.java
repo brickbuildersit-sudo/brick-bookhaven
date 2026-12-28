@@ -16,10 +16,14 @@ final class NativeCapabilityDispatcher {
             case "snapshot": arity(a,0);return snapshot();
             case "saveReadingPosition": return save(a);
             case "forgetReadingPosition": arity(a,1);legacy.forgetReadingPosition(str(a,0,160));return legacy.readingPositions();
-            case "localSpeak": arity(a,3);speech.speak(nonempty(a,0,4000),str(a,1,256),pattern(a,2,"bookhaven-[0-9]{1,12}",24));return JSONObject.NULL;
-            case "localStop": arity(a,0);speech.stop();return JSONObject.NULL;
-            case "speak": arity(a,4);legacy.speak(nonempty(a,0,4000),speechId(a,1),nonempty(a,2,256),number(a,3,0.5,2));return JSONObject.NULL;
-            case "cancel": arity(a,0);legacy.cancel();return JSONObject.NULL;
+            case "localSpeak":case "localStop":case "speak":case "cancel":case "silence":
+                return ForegroundSpeechDispatch.invoke(op,a,new ForegroundSpeechDispatch.SpeechPort(){
+                    public void speak(String t,String i,String v,double r){legacy.speak(t,i,v,r);}
+                    public void localSpeak(String t,String v,String i){speech.speak(t,v,i);}
+                    public void cancel(){legacy.cancel();}
+                    public void localStop(){speech.stop();}
+                    public void silence(int ms,String i){legacy.silence(ms,i);}
+                });
             default: return driveOrMedia(op,a);
         }
     }
@@ -52,7 +56,6 @@ final class NativeCapabilityDispatcher {
     }
     private Object soundOrMedia(String op,JSONArray a)throws JSONException{
         switch(op){
-            case "silence": arity(a,2);legacy.silence(integer(a,0,0,1500),speechId(a,1));return JSONObject.NULL;
             case "endMedia": arity(a,0);legacy.endMedia();return JSONObject.NULL;
             case "setRoomMusic": arity(a,3);legacy.setRoomMusic(pattern(a,0,"herbs|snow",5),number(a,1,0,1),bool(a,2));return JSONObject.NULL;
             case "mediaState": return media(a);

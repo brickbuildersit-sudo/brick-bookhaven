@@ -2,6 +2,7 @@
 import {mkdirSync,readFileSync,writeFileSync,copyFileSync,cpSync,readdirSync} from 'node:fs';
 import {resolve,join} from 'node:path';
 import {createHash} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
 import {stagedSource} from './stage.mjs';
 import {loadLargeProfile,stageLargeProfile} from './large-profile-stage.mjs';
 import {stageImportKill} from './stage-import-kill.mjs';
@@ -160,10 +161,17 @@ if(process.env.BOOKHAVEN_NATIVE_IMPORT_FAULT==='1'){
  const file=join(out,'src/lab/bookhaven/logical/VerticalStoragePort.java');writeFileSync(file,stageImportFault(readFileSync(file,'utf8')));
  const store=join(out,'src/lab/bookhaven/logical/NormalizedStateStore.java');writeFileSync(store,stageQuotaStore(readFileSync(store,'utf8')));
 }
+const foreground=process.env.BOOKHAVEN_NATIVE_FOREGROUND_SPEECH==='1';
 const admissionPath=join(g17,'src/SecureAdmission.java'),admission=readFileSync(admissionPath,'utf8').replaceAll('\r\n','\n');
 const admissionAnchor='if(isReading(operation)&&!reading.take(now))return false;';
 if(admission.split(admissionAnchor).length!==2)throw Error('Admission preimage drift');
 writeFileSync(join(target,'SecureAdmission.java'),admission.replace('private final Bucket reading=new Bucket(8,4);','private final Bucket reading=new Bucket(8,4);\n    private final Bucket library=new Bucket(16,8);').replace(admissionAnchor,admissionAnchor+'\n        if(operation.startsWith("library")&&!library.take(now))return false;'));
+if(foreground){
+ const file=join(target,'SecureAdmission.java');let source=readFileSync(file,'utf8');
+ const anchor='    synchronized void leave(){busy=false;}';
+ if(source.split(anchor).length!==2)throw Error('Foreground admission preimage');
+ source=source.replace(anchor,'    private final Bucket voice=new Bucket(12,6);\n    synchronized boolean foreground(long now){return !closed&&voice.take(now);}\n'+anchor);writeFileSync(file,source);
+}
 const canonical=readFileSync(join(g17,'src/SecureNativeChannel.java'),'utf8').replaceAll('\r\n','\n');
 const hash=createHash('sha1').update('blob '+Buffer.byteLength(canonical)+'\0').update(canonical).digest('hex');
 if(hash!=='37920b1ac711ef242a0f84649c799183828bcaff')throw Error('Exact channel source mismatch');
@@ -182,9 +190,39 @@ channel=channel.slice(0,start)+`            dispatcher.submit((String)op,(JSONAr
 `+channel.slice(end+'            finally{admission.leave();}'.length);
 const eventStart=channel.indexOf('    void event(String name,Object detail){'),eventEnd=channel.indexOf('    private void respond(',eventStart);
 if(eventStart<0||eventEnd<eventStart)throw Error('Event method anchor');
-channel=channel.slice(0,eventStart)+channel.slice(eventEnd);
+if(foreground){
+ sub('private final GameStorageOwner dispatcher;','private final GameStorageOwner dispatcher;private ForegroundGameCapabilities capabilities;');
+ sub('    String url(){return url;}','    void bindCapabilities(ForegroundGameCapabilities p){if(installed||capabilities!=null)throw new IllegalStateException("Bound");capabilities=p;}\n    String url(){return url;}');
+ sub('dispatcher.close();','dispatcher.close();if(capabilities!=null)capabilities.close();');
+ sub('            if(!admission.enter((String)op,System.nanoTime())){respond(reply,id,false,"BRIDGE_BUSY");return;}','');
+ sub('            dispatcher.submit((String)op,(JSONArray)args,',`            if(capabilities!=null&&capabilities.handles((String)op)){
+                if(!admission.foreground(System.nanoTime())){respond(reply,id,false,"BRIDGE_BUSY");return;}
+                try{respond(reply,id,true,capabilities.invoke((String)op,(JSONArray)args));}
+                catch(IllegalArgumentException bad){respond(reply,id,false,"DENIED");}
+                catch(RuntimeException|JSONException failure){respond(reply,id,false,"NATIVE_OPERATION_FAILED");}
+                return;
+            }
+            if(!admission.enter((String)op,System.nanoTime())){respond(reply,id,false,"BRIDGE_BUSY");return;}
+            dispatcher.submit((String)op,(JSONArray)args,`);
+ sub('SecureEventSchema.valid(name,detail,"org.brick.bookhaven.labsecure6".equals(owner.getContext().getPackageName()))','SecureEventSchema.valid(name,detail,false)');
+}else channel=channel.slice(0,eventStart)+channel.slice(eventEnd);
 writeFileSync(join(target,'SecureNativeChannel.java'),channel);
 for(const name of ['GameStorageOwner.java','NativeGameLabActivity.java','RangeLease.java','BoundedRangeInput.java','WebViewRangeInput.java','StrictJson.java'])copyFileSync(join(lab,name),join(target,name));
+if(foreground){
+ if(process.env.BOOKHAVEN_NATIVE_DRIVE||process.env.BOOKHAVEN_NATIVE_COMBINED||process.env.BOOKHAVEN_NATIVE_RANGE_CBZ)throw Error('Dedicated foreground speech profile');
+ execFileSync(process.env.PYTHON||'python3',[join(lab,'stage-foreground-speech.py'),root,target],{stdio:'inherit'});
+ const host=join(target,'NativeGameLabActivity.java');let s=readFileSync(host,'utf8');
+ function patch(a,b){if(s.split(a).length!==2)throw Error('Foreground host preimage '+a);s=s.replace(a,b);}
+ patch('private WebView web;','private NativeSpeechController speech;private WebView web;');
+ patch('            if(!channel.install(false))','            speech=new NativeSpeechController(this,channel::active,channel::active,channel::event);channel.bindCapabilities(new ForegroundGameCapabilities(speech));speech.initialize();\n            if(!channel.install(false))');
+ patch('    @Override public void onDestroy()', '    @Override protected void onPause(){if(speech!=null)speech.pause();super.onPause();}\n    @Override protected void onResume(){super.onResume();if(speech!=null){speech.resume();if(channel!=null)channel.event("bh-native-resume",org.json.JSONObject.NULL);}}\n    @Override public void onDestroy()');
+ writeFileSync(host,s);
+ const script=join(prototype,'native-game-composition.mjs');s=readFileSync(script,'utf8');
+ patch("import {createSecureNative} from './secure-native.mjs';","import {createSecureNative} from './secure-native.mjs';\nimport {installForegroundSpeech} from './foreground-game-speech.mjs';");
+ patch("  await import('./game.mjs');","  await installForegroundSpeech(secure,window);\n  await import('./game.mjs');");
+ writeFileSync(script,s);copyFileSync(join(lab,'foreground-game-speech.mjs'),join(prototype,'foreground-game-speech.mjs'));
+ writeFileSync(join(out,'synthetic-foreground-speech-enabled'),'1');
+}
 if(process.env.BOOKHAVEN_NATIVE_LEGACY_KILL==='1'){
  if(process.env.BOOKHAVEN_NATIVE_LEGACY_DERIVED!=='1'||process.env.BOOKHAVEN_NATIVE_LEGACY_COVERS!=='1')throw Error('Exact legacy cover fault profile');
  const owner=join(target,'GameStorageOwner.java'),source=readFileSync(owner,'utf8'),anchor='Object value=port.invoke(op,args);';

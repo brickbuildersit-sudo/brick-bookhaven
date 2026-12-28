@@ -50,6 +50,10 @@ for artifact in lock['artifacts']:
  if artifact['runtime']:runtime.append(jar)
 manifest=(lab/'AndroidManifest.xml').read_text(encoding='utf8')
 assert manifest.count('package="org.brick.bookhaven.nativegamelab"')==1
+if (stage/'synthetic-foreground-speech-enabled').exists():
+ assert a.package=='org.brick.bookhaven.nativegamelab35','Dedicated foreground speech profile'
+ assert manifest.count('<application')==1
+ manifest=manifest.replace('<application','<queries><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent></queries>\n <application')
 if (stage/'synthetic-saf-enabled').exists():
  provider=' <provider android:name="org.brick.bookhaven.r13.SyntheticDocumentsProvider" android:authorities="'+a.package+'.synthetic" android:exported="true" android:grantUriPermissions="true" android:permission="android.permission.MANAGE_DOCUMENTS"><intent-filter><action android:name="android.content.action.DOCUMENTS_PROVIDER"/></intent-filter></provider>'
  assert manifest.count('</application>')==1;manifest=manifest.replace('</application>',provider+'\n </application>')
