@@ -31,3 +31,21 @@ test('preexisting facade and pagehide during initialization fail closed',async()
  const f=setup();f.host.BookhavenUpdates={legacy:true};await assert.rejects(installComposedHost(f.secure,f.storage,f.host));assert.equal(f.calls.length,0);f.secure.close();
  const g=setup(),p=installComposedHost(g.secure,g.storage,g.host);g.host.dispatchEvent(new Event('pagehide'));g.reply('voiceSnapshot',voice);await assert.rejects(p);assert.equal(g.host.BookhavenAndroid,undefined);g.secure.close();
 });
+test('optional exact unlinked update status, never expose privileged capabilities',async()=>{
+ const f=setup(),p=installComposedHost(f.secure,f.storage,f.host,{updateStatus:true});f.reply('voiceSnapshot',voice);await tick();
+ const unlinked={state:'unlinked',linked:false,message:'Vincula tu acceso',installedVersion:'0.1-lab',installedCode:1};
+ f.reply('updateStatus',JSON.stringify(unlinked));const {close}=await p;
+ const update=f.host.BookhavenUpdates;assert.deepEqual(JSON.parse(update.status()),unlinked);
+ assert.deepEqual(Object.keys(update).sort(),['check','status']);
+ assert.equal(update.link,undefined);assert.equal(update.download,undefined);assert.equal(update.install,undefined);
+ update.check(true);f.reply('updateCheck',null);
+ f.wire.onmessage({data:JSON.stringify({nav,event:'bh-private-update',sequence:1,detail:{...unlinked,state:'available',linked:true,release:{}}})});
+ assert.deepEqual(JSON.parse(update.status()),unlinked);
+ f.wire.onmessage({data:JSON.stringify({nav,event:'bh-private-update',sequence:2,detail:{...unlinked,message:'Comprobado'}})});
+ assert.equal(JSON.parse(update.status()).message,'Comprobado');
+ close();assert.equal(update.status(),'{}');const count=f.calls.length;update.check(true);assert.equal(f.calls.length,count);f.secure.close();
+});
+test('malformed/linked initial status denies entire composition before game facade installation',async()=>{
+ const f=setup(),p=installComposedHost(f.secure,f.storage,f.host,{updateStatus:true});f.reply('voiceSnapshot',voice);await tick();f.reply('updateStatus','{"state":"available","linked":true}');
+ await assert.rejects(p);assert.equal(f.host.BookhavenAndroid,undefined);assert.equal(f.host.BookhavenUpdates,undefined);f.secure.close();
+});

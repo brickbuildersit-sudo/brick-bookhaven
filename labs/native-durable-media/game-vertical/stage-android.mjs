@@ -162,6 +162,8 @@ if(process.env.BOOKHAVEN_NATIVE_IMPORT_FAULT==='1'){
  const store=join(out,'src/lab/bookhaven/logical/NormalizedStateStore.java');writeFileSync(store,stageQuotaStore(readFileSync(store,'utf8')));
 }
 const foreground=process.env.BOOKHAVEN_NATIVE_FOREGROUND_SPEECH==='1';
+const updateStatus=process.env.BOOKHAVEN_NATIVE_UPDATE_STATUS==='1';
+if(updateStatus&&(!foreground||process.env.BOOKHAVEN_NATIVE_COMBINED!=='1'))throw Error('Exact composed update status profile');
 const admissionPath=join(g17,'src/SecureAdmission.java'),admission=readFileSync(admissionPath,'utf8').replaceAll('\r\n','\n');
 const admissionAnchor='if(isReading(operation)&&!reading.take(now))return false;';
 if(admission.split(admissionAnchor).length!==2)throw Error('Admission preimage drift');
@@ -206,6 +208,12 @@ if(foreground){
             dispatcher.submit((String)op,(JSONArray)args,`);
  sub('SecureEventSchema.valid(name,detail,"org.brick.bookhaven.labsecure6".equals(owner.getContext().getPackageName()))','SecureEventSchema.valid(name,detail,false)');
 }else channel=channel.slice(0,eventStart)+channel.slice(eventEnd);
+if(updateStatus){
+ sub('private ForegroundGameCapabilities capabilities;','private ForegroundGameCapabilities capabilities;private ForegroundUpdateCapabilities update;');
+ sub('    String url(){return url;}','    void bindUpdate(ForegroundUpdateCapabilities p){if(installed||update!=null)throw new IllegalStateException("Bound");update=p;}\n    String url(){return url;}');
+ sub('if(capabilities!=null)capabilities.close();','if(capabilities!=null)capabilities.close();if(update!=null)update.close();');
+ sub('if(capabilities!=null&&capabilities.handles((String)op)){','if(update!=null&&update.handles((String)op)){\n                if(!admission.foreground(System.nanoTime())){respond(reply,id,false,"BRIDGE_BUSY");return;}\n                try{respond(reply,id,true,update.invoke((String)op,(JSONArray)args));}catch(IllegalArgumentException bad){respond(reply,id,false,"DENIED");}catch(RuntimeException|JSONException failure){respond(reply,id,false,"NATIVE_OPERATION_FAILED");}return;\n            }\n            if(capabilities!=null&&capabilities.handles((String)op)){');
+}
 writeFileSync(join(target,'SecureNativeChannel.java'),channel);
 for(const name of ['GameStorageOwner.java','NativeGameLabActivity.java','RangeLease.java','BoundedRangeInput.java','WebViewRangeInput.java','StrictJson.java'])copyFileSync(join(lab,name),join(target,name));
 if(foreground){
@@ -222,6 +230,17 @@ if(foreground){
  if(!process.env.BOOKHAVEN_NATIVE_COMBINED)patch("  await import('./game.mjs');","  await installForegroundSpeech(secure,window);\n  await import('./game.mjs');");
  writeFileSync(script,s);copyFileSync(join(lab,'foreground-game-speech.mjs'),join(prototype,'foreground-game-speech.mjs'));
  writeFileSync(join(out,'synthetic-foreground-speech-enabled'),'1');
+}
+if(updateStatus){
+ execFileSync(process.env.PYTHON||'python3',[join(lab,'stage-update-status.py'),root,target],{stdio:'inherit'});
+ copyFileSync(join(lab,'ForegroundUpdateCapabilities.java'),join(target,'ForegroundUpdateCapabilities.java'));
+ const host=join(target,'NativeGameLabActivity.java'),source=readFileSync(host,'utf8'),anchor='speech.initialize();';
+ if(source.split(anchor).length!==2)throw Error('Update host preimage');
+ writeFileSync(host,source.replace(anchor,anchor+'channel.bindUpdate(new ForegroundUpdateCapabilities(new OfflineUpdateStatus(this,j->channel.event("bh-private-update",j))));'));
+ const schema=join(target,'SecureEventSchema.java'),raw=readFileSync(schema,'utf8'),key='case "bh-native-tts":';
+ if(raw.split(key).length!==2)throw Error('Update event schema preimage');
+ writeFileSync(schema,raw.replace(key,'case "bh-private-update":return j.length()==5&&"unlinked".equals(j.opt("state"))&&Boolean.FALSE.equals(j.opt("linked"))&&text(j,"message",1024)&&text(j,"installedVersion",64)&&whole(j,"installedCode",Integer.MAX_VALUE);\n            '+key));
+ writeFileSync(join(out,'synthetic-update-status-enabled'),'1');
 }
 if(process.env.BOOKHAVEN_NATIVE_LEGACY_KILL==='1'){
  if(process.env.BOOKHAVEN_NATIVE_LEGACY_DERIVED!=='1'||process.env.BOOKHAVEN_NATIVE_LEGACY_COVERS!=='1')throw Error('Exact legacy cover fault profile');
@@ -289,8 +308,15 @@ if(foreground&&process.env.BOOKHAVEN_NATIVE_COMBINED==='1'){
  patch("import {installForegroundSpeech} from './foreground-game-speech.mjs';","import {installComposedHost} from './composed-native-facade.mjs';");
  patch('secure=serialStorageTransport(secure);','const authenticated=secure;secure=serialStorageTransport(authenticated);');
  patch('const drive=installNativeDrive(secure);','const drive=await installComposedHost(authenticated,secure,window);');
- writeFileSync(script,s);copyFileSync(join(lab,'composed-native-facade.mjs'),join(prototype,'composed-native-facade.mjs'));
+ writeFileSync(script,s);copyFileSync(join(lab,'composed-native-facade.mjs'),join(prototype,'composed-native-facade.mjs'));copyFileSync(join(lab,'offline-update-facade.mjs'),join(prototype,'offline-update-facade.mjs'));
  writeFileSync(join(out,'synthetic-composed-capabilities-enabled'),'1');
+ if(updateStatus){
+  s=readFileSync(script,'utf8');patch('installComposedHost(authenticated,secure,window)','installComposedHost(authenticated,secure,window,{updateStatus:true})');writeFileSync(script,s);
+  const ui=join(prototype,'private-updates-ui.mjs');s=readFileSync(ui,'utf8');
+  patch("if(state.state==='unlinked')add('lock','Vincular',()=>bridge.link());","if(state.state==='unlinked'&&typeof bridge.link==='function')add('lock','Vincular',()=>bridge.link());");
+  writeFileSync(ui,s);
+ }
+
 }
 if(process.env.BOOKHAVEN_NATIVE_COMBINED_WRITERS==='1'){
  if(process.env.BOOKHAVEN_NATIVE_COMBINED!=='1'||process.env.BOOKHAVEN_NATIVE_REPAIR!=='1')throw Error('Exact combined QA repair profile required');
