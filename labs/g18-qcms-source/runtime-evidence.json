@@ -1,0 +1,61 @@
+{
+  "absentStringMarkers": {
+    "cfg-if": -1,
+    "cfg_if": -1,
+    "compiler-builtins": -1,
+    "compiler_builtins": -1,
+    "hashbrown": -1,
+    "once_cell": -1
+  },
+  "compilerBuiltins": {
+    "license": "MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)",
+    "presence": "SOURCE_LOCK_AND_ALLOC_DEPENDENCY_ONLY",
+    "version": "0.1.160"
+  },
+  "crates": {
+    "cfg-if": {
+      "license": "MIT OR Apache-2.0",
+      "presence": "SOURCE_LOCK_ONLY",
+      "sha256": "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801",
+      "vcs": "3510ca6abea34cbbc702509a4e50ea9709925eda",
+      "version": "1.0.4"
+    },
+    "dlmalloc": {
+      "license": "MIT/Apache-2.0",
+      "presence": "VERIFIED_EMBEDDED_SOURCE_PATH",
+      "sha256": "9f5b01c17f85ee988d832c40e549a64bd89ab2c9f8d8a613bdf5122ae507e294",
+      "vcs": "fceade31bdd3d5d654d69b99fefeec0c3bbb4883",
+      "version": "0.2.13"
+    }
+  },
+  "explicitMarker": "/rust/deps/dlmalloc-0.2.13/src/dlmalloc.rs",
+  "markerOffset": 92433,
+  "packetBytes": 24501,
+  "packetMembers": {
+    "cfg-if-1.0.4/.cargo_vcs_info.json": "65840ba044457862e25b2d7d53f4a2de232adf933bd31aba8f2bd6a1f51a6881",
+    "cfg-if-1.0.4/Cargo.toml.orig": "5a17ee17da78f5179373b8324a1180e71efe2bcf3e3c9ca18c1bdb1e3faa9792",
+    "cfg-if-1.0.4/LICENSE-APACHE": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+    "cfg-if-1.0.4/LICENSE-MIT": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397",
+    "dlmalloc-0.2.13/.cargo_vcs_info.json": "93b70d8b4239bbea619465842d2d8c98c04608f22457c38ab110040675e4998c",
+    "dlmalloc-0.2.13/Cargo.toml.orig": "80849fe80b73fd7679f23ff6213e5efd2ebdd7d7b993a01e1c414d92d0c699e5",
+    "dlmalloc-0.2.13/LICENSE-APACHE": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+    "dlmalloc-0.2.13/LICENSE-MIT": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397",
+    "rust/alloc-Cargo.toml": "3a0273fc73bd77700c12cacb61a751cffd3ab24d26899af33d5d7109b252f6f4",
+    "rust/builtins-Cargo.toml": "d89e31fed70f2cad9c6e91b787bf4c0fb680c631196b2a7215c81745aaf7fb7e",
+    "rust/builtins-LICENSE.txt": "ab6eec6caf0fa5775e411c7a8bc6a45c4ef2956b0980b157ab74fc5cd62a928b",
+    "rust/runtime-Cargo.lock": "02120dd57c4c5fd70c81fd92472681c8de5cc2dd78258276da37bb2253666061",
+    "rust/std-Cargo.toml": "ff5272b18cb16a9e67256a1045dc35d9d08ae38916a218f684a2ae2f4360f078"
+  },
+  "packetSha256": "be69db7e43b1be83bf6f680d9bfb640c079d00fd839f1fbc70df688506bf8256",
+  "remaining": "no final linker map; cfg-if wasm-bindgen resolution, once_cell, LLVM and actual linked members unknown",
+  "rustCommit": "8bab26f4f68e0e26f0bb7960be334d5b520ea452",
+  "scope": "exact Rust std source lock/manifest and notices; not linked closure",
+  "sourceBlobs": {
+    "alloc-Cargo.toml": "b32e5e991cc748d2ae9605c4a90835ead22d4969",
+    "builtins-Cargo.toml": "b2f1443f2eb09d297b62c7b44fce9e31d71b10a2",
+    "builtins-LICENSE.txt": "00ae6140bd54e1b538d833f60438e11ed8be12cf",
+    "runtime-Cargo.lock": "99e9765171c4a0c0ba6e7b36f657b85fc8ccdc84",
+    "std-Cargo.toml": "4c433d4970cda2579c3835c49663da9b4fa182a5"
+  },
+  "wasmSha256": "663d86126d5f5fcb1c61490f94353e2a8375660b8c5498ab3ebab5a34b08800e"
+}
