@@ -1,0 +1,92 @@
+name: Android synthetic high-count CBZ - API35
+on:
+  push:
+    branches: ['refactor/r50.5-engineering']
+    paths:
+      - '.github/workflows/android-cbz-lab.yml'
+      - 'labs/android-cbz-ci/**'
+permissions:
+  contents: read
+concurrency:
+  group: bookhaven-synthetic-android-cbz
+  cancel-in-progress: false
+jobs:
+  android-cbz:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 35
+            arch: x86_64
+            profile: pixel_6
+            ram: 4096M
+    runs-on: ubuntu-24.04 # standard GitHub-hosted Linux, public repository
+    timeout-minutes: 35
+    env:
+      BH_UI_API: ${{ matrix.api }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21.0.13+9.0.LTS'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.12'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.24.0'
+      - name: Build disposable signed APK31 with exact 110-page synthetic CBZ
+        env:
+          BOOKHAVEN_NATIVE_SAF: '1'
+          BOOKHAVEN_NATIVE_RANGE_CBZ: '1'
+          BOOKHAVEN_NATIVE_LARGE_CBZ: '1'
+          BOOKHAVEN_NATIVE_LARGE_PROFILE: hundred
+          BOOKHAVEN_NATIVE_RANGE_TRACE: '1'
+        run: bash labs/android-cbz-ci/build.sh
+      - name: Enable KVM on disposable Linux runner
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=20
+          for attempt in $(seq 1 10); do
+            test -c /dev/kvm && break
+            sleep 1
+          done
+          if ! test -c /dev/kvm; then echo 'KVM device absent on this runner'; exit 1; fi
+          ls -l /dev/kvm
+          if ! { test -r /dev/kvm && test -w /dev/kvm; }; then
+            # Same permissions as the official ephemeral-runner udev recommendation.
+            sudo chmod 0666 /dev/kvm
+          fi
+          test -r /dev/kvm && test -w /dev/kvm
+          ls -l /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0, resolved tag
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis_playstore
+          arch: ${{ matrix.arch }}
+          profile: ${{ matrix.profile }}
+          avd-name: BookHavenCBZCI${{ matrix.api }}
+          cores: 2
+          ram-size: ${{ matrix.ram }}
+          heap-size: 512M
+          disk-size: 6G
+          disable-animations: false
+          disable-linux-hw-accel: false
+          emulator-boot-timeout: 600
+          pre-emulator-launch-script: bash labs/android-cbz-ci/avd-profile.sh
+          emulator-options: -no-window -gpu swangle -feature -Vulkan -noaudio -no-snapshot -no-boot-anim -camera-back none -camera-front none
+          script: python labs/android-cbz-ci/run-ci.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: synthetic-android-cbz-api${{ matrix.api }}-evidence
+          path: |
+            ${{ runner.temp }}/bh-cbz-evidence/*.json
+            ${{ runner.temp }}/bh-cbz-evidence/*.png
+          retention-days: 3
+          if-no-files-found: warn
