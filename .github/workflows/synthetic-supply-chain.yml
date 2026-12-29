@@ -52,6 +52,10 @@ jobs:
           python tools/verify-linked-provenance.py --vendor "$RUNNER_TEMP/bh-public-vendor"
           python tools/test-linked-provenance.py "$RUNNER_TEMP/bh-public-vendor"
           python tools/vendor-sbom.py --vendor "$RUNNER_TEMP/bh-public-vendor" --output "$RUNNER_TEMP/bh-evidence/public-runtime-sbom.cdx.json"
+      - name: Actual browser bounded comic window regression (synthetic fixtures)
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          BOOKHAVEN_TEST_VENDOR="$RUNNER_TEMP/bh-public-vendor" node tests/comic-index-cache-browser.cjs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4 verified ref
         if: always()
         with:

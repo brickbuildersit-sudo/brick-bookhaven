@@ -107,6 +107,24 @@ async function proveLocalEntry(e,headers,read,dir){
  const length=30+e.nameLength,raw=windowSlice(e.local,length,dir.tailStart,dir.tail)||await read(e.local,length);
  return {...e,start:localStart(e,pending.nameBytes,pending.limit,raw)};
 }
+/** For a deferred header, one bounded window can prove both local header and
+ * payload; never retain it past this entry or cross the next local record. */
+async function deferredEntryScope(e,headers,read,dir,signal){
+ const pending=headers.get(e);
+ if(!pending)return {proven:e,read};
+ const headerLength=30+e.nameLength;
+ const length=Math.min(pending.limit-e.local,headerLength+65535+e.compressed);
+ if(length>ZIP_RANGE_MAX)return {proven:await proveLocalEntry(e,headers,read,dir),read};
+ const raw=await read(e.local,length);cancellation(signal);
+ const start=localStart(e,pending.nameBytes,pending.limit,raw.subarray(0,headerLength));
+ const proven={...e,start};
+ if(start+e.compressed>e.local+raw.length)throw corrupt();
+ return {proven,read:async(offset,count)=>{
+  cancellation(signal);const chunk=windowSlice(offset,count,e.local,raw);
+  if(!chunk||offset<start||offset+count>start+e.compressed)throw corrupt();
+  return chunk;
+ }};
+}
 async function copyStored(e,read,output){
  for(let at=0;at<e.compressed;at+=ZIP_RANGE_MAX){
   const chunk=await read(e.start+at,Math.min(ZIP_RANGE_MAX,e.compressed-at));output.set(chunk,at);
@@ -137,8 +155,8 @@ export async function openZipRanges(source,{Inflate,decodeName,signal,maxEntries
   if(busy||!owned.has(e)||!e.expanded||e.expanded>maxEntryBytes)throw corrupt();
   busy=true;
   try{
-   const proven=await proveLocalEntry(e,headers,scoped,dir),output=new Uint8Array(e.expanded);
-   if(e.method===0)await copyStored(proven,scoped,output);else await inflateEntry(proven,scoped,output,Inflate);
+   const entry=await deferredEntryScope(e,headers,scoped,dir,pageSignal||signal),output=new Uint8Array(e.expanded);
+   if(e.method===0)await copyStored(entry.proven,entry.read,output);else await inflateEntry(entry.proven,entry.read,output,Inflate);
    cancellation(signal);cancellation(pageSignal);verifyZipOutput(output,e);return output;
   }finally{busy=false;}
  }

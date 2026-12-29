@@ -1,0 +1,23 @@
+# G15/G14 bounded deferred CBZ window optimization
+
+Parent 40679ef272a84042a42de93ceefd4a22085f3e0a CI source52437994805/synthetic52437994756 both SUCCESS; canonical 75/100 unchanged. Main stable R50.5 untouched. No Android/QEMU/physical device, no new dependencies, no user file. This is a narrow source slice after the previous 3195.2ms native p95 versus 863.7ms main (3.70x FAIL); that established failure is not waived.
+
+Causal path: cached native comic index defers local-header proof until each page. Previously proveLocalEntry read the fixed header/name window and copyStored/inflateEntry fetched compressed payload separately. Each source.read in the actual native adapter entails one typed single-use grant and fetch; no SHA/owner/receipt optimization is assumed. For deferred local entries only, coalesce one bounded read up to 4MiB, no crossing next local-record bound or central directory, cap by header+name+max uint16 extra+compressed bytes. Check the same local signature, actual name, flags/method, expected lengths/CRC (as applicable), data start/end, expanded cap, full output CRC and cancellation. The short-lived range window is scoped to this entry; no global or revision-crossing cache, no new trust in the sidecar, no source identity or native authority changes. If the possible entry envelope exceeds 4MiB, use existing separate header and bounded chunk reads. Eager/nondeferred path unchanged. Same source authorization and full SHA/health/lease remain mandatory; G05 unchanged.
+
+Actual Chromium ABBA: identical exact synthetic archive 73,805,267 bytes, SHA256 a9e71689f1fc509a7d72d566a0fc0959872f75ac9dad3b60bb0ab9bca366fe8e, 110 original 1600x2400 pages; same actual openComicZipIndex parser/cache and decoded bitmap path. Each arm 15 reads (pages 1, 2, 110 repeated), 30/30 per variant, exact page bytes SHA/dimensions equal across arms. Baseline parser SHA c6df5541a11ac3e6a6810f9515bf88c085cfbda672066a432cb237da5a451ead; candidate SHA 8fd3f83c6d1d1b588c58079d3d8f1db8ffab4780400e5114254b7f7846c8db60. Browser request handler reads only requested file windows from a read-only descriptor and fulfills exact 206, no whole-source JS blob, no external requests or page errors. First arm builds exact cache/witness via full admission and passes identical witness to later arms; timed page samples exclude index build and digest-of-output check (includes decode). Results:
+
+| Metric | Before | Coalesced |
+|---|---:|---:|
+| Page samples |30|30|
+| p50 ms |89.7|73.9|
+| p95 ms |129.3|116.0|
+| Page window requests |60|30|
+| Page window bytes |20,116,960|20,116,960|
+
+p95 -10.29%; requests -50%, no byte increase on this fixture. This is a real desktop browser byte-window/read/decode comparison, **not Android bridge/SQLite/SHA timing or physical PSS/energy**. Actual latency includes intercepted local file response, no artificially inserted waits. Native candidate still fails prior performance requirement until measured with exact new host. Positive adoption is solely this deterministic request reduction and negative protection, not claim of overall G14/G15 success.
+
+Raw report G15-CBZ-DEFERRED-WINDOW-QA.json SHA256 7a2cd03c03efdf0b89d686b9222a2b0e8c57d7bd90e0627d58e83835c367493c. Existing real browser cache suite now 15 negatives (plus actual stored/DEFLATE/large >4MiB 1/1/3 window positive cases); additional local-name tamper and cancellation during read rejected. Max window 4,194,304 bytes. All previous cache mutation/local header/CRC/dimension/cancel tests preserved. Existing synthetic CI gets this small browser regression with already pinned/reconstructed public fflate and existing package lock, no new historical engine or paid runner. Exact large fixture and benchmark optional, not included in CI or committed.
+
+Reproduce in authorized synthetic lab: save baseline Git blob from 40679ef:prototype/zip-range-reader.mjs as a file; run node labs/rar-only-wasm/cbz-deferred-window-benchmark.cjs EXACT_CBZ SELECTED_VENDOR BASELINE_MJS REPORT_JSON with BOOKHAVEN_LAB_CHROME set to installed Chrome. Baseline SHA and fixture SHA checked. Local test: BOOKHAVEN_TEST_VENDOR=<verified vendor> node tests/comic-index-cache-browser.cjs. 
+
+Next: exact combined selected host plus actual Android user-build (no blind Windows QEMU retries). Native same fixture page transitions/ABBA, full SHA latency measured separately from issue/read/decode and pre-CAS health, memory and acoustic/physical checks. The prior FD/block experiment shows unrelated-corruption counterexample: do not adopt partial SHA or relax owner/incarnation/lease. No further speculative cache unless an exact profiling cause and full invariants are demonstrable. G12/13/14/15/17 remain PARTIAL, no promotion.

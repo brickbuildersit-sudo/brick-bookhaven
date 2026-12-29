@@ -43,7 +43,24 @@ const {chromium}=require('playwright');
    const dataBad=await deferred(source(changed));await reject('deferred-CRC',()=>dataBad.getPage(0));dataBad.close();
    const abortFast=await deferred(source());await reject('deferred-cancel',()=>abortFast.getPage(0,{signal:abort.signal}));abortFast.close();
    const rebuilt=await open(source());if(JSON.stringify(rebuilt.cache)!==JSON.stringify(cache))throw Error('Rebuilt witness changed');rebuilt.close();
-   return {originalOpen,cachedOpen,deferredOpen,pages:cache.dimensions.length,negatives:results,indexBytes:JSON.stringify(cache).length,max:Math.max(...stats.map(s=>s.max))};
-  });assert.equal(report.negatives.length,13);assert.equal(report.pages,12);assert(report.cachedOpen.bytes<report.originalOpen.bytes);assert(report.deferredOpen.reads<=report.cachedOpen.reads);assert(report.max<=4*1024*1024);assert.deepEqual(errors,[]);assert.deepEqual(outside,[]);console.log(JSON.stringify({status:'PASS verified metadata cache; headers/CRC/dimensions rechecked, synthetic browser',...report}));
+   // Explicit bounded coalescing: real stored/DEFLATE entries, local extra,
+   // large-window fallback, byte corruption and cancellation during the read.
+   const small=Uint8Array.from({length:80000},(_,i)=>i%251),large=Uint8Array.from({length:4194304+513},(_,i)=>i%251);
+   const packed=zipSync({'small.bin':[small,{level:0,extra:{257:Uint8Array.of(1,2,3,4)}}],'compressed.bin':[small,{level:6}],'large.bin':[large,{level:0}]});
+   const zipped=await openZipRanges(source(packed),{Inflate,decodeName:strFromU8,deferHeaders:true});
+   const windowCases=[];
+   for(const [name,expected,reads] of [['small.bin',small,1],['compressed.bin',small,1],['large.bin',large,3]]){
+    const e=zipped.entries.find(e=>e.name===name),m=stats.at(-1),before=m.reads;
+    const decoded=await zipped.readEntry(e);if(decoded.length!==expected.length||decoded.some((b,i)=>b!==expected[i]))throw Error('coalesced payload changed');
+    if(m.reads-before!==reads)throw Error('Unexpected bounded window count '+name+' '+(m.reads-before));
+    windowCases.push([name,m.reads-before]);
+   }
+   const disallowed=packed.slice(),smallEntry=zipped.entries.find(e=>e.name==='small.bin');disallowed[smallEntry.local+30]^=1;
+   const tampered=await openZipRanges(source(disallowed),{Inflate,decodeName:strFromU8,deferHeaders:true});await reject('coalesced-local-name',()=>tampered.readEntry(tampered.entries[0]));
+   const interrupted=new AbortController();let during=false;const interruptedSource={size:packed.length,async read(o,n){if(during)interrupted.abort();return packed.slice(o,o+n);}};
+   const interruptedArchive=await openZipRanges(interruptedSource,{Inflate,decodeName:strFromU8,deferHeaders:true});during=true;
+   await reject('coalesced-cancel-during-window',()=>interruptedArchive.readEntry(interruptedArchive.entries[0],{signal:interrupted.signal}));
+   return {originalOpen,cachedOpen,deferredOpen,pages:cache.dimensions.length,negatives:results,windowCases,indexBytes:JSON.stringify(cache).length,max:Math.max(...stats.map(s=>s.max))};
+  });assert.equal(report.negatives.length,15);assert.equal(report.pages,12);assert(report.cachedOpen.bytes<report.originalOpen.bytes);assert(report.deferredOpen.reads<=report.cachedOpen.reads);assert(report.max<=4*1024*1024);assert.deepEqual(errors,[]);assert.deepEqual(outside,[]);console.log(JSON.stringify({status:'PASS verified metadata cache; headers/CRC/dimensions rechecked, synthetic browser',...report}));
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
