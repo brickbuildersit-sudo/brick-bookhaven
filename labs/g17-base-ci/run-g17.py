@@ -12,7 +12,7 @@ pkg='org.brick.bookhaven.nativegamelab58'; component=pkg+'/org.brick.bookhaven.r
 repo,stage,release,control,certs,report_file=(pathlib.Path(x).resolve() for x in (a.repo,a.stage,a.release_apk,a.control_apk,a.cert_dir,a.report))
 assert not report_file.exists()
 results={'scope':'Synthetic BASE-PUBLIC LAB58 on Android API35 Google Play user-build emulator; not physical/MASVS/production', 'source':subprocess.check_output(['git','-C',str(repo),'rev-parse','HEAD'],text=True).strip(),'cases':{},'artifacts':{}}
-server=None; reverse=False; forwards=[]; installed=False
+server=None; reverse=False; forwards=[]; installed=False; wronglog=None; wrong_pid=None
 def command(args,check=True,timeout=40):
  return subprocess.run([str(x) for x in args],check=check,capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=timeout)
 def adb(*args,check=True,timeout=40):
@@ -49,7 +49,7 @@ def tap(box):
 def check_boot():
  # The two proof scripts run before releasing inert main. Do not accept an arbitrary process or icon.
  pid=pkg_pid()
- logawait(pid,'chromium','BH_NATIVE_DRIVE_PROOF PASS 11 SHA 799e45afabd1656d81a11d2e780d776f5452ba9e1c0b02fa90847f44222e9e46',seconds=140)
+ logawait(pid,'BH_G17_PHASE','BH_NATIVE_DRIVE_PROOF PASS 11 SHA 799e45afabd1656d81a11d2e780d776f5452ba9e1c0b02fa90847f44222e9e46',seconds=140)
  find_label({'NATIVE_GAME_READY'},seconds=60)
  find_label({'COMPOSED_HOST_NEGATIVE_PASS'},seconds=30)
  raw=logs(pid,'BH_G17_REAL')
@@ -177,7 +177,7 @@ try:
  # Wrong trust anchor must reach actual native bridge and produce a TLS handshake error,
  # while no HTTP route is admitted. Native proof intentionally blocks inert startup on denial.
  wronglog=run_server('wrong',src)
- pid=start_app();logawait(pid,'chromium','BH_G17_CONNECT_DENIED',seconds=140)
+ pid=start_app();wrong_pid=pid;logawait(pid,'BH_G17_PHASE','BH_G17_CONNECT_DENIED',seconds=140)
  deadline=time.monotonic()+10
  while time.monotonic()<deadline and 'LAB_TLS_REJECT' not in wronglog.read_text():time.sleep(.5)
  data=wronglog.read_text();assert 'LAB_TLS_REJECT' in data and 'LAB_REQUEST' not in data,'wrong CA HTTP admission or missing TLS denial witness'
@@ -211,6 +211,17 @@ except BaseException as e:
  results['overall']='FAIL_OR_NOT_RUN';results['failure']=type(e).__name__+': '+str(e)[:200]
  raise
 finally:
+ # Count only a fixed allowlist and fixture ledger prefixes. Never persist raw log lines,
+ # URL, header, token, nonce or arbitrary exception detail. These diagnostics are not PASS.
+ if wrong_pid:
+  try:
+   raw=logs(wrong_pid,'BH_G17_PHASE')
+   names=('START','SECURE_HOST_READY','ACTIVATED','AUTHORITY_READY','GAME_IMPORTED','FRAME_READY','COMPOSED_START','COMPOSED_PASS','DRIVE_START','SIX_FIXTURE_PASS','CONNECT_START','CONNECT_ACCEPTED','DRIVE_PASS','BOOTSTRAP_FAILED','BOOTSTRAP_BRIDGE_TIMEOUT','BOOTSTRAP_FRAME_TIMEOUT')
+   results['wrong_CA_phase_counts']={n:len(re.findall(r'BH_G17_PHASE '+n+r'$',raw,re.M)) for n in names}
+   results['wrong_CA_denial_marker_count']=len(re.findall(r'BH_G17_CONNECT_DENIED$',raw,re.M))
+  except Exception:results['wrong_CA_phase_counts']='UNAVAILABLE'
+ if wronglog and wronglog.is_file():
+  t=wronglog.read_text();results['wrong_CA_fixture_receipts']={'ready':t.count('LOOPBACK_READY '),'tls_error':t.count('LAB_TLS_REJECT'),'http_requests':len(re.findall(r'^LAB_REQUEST ',t,re.M))}
  if installed:
   try:stop_app()
   except Exception:results['cleanup_app_stop']='FAILED'

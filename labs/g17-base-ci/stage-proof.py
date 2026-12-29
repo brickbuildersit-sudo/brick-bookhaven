@@ -36,11 +36,33 @@ drive=replace_once(drive,'const grant=await download(good),url=grant.url;', """c
  await call('libraryDriveDisconnect');await call('libraryDriveConnect');const recatalog=await call('libraryDrivePage','fixture-child','');require(recatalog.books.length===3,'Catalog after reconnect');
  const grant=await download(good),url=grant.url;""")
 drive=replace_once(drive,"console.info('BH_NATIVE_DRIVE_PROOF PASS '+count);","require(count===11,'Expected eleven denial assertions');console.info('BH_NATIVE_DRIVE_PROOF PASS '+count+' SHA '+hash);")
+# Diagnostic-only phase receipts. Never forward arbitrary JS console text or enable CDP.
+phase_names=('START','SECURE_HOST_READY','ACTIVATED','AUTHORITY_READY','GAME_IMPORTED','FRAME_READY','COMPOSED_START','COMPOSED_PASS','DRIVE_START','SIX_FIXTURE_PASS','CONNECT_START','CONNECT_ACCEPTED','DRIVE_PASS','BOOTSTRAP_FAILED','BOOTSTRAP_BRIDGE_TIMEOUT','BOOTSTRAP_FRAME_TIMEOUT')
+def phase(n):
+ assert n in phase_names
+ return "console.info('BH_G17_PHASE "+n+"');"
+drive=replace_once(drive,"require(before.mode==='ACTIVE'",phase('DRIVE_START')+"require(before.mode==='ACTIVE'")
+drive=replace_once(drive,"let count=0;",phase('SIX_FIXTURE_PASS')+"let count=0;")
+drive=replace_once(drive,"try{await call('libraryDriveConnect');}",phase('CONNECT_START')+"try{await call('libraryDriveConnect');"+phase('CONNECT_ACCEPTED')+"}")
 (proto/'native-drive-proof.mjs').write_text(drive,encoding='utf-8',newline='\n')
 comp=proto/'native-game-composition.mjs'; s=comp.read_text(encoding='utf-8')
 # Running before release of inert game main keeps failures observable and fail closed.
 anchor="await (await import('./composed-host-negative.mjs')).proveComposedHost(secure);if(main)main.inert=false;"
 s=replace_once(s,anchor,"await (await import('./composed-host-negative.mjs')).proveComposedHost(secure);await (await import('./native-drive-proof.mjs')).proveNativeDrive(secure);if(main)main.inert=false;")
+s=replace_once(s,'export async function startNativeGame(){','export async function startNativeGame(){'+phase('START'))
+s=replace_once(s,"{timeout:5000,maxPending:8});}catch(error)","{timeout:5000,maxPending:8});"+phase('SECURE_HOST_READY')+"}catch(error)")
+s=replace_once(s,'await activate(secure,localStorage);','await activate(secure,localStorage);'+phase('ACTIVATED'))
+s=replace_once(s,"window.addEventListener('pagehide',()=>authority?.close()",phase('AUTHORITY_READY')+"window.addEventListener('pagehide',()=>authority?.close()")
+s=replace_once(s,"await import('./ui-effects.mjs');","await import('./ui-effects.mjs');"+phase('GAME_IMPORTED'))
+s=replace_once(s,"await readyFrame();await (await import('./composed-host-negative.mjs')).proveComposedHost(secure);await (await import('./native-drive-proof.mjs')).proveNativeDrive(secure);","await readyFrame();"+phase('FRAME_READY')+phase('COMPOSED_START')+"await (await import('./composed-host-negative.mjs')).proveComposedHost(secure);"+phase('COMPOSED_PASS')+"await (await import('./native-drive-proof.mjs')).proveNativeDrive(secure);"+phase('DRIVE_PASS'))
+s=replace_once(s,'}catch(error){secure.close();notify(error);',"}catch(error){if(error?.message==='BRIDGE_TIMEOUT'){"+phase('BOOTSTRAP_BRIDGE_TIMEOUT')+"}else if(error?.message==='Native game frame not ready'){"+phase('BOOTSTRAP_FRAME_TIMEOUT')+"}else{"+phase('BOOTSTRAP_FAILED')+"}secure.close();notify(error);")
+# Finite exact message equality, no arbitrary strings, URLs, nonce, stack or payload.
+activity=stage/'src/org/brick/bookhaven/r13/NativeGameLabActivity.java';j=activity.read_text(encoding='utf-8')
+allowed=['BH_G17_PHASE '+n for n in phase_names]+['BH_G17_CONNECT_DENIED','BH_NATIVE_DRIVE_PROOF PASS 11 SHA 799e45afabd1656d81a11d2e780d776f5452ba9e1c0b02fa90847f44222e9e46']
+conditions='||'.join('"'+m+'".equals(message)' for m in allowed)
+chrome='web.setWebChromeClient(new WebChromeClient(){@Override public boolean onConsoleMessage(ConsoleMessage m){String message=m.message();if('+conditions+')android.util.Log.i("BH_G17_PHASE",message);return true;}});'
+j=replace_once(j,'web.setWebViewClient(new WebViewClient(){',chrome+'web.setWebViewClient(new WebViewClient(){')
+activity.write_text(j,encoding='utf-8',newline='\n')
 comp.write_text(s,encoding='utf-8',newline='\n')
 subprocess.run(['node','--check',str(proto/'native-drive-proof.mjs')],check=True)
 subprocess.run(['node','--check',str(comp)],check=True)
