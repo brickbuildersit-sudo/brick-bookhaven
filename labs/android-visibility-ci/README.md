@@ -1,0 +1,3 @@
+# LAB57 actual Android visibility lifecycle
+
+Separate disposable API35 Play user KVM lane, no private assets, no Internet permission, no APK or key upload. Reuse proven LAB57 builder; stage-only controlled predicate rejects all first-run frames, confirms 15s visible failure, then gates the second run until a real WebView visibilitychange to hidden. HOME for >=18s with same PID, no readiness/failure while hidden, then return same Activity and actual frame predicate must succeed. Synthetic test gate is not product code. A pass does not prove the spontaneous physical bootstrap failure's cause or close any full quality gate.
