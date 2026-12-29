@@ -14,7 +14,7 @@ import {inspectCoverBlob} from './cover-processing.mjs';
 import {createBookHydrator} from './book-hydrator.mjs';
 import {contentFingerprint} from './content-fingerprint.mjs';
 import {createReaderStorage} from './reader-storage-port.mjs';
-import {serialStorageTransport,readGrantWithRetry,openSourceRangeWithRetry,closeSourceRangeRecover,cancelSourceRange} from './serial-storage-transport.mjs';
+import {serialStorageTransport,readGrantWithRetry,openSourceRangeWithRetry,closeSourceRangeRecover,cancelSourceRange,readExactNativeRange} from './serial-storage-transport.mjs';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const HASH=/^[0-9a-f]{64}$/;
 const MAX=4*1024*1024,DERIVED_COVER=false,DERIVED_TRANSCRIPT=false,LEGACY_DERIVED=false,NATIVE_SOURCE_RANGES=false,LARGE_SELECTED=false,CBR_PACK=false;
@@ -277,7 +277,7 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
    require(UUID.test(token)&&integer(offset,size)&&integer(count,MAX)&&count>0&&offset+count<=size,'Range bounds');
    const response=await fetcher(route+token,{headers:{Range:`bytes=${offset}-${offset+count-1}`},cache:'no-store',signal});
    require(response.status===206&&response.headers.get('Content-Range')===`bytes ${offset}-${offset+count-1}/${size}`,'Exact range missing');
-   return new Uint8Array(await (await boundedBody(response,count)).arrayBuffer());
+   return readExactNativeRange(response,count,signal);
  }
  function selectedRangeSource(file,grant){
    return {size:file.size,read:async(offset,count,{signal}={})=>{

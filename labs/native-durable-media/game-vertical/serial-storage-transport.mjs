@@ -32,3 +32,32 @@ export async function closeSourceRangeRecover(secure,owner,handle){
  try{if(await secure.call('libraryCloseSourceRange',handle)!==true)throw Error('Range close unconfirmed');}
  catch(error){if(error?.message!=='BRIDGE_TIMEOUT')throw error;await cancelSourceRange(secure,owner);}
 }
+
+
+/** One exact native window, bounded before allocation. Keep the native grant,
+ * authorization, response headers and close protocol in the caller. */
+export async function readExactNativeRange(response,size,signal){
+ if(!Number.isSafeInteger(size)||size<1||size>4*1024*1024)throw Error('Native range bounds');
+ const reader=response.body?.getReader();if(!reader)throw Error('Native stream unavailable');
+ const check=()=>{if(signal?.aborted)throw signal.reason||Error('Cancelled');};
+ let cancelled=false;
+ const stop=()=>{if(cancelled)return;cancelled=true;void reader.cancel(signal?.reason).catch(()=>{});};
+ signal?.addEventListener('abort',stop,{once:true});
+ try{
+  const output=new Uint8Array(size);let bytes=0;
+  while(true){
+   check();const {value,done}=await reader.read();check();
+   if(done)break;
+   if(!(value instanceof Uint8Array)||!value.byteLength||value.byteLength>size-bytes)throw Error('Native range oversized or invalid');
+   output.set(value,bytes);bytes+=value.byteLength;
+  }
+  if(bytes!==size)throw Error('Native range truncated');
+  return output;
+ }finally{
+  signal?.removeEventListener('abort',stop);
+  // Stream cancellation closes pending reads synchronously. Do not keep the
+  // native owner lock waiting for a stalled cancel promise. The outer native
+  // close/revoke protocol independently awaits confirmed lease cleanup.
+  stop();reader.releaseLock();
+ }
+}
