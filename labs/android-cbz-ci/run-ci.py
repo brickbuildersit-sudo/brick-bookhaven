@@ -78,6 +78,9 @@ def ci_preflight(a,report,adb):
     assert adb("shell","settings","get","global","airplane_mode_on")=="1"
     report["ci_device"]=dict(props,serial=SERIAL,airplaneMode=True)
     report["exact_git_head"]=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+    app=pathlib.Path(os.environ["GITHUB_WORKSPACE"])/"cbz-app-source"
+    report["exact_app_revision"]=subprocess.check_output(["git","-C",str(app),"rev-parse","HEAD"],text=True).strip()
+    assert report["exact_app_revision"]=="ee1231c97c93a7f904b96ace986de5ffe62b0538"
 
 def ci_verify_installed(a,report,adb):
     path=adb("shell","pm","path",PACKAGE)
@@ -95,7 +98,9 @@ def ci_verify_page(a,report,box,page,adb):
     r["oracle_capture_ms"]=round((time.monotonic()-started)*1000)
     r["pid"]=adb("shell","pidof",PACKAGE);assert r["pid"].isdecimal()
     items=report.setdefault("ci_pixels",[]);items.append(r)
-    pathlib.Path(a.report).with_name(f"page-{len(items)}-{page}.png").write_bytes(raw)
+    report_path=pathlib.Path(a.report)
+    prefix=report_path.stem.removesuffix("-runtime")+"-" if report_path.stem.startswith("arm-") else ""
+    report_path.with_name(f"{prefix}page-{len(items)}-{page}.png").write_bytes(raw)
 
 def ci_trace(a,report,adb):
     pid=adb("shell","pidof",PACKAGE,check=False)
@@ -111,6 +116,18 @@ def ci_trace(a,report,adb):
     windows=[(int(x),int(y)) for x,y in re.findall(r"OPEN_WINDOW (\d+) (\d+)\s*$",logs,re.M)]
     assert all(0<=x<SIZE and 0<y<=4*1024*1024 and x+y<=SIZE for x,y in windows),"Out-of-bounds range trace"
     report.setdefault("ci_trace",[]).append(dict(pid=pid,window_count=len(windows),max_length=max((y for x,y in windows),default=0),windows=windows))
+def ci_assert_admission(a,report,adb):
+    process=adb("shell","pidof",PACKAGE);assert process.isdecimal()
+    raw=adb("logcat","-d","--pid="+process,"-s","BH_CBZ_SAF")
+    grants=[int(x) for x in re.findall(r"BH_CBZ_SAF wire-ack-libraryIssueSelectedRange (\d+)\s*$",raw,re.M)]
+    send=re.findall(r"BH_CBZ_SAF importer-submit (\d+)\s*$",raw,re.M)
+    seal=re.findall(r"BH_CBZ_SAF wire-ack-librarySealSelectedRange (\d+)\s*$",raw,re.M)
+    commit=re.findall(r"BH_CBZ_SAF wire-ack-libraryStartLargeImport (\d+)\s*$",raw,re.M)
+    report["admission"]={"grants":len(grants),"submitMs":int(send[0]) if len(send)==1 else None,"sealMs":int(seal[0]) if len(seal)==1 else None,"startImportAckMs":int(commit[0]) if len(commit)==1 else None}
+    assert len(grants)==113 and len(send)==len(seal)==len(commit)==1,"Fresh fused admission grants/seal/start unconfirmed"
+    assert int(send[0])<=grants[0]<=grants[-1]<=int(seal[0])<=int(commit[0]),"Admission phase ordering"
+    report["admission"]["verified"]="PASS"
+
 def ci_cleanup(a,report,adb):
     if report.get("installed_exact_sha")=="PASS":
         try:ci_trace(a,report,adb)
@@ -119,11 +136,51 @@ def ci_cleanup(a,report,adb):
             try:pathlib.Path(a.report).with_name("first-failure.png").write_bytes(screenshot(a,adb))
             except Exception:pass
 
+def ci_room_library(chooser,label,tap,clock=time.monotonic):
+    """The room interaction can navigate directly or display a radial action.
+    Prefer the terminal chooser; never tap a redundant intermediate control.
+    Preserve the historical 30-second radial wait bound.
+    """
+    deadline=clock()+30
+    while clock()<deadline:
+        if label(chooser,seconds=1):return
+        action=label("Abrir biblioteca",seconds=1)
+        if action:
+            if not label(chooser,seconds=1):tap(action)
+            return
+    raise RuntimeError("Neither the library chooser nor its radial action appeared")
+
+def test_library_transition():
+    def scenario(states,expected):
+        now=[0];taps=[];calls=[];ticks=iter(states);current=[set()]
+        def clock():now[0]+=1;return now[0]
+        def label(name,seconds):
+            calls.append(name)
+            if name=="Elegir archivo QA":
+                try:current[0]=next(ticks)
+                except StopIteration:pass
+            return name if name in current[0] else None
+        ci_room_library("Elegir archivo QA",label,taps.append,clock)
+        assert taps==expected,(calls,taps)
+    scenario([{"Elegir archivo QA"}],[]) # exact observed screenshot
+    scenario([set(),{"Elegir archivo QA"}],[]) # asynchronously reached library
+    scenario([{"Abrir biblioteca"},{"Abrir biblioteca"}],["Abrir biblioteca"])
+    scenario([{"Abrir biblioteca"},{"Elegir archivo QA"}],[]) # destination wins race
+    scenario([{"Abrir biblioteca","Elegir archivo QA"}],[]) # both visible
+    now=[0]
+    def clock():now[0]+=1;return now[0]
+    try:ci_room_library("Elegir archivo QA",lambda *a,**k:None,lambda _:None,clock)
+    except RuntimeError:pass
+    else:raise AssertionError("Missing library should fail")
+    print("PASS idempotent transition: direct/delayed/radial/race/both/absent (6 cases)")
+
 def patch(src):
     edits=[
         ('assert a.adb and a.adb_port==5039 and a.serial=="emulator-5580" and a.avd_name=="BookHavenLab35","Private AVD only"','ci_preflight(a,report,adb)'),
         ('assert "Success" in adb("install",a.apk);installed=True','assert "Success" in adb("install",a.apk);installed=True;ci_verify_installed(a,report,adb)'),
         ('    wait_label("Página "+str(n),exact=True)','    box=wait_label("Página "+str(n),exact=True);ci_verify_page(a,report,box,n,adb)'),
+        ('        if a.large_range_cbz:wait_label("Abrir ficha de "+large_profile["title"],seconds=240)','        if a.large_range_cbz:wait_label("3 libros descargados",seconds=240);ci_assert_admission(a,report,adb)'),
+        ('    if not label(chooser,seconds=2):\n        room=label("Interactuar con Librero",seconds=3)\n        if room:tap(room);tap(wait_label("Abrir biblioteca"))\n        else:tap(wait_label("Biblioteca"))\n    wait_label(chooser)', '    if not label(chooser,seconds=2):\n        room=label("Interactuar con Librero",seconds=3)\n        if room:tap(room);ci_room_library(chooser,label,tap)\n        else:tap(wait_label("Biblioteca"))\n    wait_label(chooser)'),
         ('def cold():\n    adb("shell","am","force-stop",PACKAGE)','def cold():\n    ci_trace(a,report,adb);report["ci_pre_cold_pid"]=adb("shell","pidof",PACKAGE)\n    adb("shell","am","force-stop",PACKAGE)'),
         ('    if installed:report["cleanup"]=', '    ci_cleanup(a,report,adb)\n    if installed:report["cleanup"]=')
     ]
@@ -141,7 +198,7 @@ def main():
     # Portable builder searches the actual build-tools subdir; require one match.
     aapt=list((r/"sdk").rglob("aapt2"));sign=list((r/"sdk").rglob("apksigner"))
     assert len(aapt)==len(sign)==1
-    original=pathlib.Path(__file__).resolve().parents[1]/"native-durable-media/game-vertical/run-native-game-avd.py"
+    original=pathlib.Path(os.environ["GITHUB_WORKSPACE"])/"cbz-app-source/labs/native-durable-media/game-vertical/run-native-game-avd.py"
     selftest()
     sys.argv=[str(original),"--apk",str(r/"stage/NativeGameLab.apk"),"--sha256",report["sha256"],"--aapt2",str(aapt[0]),"--apksigner",str(sign[0]),"--signer-sha256",report["signerSha256"],"--report",str(ev/"native-report.json"),"--adb",shutil.which("adb"),"--adb-port","5037","--serial",SERIAL,"--avd-name","BookHavenCBZCI35","--package-name",PACKAGE,"--cbz","--range-cbz","--large-range-cbz","--large-range-hundred","--saf"]
     scope=dict(globals(),__file__=str(original),__name__="__main__")
@@ -155,7 +212,7 @@ def main():
 
 if __name__=="__main__":
     if sys.argv[1:]==["--selftest"]:
-        selftest(); original=pathlib.Path(__file__).resolve().parents[1]/"native-durable-media/game-vertical/run-native-game-avd.py"
+        selftest();test_library_transition(); original=pathlib.Path(__file__).resolve().parents[1]/"native-durable-media/game-vertical/run-native-game-avd.py"
         compile(patch(original.read_text()),str(original),"exec")
         print("PASS exact historical runner patch preimage")
     else:main()

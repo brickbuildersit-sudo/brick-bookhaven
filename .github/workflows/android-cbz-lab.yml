@@ -28,6 +28,16 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ee1231c97c93a7f904b96ace986de5ffe62b0538
+          path: cbz-app-source
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: dbfed0833c7e9fe2880f991be9f4869f5c6fa47b
+          path: cbz-pre-fused-app-source
+          persist-credentials: false
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
         with:
           distribution: temurin
@@ -80,7 +90,7 @@ jobs:
           emulator-boot-timeout: 600
           pre-emulator-launch-script: bash labs/android-cbz-ci/avd-profile.sh
           emulator-options: -no-window -gpu swangle -feature -Vulkan -noaudio -no-snapshot -no-boot-anim -camera-back none -camera-front none
-          script: python labs/android-cbz-ci/run-ci.py
+          script: bash labs/android-cbz-ci/execute.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

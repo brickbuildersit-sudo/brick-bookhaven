@@ -4,7 +4,11 @@
 set -euo pipefail
 : "${RUNNER_TEMP:?disposable runner required}"
 : "${GITHUB_WORKSPACE:?checkout required}"
-cd "$GITHUB_WORKSPACE"
+APP="$GITHUB_WORKSPACE/cbz-app-source"
+BASE="$GITHUB_WORKSPACE/cbz-pre-fused-app-source"
+test "$(git -C "$BASE" rev-parse HEAD)" = dbfed0833c7e9fe2880f991be9f4869f5c6fa47b
+test "$(git -C "$APP" rev-parse HEAD)" = ee1231c97c93a7f904b96ace986de5ffe62b0538
+cd "$APP"
 R="$RUNNER_TEMP/bh-cbz-ci"
 mkdir "$R" "$RUNNER_TEMP/bh-cbz-evidence"
 bash tools/fetch-public-build-inputs.sh "$R/cache"
@@ -38,3 +42,27 @@ with zipfile.ZipFile(sys.argv[1]) as z:
     assert {n for n in names if n.startswith('assets/motion-assets/')}=={'assets/motion-assets/flow-manifest.json'}
 print('PASS exact synthetic assets roots; no private art or release package')
 PY
+
+# Same fixture, SDK, public dependencies and diagnostics; distinct checkout.
+cd "$BASE"
+node "$LAB/stage-android.mjs" . "$R/vendor/pdfjs" "$R/baseline-stage"
+node labs/android-cbz-ci/trace-saf-stage.mjs "$R/baseline-stage"
+python "$LAB/build-android-portable.py" --checkout . --stage "$R/baseline-stage" --sdk "$R/sdk" --jdk "$JAVA_HOME" --deps "$R/maven" --package org.brick.bookhaven.nativegamelab31 --ecj "$R/cache/ecj-3.40.0.jar"
+BT="$R/sdk/android-15"
+"$BT/apksigner" sign --ks "$R/stage/disposable.p12" --ks-pass pass:synthetic-lab-only --out "$R/baseline-stage/Comparable.apk" "$R/baseline-stage/aligned.apk"
+python - "$R" "$RUNNER_TEMP/bh-cbz-evidence" <<'PYPAIR'
+import sys,pathlib,zipfile,hashlib,json,subprocess,re
+r,out=map(pathlib.Path,sys.argv[1:]);a=r/'baseline-stage/Comparable.apk';b=r/'stage/NativeGameLab.apk';bt=r/'sdk/android-15'
+signer=json.loads((r/'stage/build-report.json').read_text())['signerSha256']
+def verify(p):
+ sig=subprocess.check_output([str(bt/'apksigner'),'verify','--verbose','--print-certs',str(p)],text=True)
+ assert 'Verified using v2 scheme (APK Signature Scheme v2): true' in sig and 'Verified using v3 scheme (APK Signature Scheme v3): true' in sig and 'Number of signers: 1' in sig and signer in sig.lower()
+ assert subprocess.check_output([str(bt/'aapt2'),'dump','permissions',str(p)],text=True).strip()=='package: org.brick.bookhaven.nativegamelab31'
+ with zipfile.ZipFile(p) as z:
+  assert z.testzip() is None and len(z.namelist())==len(set(z.namelist()))
+  return {x:hashlib.sha256(z.read(x)).hexdigest() for x in z.namelist() if not x.startswith('META-INF/')}
+x,y=verify(a),verify(b);assert set(x)==set(y)
+diff=sorted(k for k in x if x[k]!=y[k]);assert diff==['assets/prototype/comic-library.mjs','assets/prototype/game-native-authority.mjs','assets/prototype/zip-range-reader.mjs'],diff
+record={'baseline':{'sha256':hashlib.sha256(a.read_bytes()).hexdigest(),'bytes':a.stat().st_size,'source':'dbfed0833c7e9fe2880f991be9f4869f5c6fa47b'},'fused':{'sha256':hashlib.sha256(b.read_bytes()).hexdigest(),'bytes':b.stat().st_size,'source':'ee1231c97c93a7f904b96ace986de5ffe62b0538'},'signerSha256':signer,'exactChangedMembers':diff,'otherNonSignatureMembers':'IDENTICAL','memberCount':len(x),'scope':'isolated admission A/B, not main performance'}
+(out/'pair-proof.json').write_text(json.dumps(record,indent=2))
+PYPAIR
