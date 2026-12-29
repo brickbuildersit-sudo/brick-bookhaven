@@ -19,7 +19,8 @@ python tools/restore-public-vendor.py --cache "$R/cache" --out "$R/vendor"
 python android-build/lab/g17-webkit/fetch-deps.py "$R/maven"
 LAB=labs/native-durable-media/game-vertical
 node "$LAB/stage-android.mjs" . "$R/vendor/pdfjs" "$R/stage"
-python "$LAB/build-android-portable.py" --checkout . --stage "$R/stage" --sdk "$R/sdk" --jdk "$JAVA_HOME" --deps "$R/maven" --package org.brick.bookhaven.nativegamelab56 --ecj "$R/cache/ecj-3.40.0.jar"
+node labs/android-ui-ci/stage-lab57.mjs "$R/stage" .
+python "$LAB/build-android-portable.py" --checkout . --stage "$R/stage" --sdk "$R/sdk" --jdk "$JAVA_HOME" --deps "$R/maven" --package org.brick.bookhaven.nativegamelab57 --ecj "$R/cache/ecj-3.40.0.jar"
 cp "$R/stage/build-report.json" "$RUNNER_TEMP/bh-ui-evidence/build-report.json"
 python - "$R/stage/NativeGameLab.apk" <<'PY'
 import sys,zipfile

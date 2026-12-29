@@ -4,9 +4,9 @@ import os, pathlib, subprocess, json, re, hashlib, time, xml.etree.ElementTree a
 r=pathlib.Path(os.environ['BH_UI_RUNNER_ROOT'])
 e=pathlib.Path(os.environ['BH_UI_EVIDENCE'])
 serial=os.environ['ANDROID_SERIAL']
-pkg='org.brick.bookhaven.nativegamelab56'
+pkg='org.brick.bookhaven.nativegamelab57'
 base=['adb','-s',serial]
-report={'scope':'synthetic isolated Android emulator, actual Maestro CLI; no private media, official APK, physical or gate score claim','revision':subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),'preflight':'NOT_RUN','install':'NOT_RUN','adb_healthy_boot':'NOT_RUN','boot_and_library':'NOT_RUN','import_and_reader':'NOT_RUN','cold_reopen':'NOT_RUN','cdp_after_warm':'NOT_RUN','cdp_after_cold':'NOT_RUN'}
+report={'scope':'synthetic isolated Android emulator, actual Maestro CLI; no private media, official APK, physical or gate score claim','revision':subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),'preflight':'NOT_RUN','install':'NOT_RUN','adb_healthy_boot':'NOT_RUN','boot_and_library':'NOT_RUN','import_and_reader':'NOT_RUN','cold_reopen':'NOT_RUN','cold_recover':'NOT_RUN','cdp_after_warm':'NOT_RUN','cdp_after_cold':'NOT_RUN'}
 def adb(*args,check=True):return subprocess.run([*base,*args],check=check,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=60).stdout.decode(errors='replace').strip()
 def save(): (e/'runtime.json').write_text(json.dumps(report,indent=2)+'\n')
 def host_stats():
@@ -74,11 +74,24 @@ def cdp(label):
         report[label]={'status':'UNREACHABLE' if result.returncode!=0 and result.stdout=='000' else 'REACHABLE_OR_INCONCLUSIVE','returncode':result.returncode,'http':result.stdout,'note':'No diagnostic positive control; scope observation only'}
         assert report[label]['status']=='UNREACHABLE','Unexpected CDP observation'
     finally:adb('forward','--remove','tcp:'+port)
+def collect_trace(name):
+    try:
+        pid=adb('shell','pidof',pkg,check=False)
+        if not pid.isdecimal():return
+        raw=adb('logcat','-d','--pid='+pid,'-s','BH_UI_TRACE:I','*:S',check=False)
+        trace=[]
+        for line in raw.splitlines():
+            if 'BH_UI_TRACE' not in line:continue
+            m=re.search(r'BH_UI_TRACE\s*:\s*((?:JS_SEND|JS_SETTLE|JS_LATE|NATIVE_REQUEST|NATIVE_DONE|NATIVE_POST|RASTER)\b.*)$',line)
+            if m and re.fullmatch(r'[a-zA-Z0-9_. :+-]{1,140}',m.group(1)):trace.append(m.group(1))
+        report[name+'_trace']=trace[-180:]
+    except Exception:report[name+'_trace']='NOT_AVAILABLE'
 def flow(name,filename):
     maestro=pathlib.Path((r/'maestro-executable').read_text().strip())
     status=subprocess.run([str(maestro),'--device',serial,'test',filename],env=os.environ,timeout=260)
     report[name]='PASS' if status.returncode==0 else 'FAIL'
     screen(name)
+    collect_trace(name)
     save()
     if status.returncode:raise RuntimeError('Maestro flow failed: '+name)
 try:
@@ -116,14 +129,22 @@ try:
     independent_boot()
     flow('boot_and_library','labs/android-ui-ci/boot.yaml')
     cdp('cdp_after_warm')
-    flow('import_and_reader','labs/android-ui-ci/import.yaml')
+
+    warm_error=None
+    try:flow('import_and_reader','labs/android-ui-ci/import.yaml')
+    except Exception as ex:warm_error=ex;report['warm_failure_preserved']=str(ex)[:160]
+    # Cold read is independently inspected after the original failure too. Never reimport.
     adb('shell','am','force-stop',pkg)
     assert not adb('shell','pidof',pkg,check=False)
+    if warm_error:
+        try:flow('cold_recover','labs/android-ui-ci/cold-recover.yaml');cdp('cdp_after_cold')
+        except Exception as ex:report['cold_failure']=str(ex)[:160]
+        raise warm_error
     flow('cold_reopen','labs/android-ui-ci/cold.yaml')
     cdp('cdp_after_cold')
 except Exception as ex:
     report['failure']=str(ex)[:300] if not isinstance(ex,subprocess.CalledProcessError) else 'command failed exit '+str(ex.returncode)
-    if report['install']=='PASS':screen('failure_screen')
+    if report['install']=='PASS':screen('failure_screen');collect_trace('failure')
     raise
 finally:
     try:report['host_after']=host_stats()

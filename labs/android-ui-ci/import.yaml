@@ -1,4 +1,4 @@
-appId: org.brick.bookhaven.nativegamelab56
+appId: org.brick.bookhaven.nativegamelab57
 ---
 - assertVisible: TXT sintético
 - tapOn: TXT sintético
