@@ -1,0 +1,318 @@
+{
+  "schema": 1,
+  "source": "Original synthetic text and raster layouts; no real books",
+  "pdfSha256": "fd6be46baa4fb552d27f1578aaaae5cffb571496a4da73c97b6e031a1a188296",
+  "pdfBytes": 423981,
+  "fontsSha256": {
+    "regular": "8cb29f7db250ebb2551a6ce2c1e0bfd5a0eb520e9e233370db0493e82e1f36f7",
+    "bold": "aac3f559445d23f0f567a243f91f3f6ad6cb4b5cafa1521a3479fffe0637f0bd"
+  },
+  "scannedPages": 16,
+  "totalPages": 18,
+  "pages": [
+    {
+      "page": 1,
+      "language": "es",
+      "columns": 1,
+      "extraction": "ocr",
+      "regions": [
+        {
+          "heading": "El mapa de la luna",
+          "body": "La brújula quedó junto al reloj.\nEl pingüino miró el océano azul.\nUna lámpara iluminó la página.\nDespués, guardé la huella en papel.",
+          "folio": "1",
+          "text": "El mapa de la luna\nLa brújula quedó junto al reloj.\nEl pingüino miró el océano azul.\nUna lámpara iluminó la página.\nDespués, guardé la huella en papel.\n1"
+        }
+      ],
+      "expected": "El mapa de la luna\nLa brújula quedó junto al reloj.\nEl pingüino miró el océano azul.\nUna lámpara iluminó la página.\nDespués, guardé la huella en papel.\n1"
+    },
+    {
+      "page": 2,
+      "language": "es",
+      "columns": 1,
+      "extraction": "ocr",
+      "regions": [
+        {
+          "heading": "Memoria del jardín",
+          "body": "La niña encontró una pequeña flor.\nEl colibrí bebió durante la mañana.\nEl huésped llamó a nuestra puerta.\nMañana revisaremos la colección.",
+          "folio": "2",
+          "text": "Memoria del jardín\nLa niña encontró una pequeña flor.\nEl colibrí bebió durante la mañana.\nEl huésped llamó a nuestra puerta.\nMañana revisaremos la colección.\n2"
+        }
+      ],
+      "expected": "Memoria del jardín\nLa niña encontró una pequeña flor.\nEl colibrí bebió durante la mañana.\nEl huésped llamó a nuestra puerta.\nMañana revisaremos la colección.\n2"
+    },
+    {
+      "page": 3,
+      "language": "es",
+      "columns": 1,
+      "extraction": "ocr",
+      "regions": [
+        {
+          "heading": "Un paseo de invierno",
+          "body": "El viento abrió la ventana del taller.\nBajo el árbol dormía un gato gris.\nLa música cesó al caer la tarde.\nVolvimos al hogar con alegría.",
+          "folio": "3",
+          "text": "Un paseo de invierno\nEl viento abrió la ventana del taller.\nBajo el árbol dormía un gato gris.\nLa música cesó al caer la tarde.\nVolvimos al hogar con alegría.\n3"
+        }
+      ],
+      "expected": "Un paseo de invierno\nEl viento abrió la ventana del taller.\nBajo el árbol dormía un gato gris.\nLa música cesó al caer la tarde.\nVolvimos al hogar con alegría.\n3"
+    },
+    {
+      "page": 4,
+      "language": "es",
+      "columns": 1,
+      "extraction": "ocr",
+      "regions": [
+        {
+          "heading": "Notas del laboratorio",
+          "body": "La medición indicó siete unidades.\nEl cálculo confirmó la proporción.\nLa muestra permaneció en su caja.\nAnotamos el resultado sin cambios.",
+          "folio": "4",
+          "text": "Notas del laboratorio\nLa medición indicó siete unidades.\nEl cálculo confirmó la proporción.\nLa muestra permaneció en su caja.\nAnotamos el resultado sin cambios.\n4"
+        }
+      ],
+      "expected": "Notas del laboratorio\nLa medición indicó siete unidades.\nEl cálculo confirmó la proporción.\nLa muestra permaneció en su caja.\nAnotamos el resultado sin cambios.\n4"
+    },
+    {
+      "page": 5,
+      "language": "es",
+      "columns": 2,
+      "extraction": "ocr",
+      "regions": [
+        {
+          "heading": "El cuaderno de viajes",
+          "body": "La estación estaba cerca del río.\nUn fotógrafo pidió una dirección.\nLa señora respondió con amabilidad.\nCaminamos hasta el próximo puente.",
+          "folio": "9",
+          "text": "El cuaderno de viajes\nLa estación estaba cerca del río.\nUn fotógrafo pidió una dirección.\nLa señora respondió con amabilidad.\nCaminamos hasta el próximo puente.\n9"
+        },
+        {
+          "heading": "La torre del faro",
+          "body": "La luz atravesó la niebla espesa.\nLa capitana trazó una ruta segura.\nEl marinero ajustó el pequeño motor.\nMás tarde, cesó la lluvia.",
+          "folio": "10",
+          "text": "La torre del faro\nLa luz atravesó la niebla espesa.\nLa capitana trazó una ruta segura.\nEl marinero ajustó el pequeño motor.\nMás tarde, cesó la lluvia.\n10"
+        }
+      ],
+      "expected": "El cuaderno de viajes\nLa estación estaba cerca del río.\nUn fotógrafo pidió una dirección.\nLa señora respondió con amabilidad.\nCaminamos hasta el próximo puente.\n9\nLa torre del faro\nLa luz atravesó la niebla espesa.\nLa capitana trazó una ruta segura.\nEl marinero ajustó el pequeño motor.\nMás tarde, cesó la lluvia.\n10"
+    },
+    {
+      "page": 6,
+      "language": "es",
+      "columns": 2,
+      "extraction": "ocr",
+      "regions": [
+        {
+          "heading": "La torre del faro",
+          "body": "La luz atravesó la niebla espesa.\nLa capitana trazó una ruta segura.\nEl marinero ajustó el pequeño motor.\nMás tarde, cesó la lluvia.",
+          "folio": "11",
+          "text": "La torre del faro\nLa luz atravesó la niebla espesa.\nLa capitana trazó una ruta segura.\nEl marinero ajustó el pequeño motor.\nMás tarde, cesó la lluvia.\n11"
+        },
+        {
+          "heading": "Invitación al bosque",
+          "body": "Caminé despacio por el sendero.\nUn zorzal cantó entre las ramas.\nLas hojas cubrían el suelo húmedo.\nEl aroma del té llenó la casa.",
+          "folio": "12",
+          "text": "Invitación al bosque\nCaminé despacio por el sendero.\nUn zorzal cantó entre las ramas.\nLas hojas cubrían el suelo húmedo.\nEl aroma del té llenó la casa.\n12"
+        }
+      ],
+      "expected": "La torre del faro\nLa luz atravesó la niebla espesa.\nLa capitana trazó una ruta segura.\nEl marinero ajustó el pequeño motor.\nMás tarde, cesó la lluvia.\n11\nInvitación al bosque\nCaminé despacio por el sendero.\nUn zorzal cantó entre las ramas.\nLas hojas cubrían el suelo húmedo.\nEl aroma del té llenó la casa.\n12"
+    },
+    {
+      "page": 7,
+      "language": "es",
+      "columns": 2,
+      "extraction": "ocr",
+      "regions": [
+        {
+          "heading": "Invitación al bosque",
+          "body": "Caminé despacio por el sendero.\nUn zorzal cantó entre las ramas.\nLas hojas cubrían el suelo húmedo.\nEl aroma del té llenó la casa.",
+          "folio": "13",
+          "text": "Invitación al bosque\nCaminé despacio por el sendero.\nUn zorzal cantó entre las ramas.\nLas hojas cubrían el suelo húmedo.\nEl aroma del té llenó la casa.\n13"
+        },
+        {
+          "heading": "La biblioteca del barrio",
+          "body": "El índice mostró cada capítulo.\nLa encuadernación tenía un diseño útil.\nLa lectura continuó sin interrupción.\nUna nota quedó junto al margen.",
+          "folio": "14",
+          "text": "La biblioteca del barrio\nEl índice mostró cada capítulo.\nLa encuadernación tenía un diseño útil.\nLa lectura continuó sin interrupción.\nUna nota quedó junto al margen.\n14"
+        }
+      ],
+      "expected": "Invitación al bosque\nCaminé despacio por el sendero.\nUn zorzal cantó entre las ramas.\nLas hojas cubrían el suelo húmedo.\nEl aroma del té llenó la casa.\n13\nLa biblioteca del barrio\nEl índice mostró cada capítulo.\nLa encuadernación tenía un diseño útil.\nLa lectura continuó sin interrupción.\nUna nota quedó junto al margen.\n14"
+    },
+    {
+      "page": 8,
+      "language": "es",
+      "columns": 2,
+      "extraction": "ocr",
+      "regions": [
+        {
+          "heading": "La biblioteca del barrio",
+          "body": "El índice mostró cada capítulo.\nLa encuadernación tenía un diseño útil.\nLa lectura continuó sin interrupción.\nUna nota quedó junto al margen.",
+          "folio": "15",
+          "text": "La biblioteca del barrio\nEl índice mostró cada capítulo.\nLa encuadernación tenía un diseño útil.\nLa lectura continuó sin interrupción.\nUna nota quedó junto al margen.\n15"
+        },
+        {
+          "heading": "El mapa de la luna",
+          "body": "La brújula quedó junto al reloj.\nEl pingüino miró el océano azul.\nUna lámpara iluminó la página.\nDespués, guardé la huella en papel.",
+          "folio": "16",
+          "text": "El mapa de la luna\nLa brújula quedó junto al reloj.\nEl pingüino miró el océano azul.\nUna lámpara iluminó la página.\nDespués, guardé la huella en papel.\n16"
+        }
+      ],
+      "expected": "La biblioteca del barrio\nEl índice mostró cada capítulo.\nLa encuadernación tenía un diseño útil.\nLa lectura continuó sin interrupción.\nUna nota quedó junto al margen.\n15\nEl mapa de la luna\nLa brújula quedó junto al reloj.\nEl pingüino miró el océano azul.\nUna lámpara iluminó la página.\nDespués, guardé la huella en papel.\n16"
+    },
+    {
+      "page": 9,
+      "language": "en",
+      "columns": 1,
+      "extraction": "ocr",
+      "regions": [
+        {
+          "heading": "A quiet observatory",
+          "body": "The compass rested beside the clock.\nA silver lantern lit the narrow path.\nThe planet appeared above the trees.\nWe recorded the view in a notebook.",
+          "folio": "9",
+          "text": "A quiet observatory\nThe compass rested beside the clock.\nA silver lantern lit the narrow path.\nThe planet appeared above the trees.\nWe recorded the view in a notebook.\n9"
+        }
+      ],
+      "expected": "A quiet observatory\nThe compass rested beside the clock.\nA silver lantern lit the narrow path.\nThe planet appeared above the trees.\nWe recorded the view in a notebook.\n9"
+    },
+    {
+      "page": 10,
+      "language": "en",
+      "columns": 1,
+      "extraction": "ocr",
+      "regions": [
+        {
+          "heading": "The garden archive",
+          "body": "A small bird visited the fountain.\nThe gardener planted a purple flower.\nA visitor asked about the old gate.\nWe returned before the evening rain.",
+          "folio": "10",
+          "text": "The garden archive\nA small bird visited the fountain.\nThe gardener planted a purple flower.\nA visitor asked about the old gate.\nWe returned before the evening rain.\n10"
+        }
+      ],
+      "expected": "The garden archive\nA small bird visited the fountain.\nThe gardener planted a purple flower.\nA visitor asked about the old gate.\nWe returned before the evening rain.\n10"
+    },
+    {
+      "page": 11,
+      "language": "en",
+      "columns": 1,
+      "extraction": "ocr",
+      "regions": [
+        {
+          "heading": "Winter at the workshop",
+          "body": "The wind pushed against the window.\nA gray cat slept beside the warm chair.\nThe music faded as daylight ended.\nWe walked home beneath the stars.",
+          "folio": "11",
+          "text": "Winter at the workshop\nThe wind pushed against the window.\nA gray cat slept beside the warm chair.\nThe music faded as daylight ended.\nWe walked home beneath the stars.\n11"
+        }
+      ],
+      "expected": "Winter at the workshop\nThe wind pushed against the window.\nA gray cat slept beside the warm chair.\nThe music faded as daylight ended.\nWe walked home beneath the stars.\n11"
+    },
+    {
+      "page": 12,
+      "language": "en",
+      "columns": 1,
+      "extraction": "ocr",
+      "regions": [
+        {
+          "heading": "Notes from the laboratory",
+          "body": "The sample remained inside its box.\nThe second measurement agreed closely.\nA careful observer checked the scale.\nWe recorded the result without changes.",
+          "folio": "12",
+          "text": "Notes from the laboratory\nThe sample remained inside its box.\nThe second measurement agreed closely.\nA careful observer checked the scale.\nWe recorded the result without changes.\n12"
+        }
+      ],
+      "expected": "Notes from the laboratory\nThe sample remained inside its box.\nThe second measurement agreed closely.\nA careful observer checked the scale.\nWe recorded the result without changes.\n12"
+    },
+    {
+      "page": 13,
+      "language": "en",
+      "columns": 2,
+      "extraction": "ocr",
+      "regions": [
+        {
+          "heading": "The station notebook",
+          "body": "The train stopped near the river.\nA traveler asked for the next platform.\nThe steward gave a clear direction.\nWe crossed the bridge before sunset.",
+          "folio": "25",
+          "text": "The station notebook\nThe train stopped near the river.\nA traveler asked for the next platform.\nThe steward gave a clear direction.\nWe crossed the bridge before sunset.\n25"
+        },
+        {
+          "heading": "A distant lighthouse",
+          "body": "The lamp shone through heavy fog.\nThe captain marked a different route.\nA sailor adjusted the narrow sail.\nThe rain stopped later that night.",
+          "folio": "26",
+          "text": "A distant lighthouse\nThe lamp shone through heavy fog.\nThe captain marked a different route.\nA sailor adjusted the narrow sail.\nThe rain stopped later that night.\n26"
+        }
+      ],
+      "expected": "The station notebook\nThe train stopped near the river.\nA traveler asked for the next platform.\nThe steward gave a clear direction.\nWe crossed the bridge before sunset.\n25\nA distant lighthouse\nThe lamp shone through heavy fog.\nThe captain marked a different route.\nA sailor adjusted the narrow sail.\nThe rain stopped later that night.\n26"
+    },
+    {
+      "page": 14,
+      "language": "en",
+      "columns": 2,
+      "extraction": "ocr",
+      "regions": [
+        {
+          "heading": "A distant lighthouse",
+          "body": "The lamp shone through heavy fog.\nThe captain marked a different route.\nA sailor adjusted the narrow sail.\nThe rain stopped later that night.",
+          "folio": "27",
+          "text": "A distant lighthouse\nThe lamp shone through heavy fog.\nThe captain marked a different route.\nA sailor adjusted the narrow sail.\nThe rain stopped later that night.\n27"
+        },
+        {
+          "heading": "A walk in the woods",
+          "body": "I followed the path along the hill.\nA robin sang between the branches.\nFallen leaves covered the damp earth.\nThe smell of tea filled the cottage.",
+          "folio": "28",
+          "text": "A walk in the woods\nI followed the path along the hill.\nA robin sang between the branches.\nFallen leaves covered the damp earth.\nThe smell of tea filled the cottage.\n28"
+        }
+      ],
+      "expected": "A distant lighthouse\nThe lamp shone through heavy fog.\nThe captain marked a different route.\nA sailor adjusted the narrow sail.\nThe rain stopped later that night.\n27\nA walk in the woods\nI followed the path along the hill.\nA robin sang between the branches.\nFallen leaves covered the damp earth.\nThe smell of tea filled the cottage.\n28"
+    },
+    {
+      "page": 15,
+      "language": "en",
+      "columns": 2,
+      "extraction": "ocr",
+      "regions": [
+        {
+          "heading": "A walk in the woods",
+          "body": "I followed the path along the hill.\nA robin sang between the branches.\nFallen leaves covered the damp earth.\nThe smell of tea filled the cottage.",
+          "folio": "29",
+          "text": "A walk in the woods\nI followed the path along the hill.\nA robin sang between the branches.\nFallen leaves covered the damp earth.\nThe smell of tea filled the cottage.\n29"
+        },
+        {
+          "heading": "The neighborhood library",
+          "body": "The index listed every chapter.\nThe volume had a sturdy binding.\nReading resumed without interruption.\nA short note remained in the margin.",
+          "folio": "30",
+          "text": "The neighborhood library\nThe index listed every chapter.\nThe volume had a sturdy binding.\nReading resumed without interruption.\nA short note remained in the margin.\n30"
+        }
+      ],
+      "expected": "A walk in the woods\nI followed the path along the hill.\nA robin sang between the branches.\nFallen leaves covered the damp earth.\nThe smell of tea filled the cottage.\n29\nThe neighborhood library\nThe index listed every chapter.\nThe volume had a sturdy binding.\nReading resumed without interruption.\nA short note remained in the margin.\n30"
+    },
+    {
+      "page": 16,
+      "language": "en",
+      "columns": 2,
+      "extraction": "ocr",
+      "regions": [
+        {
+          "heading": "The neighborhood library",
+          "body": "The index listed every chapter.\nThe volume had a sturdy binding.\nReading resumed without interruption.\nA short note remained in the margin.",
+          "folio": "31",
+          "text": "The neighborhood library\nThe index listed every chapter.\nThe volume had a sturdy binding.\nReading resumed without interruption.\nA short note remained in the margin.\n31"
+        },
+        {
+          "heading": "A quiet observatory",
+          "body": "The compass rested beside the clock.\nA silver lantern lit the narrow path.\nThe planet appeared above the trees.\nWe recorded the view in a notebook.",
+          "folio": "32",
+          "text": "A quiet observatory\nThe compass rested beside the clock.\nA silver lantern lit the narrow path.\nThe planet appeared above the trees.\nWe recorded the view in a notebook.\n32"
+        }
+      ],
+      "expected": "The neighborhood library\nThe index listed every chapter.\nThe volume had a sturdy binding.\nReading resumed without interruption.\nA short note remained in the margin.\n31\nA quiet observatory\nThe compass rested beside the clock.\nA silver lantern lit the narrow path.\nThe planet appeared above the trees.\nWe recorded the view in a notebook.\n32"
+    },
+    {
+      "page": 17,
+      "language": "",
+      "columns": 0,
+      "extraction": "empty",
+      "regions": [],
+      "expected": ""
+    },
+    {
+      "page": 18,
+      "language": "en",
+      "columns": 1,
+      "extraction": "native",
+      "regions": [],
+      "expected": "Digital control page\nThis sentence lives in the text layer.\n18"
+    }
+  ]
+}
