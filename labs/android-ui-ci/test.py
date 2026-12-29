@@ -1,20 +1,64 @@
 #!/usr/bin/env python3
 """User-build emulator evidence only; no physical-device, production or coverage claim."""
-import os, pathlib, subprocess, json, re, hashlib, time
+import os, pathlib, subprocess, json, re, hashlib, time, xml.etree.ElementTree as ET
 r=pathlib.Path(os.environ['BH_UI_RUNNER_ROOT'])
 e=pathlib.Path(os.environ['BH_UI_EVIDENCE'])
 serial=os.environ['ANDROID_SERIAL']
 pkg='org.brick.bookhaven.nativegamelab56'
 base=['adb','-s',serial]
-report={'scope':'synthetic isolated Android emulator, actual Maestro CLI; no private media, official APK, physical or gate score claim','revision':subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),'preflight':'NOT_RUN','install':'NOT_RUN','boot_and_library':'NOT_RUN','import_and_reader':'NOT_RUN','cold_reopen':'NOT_RUN','cdp_after_warm':'NOT_RUN','cdp_after_cold':'NOT_RUN'}
+report={'scope':'synthetic isolated Android emulator, actual Maestro CLI; no private media, official APK, physical or gate score claim','revision':subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),'preflight':'NOT_RUN','install':'NOT_RUN','adb_healthy_boot':'NOT_RUN','boot_and_library':'NOT_RUN','import_and_reader':'NOT_RUN','cold_reopen':'NOT_RUN','cdp_after_warm':'NOT_RUN','cdp_after_cold':'NOT_RUN'}
 def adb(*args,check=True):return subprocess.run([*base,*args],check=check,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=60).stdout.decode(errors='replace').strip()
 def save(): (e/'runtime.json').write_text(json.dumps(report,indent=2)+'\n')
+def host_stats():
+    stats={}
+    for line in pathlib.Path('/proc/meminfo').read_text().splitlines():
+        if line.split(':')[0] in ('MemTotal','MemAvailable','SwapTotal','SwapFree'):
+            stats[line.split(':')[0]]=line.split(':')[1].strip()
+    for name in ('memory.events','memory.current','memory.max'):
+        p=pathlib.Path('/sys/fs/cgroup')/name
+        if p.is_file():stats[name]=p.read_text().strip()
+    result=subprocess.run(['sudo','dmesg','--level=err,warn'],capture_output=True,text=True,timeout=15)
+    # Retain counts, never arbitrary host/kernel log output.
+    stats['kernel_query_exit']=result.returncode
+    stats['qemu_oom_matches']=sum(1 for l in result.stdout.splitlines() if re.search('qemu|emulator',l,re.I) and re.search('out of memory|oom|killed process',l,re.I))
+    stats['qemu_fault_matches']=sum(1 for l in result.stdout.splitlines() if re.search('qemu|emulator',l,re.I) and re.search('segfault|general protection|fatal',l,re.I))
+    return stats
+def independent_boot():
+    component=pkg+'/org.brick.bookhaven.r13.NativeGameLabActivity'
+    out=adb('shell','am','start','-W','-n',component)
+    assert ('Status: ok' in out or 'Complete' in out) and 'Error:' not in out,'Explicit activity launch failed'
+    report['direct_activity_launch']='PASS'
+    start=time.monotonic();pid_seen=False
+    while time.monotonic()-start<120:
+        try:
+            pid=adb('shell','pidof',pkg,check=False)
+            if pid.isdecimal():pid_seen=True
+            # Only this synthetic ephemeral device's own screen, no account or private app.
+            if pid_seen and not report.get('adb_launch_png_sha256'):screen('adb_launch_png')
+            if 'dumped to' in adb('shell','uiautomator','dump','--compressed','/sdcard/bookhaven-synthetic-ci.xml',check=False):
+                xml=adb('shell','cat','/sdcard/bookhaven-synthetic-ci.xml')
+                for n in ET.fromstring(xml).iter('node'):
+                    if n.get('package')!=pkg:continue
+                    candidates=(n.get('text',''),n.get('content-desc',''))
+                    if 'NATIVE_GAME_READY' in candidates:
+                        report['adb_healthy_boot']='PASS'
+                        screen('adb_ready_png');save();return
+                    if any(x.startswith('Guardado no confirmado') for x in candidates):
+                        report['adb_healthy_boot']='FAIL_VISIBLE_BLOCK'
+                        report['visible_boot_error']=next(x[:180] for x in candidates if x.startswith('Guardado no confirmado'))
+                        screen('adb_error_png');save();raise RuntimeError('Actual native bootstrap displayed failure')
+        except ET.ParseError:pass
+        except subprocess.CalledProcessError:
+            report['adb_healthy_boot']='DEVICE_OR_COMMAND_LOST';raise
+        time.sleep(2)
+    report['adb_healthy_boot']='NO_READY_LABEL';screen('adb_no_ready_png');save();raise RuntimeError('Direct launch did not expose healthy ready label')
+
 def screen(label):
     try:
         raw=subprocess.run([*base,'exec-out','screencap','-p'],check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=15).stdout
         assert raw.startswith(b'\x89PNG\r\n\x1a\n')
         # Screen captured only when foreground is the synthetic lab.
-        if pkg in adb('shell','dumpsys','activity','activities'):
+        if any(pkg in line and re.search(r'(?i)resumedactivity|topresumedactivity',line) for line in adb('shell','dumpsys','activity','activities').splitlines()):
             (e/(label+'.png')).write_bytes(raw)
             report[label+'_sha256']=hashlib.sha256(raw).hexdigest()
     except Exception:
@@ -53,6 +97,7 @@ try:
     report['display']={'size':adb('shell','wm','size'),'density':adb('shell','wm','density')}
     provider=adb('shell','dumpsys','webviewupdate')
     report['webview']=next((l.strip() for l in provider.splitlines() if 'Current WebView package' in l),'UNKNOWN')
+    report['host_before_app']=host_stats()
     report['preflight']='PASS'
     build=json.loads((r/'stage'/'build-report.json').read_bytes());apk=r/'stage'/'NativeGameLab.apk'
     report['apk_sha256']=hashlib.sha256(apk.read_bytes()).hexdigest()
@@ -63,6 +108,12 @@ try:
     # Validate the installed base APK bytes with an app-specific read only query.
     assert adb('shell','sha256sum',installed).split()[0]==build['sha256']
     report['install']='PASS'
+    control=adb('shell','am','start','-W','-a','android.settings.SETTINGS')
+    assert ('Status: ok' in control or 'Complete' in control) and 'Error:' not in control,'Stock Settings did not launch'
+    time.sleep(10)
+    assert adb('get-state')=='device' and adb('shell','pidof','com.android.settings').isdecimal(),'Stock control device or process lost'
+    report['stock_settings_control']='PASS';adb('shell','input','keyevent','HOME')
+    independent_boot()
     flow('boot_and_library','labs/android-ui-ci/boot.yaml')
     cdp('cdp_after_warm')
     flow('import_and_reader','labs/android-ui-ci/import.yaml')
@@ -75,4 +126,6 @@ except Exception as ex:
     if report['install']=='PASS':screen('failure_screen')
     raise
 finally:
+    try:report['host_after']=host_stats()
+    except Exception:report['host_after']='UNAVAILABLE'
     save()
