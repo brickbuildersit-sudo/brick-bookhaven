@@ -1,0 +1,12 @@
+appId: org.brick.bookhaven.nativegamelab57
+---
+- tapOn:
+    point: "50%,50%"
+- extendedWaitUntil:
+    visible: Mis marcadores
+    timeout: 30000
+- tapOn: Mis marcadores
+- tapOn: Guardar marcador aquí
+- extendedWaitUntil:
+    visible: Guardado
+    timeout: 30000

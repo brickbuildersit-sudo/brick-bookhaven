@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """User-build emulator evidence only; no physical-device, production or coverage claim."""
-import os, pathlib, subprocess, json, re, hashlib, time, xml.etree.ElementTree as ET
+import os, pathlib, subprocess, json, re, hashlib, time, xml.etree.ElementTree as ET, unicodedata
 r=pathlib.Path(os.environ['BH_UI_RUNNER_ROOT'])
 e=pathlib.Path(os.environ['BH_UI_EVIDENCE'])
 serial=os.environ['ANDROID_SERIAL']
@@ -86,6 +86,24 @@ def collect_trace(name):
             if m and re.fullmatch(r'[a-zA-Z0-9_. :+-]{1,140}',m.group(1)):trace.append(m.group(1))
         report[name+'_trace']=trace[-180:]
     except Exception:report[name+'_trace']='NOT_AVAILABLE'
+def verify_reader_pixels(label):
+    # UI chrome is intentionally hidden on entry; accessibility text is omitted on actual Android.
+    # Wait within the existing 60s budget, validate screenshot OCR only for the synthetic fixture.
+    normalized=lambda value: ''.join(c for c in unicodedata.normalize('NFKD',value.lower()) if not unicodedata.combining(c))
+    matches=('parrafo 1. la luz ilumina','parrafo 2. la luz ilumina','new 0')
+    deadline=time.monotonic()+60
+    report['visual_ocr_version']=subprocess.check_output(['tesseract','--version'],text=True).splitlines()[0]
+    while time.monotonic()<deadline:
+        p=e/(label+'.png')
+        p.unlink(missing_ok=True)
+        screen(label)
+        if p.is_file():
+            decoded=subprocess.run(['tesseract',str(p),'stdout','--psm','6','-l','eng'],capture_output=True,text=True,timeout=10,check=True)
+            words=re.sub(r'[^a-z0-9.]+',' ',normalized(decoded.stdout))
+            if all(expected in words for expected in matches):
+                report[label+'_visual_oracle']='PASS';report[label+'_matched_fixture']=list(matches);save();return
+        time.sleep(2)
+    report[label+'_visual_oracle']='FAIL';save();raise RuntimeError('Synthetic paragraph/title visual oracle failed')
 def flow(name,filename):
     maestro=pathlib.Path((r/'maestro-executable').read_text().strip())
     status=subprocess.run([str(maestro),'--device',serial,'test',filename],env=os.environ,timeout=260)
@@ -131,16 +149,24 @@ try:
     cdp('cdp_after_warm')
 
     warm_error=None
-    try:flow('import_and_reader','labs/android-ui-ci/import.yaml')
+    try:
+        flow('import_and_reader','labs/android-ui-ci/import.yaml')
+        verify_reader_pixels('warm_reader_pixels')
+        flow('warm_marker','labs/android-ui-ci/marker.yaml')
     except Exception as ex:warm_error=ex;report['warm_failure_preserved']=str(ex)[:160]
     # Cold read is independently inspected after the original failure too. Never reimport.
     adb('shell','am','force-stop',pkg)
     assert not adb('shell','pidof',pkg,check=False)
     if warm_error:
-        try:flow('cold_recover','labs/android-ui-ci/cold-recover.yaml');cdp('cdp_after_cold')
+        try:
+            flow('cold_recover','labs/android-ui-ci/cold-recover.yaml')
+            verify_reader_pixels('cold_recovery_pixels')
+            cdp('cdp_after_cold')
         except Exception as ex:report['cold_failure']=str(ex)[:160]
         raise warm_error
     flow('cold_reopen','labs/android-ui-ci/cold.yaml')
+    verify_reader_pixels('cold_reader_pixels')
+    flow('cold_marker','labs/android-ui-ci/marker-cold.yaml')
     cdp('cdp_after_cold')
 except Exception as ex:
     report['failure']=str(ex)[:300] if not isinstance(ex,subprocess.CalledProcessError) else 'command failed exit '+str(ex.returncode)
