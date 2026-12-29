@@ -4,6 +4,17 @@ import argparse,hashlib,json,pathlib,re,subprocess,time,zipfile,xml.etree.Elemen
 PKG='org.brick.bookhaven.g17drivecatalog';ACT=PKG+'/org.brick.bookhaven.r13.DriveCatalogProbeActivity'
 def check(v,msg):
  if not v:raise RuntimeError(msg)
+def dialog_targets(xml,screen,require_focus=False):
+ """Return only exact fixture-owned password + positive controls; no input content inspection."""
+ width,height=screen;nodes=list(ET.fromstring(xml).iter('node'));owned=[n for n in nodes if n.attrib.get('package')==PKG]
+ check(any(n.attrib.get('text')=='Conectar biblioteca original' for n in owned),'Exact fixture dialog title absent')
+ fields=[n for n in owned if n.attrib.get('class')=='android.widget.EditText' and n.attrib.get('password')=='true' and n.attrib.get('enabled')=='true'];buttons=[n for n in owned if n.attrib.get('text','').strip().lower()=='conectar' and n.attrib.get('class')=='android.widget.Button' and n.attrib.get('enabled')=='true' and n.attrib.get('clickable')=='true']
+ check(len(fields)==1 and len(buttons)==1,'Exact synthetic dialog controls unavailable')
+ if require_focus:check(fields[0].attrib.get('focused')=='true','Password control no longer focused after keyboard input')
+ def bounds(n):
+  m=re.fullmatch(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]',n.attrib.get('bounds',''));check(m is not None,'Synthetic dialog bounds unavailable');x1,y1,x2,y2=map(int,m.groups());check(0<=x1<x2<=width and 0<=y1<y2<=height,'Synthetic dialog control off-screen');return (x1,y1,x2,y2)
+ return bounds(fields[0]),bounds(buttons[0])
+def center(rect):x1,y1,x2,y2=rect;return str((x1+x2)//2),str((y1+y2)//2)
 def main():
  p=argparse.ArgumentParser()
  for n in ('adb','serial','avd-name','aapt2','apk','sha256','report-dir'):p.add_argument('--'+n,required=True)
@@ -19,27 +30,34 @@ def main():
    if tag in c or 'G17_DRIVE_PROBE_FAIL' in c:return c
    time.sleep(.5)
   return codes(pid)
+ def foreground():
+  focus=cmd('shell','dumpsys','activity','activities');top=[x for x in focus.splitlines() if 'topResumedActivity' in x or 'mResumedActivity' in x];return any(PKG in x for x in top)
  def snapshot(name):
-  focus=cmd('shell','dumpsys','activity','activities');top=[x for x in focus.splitlines() if 'topResumedActivity' in x or 'mResumedActivity' in x];
-  if any(PKG in x for x in top): (dest/(name+'.png')).write_bytes(cmd('exec-out','screencap','-p',binary=True))
- def center(node):
-  m=re.fullmatch(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]',node.attrib.get('bounds',''));check(m is not None,'Synthetic dialog bounds unavailable');x1,y1,x2,y2=map(int,m.groups());return str((x1+x2)//2),str((y1+y2)//2)
+  if foreground():(dest/(name+'.png')).write_bytes(cmd('exec-out','screencap','-p',binary=True))
  def login_fixture():
   nonlocal dialogDumpCreated
+  dims=re.findall(r'(?:Physical|Override) size: (\d+)x(\d+)',cmd('shell','wm','size'));check(dims,'Screen size unknown');screen=tuple(map(int,dims[-1]))
+  def read_targets(focused=False):
+   nonlocal dialogDumpCreated
+   check(foreground(),'Fixture not foreground for dialog input');cmd('shell','uiautomator','dump','/sdcard/g17-drive-dialog.xml');dialogDumpCreated=True
+   return dialog_targets(cmd('shell','cat','/sdcard/g17-drive-dialog.xml'),screen,focused)
   for _ in range(18):
-   try:
-    cmd('shell','uiautomator','dump','/sdcard/g17-drive-dialog.xml');dialogDumpCreated=True;xml=cmd('shell','cat','/sdcard/g17-drive-dialog.xml');nodes=list(ET.fromstring(xml).iter('node'))
-   except (subprocess.CalledProcessError,ET.ParseError):time.sleep(.5);continue
-   if not any('Conectar biblioteca original' in n.attrib.get('text','') for n in nodes):time.sleep(.5);continue
-   field=next((n for n in nodes if n.attrib.get('class')=='android.widget.EditText'),None);button=next((n for n in nodes if n.attrib.get('text','').strip().lower()=='conectar' and n.attrib.get('class')=='android.widget.Button'),None)
-   if field is None or button is None:time.sleep(.5);continue
-   # After an exact dialog match, any input failure aborts; never repeat typing.
-   ex,ey=center(field);bx,by=center(button);cmd('shell','input','tap',ex,ey);cmd('shell','input','text','G12-synthetic-only');cmd('shell','input','tap',bx,by);cmd('shell','rm','-f','/sdcard/g17-drive-dialog.xml');dialogDumpCreated=False;return
-  raise RuntimeError('Exact synthetic native password dialog not found; no input sent')
+   try:field,initial_positive=read_targets();break
+   except (subprocess.CalledProcessError,ET.ParseError,RuntimeError):time.sleep(.5)
+  else:raise RuntimeError('Exact synthetic native password dialog not found; no input sent')
+  # Re-check foreground before input. Read CURRENT hierarchy after IME reposition; do not reuse pre-input positive bounds.
+  check(foreground(),'Fixture no longer foreground before input');cmd('shell','input','tap',*center(field));cmd('shell','input','text','G12-synthetic-only')
+  current=None
+  for _ in range(12):
+   try:_,positive=read_targets(True);current=positive;break
+   except (subprocess.CalledProcessError,ET.ParseError,RuntimeError):time.sleep(.5)
+  check(current is not None,'Synthetic positive control unavailable after keyboard input; no submit attempted')
+  check(foreground(),'Fixture no longer foreground before submit');cmd('shell','input','tap',*center(current));cmd('shell','rm','-f','/sdcard/g17-drive-dialog.xml');dialogDumpCreated=False
+  return initial_positive!=current
  def run(forced):
   cmd('shell','am','force-stop',PKG);start=cmd('shell','am','start','-W','-n',ACT,'--ez','forceUnsupported',str(forced).lower());check('Status: ok' in start,'Activity not launched');pid=cmd('shell','pidof',PKG).strip();check(re.fullmatch('[0-9]+',pid),'Exact package PID missing')
   if not forced:
-   c=until(pid,'G17_DRIVE_WAIT_SYNTHETIC_DIALOG',30);r['observations'].append({'pid':pid,'forcedUnsupported':forced,'preAuthCodes':c});check('G17_DRIVE_WAIT_SYNTHETIC_DIALOG' in c,'Typed dialog request not reached');login_fixture()
+   c=until(pid,'G17_DRIVE_WAIT_SYNTHETIC_DIALOG',30);r['observations'].append({'pid':pid,'forcedUnsupported':forced,'preAuthCodes':c});check('G17_DRIVE_WAIT_SYNTHETIC_DIALOG' in c and 'PROMPT_SHOWN' in c,'Typed native dialog request not reached');r['observations'][-1]['positiveBoundsChangedAfterInput']=login_fixture();positive=until(pid,'PROMPT_POSITIVE',10);r['observations'][-1]['afterSubmitCodes']=positive;check('PROMPT_POSITIVE' in positive,'Actual native positive handler not reached');auth=until(pid,'PROMPT_LOGIN_OK',30);r['observations'][-1]['afterLoginCodes']=auth;check('PROMPT_LOGIN_OK' in auth,'Synthetic native login did not succeed')
   required='G17_DRIVE_UNSUPPORTED_PASS' if forced else 'G17_DRIVE_PROBE_PASS';c=until(pid,required,90)
   if forced:r['observations'].append({'pid':pid,'forcedUnsupported':forced,'codes':c})
   else:r['observations'][-1]['codes']=c

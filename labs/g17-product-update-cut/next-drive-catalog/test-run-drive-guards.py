@@ -25,3 +25,13 @@ with tempfile.TemporaryDirectory() as td:
   lines=[json.loads(l) for l in calls.read_text().splitlines()];assert not any('install' in l or 'input' in l or 'rm' in l for l in lines),case
   if case=='physical':assert not lines
  print('PASS 6 runner guards: physical / wrong AVD / wrong profile / online / existing / wrong APK digest, no install/input/cleanup')
+# Exact dialog parser tests, synthetic XML only; changed geometry after keyboard input must be recomputed.
+import importlib.util
+spec=importlib.util.spec_from_file_location('fixture_runner',HERE/'run-drive-catalog-probe.py');mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
+pkg=mod.PKG
+xml=f'''<hierarchy><node package="{pkg}" text="Conectar biblioteca original"/><node package="{pkg}" class="android.widget.EditText" password="true" enabled="true" focused="true" bounds="[10,100][300,150]"/><node package="{pkg}" class="android.widget.Button" text="CONECTAR" enabled="true" clickable="true" bounds="[200,160][320,210]"/></hierarchy>'''
+a=mod.dialog_targets(xml,(786,1704));b=mod.dialog_targets(xml.replace('[200,160][320,210]','[200,50][320,90]'),(786,1704),True);assert mod.center(a[1])!=mod.center(b[1])
+for bad in [xml.replace('Conectar biblioteca original','Otra pantalla'),xml.replace(f'package="{pkg}" class="android.widget.Button"','package="other.app" class="android.widget.Button"'),xml.replace('clickable="true"','clickable="false"'),xml.replace('password="true"','password="false"'),xml.replace('focused="true"','focused="false"'),xml.replace('[200,160][320,210]','[200,1704][320,1800]'),xml.replace('[200,160][320,210]','[200,160][200,210]'),xml.replace('class="android.widget.Button" text="CONECTAR" enabled="true"','class="android.widget.Button" text="CONECTAR" enabled="false"')]:
+ try:mod.dialog_targets(bad,(786,1704),True);raise AssertionError('wrong/stale dialog accepted')
+ except RuntimeError:pass
+print('PASS exact after-input dialog geometry and 8 wrong/stale control negatives (pure XML, no input)')
