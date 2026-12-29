@@ -2,11 +2,12 @@
 """Strict actual UI runner for one isolated synthetic product-shell arm. No private data,
 no CDP, no JS writes, no account, no installer or external network. Known labels only."""
 import argparse,hashlib,json,pathlib,re,subprocess,time,xml.etree.ElementTree as ET
+from flow_evidence import parse_marker,safe_label,snapshot_markers,valid_bounds,hit_intersection,foreground_allowed,select_unique
 p=argparse.ArgumentParser()
 for x in ('adb','serial','avd-name','aapt2','apksigner','apk','fixture','report'):p.add_argument('--'+x,required=True)
 p.add_argument('--adb-port',required=True,type=int);p.add_argument('--ci-attestation');p.add_argument('--arm',choices=['base','cand'],required=True)
 a=p.parse_args();pkg='org.brick.bookhaven.g12flow'+a.arm;component=pkg+'/org.brick.bookhaven.r13.MainActivity'
-HASHES={'base':('ad9105fd3b4a53ad02a9833e90179d30dfa3cdf5e7a9760cc81da55388069478','3c0fe8747ede065b24f775c84298d7513d5233fede5d144aab8eba81694816d7'),'cand':('67a38c8661b352009c393c273afe95b156981d8bacc799dd620b46b2152779a8','21600cd3a1d521bbeaad3fc6ea9f2c57a513fbe01b3cf4dffed6ceb9b4b58f06')}
+HASHES={'base':('539cace63f2139f549b9518e097b534aaa438078c5cda21ca62b616095b307dc','7e0b144487e1826e7e55cdaa84ed40b09d8cfebfd4ea5b37d840307cf5c6eb7e'),'cand':('f2896b87ff81e4ee92139a57007ca57502eec3d20e5ef83a5700f34c557a8b40','c55b142ece383c112fddab5fa920af9d2e6b307a0a56edd5ca1e264ef54a71f9')}
 sha,signer=HASHES[a.arm]
 if a.ci_attestation:
  require_ci=__import__('os').environ.get('GITHUB_ACTIONS')=='true'
@@ -24,20 +25,13 @@ def adb(*args,timeout=40):return subprocess.check_output([a.adb,'-P',str(a.adb_p
 def sha256(p):return hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()
 def marker():
  pid=adb('shell','pidof',pkg);require(re.fullmatch(r'\d+',pid),'Own PID missing')
- lines=adb('logcat','-d','--pid='+pid,'-s','BH_G12_FLOW:I','BH_G17_UPD:I','*:S').splitlines()
- out=[]
- for l in lines:
-  m=re.search(r'BH_G12_FLOW:\s*(gain=[0-9.]+|speech=(?:start|end|error)|update=(?:idle|unlinked|checking|current|incompatible|available|error|downloading|ready|installing))$',l)
-  if m:out.append(m.group(1));continue
-  m=re.search(r'BH_G17_UPD:\s*((?:ALLOW|DENY)_[a-zA-Z_]+)$',l)
-  if m:out.append(m.group(1))
- return out
+ lines=adb('logcat','-d','-v','brief','--pid='+pid,'-s','BH_G12_FLOW:I','BH_G17_UPD:I','*:S').splitlines()
+ return [m for l in lines if (m:=parse_marker(l)) is not None]
 def foreground(packages):
  # Read only exact resumed activity line; never publish other app identities.
  try:raw=adb('shell',"dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity'")
  except subprocess.CalledProcessError:return False
- names=set(re.findall(r'\bu\d+\s+([A-Za-z0-9_.]+)/',raw))
- return bool(names) and len(names)==1 and names<=set(packages)
+ return foreground_allowed(raw,packages)
 def viewport():
  size=adb('shell','wm','size');dims=re.findall(r'(\d+)x(\d+)',size)
  require(bool(dims),'Viewport missing');return tuple(map(int,dims[-1]))
@@ -46,11 +40,7 @@ def accounts_empty():
  except subprocess.CalledProcessError:return False
  counts=re.findall(r'^ *Accounts: ([0-9]+)$',raw,re.M)
  return bool(counts) and all(x=='0' for x in counts)
-def bounds(node,view):
- match=re.fullmatch(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]',node.get('bounds',''))
- if not match:return None
- b=tuple(map(int,match.groups()));x,y,z,w=b;vw,vh=view
- return b if 0<=x<z<=vw and 0<=y<w<=vh and z-x>=8 and w-y>=8 else None
+def bounds(node,view):return valid_bounds(node.get('bounds',''),view)
 def find(labels,seconds=25,kind=None,packages=None,substring=False,scroll=False,action=False):
  if isinstance(labels,str):labels=[labels]
  labels=[x.casefold() for x in labels];packages=packages or {pkg}
@@ -76,12 +66,11 @@ def find(labels,seconds=25,kind=None,packages=None,substring=False,scroll=False,
      if target is None or target.get('package')!=n.get('package') or target.get('enabled','true')!='true':continue
     b=bounds(target,view)
     if not b:continue
-    x,y,z,w=b;lx,ly,lz,lw=label_bounds
-    hit=(max(x,lx),max(y,ly),min(z,lz),min(w,lw))
-    if hit[2]-hit[0]>=8 and hit[3]-hit[1]>=8:matches[id(target)]=(target,b,hit)
+    hit=hit_intersection(b,label_bounds)
+    if hit:matches[id(target)]=(target,b,hit)
    if action:
-    if len(matches)>1:raise RuntimeError('Ambiguous visible semantic action: '+str(labels or kind))
-    if len(matches)==1:return next(iter(matches.values()))
+    unique=select_unique(matches)
+    if unique:return unique
    elif matches:return next(iter(matches.values()))
   except (ET.ParseError,subprocess.SubprocessError):pass
   if scroll and foreground({pkg}) and any(n.get('package')==pkg for n in nodes):
@@ -101,14 +90,45 @@ def wait_mark(test,after=0,seconds=30):
   if test(values):return values
   time.sleep(.25)
  raise RuntimeError('Expected scoped native marker absent')
+def failure_evidence(key):
+ # Never capture if no-account preflight or app/known SAF foreground is not confirmed.
+ allowed={pkg}|docui
+ if report.get('accounts')!='zero verified (sanitized count only)' or not foreground(allowed):return {'foreground':'unconfirmed; no capture'}
+ evidence={}
+ try:
+  adb('shell','uiautomator','dump',dump);tree=ET.fromstring(adb('shell','cat',dump));view=viewport();labels=[]
+  for n in tree.iter('node'):
+   if n.get('package') not in allowed:continue
+   lab=safe_label(n.get('text')) or safe_label(n.get('content-desc'))
+   b=bounds(n,view)
+   if lab and b:labels.append({'label':lab,'bounds':b,'clickable':n.get('clickable')=='true','enabled':n.get('enabled')=='true','selected':n.get('selected')=='true','checked':n.get('checked')=='true'})
+  evidence['allowed_visible_labels']=labels[:100]
+ except Exception:evidence['ui']='unavailable'
+ if not a.ci_attestation or __import__('os').environ.get('GITHUB_ACTIONS')!='true':return evidence
+ if not foreground(allowed):return evidence
+ try:
+  png=subprocess.check_output([a.adb,'-P',str(a.adb_port),'-s',a.serial,'exec-out','screencap','-p'],timeout=15)
+  require(png[:8]==b'\x89PNG\r\n\x1a\n' and len(png)<=8*1024*1024,'Screenshot invalid')
+  require(re.fullmatch(r'[a-z_]+',key),'Evidence key')
+  file=pathlib.Path(a.report).parent/('failure-'+a.arm+'-'+key+'.png')
+  require(not file.exists(),'Evidence would overwrite')
+  file.write_bytes(png);evidence['screenshot']={'name':file.name,'sha256':hashlib.sha256(png).hexdigest()}
+ except Exception:evidence['screenshot']='unavailable'
+ return evidence
 def step(key,fn,critical=False):
+ try:before=len(marker())
+ except Exception:before=0
  try:
   result=fn()
-  report['steps'][key]=result if isinstance(result,str) else 'PASS';return not str(result).startswith('NOT_RUN')
+  report['steps'][key]=result if isinstance(result,str) else 'PASS';passed=not str(result).startswith('NOT_RUN')
  except Exception as e:
-  report['steps'][key]='FAIL: '+str(e)[:180]
+  report['steps'][key]='FAIL: '+str(e)[:180];passed=False
+  report.setdefault('failure_evidence',{})[key]=failure_evidence(key)
   if critical:raise
-  return False
+ finally:
+  try:report.setdefault('step_events',{})[key]=snapshot_markers(marker()[before:])
+  except Exception:report.setdefault('step_events',{})[key]='unavailable'
+ return passed
 def room():
  # Close only known app-local panels if present. Never blindly back from another app.
  try:click(['Cerrar libro','Cerrar catálogo Drive','Cerrar'],seconds=3)
@@ -119,11 +139,12 @@ def open_library():
 def settings():
  room();click('Ajustes')
  before=len(marker());click('Música de fondo',scroll=True)
- wait_mark(lambda v:any(x=='gain=0.0' for x in v),before,12)
+ wait_mark(lambda v:'music_toggle=false'in v and 'gain=0.0'in v[v.index('music_toggle=false')+1:],before,12)
  before=len(marker());click('Música de fondo',scroll=True)
- wait_mark(lambda v:any(x.startswith('gain=') and float(x[5:])>.05 for x in v),before,12)
+ wait_mark(lambda v:'music_toggle=true'in v and any(x.startswith('gain=') and float(x[5:])>.05 for x in v[v.index('music_toggle=true')+1:]),before,12)
  # Native gain confirms on/off, not track identity; selected visible theme is separate.
- click('Tema musical',scroll=True);click('The Snow Queen')
+ before=len(marker());click('Tema musical',scroll=True);click('The Snow Queen')
+ wait_mark(lambda v:'music_track=snow'in v,before,10)
  return 'PASS: mute/unmute applied gain; visible theme selection only, no native track identity or acoustic assertion'
 def local_import():
  click('Importar desde dispositivo')
@@ -136,11 +157,14 @@ def local_import():
   click(['Mostrar raíces','Show roots'],packages=docui,seconds=5)
   click(['Descargas','Downloads'],packages=docui,seconds=10)
   target=find(fixture_name,packages=docui,seconds=10,action=True)
- tap(target)
- # Real local batch receipt is transient; no receipt means this step is unproved.
- find('1 nuevo(s)',seconds=12)
+ before=len(marker());tap(target)
+ # Both actual authorized callback and actual JS status completion required. No generic confirmation.
+ wait_mark(lambda v:'saf_result=exact_fixture' in v,before,15)
+ wait_mark(lambda v:'local_files=1' in v and 'local_receipt imported=1 failed=0 duplicate=0 cancelled=0' in v,before,30)
+ try:find('1 nuevo(s)',seconds=3);receipt='visible and app status marker'
+ except RuntimeError:receipt='actual app status marker; transient visible receipt not captured'
  find(['g12-integrated-synthetic','g12 integrated synthetic'],substring=True,seconds=45)
- return 'PASS: exact single SAF fixture selection, actual app receipt 1 nuevo(s), shelf title witnessed'
+ return 'PASS: exact single SAF fixture, actual app receipt ('+receipt+'), shelf title witnessed'
 def open_ficha(labels,query):
  try:click(labels,seconds=5)
  except RuntimeError as ex:
@@ -175,7 +199,9 @@ def speech():
 def drive():
  open_library();click('Importar desde Drive')
  find('Conectar biblioteca original')
- tap(find([],kind='EditText',action=True));adb('shell','input','text','G12-synthetic-only');click('Conectar')
+ tap(find([],kind='EditText',action=True));adb('shell','input','text','G12-synthetic-only');before=len(marker());click('Conectar')
+ wait_mark(lambda v:'drive_fixture=login_ok'in v and 'drive_event=connected'in v,before,20)
+ wait_mark(lambda v:'drive_fixture=catalog_root'in v and 'drive_event=catalog'in v,before,30)
  click('Abrir colección G12 Coleccion sintetica')
  click('Seleccionar G12 Comic sintetico');click('Descargar seleccionados')
  find(['1 guardado(s) sin conexión','1 guardado sin conexión'],substring=True,seconds=60)
@@ -184,7 +210,8 @@ def drive():
  open_ficha('Abrir ficha de G12 Comic sintetico','G12%sComic%ssintetico');click('Leer')
  find('Página 1 / 2');click('Página siguiente');find('Página 2 / 2')
 def update():
- room();click('Ajustes');click('Actualizaciones');click('Vincular')
+ room();click('Ajustes');before=len(marker());click('Actualizaciones');wait_mark(lambda v:'update_ui=open'in v,before,12);click('Vincular')
+ wait_mark(lambda v:'update_ui=link'in v and 'update_native=link'in v,before,12)
  find('Vincular actualizaciones')
  tap(find([],kind='EditText',action=True));adb('shell','input','text','G12-fixture-only');click('Vincular')
  find('Versión 0.1.1');before=len(marker());click('Descargar')

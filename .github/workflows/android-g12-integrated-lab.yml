@@ -59,6 +59,8 @@ jobs:
         if: always()
         with:
           name: synthetic-integrated-pair-evidence
-          path: ${{ runner.temp }}/g12-integrated/evidence/*.json
+          path: |
+            ${{ runner.temp }}/g12-integrated/evidence/*.json
+            ${{ runner.temp }}/g12-integrated/evidence/*.png
           retention-days: 3
           if-no-files-found: warn

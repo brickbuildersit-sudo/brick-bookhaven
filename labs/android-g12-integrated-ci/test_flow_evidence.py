@@ -1,0 +1,34 @@
+from flow_evidence import parse_marker,safe_label,snapshot_markers
+yes=['gain=0.2805','gain=0.0','music_toggle=false','music_track=snow','local_files=1','local_receipt imported=1 failed=0 duplicate=0 cancelled=0','saf_result=exact_fixture','drive_fixture=login_ok','drive_event=catalog','drive_ui=submit','update_native=link','update_ui=open','speech=start','update=ready']
+no=['gain=nan','gain=Infinity','gain=-1','gain=1.5','music_track=secret','music_toggle=false\nother','local_files=100','local_receipt imported=1 failed=0 duplicate=0 cancelled=0 URI=secret','saf_result=content://private','drive_event=connected token=x','drive_fixture=secret','update_ui=password','update_native=install','speech=secret']
+for m in yes:assert parse_marker('I/BH_G12_FLOW( 123): '+m)==m,m
+for m in no:assert parse_marker('I/BH_G12_FLOW( 123): '+m) is None,m
+assert parse_marker('I/BH_G17_UPD(123): ALLOW_status')=='ALLOW_status'
+assert parse_marker('I/BH_G17_UPD(123): ALLOW_secret') is None
+assert safe_label('g12-integrated-synthetic.txt')=='g12-integrated-synthetic.txt'
+assert safe_label('Vincular')=='Vincular'
+assert safe_label('private_user_name') is None
+assert safe_label('content://private') is None
+assert safe_label('Vincular secret') is None
+assert snapshot_markers(['gain=0.0']*300)['count']==300
+print('PASS finite scoped event/UI label allowlist, hostile values rejected')
+
+from flow_evidence import valid_bounds,hit_intersection,foreground_allowed,select_unique
+v=(786,1704)
+assert valid_bounds('[0,0][786,1704]',v)==(0,0,786,1704)
+for b in ('[-1,0][10,10]','[1,2][3,4]','[0,0][787,1704]','[0,0][786,1705]','[10,10][0,0]','prefix[0,0][20,20]','[0,0][20,20]\nother','[0,0][20,20]extra'):
+ assert valid_bounds(b,v) is None,b
+assert hit_intersection((0,0,100,100),(90,90,200,200))==(90,90,100,100)
+assert hit_intersection((0,0,100,100),(95,95,200,200)) is None
+assert hit_intersection((0,0,100,100),(110,110,200,200)) is None
+assert foreground_allowed('topResumedActivity=ActivityRecord{123 u0 org.brick.bookhaven.g12flowbase/.MainActivity t1}',{'org.brick.bookhaven.g12flowbase'})
+assert not foreground_allowed('topResumedActivity=ActivityRecord{123 u0 com.other/.Activity t1}',{'org.brick.bookhaven.g12flowbase'})
+assert not foreground_allowed('topResumedActivity=ActivityRecord{123 u0 org.brick.bookhaven.g12flowbase/.MainActivity t1}\nmResumedActivity: ActivityRecord{321 u0 com.other/.Activity t2}',{'org.brick.bookhaven.g12flowbase'})
+assert not foreground_allowed('',{'org.brick.bookhaven.g12flowbase'})
+assert select_unique({}) is None and select_unique({1:'exact'})=='exact'
+try:select_unique({1:'first',2:'second'});raise AssertionError('ambiguous accepted')
+except RuntimeError:pass
+print('PASS exact viewport, label hit intersection, foreign or multiple foreground, ambiguous action negatives')
+
+assert parse_marker('I/Other(123): I/BH_G12_FLOW(123): gain=0.2') is None
+assert parse_marker('I/BH_G12_FLOW(123): gain=0.2 token=secret') is None

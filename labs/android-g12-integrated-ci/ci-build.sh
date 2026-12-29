@@ -27,8 +27,13 @@ unzip -q "$R/cache/build-tools_r35.0.1_linux.zip" -d "$R/sdk"
 for n in fetch-deps.py dependencies.lock.json; do git show "3d0658b345136857f6a16fccba624d784be8408e:android-build/lab/g17-webkit/$n" > "$R/public-deps/$n";done
 python "$R/public-deps/fetch-deps.py" "$R/maven"
 export SDK="$R/sdk/android-35/android.jar" BT="$R/sdk/android-15" ECJ="$R/cache/ecj-3.40.0.jar" DEPS="$R/maven" LOCK="$R/public-deps/dependencies.lock.json" VENDOR="$R/vendor"
+python labs/android-g12-integrated-ci/test_flow_evidence.py
+mkdir "$R/evidence-policy-classes"
+java -jar "$ECJ" -8 -proc:none -d "$R/evidence-policy-classes" labs/android-g12-integrated-ci/{EvidencePolicy,EvidencePolicyTest}.java
+java -cp "$R/evidence-policy-classes" org.brick.bookhaven.r13.EvidencePolicyTest
 for arm in base cand; do
  python labs/android-g12-integrated-ci/stage.py "$GITHUB_WORKSPACE" "$R/$arm" "$arm"
+ python labs/android-g12-integrated-ci/diagnose-stage.py "$R/$arm" "$arm"
  STAGE="$R/$arm" bash labs/android-g12-integrated-ci/build.sh
  python - "$R" "$arm" "$BT" <<'PY'
 import hashlib,json,pathlib,re,subprocess,sys,zipfile
@@ -43,7 +48,7 @@ with zipfile.ZipFile(apk) as z:
  assert {n for n in names if n.startswith('assets/') and not n.startswith('assets/prototype/')}=={'assets/assets/music/herbs.ogg','assets/assets/music/snow-queen.ogg','assets/assets/r24/asset-manifest.json','assets/fixtures/g12.cbz','assets/motion-assets/flow-manifest.json','assets/update/fixture-b.apk','assets/update/release.json'}
  assert not any(n.startswith('assets/prototype/') and n.endswith(('.png','.jpg','.webp','.mp3','.mp4','.wav','.key','.pem','.jks','.p12')) for n in names)
  assert hashlib.sha256(z.read('assets/fixtures/g12.cbz')).hexdigest()=='1f150aaaf14152b846943346239b1dc0304db2bfd0da4bbc81fbbc1204f7d2c1'
-meta={'arm':arm,'package':pkg,'apk_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'signer':cert,'permissions':perms,'source_pins':json.loads((r/arm/'SOURCE-PINS.json').read_text())}
+meta={'arm':arm,'package':pkg,'apk_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'signer':cert,'permissions':perms,'source_pins':json.loads((r/arm/'SOURCE-PINS.json').read_text()),'diagnostic_pins':json.loads((r/arm/'DIAGNOSTIC-PINS.json').read_text())}
 (r/'evidence'/('build-'+arm+'.json')).write_text(json.dumps(meta,indent=2))
 assert hashlib.sha256((r/arm/'synthetic-local-g12.txt').read_bytes()).hexdigest()=='b5eafbf384a909de82451b5976e0bf942e9b9d2de2cb5f1c0a67fa172089f841'
 PY
