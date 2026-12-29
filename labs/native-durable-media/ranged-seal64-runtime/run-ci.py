@@ -4,8 +4,8 @@ PKG='org.brick.bookhaven.rangedseal64lab';SERIAL='emulator-5554';AVD='BookHavenR
 ROOT=pathlib.Path(os.environ['RUNNER_TEMP'])/'bh-ranged-seal64-ci'
 E=ROOT/'evidence';REF=json.loads((ROOT/'staged/assets/fixtures/oracle.json').read_text())
 report={'scope':'actual 64MiB local ranged source to shipped PDF.js extraction/classifier and native streamed seal; synthetic fixture, not production, physical or G15 closure','revision':os.environ['GITHUB_SHA'],'status':'NOT_RUN','events':[],'native':[]}
-SAFE_CODES=set(('NATIVE_READY_TIMEOUT NATIVE_PORT NATIVE_ONE_REQUEST NATIVE_ENVELOPE NATIVE_DENIED RANGE_REQUEST_BOUND RANGE_CANCELLED RANGE_QUEUE RANGE_RESPONSE RANGE_LENGTH RANGE_NEGATIVE_ADMITTED RANGE_NEGATIVE_LEASE NO_FULL_FILE_BLOB RANGE_POSITIVE_HEADER ORACLE_FETCH NATIVE_SOURCE_PROOF NATIVE_READ_MANIFEST NATIVE_CHUNK_SIZE NATIVE_PAGE_DIGEST NATIVE_READ_PAGE NATIVE_DETECTED NATIVE_STATUS SOURCE_IDENTITY NATIVE_START NATIVE_CURSOR NATIVE_SEQUENCE LAB_LOGICAL_QUOTA LARGE_LOGICAL_PAGE_REQUIRED NATIVE_STAGE NATIVE_SEAL_ACK NATIVE_READ_EXACT NATIVE_RANGE_ACCOUNTING FLOW_CHECKPOINT FINAL_PRODUCT_CURSOR COLD_PAGE1 PAUSE_CHECKPOINT FINAL_HEAD_RECEIPT AUDIT_CURSOR ORACLE_PAGE_CONTENT ORACLE_ANNOTATION_ORDER NATIVE_META_FIELD NATIVE_INDEX_FIELD NATIVE_TIMEOUT FETCH_TYPE_ERROR TYPE_ERROR ABORT_ERROR OTHER_ERROR').split())
-BOOT_STEPS=set(('ORACLE_FETCH NATIVE_READY SOURCE_PROOF RANGE_STATS_BEFORE INVALID_RANGE_1 INVALID_RANGE_2 INVALID_RANGE_3 INVALID_RANGE_4 LOCAL_RANGE_NEGATIVES CHECKPOINT POSITIVE_RANGE').split())
+SAFE_CODES=set(('NATIVE_READY_TIMEOUT NATIVE_PORT NATIVE_ONE_REQUEST NATIVE_ENVELOPE NATIVE_DENIED RANGE_REQUEST_BOUND RANGE_CANCELLED RANGE_QUEUE RANGE_RESPONSE RANGE_LENGTH RANGE_NEGATIVE_ADMITTED RANGE_NEGATIVE_LEASE NO_FULL_FILE_BLOB RANGE_POSITIVE_HEADER RANGE_POSITIVE_TAIL ORACLE_FETCH NATIVE_SOURCE_PROOF NATIVE_READ_MANIFEST NATIVE_CHUNK_SIZE NATIVE_PAGE_DIGEST NATIVE_READ_PAGE NATIVE_DETECTED NATIVE_STATUS SOURCE_IDENTITY NATIVE_START NATIVE_CURSOR NATIVE_SEQUENCE LAB_LOGICAL_QUOTA LARGE_LOGICAL_PAGE_REQUIRED NATIVE_STAGE NATIVE_SEAL_ACK NATIVE_READ_EXACT NATIVE_RANGE_ACCOUNTING FLOW_CHECKPOINT FINAL_PRODUCT_CURSOR COLD_PAGE1 PAUSE_CHECKPOINT FINAL_HEAD_RECEIPT AUDIT_CURSOR ORACLE_PAGE_CONTENT ORACLE_ANNOTATION_ORDER NATIVE_META_FIELD NATIVE_INDEX_FIELD NATIVE_TIMEOUT FETCH_TYPE_ERROR TYPE_ERROR ABORT_ERROR OTHER_ERROR').split())
+BOOT_STEPS=set(('ORACLE_FETCH NATIVE_READY SOURCE_PROOF RANGE_STATS_BEFORE INVALID_RANGE_1 INVALID_RANGE_2 INVALID_RANGE_3 INVALID_RANGE_4 INVALID_RANGE_5 INVALID_RANGE_6 INVALID_RANGE_7 INVALID_RANGE_8 LOCAL_RANGE_NEGATIVES CHECKPOINT POSITIVE_RANGE EXTRACTION_RANGE').split())
 base=['adb','-P','5037','-s',SERIAL];seen=set()
 def adb(*args,check=True,timeout=35):
     return subprocess.run([*base,*args],check=check,capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=timeout).stdout.strip()
@@ -37,16 +37,16 @@ def collect(p):
     text=adb('logcat','-d','-v','threadtime','--pid='+p,'-s','BH_RANGE_SYNTH:I','BH_RANGE_SEAL:I','*:S')
     for line in text.splitlines():
         if line in seen:continue
-        m=re.search(r'^(\d\d-\d\d \d\d:\d\d:\d\d\.\d+)\s+\d+\s+\d+\s+I\s+BH_RANGE_SYNTH\s*:\s*BH_RANGE_SYNTH (READY|CHECKPOINT|COMMIT|PAUSED|PERSIST_PAGE|PERSISTENCE|FAIL|RANGE_STATS|RANGE_NEGATIVES|RANGE_POSITIVE) (\{.*\})$',line)
+        m=re.search(r'^(\d\d-\d\d \d\d:\d\d:\d\d\.\d+)\s+\d+\s+\d+\s+I\s+BH_RANGE_SYNTH\s*:\s*BH_RANGE_SYNTH (READY|CHECKPOINT|COMMIT|PAUSED|PERSIST_PAGE|PERSISTENCE|FAIL|RANGE_STATS|RANGE_NEGATIVES|RANGE_POSITIVE|RANGE_FETCH) (\{.*\})$',line)
         if m:
             try:d=json.loads(m[3])
             except json.JSONDecodeError:continue
             if m[2]=='FAIL':
                 code=d.get('code');step=d.get('step');action=d.get('action')
-                d={'action':action if action in ('BOOT','Preparación con pausa','Reanudación','Auditoría nativa') else 'UNKNOWN','category':code if code in SAFE_CODES else 'OTHER_ERROR'}
+                d={'action':action if action in ('BOOT','RANGE','Preparación con pausa','Reanudación','Auditoría nativa') else 'UNKNOWN','category':code if code in SAFE_CODES else 'OTHER_ERROR'}
                 if step in BOOT_STEPS:d['step']=step
             report['events'].append({'time':m[1],'pid':p,'kind':m[2],'data':d});seen.add(line);continue
-        n=re.search(r'BH_RANGE_SEAL\s*:\s*(NATIVE_SOURCE [a-f0-9]{64} pages=4 bytes=67108864|NATIVE_SEAL page=\d+ bytes=\d+ digest=[a-f0-9]{64} receipt=[a-f0-9]{64}|RANGE_SERVED seq=\d+ offset=\d+ requested=\d+ bytes=\d+)$',line)
+        n=re.search(r'BH_RANGE_SEAL\s*:\s*(NATIVE_SOURCE [a-f0-9]{64} pages=4 bytes=67108864|NATIVE_SEAL page=\d+ bytes=\d+ digest=[a-f0-9]{64} receipt=[a-f0-9]{64}|RANGE_SERVED seq=\d+ offset=\d+ requested=\d+ bytes=\d+|RANGE_OPEN seq=\d+ offset=\d+ requested=\d+|RANGE_READ seq=\d+|RANGE_SKIP_DENIED seq=\d+ requested=-?\d+|RANGE_CLOSE seq=\d+ bytes=\d+)$',line)
         if n:report['native'].append({'pid':p,'marker':n[1]});seen.add(line)
 def wait(kind,p,timeout=180):
     end=time.monotonic()+timeout
@@ -110,14 +110,24 @@ try:
     assert all(r['digest']==bypage[r['page']]['digest'] and r['receipt']==bypage[r['page']]['receipt'] and r['bytes']==bypage[r['page']]['bytes'] for r in rows)
     stats={}
     for process in (first,second,third):
-        negatives=events(process,'RANGE_NEGATIVES');assert len(negatives)==1 and negatives[0]['denied']==7 and negatives[0]['noBytes'] is True
-        neg=negatives[0];assert type(neg['native404']) is int and type(neg['browserRejected']) is int and 0<=neg['native404']<=4 and 0<=neg['browserRejected']<=4 and neg['native404']+neg['browserRejected']==4
-        assert events(process,'RANGE_POSITIVE')==([{'bytes':32768}] if process==first else [])
+        negatives=events(process,'RANGE_NEGATIVES');assert len(negatives)==1 and negatives[0]['denied']==11 and negatives[0]['noBytes'] is True
+        neg=negatives[0];assert type(neg['native404']) is int and type(neg['browserRejected']) is int and 0<=neg['native404']<=8 and 0<=neg['browserRejected']<=8 and neg['native404']+neg['browserRejected']==8
+        assert events(process,'RANGE_POSITIVE')==([{'bytes':32768,'tailBytes':262144,'tailSha':'89f932313c2a6e781e372ceb991bb539f0a91601f88845e06800ace25baa143a'}] if process==first else [])
         data=events(process,'RANGE_STATS');assert len(data)==1;value=data[0]
         ranges=[re.fullmatch(r'RANGE_SERVED seq=(\d+) offset=(\d+) requested=(\d+) bytes=(\d+)',r['marker']) for r in report['native'] if r['pid']==process and r['marker'].startswith('RANGE_SERVED')]
         assert all(r is not None for r in ranges)
+        opened=[re.fullmatch(r'RANGE_OPEN seq=(\d+) offset=(\d+) requested=(\d+)',x['marker']) for x in report['native'] if x['pid']==process and x['marker'].startswith('RANGE_OPEN')]
+        read=[re.fullmatch(r'RANGE_READ seq=(\d+)',x['marker']) for x in report['native'] if x['pid']==process and x['marker'].startswith('RANGE_READ')]
+        assert all(r is not None for r in opened+read)
+        assert [tuple(r.groups()) for r in opened]==[tuple(r.groups()[:3]) for r in ranges]
+        assert set(r[1] for r in read)>=set(r[1] for r in ranges if int(r[4])>0)
         received=sum(int(r[4]) for r in ranges)
-        if process==first:assert any(int(r[2])==0 and int(r[3])==32768 and int(r[4])==32768 for r in ranges)
+        if process==first:
+            assert any(int(r[2])==0 and int(r[3])==32768 and int(r[4])==32768 for r in ranges)
+            assert any(int(r[2])==66846720 and int(r[3])==262144 and int(r[4])==262144 for r in ranges)
+        assert not any(x['pid']==process and x['marker'].startswith('RANGE_SKIP_DENIED') for x in report['native']),'Unexpected WebView second seek'
+        assert value['jsRequests']==len([x for x in events(process,'RANGE_FETCH') if x['phase']=='body'])
+        assert value['jsBytes']==sum(x['bytes'] for x in events(process,'RANGE_FETCH') if x['phase']=='body')
         assert len({int(r[1]) for r in ranges})==len(ranges) and all(0<int(r[3])<=4*1024*1024 and 0<=int(r[4])<=int(r[3]) and int(r[2])+int(r[3])<=67108864 for r in ranges)
         assert value['jsBytes']<=value['nativeBytes']<=received and value['maxWindow']<=4*1024*1024 and value['maxRequest']<=16*1024*1024 and value['maxWire']<=16384
         stats[process]={'reported':value,'nativeLoggedBytes':received,'nativeLoggedRequests':len(ranges)}

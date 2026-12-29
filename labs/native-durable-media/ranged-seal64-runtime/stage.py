@@ -10,7 +10,7 @@ for name,digest in json.loads((lab/'inputs.json').read_text()).items():
         dest=out/'assets'/name;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(p,dest)
 for f in ('index.html','range-seal.mjs'):shutil.copyfile(lab/f,out/'assets/prototype'/f)
 for f in ('AndroidManifest.xml','build.py'):shutil.copyfile(lab/f,out/f)
-(out/'src').mkdir();shutil.copyfile(lab/'RangeSealActivity.java',out/'src/RangeSealActivity.java')
+(out/'src').mkdir();shutil.copyfile(lab/'RangeSealActivity.java',out/'src/RangeSealActivity.java');shutil.copyfile(lab/'LocalRangeHeader.java',out/'src/LocalRangeHeader.java')
 boundary=app/'labs/native-durable-media/chunk-seal64-runtime'
 base=boundary/'NativeChunkStore.java';overlay=lab/'native-store-overlay.diff';pins=json.loads((lab/'overlay-pins.json').read_text())
 verify(base,pins['baseline']);verify(overlay,pins['overlay']);shutil.copyfile(base,out/'src/NativeChunkStore.java')

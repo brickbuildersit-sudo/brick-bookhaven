@@ -2,14 +2,15 @@
 // No full source Blob, no IndexedDB transcript fallback, no production account.
 import {createPdfPreparationRunner} from './pdf-audio.mjs';
 const SIZE=67108864, WINDOW=4*1024*1024, REQUEST=16*1024*1024, LAB_QUOTA=4*1024*1024, CHUNK=11000, KEY='a0000000-0000-4000-8000-000000000064';
+const RANGE_HEADER='X-BookHaven-Range',TAIL_BYTES=262144,TAIL_SHA='89f932313c2a6e781e372ceb991bb539f0a91601f88845e06800ace25baa143a';
 const nav=new URL(location.href).searchParams.get('nav'),state=document.getElementById('state'),result=document.getElementById('result');
 const byId=k=>document.getElementById(k),insist=(ok,why)=>{if(!ok)throw Error(why)};
 const hex=b=>[...new Uint8Array(b)].map(v=>v.toString(16).padStart(2,'0')).join('');
 const bytes=s=>new TextEncoder().encode(s),digest=b=>crypto.subtle.digest('SHA-256',b).then(hex);
 const normalized=s=>String(s).replace(/\s+/gu,' ').trim(),digestText=s=>digest(bytes(normalized(s)));
 let pending=null,id=0,epoch=0,oracle,active=null,rangeTail=Promise.resolve(),rangePending=0,rangePeak=0,rangeBytes=0,rangeRequests=0,rangeMax=0,rangeMaxRequest=0,logicalMax=0,maxWire=0,rangeSignal=null;
-let bootStep='ORACLE_FETCH';
-const SAFE_CODES=new Set(('NATIVE_READY_TIMEOUT NATIVE_PORT NATIVE_ONE_REQUEST NATIVE_ENVELOPE NATIVE_DENIED RANGE_REQUEST_BOUND RANGE_CANCELLED RANGE_QUEUE RANGE_RESPONSE RANGE_LENGTH RANGE_NEGATIVE_ADMITTED RANGE_NEGATIVE_LEASE NO_FULL_FILE_BLOB RANGE_POSITIVE_HEADER ORACLE_FETCH NATIVE_SOURCE_PROOF NATIVE_READ_MANIFEST NATIVE_CHUNK_SIZE NATIVE_PAGE_DIGEST NATIVE_READ_PAGE NATIVE_DETECTED NATIVE_STATUS SOURCE_IDENTITY NATIVE_START NATIVE_CURSOR NATIVE_SEQUENCE LAB_LOGICAL_QUOTA LARGE_LOGICAL_PAGE_REQUIRED NATIVE_STAGE NATIVE_SEAL_ACK NATIVE_READ_EXACT NATIVE_RANGE_ACCOUNTING FLOW_CHECKPOINT FINAL_PRODUCT_CURSOR COLD_PAGE1 PAUSE_CHECKPOINT FINAL_HEAD_RECEIPT AUDIT_CURSOR').split(' '));
+let bootStep='ORACLE_FETCH',rangeFailureReject=null,rangeFaulted=false;
+const SAFE_CODES=new Set(('NATIVE_READY_TIMEOUT NATIVE_PORT NATIVE_ONE_REQUEST NATIVE_ENVELOPE NATIVE_DENIED RANGE_REQUEST_BOUND RANGE_CANCELLED RANGE_QUEUE RANGE_RESPONSE RANGE_LENGTH RANGE_NEGATIVE_ADMITTED RANGE_NEGATIVE_LEASE NO_FULL_FILE_BLOB RANGE_POSITIVE_HEADER RANGE_POSITIVE_TAIL ORACLE_FETCH NATIVE_SOURCE_PROOF NATIVE_READ_MANIFEST NATIVE_CHUNK_SIZE NATIVE_PAGE_DIGEST NATIVE_READ_PAGE NATIVE_DETECTED NATIVE_STATUS SOURCE_IDENTITY NATIVE_START NATIVE_CURSOR NATIVE_SEQUENCE LAB_LOGICAL_QUOTA LARGE_LOGICAL_PAGE_REQUIRED NATIVE_STAGE NATIVE_SEAL_ACK NATIVE_READ_EXACT NATIVE_RANGE_ACCOUNTING FLOW_CHECKPOINT FINAL_PRODUCT_CURSOR COLD_PAGE1 PAUSE_CHECKPOINT FINAL_HEAD_RECEIPT AUDIT_CURSOR').split(' '));
 function safeCode(e){
  const message=String(e?.message||'');
  if(SAFE_CODES.has(message))return message;
@@ -47,9 +48,19 @@ function rangeFile(){
      const out=new Uint8Array(end-begin);
      for(let at=begin;at<end;at+=WINDOW){
       if(signal?.aborted)throw Error('RANGE_CANCELLED');
-      const n=Math.min(WINDOW,end-at),r=await fetch('/__native_pdf/'+nav,{cache:'no-store',signal,headers:{Range:`bytes=${at}-${at+n-1}`}});
-      insist(r.status===206&&r.headers.get('content-range')===`bytes ${at}-${at+n-1}/${SIZE}`,'RANGE_RESPONSE');
-      const b=new Uint8Array(await r.arrayBuffer());insist(b.length===n,'RANGE_LENGTH');
+      const n=Math.min(WINDOW,end-at);
+      let b;
+      try{
+       emit('RANGE_FETCH',{phase:'dispatch',offset:at,requested:n});
+       const r=await fetch('/__native_pdf/'+nav,{cache:'no-store',signal,headers:{[RANGE_HEADER]:`bytes=${at}-${at+n-1}`}});
+       emit('RANGE_FETCH',{phase:'headers',offset:at,requested:n,status:r.status});
+       insist(r.status===206&&r.headers.get('content-range')===`bytes ${at}-${at+n-1}/${SIZE}`,'RANGE_RESPONSE');
+       b=new Uint8Array(await r.arrayBuffer());insist(b.length===n,'RANGE_LENGTH');
+       emit('RANGE_FETCH',{phase:'body',offset:at,requested:n,bytes:b.length});
+      }catch(e){
+       if(!signal?.aborted){rangeFaulted=true;emit('FAIL',{action:'RANGE',step:active?'EXTRACTION_RANGE':'POSITIVE_RANGE',code:safeCode(e)});rangeFailureReject?.(e);active?.abort();}
+       throw e;
+      }
       rangeBytes+=n;rangeRequests++;rangeMax=Math.max(rangeMax,n);out.set(b,at-begin);
      }return out.buffer;
     });
@@ -62,11 +73,20 @@ const file=rangeFile();
 async function verifyRangeDenials(){
  const before=await rpc('rangeStats');
  let native404=0,browserRejected=0,index=0;
- for(const [url,range] of [['/__native_pdf/'+nav,'bytes=0-4194304'],['/__native_pdf/'+nav,'bytes=67108864-67108864'],['/__native_pdf/'+nav+'x','bytes=0-0'],['/__native_pdf/'+nav,'bytes=0-1,3-4']]){
+ for(const [url,headers] of [
+  ['/__native_pdf/'+nav,{[RANGE_HEADER]:'bytes=0-4194304'}],
+  ['/__native_pdf/'+nav,{[RANGE_HEADER]:'bytes=67108864-67108864'}],
+  ['/__native_pdf/'+nav+'x',{[RANGE_HEADER]:'bytes=0-0'}],
+  ['/__native_pdf/'+nav,{[RANGE_HEADER]:'bytes=0-1,3-4'}],
+  ['/__native_pdf/'+nav,{Range:'bytes=0-0'}],
+  ['/__native_pdf/'+nav,{Range:'bytes=0-0',[RANGE_HEADER]:'bytes=0-0'}],
+  ['/__native_pdf/'+nav,{}],
+  ['/__native_pdf/'+nav,{[RANGE_HEADER]:'bytes=0-0,bytes=0-0'}]
+ ]){
   bootStep='INVALID_RANGE_'+(++index);
   let response;
-  try{response=await fetch(url,{cache:'no-store',headers:{Range:range}})}catch(e){
-   // Only these four explicitly invalid HTTP requests may be rejected by fetch itself.
+  try{response=await fetch(url,{cache:'no-store',headers})}catch(e){
+   // Only these eight explicitly invalid HTTP requests may be rejected by fetch itself.
    if(e?.name!=='TypeError')throw e;browserRejected++;continue;
   }
   insist(response.status===404,'RANGE_NEGATIVE_ADMITTED');native404++;
@@ -77,12 +97,13 @@ async function verifyRangeDenials(){
  try{file.slice(0,SIZE)}catch{oversize=true}
  const controller=new AbortController();rangeSignal=controller.signal;controller.abort();
  try{await file.slice(0,1).arrayBuffer()}catch{cancel=true}finally{rangeSignal=null}
- const after=await rpc('rangeStats');insist(full&&oversize&&cancel&&native404+browserRejected===4&&before.bytes===after.bytes&&before.requests===after.requests,'RANGE_NEGATIVE_LEASE');
- emit('RANGE_NEGATIVES',{denied:7,native404,browserRejected,noBytes:true});
+ const after=await rpc('rangeStats');insist(full&&oversize&&cancel&&native404+browserRejected===8&&before.bytes===after.bytes&&before.requests===after.requests,'RANGE_NEGATIVE_LEASE');
+ emit('RANGE_NEGATIVES',{denied:11,native404,browserRejected,noBytes:true});
 }
 async function verifyPositiveRange(){
  const b=new Uint8Array(await file.slice(0,32768).arrayBuffer());insist(b.length===32768&&new TextDecoder().decode(b.subarray(0,5))==='%PDF-','RANGE_POSITIVE_HEADER');
- emit('RANGE_POSITIVE',{bytes:b.length});
+ const tail=new Uint8Array(await file.slice(SIZE-TAIL_BYTES,SIZE).arrayBuffer());insist(tail.length===TAIL_BYTES&&await digest(tail)===TAIL_SHA,'RANGE_POSITIVE_TAIL');
+ emit('RANGE_POSITIVE',{bytes:b.length,tailBytes:tail.length,tailSha:TAIL_SHA});
 }
 function base64(b){let raw='';for(const x of b)raw+=String.fromCharCode(x);return btoa(raw)}
 function decode(s){const raw=atob(s),out=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)out[i]=raw.charCodeAt(i);return out}
@@ -136,17 +157,21 @@ async function checkpoint(){const meta=await readMeta(),first=await readPage(1),
  const summary={done:meta?.done||0,status:meta?.status||'absent',first:first?.digest||null,last:last?.digest||null,receipt:last?.receipt||null};emit('CHECKPOINT',summary);return {meta,...summary}}
 async function stats(){await rangeTail;const n=await rpc('rangeStats');insist(n.bytes>=rangeBytes&&n.requests>=rangeRequests&&n.bytes<SIZE&&rangeBytes<SIZE&&rangeMax<=WINDOW,'NATIVE_RANGE_ACCOUNTING');
  const value={jsBytes:rangeBytes,jsRequests:rangeRequests,maxWindow:rangeMax,maxRequest:rangeMaxRequest,peakPending:rangePeak,nativeBytes:n.bytes,nativeRequests:n.requests,logicalMax,maxWire};emit('RANGE_STATS',value);return value}
-function toggle(run){for(const k of ['pause','resume','audit'])byId(k).disabled=run;byId('stop').disabled=!run}
-async function action(name,work){if(active)return;active=new AbortController();toggle(true);state.textContent=name;
+function toggle(run){for(const k of ['pause','resume','audit'])byId(k).disabled=run||rangeFaulted;byId('stop').disabled=!run}
+async function action(name,work){if(active||rangeFaulted)return;active=new AbortController();toggle(true);state.textContent=name;
  try{await work(active.signal,active);state.textContent=name+' finalizó'}catch(e){state.textContent='FAIL '+safeCode(e);emit('FAIL',{action:name,code:safeCode(e)})}finally{active=null;toggle(false)}}
 async function flow(signal,controller,pause){
  const before=await checkpoint();insist(pause?before.done===0:before.done===1&&before.status==='paused','FLOW_CHECKPOINT');rangeSignal=signal;
+ const failed=new Promise((_,reject)=>{rangeFailureReject=reject});failed.catch(()=>{});
  try{
-  const meta=await prepare(KEY,file,{signal,onProgress:m=>{state.textContent=`Preparación ${m.done} / ${m.total}`;if(pause&&m.done===1&&!m.processingPage)controller.abort()}});
+  // Adapter settles immediately if a range read fails; product preparation is aborted.
+  const preparation=prepare(KEY,file,{signal,onProgress:m=>{state.textContent=`Preparación ${m.done} / ${m.total}`;if(pause&&m.done===1&&!m.processingPage)controller.abort()}});
+  const meta=await Promise.race([preparation,failed]);
   insist(!pause&&meta.done===4&&meta.status==='ready'&&!('receipt' in meta)&&!('epoch' in meta),'FINAL_PRODUCT_CURSOR');
   const after=await checkpoint();insist(after.first===before.first&&after.meta.done===4,'COLD_PAGE1');exactMeta(after.meta,meta);
   await auditPages(after.meta);await stats();emit('PERSISTENCE',{done:4,receipt:after.meta.receipt});
  }catch(e){if(!pause||e.code!=='CANCELLED')throw e;const after=await checkpoint();insist(after.done===1&&after.status==='paused'&&after.first,'PAUSE_CHECKPOINT');await stats();emit('PAUSED',{done:1,first:after.first,receipt:after.receipt})}
+ finally{rangeFailureReject=null;rangeSignal=null}
 }
 async function auditPages(meta){
  for(let i=1;i<=4;i++){const r=await readPage(i),proof=await verifyOracle(i,r.doc);emit('PERSIST_PAGE',{page:i,bytes:r.bytes,digest:r.digest,receipt:r.receipt,...proof});if(i===4)insist(r.receipt===meta.receipt,'FINAL_HEAD_RECEIPT')}

@@ -85,7 +85,7 @@ public final class RangeSealActivity extends Activity {
     private void startWeb(){
         if(!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)){fail("secure port unavailable");return;}
         web=new WebView(this);WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(false);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setBlockNetworkLoads(true);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setJavaScriptCanOpenWindowsAutomatically(false);s.setSupportMultipleWindows(false);WebView.setWebContentsDebuggingEnabled(false);
-        web.setWebChromeClient(new WebChromeClient(){@Override public boolean onConsoleMessage(ConsoleMessage m){String msg=m.message();if(msg.length()<3500&&msg.matches("BH_RANGE_SYNTH (READY|CHECKPOINT|COMMIT|PAUSED|PERSIST_PAGE|PERSISTENCE|FAIL|RANGE_STATS|RANGE_NEGATIVES|RANGE_POSITIVE) .+"))android.util.Log.i("BH_RANGE_SYNTH",msg);return true;}});
+        web.setWebChromeClient(new WebChromeClient(){@Override public boolean onConsoleMessage(ConsoleMessage m){String msg=m.message();if(msg.length()<3500&&msg.matches("BH_RANGE_SYNTH (READY|CHECKPOINT|COMMIT|PAUSED|PERSIST_PAGE|PERSISTENCE|FAIL|RANGE_STATS|RANGE_NEGATIVES|RANGE_POSITIVE|RANGE_FETCH) .+"))android.util.Log.i("BH_RANGE_SYNTH",msg);return true;}});
         web.setWebViewClient(new WebViewClient(){
             @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){return resource(r);}
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return r.isForMainFrame()&&!url.equals(r.getUrl().toString());}
@@ -162,16 +162,22 @@ public final class RangeSealActivity extends Activity {
     }
     private WebResourceResponse ranged(WebResourceRequest r)throws IOException{
         if(!active||closed||r.isForMainFrame()||source==null)throw new IOException("Range owner");
-        String header=null;for(Map.Entry<String,String> h:r.getRequestHeaders().entrySet())if("Range".equalsIgnoreCase(h.getKey())){if(header!=null)throw new IOException("Duplicate range");header=h.getValue();}
-        if(header==null||!header.matches("bytes=[0-9]{1,9}-[0-9]{1,9}"))throw new IOException("Range syntax");
-        String[] span=header.substring(6).split("-");long start=Long.parseLong(span[0]),end=Long.parseLong(span[1]);long count=end-start+1;
-        if(start<0||end>=source.bytes||count<1||count>ProductPdfLease.WINDOW)throw new IOException("Range bounds");
+        LocalRangeHeader range=LocalRangeHeader.parse(r.getRequestHeaders(),source.bytes,ProductPdfLease.WINDOW);
+        long start=range.start;int count=range.count;long end=start+count-1;
         InputStream leased=source.window(start,(int)count);int sequence=rangeRequests.incrementAndGet();
+        android.util.Log.i(TAG,"RANGE_OPEN seq="+sequence+" offset="+start+" requested="+count);
         InputStream observed=new FilterInputStream(leased){long n;boolean logged;
+            private boolean firstRead;
+            private void readStarted(){if(!firstRead){firstRead=true;android.util.Log.i(TAG,"RANGE_READ seq="+sequence);}}
+            @Override public long skip(long count)throws IOException{
+                if(count==0)return 0;
+                android.util.Log.i(TAG,"RANGE_SKIP_DENIED seq="+sequence+" requested="+count);
+                throw new IOException("Already-offset range cannot be skipped");
+            }
             private void observe(){if(!logged){logged=true;rangeBytes.addAndGet(n);android.util.Log.i(TAG,"RANGE_SERVED seq="+sequence+" offset="+start+" requested="+count+" bytes="+n);}}
-            @Override public int read()throws IOException{int b=super.read();if(b<0)observe();else if(++n==count)observe();return b;}
-            @Override public int read(byte[] b,int off,int len)throws IOException{int got=super.read(b,off,len);if(got<0)observe();else {n+=got;if(n==count)observe();}return got;}
-            @Override public void close()throws IOException{try{super.close();}finally{observe();}}
+            @Override public int read()throws IOException{readStarted();int b=super.read();if(b<0)observe();else if(++n==count)observe();return b;}
+            @Override public int read(byte[] b,int off,int len)throws IOException{if(len>0)readStarted();int got=super.read(b,off,len);if(got<0)observe();else {n+=got;if(n==count)observe();}return got;}
+            @Override public void close()throws IOException{try{super.close();}finally{observe();android.util.Log.i(TAG,"RANGE_CLOSE seq="+sequence+" bytes="+n);}}
         };
         Map<String,String> headers=new HashMap<>();headers.put("Content-Range","bytes "+start+"-"+end+"/"+source.bytes);headers.put("Content-Length",String.valueOf(count));headers.put("Accept-Ranges","bytes");headers.put("Cache-Control","no-store");headers.put("X-Content-Type-Options","nosniff");
         return new WebResourceResponse("application/pdf",null,206,"Partial Content",headers,observed);
