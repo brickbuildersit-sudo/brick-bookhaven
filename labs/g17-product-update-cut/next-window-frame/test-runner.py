@@ -41,4 +41,10 @@ deny(lambda:r.validate_target("physical123","BookHavenLabCI35",fake));assert not
 deny(lambda:r.validate_target("emulator-5554","WrongAVD",fake));assert not calls
 r.validate_target("emulator-5554","BookHavenLabCI35",fake)
 deny(lambda:r.validate_target("emulator-5554","BookHavenLabCI35",lambda *a:"1" if a[-1]=="mobile_data" else fake(*a)))
+def log(tag,text):return "12-29 19:32:16.001  3499  3501 I "+tag+": "+text
+lines=[log("BH_G17_WINDOW",x) for x in ("DENY_FRAME","G17_WINDOW_EXACT_BYTES_PASS","ALLOW_WINDOW","G17_WINDOW_PROBE_PASS","G17_PRINCIPAL_PROBE_DONE")]
+assert r.parse_codes("\n".join(lines))==["DENY_FRAME","G17_WINDOW_EXACT_BYTES_PASS","ALLOW_WINDOW","G17_WINDOW_PROBE_PASS","G17_PRINCIPAL_PROBE_DONE"]
+malformed=[log("OTHER_TAG","G17_WINDOW_PROBE_PASS"),log("BH_G17_WINDOW","G17_WINDOW_PROBE_PASS extra"),log("BH_G17_WINDOW","G17_WINDOW_PRIVATE_TOKEN"),log("BH_G17_WINDOW","G18_WINDOW_PROBE_PASS"),log("BH_G17_WINDOW","G17_WINDOW_PROBE_PASS_123"),log("BH_G17_WINDOW","ALLOW_WINDOW_99"),"BH_G17_WINDOW: G17_WINDOW_PROBE_PASS","12-29 19:32:16.001  3499  3501 W BH_G17_WINDOW: G17_WINDOW_PROBE_PASS"]
+assert r.parse_codes("\n".join(malformed))==[]
+print("PASS exact threadtime G17 digit witnesses and native enums; foreign tag, malformed/digit suffix and unknown witness rejected")
 print("PASS native oracle positives and negatives, missing/duplicate/reordered evidence rejected, physical/wrong AVD refused before adb, offline guard")

@@ -5,6 +5,28 @@ CONFIG={
  "binary":("org.brick.bookhaven.g17drivewindow","org.brick.bookhaven.r13.WindowProbeActivity","binaryMode",("positive","cancel","expiry","negative","unsupported"),{"index.html","frame.html","frame.mjs","fixture.mjs","drive-window-port.mjs"}),
  "frame":("org.brick.bookhaven.g17frameprincipal","org.brick.bookhaven.r13.WindowPrincipalProbeActivity","principalMode",("shared","opaque","blocked"),{"principal.html","principal.mjs","principal-child.html","principal-child.mjs"}),
 }
+# Exact finite synthetic native/UI witness set; prefix with G17 contains digits.
+# Never retain arbitrary console text or unknown suffixes.
+WITNESS_CODES=frozenset({
+ "DENY_INACTIVE","DENY_FRAME","DENY_ORIGIN","DENY_PROTOCOL","DENY_GRANT","DENY_WINDOW",
+ "ALLOW_OPEN","ALLOW_WINDOW","ALLOW_CLOSE","ALLOW_CANCEL",
+ "FIXTURE_SECOND_READ_STARTED","FIXTURE_LEASE_EXPIRED",
+ "G17_WINDOW_LEAKED_HANDLE_FRAME_BEFORE_DENIED","G17_WINDOW_LEAKED_HANDLE_FRAME_AFTER_DENIED",
+ "G17_WINDOW_FORCED_UNSUPPORTED_PASS","G17_WINDOW_FEATURE_UNAVAILABLE","G17_WINDOW_NEGATIVE_PASS",
+ "G17_WINDOW_CANCEL_PASS","G17_WINDOW_EXPIRY_PASS","G17_WINDOW_EXACT_BYTES_PASS",
+ "G17_WINDOW_REOPEN_DENIED","G17_WINDOW_PROBE_PASS","G17_WINDOW_PROBE_FAIL",
+ "G17_PRINCIPAL_FEATURE_UNAVAILABLE","G17_PRINCIPAL_CHILD_REQUEST",
+ "G17_PRINCIPAL_CHILD_DIRECT_ATTEMPT","G17_PRINCIPAL_CHILD_BORROW_ATTEMPT",
+ "G17_PRINCIPAL_CSP_BLOCKED","G17_PRINCIPAL_OPAQUE_DENIED","G17_PRINCIPAL_SHARED_BORROW_ACCEPTED",
+ "G17_PRINCIPAL_SHARED_BORROW_REJECTED","G17_PRINCIPAL_SHARED_BORROW_UNOBSERVED",
+ "G17_PRINCIPAL_PARENT_OPEN","G17_PRINCIPAL_PARENT_CANCEL","G17_PRINCIPAL_PROBE_DONE","G17_PRINCIPAL_PROBE_FAIL",
+})
+def parse_codes(raw):
+ result=[]
+ for line in raw.splitlines():
+  m=re.fullmatch(r"\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}\s+\d+\s+\d+\s+I\s+BH_G17_WINDOW: ([A-Z0-9_]+)",line)
+  if m and m.group(1) in WITNESS_CODES:result.append(m.group(1))
+ return result
 def check(value,msg):
  if not value:raise RuntimeError(msg)
 def require(codes,*tags):
@@ -71,7 +93,7 @@ def main():
   try:return cmd("shell","pidof",pkg).strip()
   except subprocess.CalledProcessError:return ""
  def codes(pid):
-  return [m.group(1) for line in cmd("logcat","--pid="+pid,"-d","-s","BH_G17_WINDOW:I","*:S").splitlines() if (m:=re.search(r"BH_G17_WINDOW: ([A-Z_]+)$",line))]
+  return parse_codes(cmd("logcat","--pid="+pid,"-d","-v","threadtime","-s","BH_G17_WINDOW:I","*:S"))
  def offline_check(label,setup=False):
   path=dest/("offline-"+label+".json")
   argv=[os.sys.executable,str(pathlib.Path(__file__).with_name("offline-lane.py")),"--source-root",a.source_root,"--adb",a.adb,"--serial",a.serial,"--avd",a.avd_name,"--report",str(path)]
