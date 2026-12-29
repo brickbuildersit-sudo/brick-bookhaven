@@ -146,9 +146,14 @@ async function inflateEntry(e,read,output,Inflate){
  }
  if(!done||at!==output.length)throw corrupt();
 }
-export async function openZipRanges(source,{Inflate,decodeName,signal,maxEntries=1600,maxEntryBytes=22*1024*1024,deferHeaders=false}){
- const read=boundedReader(source,signal),dir=await directory(source.size,read,maxEntries),{entries,headers}=await readCentral(dir,read,decodeName,signal,deferHeaders),owned=new Set(entries);
- let busy=false;
+export async function openZipRanges(source,{Inflate,decodeName,signal,maxEntries=1600,maxEntryBytes=22*1024*1024,deferHeaders=false,fuseAdmission=false}){
+ if(deferHeaders&&fuseAdmission)throw corrupt();
+ const read=boundedReader(source,signal),dir=await directory(source.size,read,maxEntries),{entries,headers}=await readCentral(dir,read,decodeName,signal,deferHeaders||fuseAdmission),owned=new Set(entries);
+ // Fresh admission proves each selected local header alongside its CRC-checked
+ // payload. Unselected headers still must be proved before publishing an index.
+ // Retain only offsets, never payload bytes or authority.
+ const admitted=fuseAdmission?new Map():null;
+ let busy=false,admissionFinished=false;
  async function readEntry(e,{signal:pageSignal}={}){
   cancellation(signal);cancellation(pageSignal);
   const scoped=pageSignal?boundedReader(source,pageSignal):read;
@@ -157,8 +162,22 @@ export async function openZipRanges(source,{Inflate,decodeName,signal,maxEntries
   try{
    const entry=await deferredEntryScope(e,headers,scoped,dir,pageSignal||signal),output=new Uint8Array(e.expanded);
    if(e.method===0)await copyStored(entry.proven,entry.read,output);else await inflateEntry(entry.proven,entry.read,output,Inflate);
-   cancellation(signal);cancellation(pageSignal);verifyZipOutput(output,e);return output;
+   cancellation(signal);cancellation(pageSignal);verifyZipOutput(output,e);if(admitted&&!admissionFinished)admitted.set(e,entry.proven.start);return output;
   }finally{busy=false;}
  }
- return Object.freeze({entries:Object.freeze(entries),readEntry});
+ async function finishAdmission(required){
+  cancellation(signal);
+  if(!admitted||admissionFinished||busy||!Array.isArray(required)||!required.length||new Set(required).size!==required.length||
+    required.some(e=>!owned.has(e)||!admitted.has(e)))throw corrupt();
+  admissionFinished=true;busy=true;
+  try{
+   for(const e of entries){
+    cancellation(signal);
+    if(!admitted.has(e))admitted.set(e,(await proveLocalEntry(e,headers,read,dir)).start);
+   }
+   cancellation(signal);
+   return Object.freeze(entries.map(e=>Object.freeze({...e,start:admitted.get(e)})));
+  }finally{busy=false;}
+ }
+ return Object.freeze({entries:Object.freeze(entries),readEntry,...(admitted?{finishAdmission}:{})});
 }

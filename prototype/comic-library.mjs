@@ -78,28 +78,36 @@ function comicRecord(filename,isRar,pages,comicMetadata){
 }
 /** Shared CBZ adapter accepts exact bounded source reads (native or Blob). */
 /** Admission validates every selected image/CRC serially; retains metadata and only cover. */
-export async function openComicZipIndex(source,filename,{signal,cache=null,verifiedSourceWitness=null,onMetric=()=>{}}={}){
+export async function openComicZipIndex(source,filename,{signal,cache=null,verifiedSourceWitness=null,fuseAdmission=false,onMetric=()=>{}}={}){
+ const deferHeaders=comicAdmissionMode(cache,verifiedSourceWitness,fuseAdmission);
  await validateZipIndexSource(source,filename,signal);
  const {Inflate,strFromU8}=await import('./vendor/fflate/index.mjs');
- const deferHeaders=Boolean(cache&&verifiedSourceWitness);
- const archive=await openWitnessArchive(source,{Inflate,decodeName:strFromU8,signal,deferHeaders,verifiedSourceWitness,onMetric});
+ const archive=await openWitnessArchive(source,{Inflate,decodeName:strFromU8,signal,deferHeaders,fuseAdmission,verifiedSourceWitness,onMetric});
  const selected=selectComicEntries(archive.entries),order=orderComicPages(selected.filter(e=>imageName(e.name)).map(e=>e.name));
  if(!order.length||order.length>1000)throw Error('No hay páginas compatibles o hay demasiadas.');
  const metadataStart=performance.now(),byName=new Map(selected.map(e=>[e.name,e])),metadata=await comicZipMetadata(archive,selected);
- const directoryDigest=deferHeaders?verifiedSourceWitness.directoryDigest:await zipIndexDigest(source.size,archive.entries);
+ let directoryDigest=fuseAdmission?null:deferHeaders?verifiedSourceWitness.directoryDigest:await zipIndexDigest(source.size,archive.entries);
  onMetric({phase:"metadata",ms:performance.now()-metadataStart});const validationStart=performance.now();
  const {pages,cover}=cache?{pages:restoreComicIndex(cache,directoryDigest,order)}:await indexZipPages(archive,order,byName,signal);
+ // A fresh native selected-source admission may not return any witness until
+ // every local header (including ignored members) and every selected image
+ // payload/CRC/decode has passed. Compute the identical full directory digest.
+ if(fuseAdmission)directoryDigest=await zipIndexDigest(source.size,await archive.finishAdmission(selected));
  onMetric({phase:cache?"cache-validate":"all-pages-validate",ms:performance.now()-validationStart});
  const {record}=comicRecord(filename,false,pages,metadata);record.embeddedCover=cover;
  const witness=Object.freeze({version:1,directoryDigest,dimensions:Object.freeze(pages.map(p=>Object.freeze([p.width,p.height])))});
  return lazyZipHandle(archive,byName,pages,record,signal,witness,onMetric);
 }
+function comicAdmissionMode(cache,witness,fuseAdmission){
+ if(fuseAdmission&&(cache||witness))throw invalidComicIndex();
+ return Boolean(cache&&witness);
+}
 async function validateZipIndexSource(source,filename,signal){
  if(!Number.isSafeInteger(source.size)||source.size<4||source.size>maximum)throw Error('Cómic vacío o mayor a 120 MiB.');
  const magic=await source.read(0,4,{signal});if(!(magic instanceof Uint8Array)||magic.length!==4||classifyComicArchive(magic,filename))throw Error('CBZ inválido.');
 }
-async function openWitnessArchive(source,{Inflate,decodeName,signal,deferHeaders,verifiedSourceWitness,onMetric}){
- const headerStart=performance.now(),archive=await openZipRanges(source,{Inflate,decodeName,signal,deferHeaders});
+async function openWitnessArchive(source,{Inflate,decodeName,signal,deferHeaders,fuseAdmission,verifiedSourceWitness,onMetric}){
+ const headerStart=performance.now(),archive=await openZipRanges(source,{Inflate,decodeName,signal,deferHeaders,fuseAdmission});
  if(deferHeaders&&await zipIndexDigest(source.size,archive.entries,true)!==verifiedSourceWitness.centralDigest)throw invalidComicIndex();
  onMetric({phase:"headers",ms:performance.now()-headerStart});return archive;
 }

@@ -64,3 +64,47 @@ test('coalesced local validation still rejects genuine overlapping local ranges 
  const reader=await openZipRanges(source(reversed),codec);assert.deepEqual(reader.entries.map(e=>e.name),['b.png','a.png']);assert.equal(Buffer.from(await reader.readEntry(reader.entries[0])).toString(),'B');
  const extra=Buffer.from(normal);extra.writeUInt16LE(65535,28);await assert.rejects(openZipRanges(source(extra),codec));
 });
+
+test('fresh admission fuses all selected bounded headers/payloads, retains ignored-header validation and exact directory offsets',async()=>{
+ const items=[{name:'2.png',data:Buffer.alloc(700000,33),method:0},{name:'1.png',data:Buffer.alloc(700000,77),method:8},{name:'ignore.bin',data:Buffer.alloc(700000,12)},{name:'ComicInfo.xml',data:'<ComicInfo/>'}];
+ // Use incompressible DEF-LATE fixture for the same windows as expected; small
+ // compressed member may share local-header groups but no CRC/decode is skipped.
+ const bytes=zip(items),oldCalls=[],newCalls=[];
+ const old=await openZipRanges(source(bytes,oldCalls),codec),fresh=await openZipRanges(source(bytes,newCalls),{...codec,fuseAdmission:true});
+ const pick=r=>r.entries.filter(e=>e.name!=='ignore.bin');
+ for(const e of pick(old))await old.readEntry(e);
+ for(const e of pick(fresh))assert.deepEqual(Buffer.from(await fresh.readEntry(e)),items.find(i=>i.name===e.name).data instanceof Buffer?items.find(i=>i.name===e.name).data:Buffer.from(items.find(i=>i.name===e.name).data));
+ const admitted=await fresh.finishAdmission(pick(fresh));
+ assert.deepEqual(admitted,old.entries);assert(newCalls.every(c=>c.length<=ZIP_RANGE_MAX&&c.offset+c.length<=bytes.length));
+ assert(newCalls.length<=oldCalls.length,JSON.stringify({old:oldCalls.length,new:newCalls.length}));
+ await assert.rejects(fresh.finishAdmission(pick(fresh)));
+ // Subsequent lazy range still proves its header and CRC.
+ assert.equal((await fresh.readEntry(fresh.entries[0])).length,700000);
+});
+test('fresh fused admission denies missing/foreign selection, cancelled/short grant, poisoned selected and ignored headers, CRC, overlap and encryption',async()=>{
+ const bytes=zip([{name:'page.png',data:Buffer.alloc(700000,3)},{name:'ignore.bin',data:Buffer.alloc(700000,4)}]),dir=bytes.readUInt32LE(bytes.length-6);
+ const create=(v,extra={})=>openZipRanges(source(v),{...codec,fuseAdmission:true,...extra});
+ const prep=await create(bytes);await assert.rejects(prep.finishAdmission([prep.entries[0]]));await prep.readEntry(prep.entries[0]);
+ await assert.rejects(prep.finishAdmission([{...prep.entries[0]}]));await assert.rejects(prep.finishAdmission([prep.entries[0],prep.entries[0]]));
+ const badName=Buffer.from(bytes);badName[30]^=1;const selected=await create(badName);await assert.rejects(selected.readEntry(selected.entries[0]));
+ const badIgnored=Buffer.from(bytes);badIgnored[30+Buffer.byteLength('page.png')+700000+30]^=1;
+ const ignored=await create(badIgnored);await ignored.readEntry(ignored.entries[0]);await assert.rejects(ignored.finishAdmission([ignored.entries[0]]));
+ await assert.rejects(ignored.finishAdmission([ignored.entries[0]]));
+ const crc=Buffer.from(bytes);crc[100]^=1;const corrupted=await create(crc);await assert.rejects(corrupted.readEntry(corrupted.entries[0]));
+ const overlap=Buffer.from(bytes);overlap.writeUInt32LE(100,dir+46+Buffer.byteLength('page.png')+42);await assert.rejects(create(overlap));
+ const encrypted=Buffer.from(bytes);encrypted.writeUInt16LE(2049,dir+8);await assert.rejects(create(encrypted));await assert.rejects(create(bytes,{deferHeaders:true}));
+ const extra=Buffer.from(bytes);extra.writeUInt16LE(65535,28);const extraReader=await create(extra);await assert.rejects(extraReader.readEntry(extraReader.entries[0]));
+ const controller=new AbortController();let block=false,release;const delay={size:bytes.length,async read(offset,length){if(block)await new Promise(r=>release=r);return bytes.subarray(offset,offset+length);}};
+ const pending=await openZipRanges(delay,{...codec,signal:controller.signal,fuseAdmission:true});block=true;const request=pending.readEntry(pending.entries[0]);await assert.rejects(pending.readEntry(pending.entries[1]));controller.abort();release();await assert.rejects(request);await assert.rejects(pending.finishAdmission([pending.entries[0]]));
+ let allowed=true;const authority={size:bytes.length,async read(offset,length){if(!allowed)throw Error('stale owner');return bytes.subarray(offset,offset+length);}};
+ const retiring=await openZipRanges(authority,{...codec,fuseAdmission:true});await retiring.readEntry(retiring.entries[0]);allowed=false;
+ await assert.rejects(retiring.finishAdmission([retiring.entries[0]]),/stale owner/);
+ await assert.rejects(retiring.finishAdmission([retiring.entries[0]])); // a failed proof cannot be resumed as valid
+ const short={size:bytes.length,async read(offset,length){return bytes.subarray(offset,offset+length-(offset===0?1:0));}};
+ const shortReader=await openZipRanges(short,{...codec,fuseAdmission:true});await assert.rejects(shortReader.readEntry(shortReader.entries[0]));
+});
+test('fresh fused admission preserves >4MiB split fallback without oversized reads',async()=>{
+ const bytes=sample(),calls=[],r=await openZipRanges(source(bytes,calls),{...codec,fuseAdmission:true});
+ for(const e of r.entries)await r.readEntry(e);
+ const proof=await r.finishAdmission(r.entries);assert.equal(proof.length,2);assert(calls.every(c=>c.length<=ZIP_RANGE_MAX));
+});

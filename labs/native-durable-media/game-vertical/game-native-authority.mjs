@@ -297,7 +297,7 @@ export async function createNativeGameAuthority({secure,storage,locks=globalThis
     return {title:LARGE_PROFILE.title,format:'cbr',content:'',comicKey:key,metadata:{title:LARGE_PROFILE.title,series:LARGE_PROFILE.series,writer:LARGE_PROFILE.writer,author:LARGE_PROFILE.writer,pages:LARGE_PROFILE.pages,direction:'ltr'},warnings:[]};
    }
    const source=selectedRangeSource(file,grant);
-   const index=await openComicZipIndex(source,file.name);
+   const index=await openComicZipIndex(source,file.name,{fuseAdmission:true});
    try{
     const record={...index.record};require(index.pages.length===LARGE_PROFILE.pages,'Large fixture page count');delete record.embeddedCover;
     await sealSelectedLarge(grant);staged.index=index.cache;return {...record,comicKey:key};
