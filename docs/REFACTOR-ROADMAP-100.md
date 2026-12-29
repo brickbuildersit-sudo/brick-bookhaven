@@ -4,7 +4,7 @@ Fecha del corte: 27 de diciembre de 2026. Rama experimental `refactor/r50.5-engi
 
 ## Veredicto actual: 65/100 — NO PROMOTION
 
-14 de 20 criterios PASS, seis PARTIAL, cinco puntos por criterio íntegramente acreditado. Ningún punto parcial cuenta. Las métricas históricas de auditoría 65,3/72,1 no son comparables a esta matriz binaria. 100/100 significa que los veinte criterios literales están respaldados por evidencia reproducible y revisión independiente, no que el software sea infalible ni que haya una certificación externa.
+15 de 20 criterios PASS, cinco PARTIAL, cinco puntos por criterio íntegramente acreditado. Ningún punto parcial cuenta. Las métricas históricas de auditoría 65,3/72,1 no son comparables a esta matriz binaria. 100/100 significa que los veinte criterios literales están respaldados por evidencia reproducible y revisión independiente, no que el software sea infalible ni que haya una certificación externa.
 
 | Criterio | Estado | Diagnóstico y prueba faltante |
 | --- | --- | --- |
@@ -17,12 +17,14 @@ Fecha del corte: 27 de diciembre de 2026. Rama experimental `refactor/r50.5-engi
 | 15 | PARTIAL | Stream nativo sintético y ensayos públicos de codecs; falta lector real de formatos grandes con memoria, límites, transición, OCR, cancelación y reinicio. |
 | 16 | PASS | Segundo pack original por manifiesto en entrada real del game y fallback; no certifica una segunda habitación de producción con todos los assets. |
 | 17 | PARTIAL | Bridge AndroidX WebKit seguro en laboratorio y tests negativos; producto todavía registra interfaces JavaScript heredadas. Falta frontera segura única integrada y DAST/formatos hostiles/sesión. |
-| 18 | PARTIAL | Reproducibilidad pública parcial y SBOM/riesgos; RAR actualizado preparado y OCR candidato compilado, sin reemplazo aprobado de runtime. Falta cierre de procedencia/licencias, CVE y paridad real. |
+| 18 | PASS | Revisión independiente del paquete sintético seleccionado: SBOM runtime/DEX, avisos, fuente original Liberation incluida, consultas CVE por alcance, dos APK unsigned normalizadas idénticas y controles de formato reales. No producción ni certificación legal/seguridad. |
 | 19–20 | PASS | Actualizador A→B→A real API35 con firma de laboratorio y estado retenido; retorno automático no observado, apertura explícita fallback. Independencia de producción. |
 
 Fuentes: [matriz canónica](QUALITY-GATES.json), [acta histórica](REFACTOR-ITERATION-STATUS.md), [laboratorio actual game nativo](../labs/native-durable-media/game-vertical/README.md), [benchmark lector](REFACTOR-G14-ANDROID-BENCHMARK.md), [proveniencia pública](BUILD-SUPPLY-CHAIN-LAB.md). Este documento no concede puntos nuevos. Los artefactos privados, datos y certificados no se incorporan al repo.
 
 ### Últimos resultados verificables
+
+- **29-dic-2026, G18 PASS literal.** G18: **PASS literal por revisión independiente** sobre `aba0de68f33391441f8a3a0ea8fe8bbe40a39e28` y corrección exclusivamente de metadatos `28e00bf4e142f59be70480615636714a6f8cb731`, CI exacta [fuente 52435740022](https://github.com/brickbuildersit-sudo/brick-bookhaven/actions/runs/52435740022) y [synthetic 52435739979](https://github.com/brickbuildersit-sudo/brick-bookhaven/actions/runs/52435739979), ambos SUCCESS. **75/100, 15 PASS y 5 PARTIAL (12,13,14,15,17)**. Paquete sintético seleccionado: SBOM completo 57 componentes/27 dependencias, 308 archivos vendor con fuentes Liberation originales/aviso, 1997 clases DEX mapeadas, dos builds independientes con 508 miembros unsigned exactos y SHA d87ac62248fa150564055818df05cfa73e700bbd2e59d3af67be67e245efb256; ambas firmas de laboratorio verificadas. CVE/avisos por alcance, no certificación de seguridad/legal ni runtime Android del paquete. Pruebas de Chromium RAR/OCR/PDF/ICC/fallback/font. No producción, APK oficial, multiusuario ni promoción. Ver [evidencia](G18-FINAL-PACKAGE-CLOSURE.md).
 
 - **27-dic-2026, G05 PASS literal** tras revisión independiente de `830407cab6d047245165c896037d5dd0916f8f36`. [Prueba IDB](REFACTOR-G05-IDB-PROCESS-QA.md) y [Android mismo host](../labs/native-durable-media/game-vertical/ACTUAL-NATIVE-COMBINED-API35.md). Chrome159 local profile strict TXT quota restored and exact same-ticket retry; SIGKILL prepared/projected/finalized after 6s writeback headroom (not power failure), repeated recovery exact. Finalized new receipt was checked done and stable on repeat, not compared byte-for-byte from its pre-kill copy. Native mixed synthetic quota, I/O, process death, lease/GC, restore and repair verified. Scope remains lab-only, no real data or promotion. Remaining 12/13/14/15/17/18.
 

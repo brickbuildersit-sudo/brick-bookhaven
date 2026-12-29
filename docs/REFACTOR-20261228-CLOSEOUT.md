@@ -1,5 +1,7 @@
 # BookHaven | corte de seguimiento verificable 28 dic. 2026
 
+**Acta histórica del 28-dic.:** el siguiente corte G18 acreditó 75/100 (15 PASS, 5 PARTIAL), no promoción. Consultar QUALITY-GATES.json y G18-FINAL-PACKAGE-CLOSURE.md para estado actual.
+
 **70/100, 14 PASS / 6 PARTIAL, eligible=false. NO PROMOTION.** Lectura remota de ambas referencias GitHub verificada: main R50.5 4d84849711d51963e719a6e50d749e483e4dec2f intacta; candidata b76dbbd724a4ed4139ee80f1974dfff2b53a8563 al iniciar este acta. La matriz literal QUALITY-GATES.json sigue siendo fuente canónica. Este documento no concede puntos ni altera criterios. Sin merge, Worker, APK oficial, datos personales, usuarios, firmas oficiales, gasto ni multiusuario.
 
 ## Evidencia reciente y CI exacta

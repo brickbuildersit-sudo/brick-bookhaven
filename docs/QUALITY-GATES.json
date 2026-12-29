@@ -211,11 +211,18 @@
       "id": "18",
       "name": "Supply chain",
       "required": "SBOM, dependencias runtime/vendorizadas, CVE/licencias y reproducibilidad",
-      "status": "PARTIAL",
+      "status": "PASS",
       "evidence": [
         "docs/REFACTOR-P234-LABS.md",
         "docs/BUILD-SUPPLY-CHAIN-LAB.md",
-        "docs/REFACTOR-API35-FOLLOWUP.md"
+        "docs/REFACTOR-API35-FOLLOWUP.md",
+        "docs/G18-FINAL-PACKAGE-CLOSURE.md",
+        "docs/G18-FINAL-PACKAGE-MANIFEST.json",
+        "docs/G18-SELECTED-PACKAGE.cdx.json",
+        "docs/G18-SELECTED-RISK-EVIDENCE.json",
+        "docs/G18-MAVEN-OSV-EVIDENCE.json",
+        "docs/G18-IMPLICIT-TOOLCHAIN-CVE.json",
+        "docs/G18-ACTUAL-PDF-FALLBACK-QA.json"
       ]
     },
     {
