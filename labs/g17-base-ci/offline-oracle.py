@@ -43,8 +43,11 @@ def connectivity(raw):
  return {'default_network':'none' if defaults[0]=='none' else 'present','current_network_agents':len(agents),
          'internet_capable_agents':sum(bool(re.search(r'\bINTERNET\b',l)) for l in agents)}
 def routes(raw):
+ # AOSP DummyNetwork.cpp creates dummy0 as a blackhole: apps cannot bind it.
+ # Admit only the exact static default shapes actually observed, no via/gateway,
+ # and only when independent radio/network predicates also pass twice.
  blocked={'unreachable','prohibit','blackhole','throw'}
- usable=0
+ usable=0;dummy=0;other=0
  for l in raw.splitlines():
   p=l.split()
   if not p:continue
@@ -57,18 +60,40 @@ def routes(raw):
   else:
    try:is_default=ipaddress.ip_network(dest,strict=False).prefixlen==0
    except ValueError:raise OracleError('UNKNOWN_ROUTE_SYNTAX') from None
-  if is_default and kind in blocked:continue
+  if kind in blocked:continue
   if is_default:
+   if p in (['default','dev','dummy0','table','1002','proto','static','scope','link'],['default','dev','dummy0','table','1002','proto','static','metric','1024','pref','medium']):
+    dummy+=1;continue
    if 'via' not in p and 'dev' in p and p.index('dev')+1<len(p) and p[p.index('dev')+1]=='lo':continue
-   usable+=1
- return usable
+   usable+=1;continue
+  # All non-default routes must be local/loopback or dummy0 with no next hop;
+  # reject unknown devices and any routed via path regardless of default state.
+  if 'via' not in p and 'dev' in p and p.index('dev')+1<len(p):
+   dev=p[p.index('dev')+1];net=ipaddress.ip_network(dest,strict=False)
+   if dev=='lo' and (net.subnet_of(ipaddress.ip_network('127.0.0.0/8')) if net.version==4 else net.subnet_of(ipaddress.ip_network('::1/128'))):continue
+   if dev=='dummy0' and net.version==6 and (net.subnet_of(ipaddress.ip_network('fe80::/64')) or (kind=='multicast' and net.subnet_of(ipaddress.ip_network('ff00::/8')))):
+    if 'table' in p and p[p.index('table')+1] in ('1002','local'):continue
+  other+=1
+ return usable,dummy,other
 def qualifies(o):
  return (o['airplane_mode']=='1' and o['airplane_command']=='enabled' and o['wifi_on']=='0'
   and o['base_mobile_data']=='0' and o['mobile_data_enabled_key_count']==0
   and o['always_on_key']=='0' and o['provisioning_key'] in ('0','not_present')
   and (o['device_provisioned']=='1' or o['provisioning_key']=='0') and o['default_network']=='none'
-  and o['internet_capable_agents']==0 and o['usable_ipv4_default_routes']==0 and o['usable_ipv6_default_routes']==0)
+  and o['current_network_agents']==0 and o['internet_capable_agents']==0
+  and o['usable_ipv4_default_routes']==0 and o['usable_ipv6_default_routes']==0
+  and o['other_ipv4_routes']==0 and o['other_ipv6_routes']==0)
+def account_count(raw):
+ require('Permission Denial' not in raw and 'DUMP TIMEOUT' not in raw,'ACCOUNT_COUNT_UNAVAILABLE')
+ counts=[int(x) for x in re.findall(r'^\s*Accounts:\s*(\d+)\s*$',raw,re.M)]
+ require(bool(counts),'UNKNOWN_ACCOUNT_COUNT')
+ return sum(counts)
 def self_test():
+ assert account_count('User 0:\n  Accounts: 0\n')==0
+ assert account_count('User 0:\n  Accounts: 1\nUser 10:\n  Accounts: 0\n')==1
+ try:account_count('unrecognized account service output')
+ except OracleError:pass
+ else:raise AssertionError('unknown account count accepted')
  raw='Active default network: none\n\nCurrent Networks:\n\nStatus for known UIDs:\n'
  assert connectivity(raw)=={'default_network':'none','current_network_agents':0,'internet_capable_agents':0}
  noninternet=raw.replace('Current Networks:\n\n','Current Networks:\n  NetworkAgentInfo{network{100} nc{[ Transports: CELLULAR Capabilities: MMS&NOT_RESTRICTED ]}}\n    Requests: INTERNET\n')
@@ -79,9 +104,19 @@ def self_test():
   try:connectivity(bad)
   except OracleError:pass
   else:raise AssertionError('unknown network fixture accepted')
- assert routes('unreachable default dev lo table 100\nlocal 127.0.0.1 dev lo\n')==0
- assert routes('default via 10.0.2.2 dev eth0 table 100\n')==1
- assert routes('unicast ::/0 dev wlan0\n')==1
+ assert routes('unreachable default dev lo table 100\nlocal 127.0.0.1 dev lo\n')==(0,0,0)
+ assert routes('default dev dummy0 table 1002 proto static scope link\nlocal ::1 dev lo table local proto kernel metric 0 pref medium\n')==(0,1,0)
+ assert routes('default dev dummy0 table 1002 proto static metric 1024 pref medium\nfe80::/64 dev dummy0 table 1002 proto kernel metric 256 pref medium\n')==(0,1,0)
+ assert routes('default via 10.0.2.2 dev dummy0 table 1002 proto static scope link')==(1,0,0)
+ assert routes('default dev dummy0 table 1003 proto static scope link')==(1,0,0)
+ assert routes('default dev dummy1 table 1002 proto static scope link')==(1,0,0)
+ assert routes('192.0.2.0/24 dev eth0 table 100')==(0,0,1)
+ assert routes('192.0.2.0/24 via 192.0.2.1 dev dummy0 table 1002')==(0,0,1)
+ assert routes('192.0.2.0/24 dev dummy0 table 1002')==(0,0,1)
+ assert routes('local fe80::b0cb:1fff:fe2a:540 dev dummy0 table local proto kernel metric 0 pref medium\nmulticast ff00::/8 dev dummy0 table 1002 proto kernel metric 256 pref medium')==(0,0,0)
+ assert routes('local 127.0.0.1 dev lo table local proto kernel scope host src 127.0.0.1\nbroadcast 127.255.255.255 dev lo table local proto kernel scope link src 127.0.0.1')==(0,0,0)
+ assert routes('default via 10.0.2.2 dev eth0 table 100\n')==(1,0,0)
+ assert routes('unicast ::/0 dev wlan0\n')==(1,0,0)
  for bad in ('RTNETLINK answers: Operation not permitted','bad output'):
   try:routes(bad)
   except OracleError:pass
@@ -94,7 +129,7 @@ def self_test():
  print('PASS synthetic offline-oracle parser positives/negatives; no runtime claim')
 def main():
  p=argparse.ArgumentParser();p.add_argument('--adb',required=True);p.add_argument('--port',type=int,default=5037);p.add_argument('--serial',required=True);p.add_argument('--setup',action='store_true');p.add_argument('--report',type=pathlib.Path,required=True);a=p.parse_args()
- require(os.environ.get('GITHUB_ACTIONS')=='true' and re.fullmatch(r'emulator-\d+',a.serial),'EXACT_EPHEMERAL_CI_ONLY')
+ require(os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('GITHUB_REPOSITORY')=='brickbuildersit-sudo/brick-bookhaven' and os.environ.get('GITHUB_REF')=='refs/heads/refactor/r50.5-engineering' and re.fullmatch(r'emulator-\d+',a.serial),'EXACT_EPHEMERAL_CI_ONLY')
  require(not a.report.exists(),'NEW_REPORT_REQUIRED')
  r={'scope':'isolated BASE-PUBLIC LAB58 emulator only; no actual phone or SIM identifiers','mode':'setup' if a.setup else 'read_only_check','status':'NOT_RUN','observations':[]}
  root=[a.adb,'-P',str(a.port)]
@@ -119,7 +154,9 @@ def main():
   require(name and name[0].strip()==AVD,'WRONG_AVD')
   props=tuple(shell('DEVICE_PROP','getprop',k) for k in PROPS)
   require(props==IDENTITY,'WRONG_ANDROID_IDENTITY')
-  r['device']={'avd':AVD,'api':35,'user_build':True,'emulator':True}
+  accounts=account_count(shell('DUMP_ACCOUNT_COUNT','dumpsys','account'))
+  require(accounts==0,'ACCOUNT_PRESENT')
+  r['device']={'avd':AVD,'api':35,'user_build':True,'emulator':True,'account_count':accounts}
  def observe():
   data=settings_rows(shell('READ_DATA_SETTINGS','settings','list','global'))
   # Do not retain per-subscription identifiers or raw device dumps.
@@ -135,8 +172,11 @@ def main():
        'always_on_key':data.get('mobile_data_always_on','not_present'),'provisioning_key':data.get('device_provisioning_mobile_data','not_present'),
        'device_provisioned':provisioning}
   row.update(connectivity(shell('DUMP_CONNECTIVITY','dumpsys','connectivity')))
-  row['usable_ipv4_default_routes']=routes(shell('IPV4_ROUTES','ip','-4','route','show','table','all'))
-  row['usable_ipv6_default_routes']=routes(shell('IPV6_ROUTES','ip','-6','route','show','table','all'))
+  for ver in ('4','6'):
+   usable,dummy,other=routes(shell('IPV'+ver+'_ROUTES','ip','-'+ver,'route','show','table','all'))
+   row['usable_ipv'+ver+'_default_routes']=usable
+   row['aosp_dummy0_ipv'+ver+'_blackhole_defaults']=dummy
+   row['other_ipv'+ver+'_routes']=other
   return row
  try:
   identity()
