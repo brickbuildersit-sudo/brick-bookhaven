@@ -35,5 +35,6 @@ node --test "$R/test-receipt.mjs"
 python "$P/offline-oracle.py" --self-test
 python "$P/picker-shape.py"
 python "$P/test-scope.py"
+python "$P/test-provider-oracle.py"
 node --test "$P/test-timing-oracle.mjs"
 (cd "$P"; python test_pss.py; python test_visual.py)

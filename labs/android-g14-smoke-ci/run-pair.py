@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """One bounded PDF smoke per exact synthetic A/B, actual user actions. No p95."""
 import hashlib,json,os,pathlib as P,re,subprocess as S,sys,time,zipfile
+from provider_oracle import parse_provider,marker,assert_same
 ADB,R,T=sys.argv[1],P.Path(sys.argv[2]),P.Path(sys.argv[3]);SER='emulator-5554'
 PKGS={a:'org.brick.bookhaven.g14perf'+a for a in ('base','candidate')}
 OUT=R/'runtime'; remote='/sdcard/Download/new.pdf'
@@ -71,10 +72,13 @@ def main():
  require(os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('GITHUB_REPOSITORY')=='brickbuildersit-sudo/brick-bookhaven' and os.environ.get('GITHUB_REF')=='refs/heads/refactor/r50.5-engineering','EXACT_CI_SCOPE')
  require(cmd('emu','avd','name').splitlines()[0]=='BookHavenG14PDFCI','AVD_IDENTITY')
  require(cmd('shell','wm','size').splitlines()[-1].endswith('786x1704'),'EXACT_VIEWPORT')
- provider_raw=cmd('shell','dumpsys','webviewupdate')
- provider=re.search(r'Current WebView package \((com\.(?:google\.android|android)\.webview),\s*([0-9.]+)\)',provider_raw)
- require(provider,'WEBVIEW_PROVIDER_UNKNOWN');provider_name=provider[1];provider_version=provider[2]
- report={'scope':'synthetic retail-source PDF smoke only; no p95/battery/production','provider':provider_name,'version':provider_version,'batteryThermal':'NOT_RUN_PHYSICAL_REQUIRED','p95':'NOT_RUN_SMOKE_ONLY','anrLongSession':'NOT_RUN_SMOKE_ONLY','arms':{},'status':'NOT_RUN'}
+ provider=parse_provider(cmd('shell','dumpsys','webviewupdate'))
+ provider_name,provider_version=provider
+ initial_marker=marker(provider)
+ print(json.dumps({'phase':'INITIAL_WEBVIEW_PROVIDER',**initial_marker},sort_keys=True),flush=True)
+ def provider_state():
+  return assert_same(provider,parse_provider(cmd('shell','dumpsys','webviewupdate')))
+ report={'scope':'synthetic retail-source PDF smoke only; no p95/battery/production','provider':initial_marker,'batteryThermal':'NOT_RUN_PHYSICAL_REQUIRED','p95':'NOT_RUN_SMOKE_ONLY','anrLongSession':'NOT_RUN_SMOKE_ONLY','arms':{},'status':'NOT_RUN'}
  try:
   require(cmd('forward','--list')=='' and cmd('reverse','--list')=='','PREEXISTING_FORWARD_OR_REVERSE')
   require(all(('package:'+p) not in cmd('shell','pm','list','packages',p).splitlines() for p in PKGS.values()),'PACKAGE_PREEXISTS')
@@ -85,6 +89,7 @@ def main():
    ev={};report['arms'][arm]=ev;other=next(p for p in PKGS.values() if p!=pkg)
    try:
     require(no_pid(other),'OTHER_ARM_ACTIVE')
+    ev['providerPre']=provider_state()
     apk=R/'build-final'/arm/f'G14-{arm}.apk';ev['apkSha256']=hashlib.sha256(apk.read_bytes()).hexdigest()
     S.run([sys.executable,str(T/'verify-stage.py'),str(R/'stages'/arm),arm,str(R/'build-final'/arm)],check=True,stdout=S.PIPE,stderr=S.PIPE,timeout=30)
     require(('package:'+pkg) not in cmd('shell','pm','list','packages',pkg).splitlines(),'PACKAGE_PREEXISTS')
@@ -103,7 +108,9 @@ def main():
     require(identity(pkg)==ev['coldPid'],'WARM_PID_CHANGED')
     timed(pkg,arm,'transition',2,'transition',ev);require(identity(pkg)==ev['coldPid'],'TRANSITION_PID_CHANGED')
     # Separate untimed PSS observation. No inference if exact renderer binding unknown.
+    ev['providerPssBefore']=provider_state()
     rc,m=invoke([sys.executable,str(T/'pss.py'),'--adb',ADB,'--serial',SER,'--package',pkg,'--provider',provider_name,'--avd','BookHavenG14PDFCI'],timeout=100);ev['pss']=m
+    ev['providerPssAfter']=provider_state()
     # Preserve cold page2 and exact stored file; do not treat one observation as statistical result.
     old=stop(pkg);ev['persistencePid']=start(pkg);require(old['pid']!=ev['persistencePid']['pid'] and old['ticks']!=ev['persistencePid']['ticks'],'PERSISTENCE_PID_UNKNOWN')
     ev['coldReceipt']=action(pkg,'receipt',wait=10);preview(pkg,True);action(pkg,'Leer');ev['coldPage2DOM']=action(pkg,'page2',wait=30)
@@ -114,6 +121,9 @@ def main():
    finally:
     # Never touch other/current official packages, no state clearing.
     if not no_pid(pkg):cmd('shell','am','force-stop',pkg)
+    try:ev['providerPost']=provider_state()
+    except Exception as ex:
+     ev['status']='FAIL_OR_INCOMPLETE';ev['providerPostFailure']=str(ex)[:100] if isinstance(ex,RuntimeError) else type(ex).__name__
    print(json.dumps({'arm':arm,**ev},sort_keys=True),flush=True)
   require(cmd('forward','--list')=='' and cmd('reverse','--list')=='','FORWARD_OR_REVERSE_RESIDUE')
   report['status']='SMOKE_SUBTEST_ONLY' if all(x.get('status')=='PASS_SUBTEST_ONLY' for x in report['arms'].values()) and len(report['arms'])==2 else 'FAIL_OR_INCOMPLETE'
