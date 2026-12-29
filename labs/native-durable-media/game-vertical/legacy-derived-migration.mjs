@@ -1,5 +1,6 @@
 // Synthetic old-store seed and shadow transfer. No original file reconstruction.
 import {createShelfStorage,planImportCommit,SHELF_KEY} from './shelf-storage.mjs';
+import {requireLegacyShelf} from './native-activation-receipt.mjs';
 import {decodeComic,storeComicPages,getComic} from './comic-library.mjs';
 import {readLocalBook} from './local-books.mjs';
 import {storeBookText,metadataOnly,hydrateBookContents,loadBookStructure} from './book-content.mjs';
@@ -24,7 +25,7 @@ export async function seedDerivedLegacy(storage){
  shelf.save(next);storage.setItem(TEXT_READER_KEY,JSON.stringify(texts));storage.setItem(GRAPHIC_READER_KEY,JSON.stringify(graphics));
 }
 export async function derivedLegacyRows(storage){
- const shelf=createShelfStorage(storage);require(!shelf.damaged&&shelf.initial.books.length===4,'Legacy fixture catalog');const texts=JSON.parse(storage.getItem(TEXT_READER_KEY)),graphics=JSON.parse(storage.getItem(GRAPHIC_READER_KEY)),rows=[],uploads=[];
+ const shelf=requireLegacyShelf(createShelfStorage(storage));require(!shelf.damaged&&shelf.initial.books.length===4,'Legacy fixture catalog');const texts=JSON.parse(storage.getItem(TEXT_READER_KEY)),graphics=JSON.parse(storage.getItem(GRAPHIC_READER_KEY)),rows=[],uploads=[];
  const ids=shelf.initial.books.map(bookIdentity);require(new Set(ids).size===4&&Object.keys(texts).concat(Object.keys(graphics)).every(k=>ids.includes(k)),'Ambiguous legacy reader identity');
  for(const [i,book] of shelf.initial.books.entries()){
   const fixture=[...FIXTURES].find(([,hash])=>hash===book.contentHash)?.[0];require(fixture,'Unknown historical alias');let old;

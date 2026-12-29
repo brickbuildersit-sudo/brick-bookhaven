@@ -93,6 +93,17 @@ try{
  await page.evaluate(()=>localStorage.setItem('bookhaven.reader.v2','{malformed'));await assert.rejects(boot());
  assert.deepEqual(mock.get(),finalNative);await page.evaluate(raw=>localStorage.setItem('bookhaven.reader.v2',raw),interruptedRaw[0]);
  await boot();assert.deepEqual(mock.get(),finalNative);console.log('PASS malformed legacy record fails closed without mutation; exact restore reopens');
+  const beforeLostShelf=mock.get(),beforeLostShelfCalls=mock.log.length;
+ const oldShelf=await page.evaluate(()=>localStorage.getItem('bookhaven-lab-state'));assert(oldShelf);
+ for(const value of [null,'{}']){
+  await page.evaluate(v=>{const k='bookhaven-lab-state';if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);},value);
+  await assert.rejects(boot(),/Missing or malformed legacy shelf; recovery required/);
+  assert.deepEqual(mock.get(),beforeLostShelf);assert.equal(mock.log.length,beforeLostShelfCalls);
+  assert.equal(await page.evaluate(()=>localStorage.getItem('bookhaven-lab-state')),value);
+  assert.equal(await page.locator('main').evaluate(x=>x.inert),true);
+ }
+ await page.evaluate(v=>localStorage.setItem('bookhaven-lab-state',v),oldShelf);await boot();assert.deepEqual(mock.get(),beforeLostShelf);
+ console.log('PASS ACTIVE missing/malformed legacy shelf fails closed, exact restore reopens, no reseed or native writes');
  const beforeLegacyAdmission=mock.get(),beforeLegacyCalls=mock.log.length;
  await ctx.addInitScript(()=>{window.BookhavenAndroid={};});await assert.rejects(boot());
  assert.equal(await page.locator('html').getAttribute('data-native-authority'),'blocked');

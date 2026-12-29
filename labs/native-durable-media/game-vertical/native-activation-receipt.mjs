@@ -10,3 +10,14 @@ export function recoverNativeActivation(boot,storage,intentKey){
  // Never update/remove original shelf, media, intent, or legacy witness.
  storage.setItem(KEY,JSON.stringify({version:1,digest:receipt.digest,activatedRevision:receipt.activatedRevision}));return state;
 }
+// A malformed/retired native bootstrap must never cause a synthetic reseed.
+export function validateMigrationBoot(boot){
+ require(boot&&['EMPTY','SHADOW','ACTIVE'].includes(boot.mode)&&int(boot.revision)&&int(boot.pending)&&Array.isArray(boot.books),'Invalid native migration state');
+ if(boot.mode==='EMPTY')require(boot.revision===0&&boot.pending===0&&boot.books.length===0&&boot.digest===null,'Nonempty native migration state');
+ else require(HASH.test(boot.digest),'Invalid native migration digest');
+ return boot;
+}
+export function requireLegacyShelf(shelf){
+ require(shelf&&!shelf.damaged&&Array.isArray(shelf.initial?.books),'Missing or malformed legacy shelf; recovery required');
+ return shelf;
+}
