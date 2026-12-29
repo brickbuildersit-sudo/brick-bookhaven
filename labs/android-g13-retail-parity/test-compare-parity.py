@@ -45,6 +45,19 @@ class Test(unittest.TestCase):
     def test_reject_geometry(self):
         self.mutate(1,lambda m:m["samples"]["before"]["geometry"]["moon"].update(rect=[4,3,1,1]))
         with self.assertRaisesRegex(ValueError,"geometry moved"):self.verify()
+    def test_registered_known_hit_target_only(self):
+        # Actual pixel dimensions, identical ornaments shifted with the control.
+        for arm,m in enumerate(self.manifests):
+            for sid in ("before","moving"):
+                spec=self.contract["samples"][sid];spec.update(viewport=[100,100],geometryLabels={"settings":"Ajustes"},compareROI=[0,0,100,100]);spec["intentionalHitTargetChanges"]={"settings":{"baselineRect":[20,20,43,43],"candidateRect":[17,17,48,48],"ornamentBaselineRect":[25,25,22,22],"ornamentCandidateRect":[25,25,22,22]}}
+                row=m["samples"][sid];row.update(viewport=[100,100],geometry={"settings":{"label":"Ajustes","centerHit":True,"rect":[20,20,43,43] if arm==0 else [17,17,48,48]}})
+                f=self.arm_paths[arm].parent/(sid+".png");Image.new("RGB",(100,100),"white").save(f);row["sha256"]=g.sha(f)
+            self.arm_paths[arm].write_text(json.dumps(m))
+        self.c.write_text(json.dumps(self.contract));self.assertEqual(self.verify()["result"],"PASS")
+        self.change_pixel(1,"before",(18,18));self.assertEqual(self.verify()["result"],"PASS") # declared target only
+        self.change_pixel(1,"before",(27,27));self.assertEqual(self.verify()["result"],"FAIL") # ornament still checked
+        self.mutate(1,lambda m:m["samples"]["before"]["geometry"]["settings"].update(rect=[16,17,48,48]))
+        with self.assertRaisesRegex(ValueError,"unregistered control geometry"):self.verify()
     def test_reject_tamper(self):
         self.mutate(1,lambda m:m["samples"]["before"].update(sha256="0"*64))
         with self.assertRaisesRegex(ValueError,"hash"):self.verify()
