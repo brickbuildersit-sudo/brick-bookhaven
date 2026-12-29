@@ -39,11 +39,16 @@ final class NativePdfProof {
             Os.lseek(fd.getFileDescriptor(),0,OsConstants.SEEK_SET);
             StructStat verified=Os.fstat(fd.getFileDescriptor());
             if(!same(initial,verified))throw new IOException("PDF changed while hashing");
-            FileDescriptor opened=fd.getFileDescriptor();
-            try(PdfRenderer renderer=new PdfRenderer(fd)){
-                fd=null; // renderer owns the same descriptor, never reopen by name
-                int count=renderer.getPageCount();
-                if(!same(verified,Os.fstat(opened)))throw new IOException("PDF changed while counting");
+            // PdfRenderer may detach its transferred descriptor (API35 observed
+            // EBADF). Retain our original observer and transfer a duplicate of
+            // the same already-proven open file, never reopen by name.
+            ParcelFileDescriptor rendererFd=ParcelFileDescriptor.dup(fd.getFileDescriptor());
+            PdfRenderer renderer;
+            try{renderer=new PdfRenderer(rendererFd);}
+            catch(IOException|RuntimeException failure){rendererFd.close();throw failure;}
+            try(PdfRenderer owned=renderer){
+                int count=owned.getPageCount();
+                if(!same(verified,Os.fstat(fd.getFileDescriptor())))throw new IOException("PDF changed while counting");
                 return new TranscriptV2.Owner(entry,incarnation,source,expectedHash,expectedSize,count);
             }
         }catch(ErrnoException|SecurityException|IllegalArgumentException e){throw new IOException("Native PDF proof denied",e);}
