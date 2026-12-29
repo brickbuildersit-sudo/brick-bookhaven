@@ -38,3 +38,12 @@ export function navigationProbe(win=window){
  titleTotal:titles.length,titleVisible:titles.filter(visible).length,searchVisible:select(p,'button[aria-label="Buscar en la biblioteca"]').filter(visible).length,searchInputVisible:search.filter(visible).length,
  searchEmpty:search.length===1&&search[0].value==='',searchExact:search.length===1&&search[0].value==='new PDF fixture'};
 }
+
+// Exact completion emitted only after localNext awaits animateArrival and localFinish.
+export function importSettledProbe(win=window){
+ const d=win.document,p=d.querySelector('#sheet'),s=p?.querySelector('section.physical-shelf[aria-label="Librero local"]'),strip=p?.querySelector('section.library-sync-strip[aria-label="Progreso de importación"]');
+ const title=s?.querySelectorAll('button[aria-label="Abrir ficha de new PDF fixture"]');
+ const r=title?.length===1?title[0].getBoundingClientRect():null;
+ return {library:p?.hidden===false&&p.dataset.panel==='library',complete:strip?.dataset.complete==='true',oneNew:strip?.querySelector('.library-sync-title')?.textContent.trim()==='1 nuevo(s)',phase:s?.dataset.phase==='ready'?'READY':'NOT_READY',doors:s?.dataset.doors==='open'?'OPEN':'NOT_OPEN',exactTitleCount:title?.length??0,fixtureInViewport:!!(r&&r.width>10&&r.height>10&&r.right>0&&r.left<win.innerWidth&&r.bottom>0&&r.top<win.innerHeight)};
+}
+export function importSettled(s){return s?.library===true&&s.complete===true&&s.oneNew===true&&s.phase==='READY'&&s.doors==='OPEN'&&s.exactTitleCount===1&&s.fixtureInViewport===true}

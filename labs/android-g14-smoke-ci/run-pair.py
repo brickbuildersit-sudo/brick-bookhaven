@@ -142,8 +142,14 @@ def main():
     require(action(pkg,'navigation')['decision']=='OPEN_LIBRARY','EXPECTED_SETUP_ROOM');action(pkg,'Biblioteca');require(action(pkg,'navigation')['decision']=='OPEN_MOON','EXPECTED_SETUP_CLOSED_SHELF');action(pkg,'Luna del librero');action(pkg,'Importar desde dispositivo')
     rc,j=invoke([sys.executable,str(T/'pick-file.py'),ADB,pkg,SER],timeout=90);ev['picker']=j;require(rc==0 and j.get('status')=='PICKER_RETURNED','SAF_PICKER_FAILED')
     ev['importReceipt']=action(pkg,'receipt',wait=50)
+    # Receipt is necessary but not sufficient: baseline writes localStorage
+    # before asynchronous shelf arrival and final import completion.
+    ev['importSettled']=action(pkg,'import-settled')
+    action(pkg,'Cerrar');require(action(pkg,'navigation')['decision']=='OPEN_LIBRARY','IMPORT_ROOM_RETURN_UNVERIFIED')
+    ev['beforeColdReceipt']=action(pkg,'receipt')
     # Cold starts from durable imported source; warm and transition use same PID.
     old=stop(pkg);ev['coldPid']=start(pkg,ev,'cold');require(old['pid']!=ev['coldPid']['pid'] and old['ticks']!=ev['coldPid']['ticks'],'COLD_IDENTITY_UNVERIFIED')
+    ev['coldReceiptBeforePreview']=action(pkg,'receipt',wait=10)
     ev['coldRoute']=[];preview(pkg,True,ev['coldRoute']);timed(pkg,arm,'cold_open',1,'cold',ev)
     require(identity(pkg)==ev['coldPid'],'COLD_PID_CHANGED')
     action(pkg,'Cerrar PDF');ev['warmRoute']=[];preview(pkg,False,ev['warmRoute']);timed(pkg,arm,'warm_open',1,'warm',ev)

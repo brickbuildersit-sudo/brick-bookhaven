@@ -1,4 +1,4 @@
-import {test} from 'node:test';import assert from 'node:assert/strict';import{routeDecision,navigationProbe}from './route-state.mjs';
+import {test} from 'node:test';import assert from 'node:assert/strict';import{routeDecision,navigationProbe,importSettledProbe,importSettled}from './route-state.mjs';
 const base={surface:'LIBRARY',shelves:1,moons:1,phase:'ready',doors:'open',moonExpanded:true,moonVisible:1,selectedFixture:0,inspectionFixture:0,readVisible:0,titleTotal:1,titleVisible:1,searchVisible:1,searchInputVisible:0,searchEmpty:true,searchExact:false};
 const cases=[
  [{surface:'ROOM'},'OPEN_LIBRARY'],[{surface:'OTHER'},'WAIT_SURFACE'],
@@ -19,3 +19,9 @@ const cases=[
 for(const [i,[v,w]]of cases.entries())test('exact route '+i,()=>assert.equal(routeDecision(v),w));
 test('real DOM probe does not treat hidden reader as library',()=>assert.deepEqual(navigationProbe({document:{querySelector:()=>({hidden:true,dataset:{}})}}),{surface:'ROOM'}));
 test('other actual panel refuses library actions',()=>assert.deepEqual(navigationProbe({document:{querySelector:()=>({hidden:false,dataset:{panel:'reader'}})}}),{surface:'OTHER'}));
+
+const settled={library:true,complete:true,oneNew:true,phase:'READY',doors:'OPEN',exactTitleCount:1,fixtureInViewport:true};
+test('import success requires exact UI completion and single fixture',()=>assert.equal(importSettled(settled),true));
+for(const [key,value] of Object.entries({library:false,complete:false,oneNew:false,phase:'NOT_READY',doors:'NOT_OPEN',exactTitleCount:0,fixtureInViewport:false}))test('no cold stop before '+key,()=>assert.equal(importSettled({...settled,[key]:value}),false));
+test('duplicate source control denied',()=>assert.equal(importSettled({...settled,exactTitleCount:2}),false));
+test('no sheet or stale reader cannot certify import',()=>assert.equal(importSettled(importSettledProbe({document:{querySelector:()=>null}})),false));

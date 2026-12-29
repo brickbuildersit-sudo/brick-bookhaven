@@ -1,7 +1,7 @@
 // Private diagnostic PDF smoke only. Fixed controls, real trusted touch, read-only receipt.
 import {execFileSync} from'node:child_process';import{readFileSync}from'node:fs';
 import {finiteFailure,classifyTargets,wsShape,roomProbe} from './bootstrap-diagnostics.mjs';
-import {navigationProbe,routeDecision} from './route-state.mjs';
+import {navigationProbe,routeDecision,importSettledProbe,importSettled} from './route-state.mjs';
 import {exactAvdConsole} from './avd-console.mjs';
 const arg=JSON.parse(process.argv[2]||'null'),pkgs=['org.brick.bookhaven.g14perfbase','org.brick.bookhaven.g14perfcandidate'];
 const allowed=['Biblioteca','Sala','Luna del librero','Importar desde dispositivo','Abrir ficha de new PDF fixture','Leer','Cerrar PDF','Cerrar','Buscar en la biblioteca'];
@@ -13,7 +13,7 @@ async function ev(expression,awaitPromise=false){const x=await req('Runtime.eval
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 try{
  require(process.env.GITHUB_ACTIONS==='true'&&process.env.GITHUB_REPOSITORY==='brickbuildersit-sudo/brick-bookhaven'&&process.env.GITHUB_REF==='refs/heads/refactor/r50.5-engineering','EXACT_CI_SCOPE');
- require(arg&&Object.keys(arg).sort().join(',')==='action,adb,package,serial'&&pkgs.includes(arg.package)&&arg.serial==='emulator-5554'&&(allowed.includes(arg.action)||['receipt','ready','page1','page2','navigation','search-fixture'].includes(arg.action)),'EXACT_ACTION');
+ require(arg&&Object.keys(arg).sort().join(',')==='action,adb,package,serial'&&pkgs.includes(arg.package)&&arg.serial==='emulator-5554'&&(allowed.includes(arg.action)||['receipt','ready','page1','page2','navigation','search-fixture','import-settled'].includes(arg.action)),'EXACT_ACTION');
  phase='ADB_DEVICES';
  require(execFileSync(arg.adb,['devices'],{encoding:'utf8',timeout:10000}).trim().split('\n').slice(1).filter(x=>x.trim()).join('')===arg.serial+'\tdevice','ONE_AVD');
  phase='AVD_IDENTITY';
@@ -41,6 +41,10 @@ try{
   const proof=await ev('(async()=>{'+code+'\nreturn receipt("pdf")})()',true);require(proof?.status==='PASS','STORED_RECEIPT');console.log(JSON.stringify(proof));
  }else if(arg.action==='ready'){
   phase='ROOM_EVAL';const room=await ev('('+roomProbe.toString()+')()');diagnostic.room=room;require(room?.legacyReady===true,'ROOM_UNREADY');console.log(JSON.stringify({status:'PASS',action:'ready',diagnostic}))
+ }else if(arg.action==='import-settled'){
+  phase='IMPORT_SETTLED';let witness=null,last=null,stable=0;const end=Date.now()+20000;
+  while(Date.now()<end){witness=await ev('('+importSettledProbe.toString()+')()');const sig=JSON.stringify(witness);stable=importSettled(witness)?(sig===last?stable+1:1):0;last=sig;diagnostic.importSettled=witness;if(stable>=2){console.log(JSON.stringify({status:'PASS',action:'import-settled',witness}));break;}await delay(250)}
+  require(stable>=2,'IMPORT_NOT_SETTLED');
  }else if(arg.action==='navigation'){
   phase='NAVIGATION';let witness=null,last=null,stable=0;const end=Date.now()+20000;
   while(Date.now()<end){witness=await ev('('+navigationProbe.toString()+')()');const decision=routeDecision(witness),sig=JSON.stringify(witness);stable=sig===last?stable+1:1;last=sig;if(stable>=2&&!decision.startsWith('WAIT_')){console.log(JSON.stringify({status:'PASS',action:'navigation',witness,decision}));break;}await delay(250)}
@@ -73,5 +77,5 @@ try{
   phase='TOUCH';await req('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:target.x,y:target.y,id:1}]});await req('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   console.log(JSON.stringify({status:'PASS',action:arg.action,hitTest:true,actualTouch:true}))
  }
-}catch(e){console.log(JSON.stringify({status:'FAIL',...finiteFailure(phase,e),action:(allowed.includes(arg?.action)||['receipt','ready','page1','page2','navigation','search-fixture'].includes(arg?.action))?arg.action:'UNKNOWN',diagnostic}));process.exitCode=1}
+}catch(e){console.log(JSON.stringify({status:'FAIL',...finiteFailure(phase,e),action:(allowed.includes(arg?.action)||['receipt','ready','page1','page2','navigation','search-fixture','import-settled'].includes(arg?.action))?arg.action:'UNKNOWN',diagnostic}));process.exitCode=1}
 finally{try{ws?.close()}catch{}for(const q of pending.values())clearTimeout(q.timer);if(port){try{adb('forward','--remove','tcp:'+port)}catch{process.exitCode=1}}}
