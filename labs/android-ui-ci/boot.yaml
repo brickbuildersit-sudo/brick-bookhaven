@@ -1,0 +1,12 @@
+appId: org.brick.bookhaven.nativegamelab56
+---
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible: NATIVE_GAME_READY
+    timeout: 120000
+- tapOn: Biblioteca
+- extendedWaitUntil:
+    visible: TXT sintético
+    timeout: 30000
+- assertVisible: PDF sintético

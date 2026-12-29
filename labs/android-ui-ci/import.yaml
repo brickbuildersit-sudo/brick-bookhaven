@@ -1,0 +1,16 @@
+appId: org.brick.bookhaven.nativegamelab56
+---
+- assertVisible: TXT sintético
+- tapOn: TXT sintético
+- extendedWaitUntil:
+    visible: Fuente entregada al importador
+    timeout: 30000
+- extendedWaitUntil:
+    visible: 3 libros descargados
+    timeout: 60000
+- runFlow: read-new.yaml
+- tapOn: Mis marcadores
+- tapOn: Guardar marcador aquí
+- extendedWaitUntil:
+    visible: Guardado
+    timeout: 30000

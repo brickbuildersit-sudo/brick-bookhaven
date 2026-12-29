@@ -1,0 +1,9 @@
+appId: org.brick.bookhaven.nativegamelab56
+---
+- runFlow: boot.yaml
+- extendedWaitUntil:
+    visible: 3 libros descargados
+    timeout: 60000
+- runFlow: read-new.yaml
+- tapOn: Mis marcadores
+- assertVisible: 'Párrafo 1.{10,75}'

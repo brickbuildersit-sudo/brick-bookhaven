@@ -1,0 +1,18 @@
+appId: org.brick.bookhaven.nativegamelab56
+---
+- tapOn: Buscar en la biblioteca
+- tapOn: Buscar un libro
+- inputText: new
+- hideKeyboard
+- tapOn:
+    text: Abrir librero por los tiradores
+    optional: true
+- extendedWaitUntil:
+    visible: Abrir ficha de new
+    timeout: 30000
+- tapOn: Abrir ficha de new
+- tapOn: Leer
+- extendedWaitUntil:
+    visible: '.*Párrafo 1.*'
+    timeout: 60000
+- tapOn: '.*Párrafo 1.*'
