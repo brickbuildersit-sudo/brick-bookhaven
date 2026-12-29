@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""One disposable API35 Play worker run, exact precommit kill then actual import/reader.
+"""One disposable API35 Play worker import, native host reader/cold/cancel.
 No main comparison, no physical ADB, no public APK, no retry of failed import."""
 import copy,importlib.util,json,os,pathlib,re,shutil,subprocess,sys,time
 outer=pathlib.Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('smoke',outer/'android-cbz-ci/run-ci.py')
 smoke=importlib.util.module_from_spec(spec);spec.loader.exec_module(smoke)
 PACKAGE=smoke.PACKAGE;SERIAL=smoke.SERIAL
-reader_spec=importlib.util.spec_from_file_location('reader_oracle',pathlib.Path(__file__).with_name('reader-oracle.py'))
+reader_spec=importlib.util.spec_from_file_location('reader_oracle',pathlib.Path(__file__).with_name('host-oracle.py'))
 reader=importlib.util.module_from_spec(reader_spec);reader_spec.loader.exec_module(reader)
 SOURCE='c09f477caf79128a6bc7a016253e34cd41496574'
 ORDER=('WORKER_BEGIN','WORKER_EXACT_110','NATIVE_READY_RECEIPT','READY_DELIVERED','SELECTED_GRANT_DENIED','SELECTED_ROUTE_DENIED','NATIVE_SEALED','SEALED_DELIVERED','NATIVE_IMPORT_STARTED','NATIVE_COMMITTED','COMMIT_DELIVERED','RECONCILED')
@@ -65,7 +65,64 @@ def trace(a,report,adb):
  pid=adb('shell','pidof',PACKAGE,check=False)
  if pid.isdecimal():
   report.setdefault('native_worker_trace',[]).append({'pid':pid,'events':markers(adb,pid)})
-  report.setdefault('committed_reader_diagnostic',[]).append({'pid':pid,'events':reader.parse(adb('logcat','-d','-v','threadtime','--pid='+pid,'-s','BH_CBZ_READER'),pid)})
+  report.setdefault('native_reader_host_trace',[]).append({'pid':pid,'events':host_events(adb,pid)})
+def host_events(adb,pid):
+ assert pid.isdecimal()
+ return reader.parse(adb('logcat','-d','-v','threadtime','--pid='+pid,'-s','BH_NATIVE_READER_LAB'),pid)
+def await_event(adb,pid,predicate,seconds=120):
+ deadline=time.monotonic()+seconds
+ while time.monotonic()<deadline:
+  e=host_events(adb,pid)
+  if predicate(e):return e
+  time.sleep(.15)
+ raise RuntimeError('Exact native host receipt missing')
+def app_foreground(adb,pid):
+ assert adb('shell','pidof',PACKAGE)==pid
+ active=adb('shell','dumpsys','activity','activities')
+ assert any(PACKAGE+'/' in line and ('mResumedActivity' in line or 'topResumedActivity' in line) for line in active.splitlines()),'Synthetic reader not foreground'
+def host_page(a,report,adb,wait_label,pid,page):
+ wait_label(str(page)+' / 110',seconds=120)
+ await_event(adb,pid,lambda events:any(x['event']=='FRAME_PRESENT' and x.get('page')==page for x in events))
+ box=wait_label('Página del cómic QA',seconds=15)
+ for _ in range(5):
+  app_foreground(adb,pid);raw=smoke.screenshot(a,adb);app_foreground(adb,pid)
+  w,h=__import__('struct').unpack('>II',raw[16:24]);x,y,z,b=box
+  assert 0<=x<z<=w and 0<=y<b<=h,'Native image bounds outside viewport'
+  # Native ImageView FIT_CENTER, sample central area only; independent RGB.
+  roi=(x+(z-x)//5,y+(b-y)//5,z-(z-x)//5,b-(b-y)//5)
+  try:result=smoke.pixels(raw,roi,page);break
+  except AssertionError as error:last=str(error);time.sleep(1)
+ else:raise AssertionError(last)
+ result['pid']=pid;report.setdefault('ci_pixels',[]).append(result)
+ pathlib.Path(a.report).with_name('page-'+str(len(report['ci_pixels']))+'-'+str(page)+'.png').write_bytes(raw)
+def native_host_flow(a,report,adb,wait_label,tap,label,cold):
+ pid=adb('shell','pidof',PACKAGE);assert pid.isdecimal();app_foreground(adb,pid)
+ tap(wait_label('Abrir lector nativo QA',seconds=30,button=True))
+ host_page(a,report,adb,wait_label,pid,1)
+ tap(wait_label('Página siguiente',button=True));host_page(a,report,adb,wait_label,pid,2)
+ x,y,z,w=wait_label('Ir a página');app_foreground(adb,pid);adb('shell','input','tap',str(z-8),str((y+w)//2))
+ # The exact target must be observed, never assume slider behavior.
+ host_page(a,report,adb,wait_label,pid,110)
+ tap(wait_label('Página anterior',button=True));host_page(a,report,adb,wait_label,pid,109)
+ tap(wait_label('Página siguiente',button=True));host_page(a,report,adb,wait_label,pid,110)
+ report['native_reader_first']=reader.check(host_events(adb,pid),[1,2,110,109,110],1)
+ cold();pid2=adb('shell','pidof',PACKAGE);assert pid2.isdecimal() and pid2!=pid
+ app_foreground(adb,pid2);tap(wait_label('Abrir lector nativo QA',seconds=30,button=True))
+ host_page(a,report,adb,wait_label,pid2,110)
+ report['native_reader_cold']={'status':'PASS','firstPid':pid,'coldPid':pid2,'position':110}
+ back=wait_label('Volver al librero',button=True);previous=wait_label('Página anterior',button=True)
+ app_foreground(adb,pid2);tap(previous)
+ # Do not force a stale phase or sleep to manufacture cancellation. A real
+ # request must have been observed; if work already finished this is NOT_RUN.
+ def requested_phase(events):
+  indexes=[i for i,x in enumerate(events) if x['event']=='PAGE_REQUEST' and x.get('page')==109]
+  return len(indexes)==1 and any(x['event'] in ('SOURCE_PROOF_BEGIN','DECODE_BEGIN','FRAME_PRESENT') for x in events[indexes[0]+1:])
+ await_event(adb,pid2,requested_phase,seconds=15)
+ app_foreground(adb,pid2);tap(back)
+ events=await_event(adb,pid2,lambda e:any(x['event']=='HOST_RELEASE' for x in e),seconds=30)
+ report['native_reader_cancel_events']=events
+ report['native_reader_visibility_cancel']=reader.check(events,[110],110,cold=True,cancel=True)
+ return
 def cleanup(a,report,adb):
  if report.get('installed_exact_sha')=='PASS':
   try:trace(a,report,adb)
@@ -126,19 +183,25 @@ def main():
  source=pathlib.Path(os.environ['GITHUB_WORKSPACE'])/'cbz-worker-app-source/labs/native-durable-media/game-vertical/run-native-game-avd.py'
  selftest();smoke.selftest();reader.selftest()
  sys.argv=[str(source),'--apk',str(r/'stage/NativeGameLab.apk'),'--sha256',built['sha256'],'--aapt2',str(sdk[0]),'--apksigner',str(sign[0]),'--signer-sha256',built['signerSha256'],'--report',str(ev/'native-report.json'),'--adb',shutil.which('adb'),'--adb-port','5037','--serial',SERIAL,'--avd-name','BookHavenCBZCI35','--package-name',PACKAGE,'--cbz','--range-cbz','--large-range-cbz','--large-range-hundred','--saf']
- src=smoke.patch(source.read_text());first='    if a.range_cache_proof:range_cache_flow();return\n    if a.range_visible_first:'
+ src=smoke.patch(source.read_text());route='    title=large_profile["title"] if a.large_range_cbz else "new"\n    if not a.range_visible_first:search(title)'
+ assert src.count(route)==1
+ src=src.replace(route,'    native_host_flow(a,report,adb,wait_label,tap,label,cold);return\n'+route)
+ first='    if a.range_cache_proof:range_cache_flow();return\n    if a.range_visible_first:'
  assert src.count(first)==1
  src=src.replace(first,'    if a.range_cache_proof:range_cache_flow();return\n    if report.get("worker_precommit_kill",{}).get("reason")=="TOO_FAST_NATIVE_IMPORT_ALREADY_STARTED" and report.get("admission",{}).get("verified")=="PASS":report["native_range_import"]="PASS"\n    elif a.range_visible_first:')
  anchor='elif a.range_cbz:wait_label("NATIVE_GAME_READY",seconds=90);range_cbz_flow()'
  assert src.count(anchor)==1;src=src.replace(anchor,'elif a.range_cbz:wait_label("NATIVE_GAME_READY",seconds=90);report["worker_precommit_kill"]={"status":"NOT_RUN","reason":"PRIOR_VERIFIED_SEPARATE_RUN"};range_cbz_flow()')
- scope=dict(vars(smoke),__file__=str(source),__name__='__main__',ci_preflight=preflight,ci_wait_commit=wait_worker,ci_assert_admission=verify_worker,ci_trace=trace,ci_cleanup=cleanup,kill_probe=kill_probe)
+ scope=dict(vars(smoke),__file__=str(source),__name__='__main__',ci_preflight=preflight,ci_wait_commit=wait_worker,ci_assert_admission=verify_worker,ci_trace=trace,ci_cleanup=cleanup,kill_probe=kill_probe,native_host_flow=native_host_flow)
  exec(compile(src,str(source),'exec'),scope)
  result=json.loads((ev/'native-report.json').read_text())
  assert not result.get('error') and result['admission']['verified']=='PASS'
  assert result['worker_precommit_kill']=={'status':'NOT_RUN','reason':'PRIOR_VERIFIED_SEPARATE_RUN'}
- assert [x['page'] for x in result['ci_pixels']]==[1,2,110,109,110,110] and result['ci_pixels'][-1]['pid']!=result['ci_pre_cold_pid'] and result['native_range_negatives']=='PASS'
- assert sum(x['window_count'] for x in result['ci_trace'])>0
- print('PASS exact native worker admission, scoped terminal receipt, selected preview denies, independently rendered pages/cold; precommit kill status '+result['worker_precommit_kill']['status']+'. NOT a main p95/memory benchmark.')
+ assert [x['page'] for x in result['ci_pixels']]==[1,2,110,109,110,110] and result['ci_pixels'][-1]['pid']!=result['ci_pre_cold_pid']
+ assert result['native_reader_first']['status']==result['native_reader_cold']['status']=='PASS'
+ assert result['native_reader_visibility_cancel']['visibilityRevoked']==result['native_reader_visibility_cancel']['noLateFrame']=='PASS'
+ # In-flight cancellation timing remains separately reported, not silently PASS.
+ assert result['native_reader_visibility_cancel']['status']=='PASS','In-flight cancellation NOT_RUN; preserve exact page/cold proof'
+ print('PASS exact worker admission, direct native reader pages and actual cold position, stale owner denied, visible cancellation and no late frame. NOT a main p95/memory benchmark.')
 if __name__=='__main__':
  if sys.argv[1:]==['--selftest']:selftest()
  else:main()

@@ -44,12 +44,24 @@ java -Xmx512m -Djava.awt.headless=true -cp "$R/jvm" lab.bookhaven.logical.Native
 node "$LAB/stage-android.mjs" . "$R/vendor/pdfjs" "$R/stage"
 node "$LAB/stage-native-cbz-admission.mjs" . "$R/stage"
 test -f "$R/stage/synthetic-native-cbz-admission-enabled"
-for rel in labs/native-durable-media/game-vertical/{committed-reader-diagnostic.mjs,ReaderDiagnostic.java,stage-committed-reader-diagnostic.mjs}; do
-  test ! -e "$APP/$rel"
-  cp "$GITHUB_WORKSPACE/$rel" "$APP/$rel"
-done
-BOOKHAVEN_CBZ_READER_DIAGNOSTIC=1 node "$LAB/stage-committed-reader-diagnostic.mjs" . "$R/stage"
-test -f "$R/stage/synthetic-committed-reader-diagnostic-enabled"
+PROTO="$GITHUB_WORKSPACE/labs/native-durable-media/native-reader-prototype"
+BOOKHAVEN_NATIVE_READER_SESSION=1 node "$PROTO/stage-native-reader-session.mjs" "$PROTO" "$R/stage"
+test -f "$R/stage/synthetic-native-reader-session-enabled"
+if BOOKHAVEN_NATIVE_READER_SESSION=1 node "$PROTO/stage-native-reader-session.mjs" "$PROTO" "$R/stage" >/dev/null 2>&1; then exit 1; fi
+node --test "$PROTO/reader-session-model.test.mjs"
+# Re-run retained strict archive and actual JVM pixels after reader overlay,
+# not only the earlier pre-overlay worker proof.
+GEN="$R/stage/src/lab/bookhaven/logical"
+java -jar "$R/cache/ecj-3.40.0.jar" -17 -proc:none -d "$R/reader-jvm" "$GEN"/{CbzPngAdmission,NativeCbzAdmissionTask,SourceProof,VerifiedRangeReader,SourceRangeSession,CommittedCbzReaderLease,NativeReaderSession}.java labs/native-durable-media/logical/tests/{CbzPngAdmissionTest,NativeCbzAdmissionTaskTest}.java "$PROTO/NativeReaderSessionTest.java"
+java -Xmx512m -Djava.awt.headless=true -cp "$R/reader-jvm" lab.bookhaven.logical.CbzPngAdmissionTest "$R/new.cbz"
+java -Xmx512m -Djava.awt.headless=true -cp "$R/reader-jvm" lab.bookhaven.logical.NativeCbzAdmissionTaskTest "$R/new.cbz"
+java -Xmx256m -Djava.awt.headless=true -cp "$R/reader-jvm" lab.bookhaven.logical.NativeReaderSessionTest "$R/new.cbz"
+
+python - "$PROTO" "$RUNNER_TEMP/bh-cbz-evidence/reader-source-hashes.json" <<'PYR'
+import pathlib,hashlib,json,sys
+r=pathlib.Path(sys.argv[1]);files=sorted(x for x in r.rglob('*') if x.is_file())
+pathlib.Path(sys.argv[2]).write_text(json.dumps({str(x.relative_to(r)):hashlib.sha256(x.read_bytes()).hexdigest() for x in files},indent=2))
+PYR
 python "$LAB/build-android-portable.py" --checkout . --stage "$R/stage" --sdk "$R/sdk" --jdk "$JAVA_HOME" --deps "$R/maven" --package org.brick.bookhaven.nativegamelab31 --ecj "$R/cache/ecj-3.40.0.jar"
 cp "$R/stage/build-report.json" "$RUNNER_TEMP/bh-cbz-evidence/build-report.json"
 python - "$R/stage/NativeGameLab.apk" <<'PY'
