@@ -5,6 +5,7 @@ No application changes, no stage-only raster guard, never publish APK or key.
 import hashlib,json,os,pathlib,re,shutil,struct,subprocess,sys,time,zlib,runpy
 _picker=runpy.run_path(str(pathlib.Path(__file__).with_name("picker-oracle.py")))
 ci_pick_exact=_picker["pick"]
+_phase=runpy.run_path(str(pathlib.Path(__file__).with_name("phase-oracle.py")))
 
 PACKAGE="org.brick.bookhaven.nativegamelab31"
 SERIAL="emulator-5554"
@@ -78,6 +79,12 @@ def ci_preflight(a,report,adb):
     adb("shell","cmd","connectivity","airplane-mode","enable")
     adb("shell","svc","wifi","disable");adb("shell","svc","data","disable")
     assert adb("shell","settings","get","global","airplane_mode_on")=="1"
+    # This is a disposable GitHub runner; retain scoped numeric diagnostics
+    # without changing app timing, security state or any physical device.
+    adb("logcat","-b","main","-G","4M")
+    buffer=adb("logcat","-b","main","-g")
+    assert re.search(r"main:\s+ring buffer is (?:4(?:\.0+)? MiB|4096 KiB|4194304 B)",buffer),"Diagnostic main buffer not verified"
+    report["diagnosticLogBuffer"]="4MiB"
     report["ci_device"]=dict(props,serial=SERIAL,airplaneMode=True)
     report["exact_git_head"]=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
     app=pathlib.Path(os.environ["GITHUB_WORKSPACE"])/"cbz-app-source"
@@ -114,6 +121,10 @@ def ci_trace(a,report,adb):
         match=re.fullmatch(r"(\d\d-\d\d \d\d:\d\d:\d\d\.\d+)\s+\d+\s+\d+\s+[ID] (BH_CBZ_SAF|BH_SAF)\s*:\s*([A-Za-z0-9_ -]{1,160})",row)
         if match:events.append(dict(timestamp=match[1],tag=match[2],phase=match[3]))
     report.setdefault("saf_diagnostic",[]).append(dict(pid=pid,events=events))
+    phase_report=_phase["parse"](adb("logcat","-d","-v","threadtime","--pid="+pid,"-s","BH_CBZ_PHASE"))
+    phase_report["summary"]=_phase["summary"](phase_report)
+    report.setdefault("cbz_phase_diagnostic",[]).append(dict(pid=pid,**phase_report))
+
     logs=adb("logcat","-d","--pid="+pid,"-s","BH_NATIVE_RANGE")
     windows=[(int(x),int(y)) for x,y in re.findall(r"OPEN_WINDOW (\d+) (\d+)\s*$",logs,re.M)]
     assert all(0<=x<SIZE and 0<y<=4*1024*1024 and x+y<=SIZE for x,y in windows),"Out-of-bounds range trace"
@@ -206,7 +217,7 @@ def main():
     aapt=list((r/"sdk").rglob("aapt2"));sign=list((r/"sdk").rglob("apksigner"))
     assert len(aapt)==len(sign)==1
     original=pathlib.Path(os.environ["GITHUB_WORKSPACE"])/"cbz-app-source/labs/native-durable-media/game-vertical/run-native-game-avd.py"
-    selftest()
+    selftest();_phase["selftest"]()
     sys.argv=[str(original),"--apk",str(r/"stage/NativeGameLab.apk"),"--sha256",report["sha256"],"--aapt2",str(aapt[0]),"--apksigner",str(sign[0]),"--signer-sha256",report["signerSha256"],"--report",str(ev/"native-report.json"),"--adb",shutil.which("adb"),"--adb-port","5037","--serial",SERIAL,"--avd-name","BookHavenCBZCI35","--package-name",PACKAGE,"--cbz","--range-cbz","--large-range-cbz","--large-range-hundred","--saf"]
     scope=dict(globals(),__file__=str(original),__name__="__main__")
     exec(compile(patch(original.read_text()),str(original),"exec"),scope)

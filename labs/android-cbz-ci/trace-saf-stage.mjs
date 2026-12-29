@@ -47,3 +47,49 @@ change(join(logical,'VerticalStoragePort.java'),[
  ['prep.error=new IOException("Large source preparation failed",failure);','for(Throwable c=failure;c!=null;c=c.getCause())android.util.Log.i("BH_CBZ_SAF","PREP_ERROR "+c.getClass().getSimpleName());prep.error=new IOException("Large source preparation failed",failure);'],
  ['largePreparation=null;\n        return new JSONObject().put("status","READY_RANGE")','largePreparation=null;android.util.Log.i("BH_CBZ_SAF","READY_RANGE");\n        return new JSONObject().put("status","READY_RANGE")']
 ]);
+
+// Diagnostic-only phase split: no source content, path, URI, credentials or
+// token; same exact staged changes for A and B. Never alter TTL or authority.
+const phase="const cbzPhase=(name,id)=>console.info('BH_CBZ_PHASE '+name+' '+id+' '+Math.round(performance.now()));\n";
+change(join(proto,'game-native-authority.mjs'),[
+ ['const UUID=/^',phase+'let cbzRangeOrdinal=0;\nconst UUID=/^'],
+ ['async function rangeBytes(route,token,offset,count,size,signal){','async function rangeBytes(route,token,offset,count,size,signal,diagId=0){'],
+ ["const response=await fetcher(route+token,{headers:{Range:`bytes=${offset}-${offset+count-1}`},cache:'no-store',signal});","if(diagId)cbzPhase('fetch-begin',diagId);const response=await fetcher(route+token,{headers:{Range:`bytes=${offset}-${offset+count-1}`},cache:'no-store',signal});if(diagId)cbzPhase('headers',diagId);"],
+ ['return readExactNativeRange(response,count,signal);',"return readExactNativeRange(response,count,signal,diagId?name=>cbzPhase(name,diagId):undefined);"],
+ ["const ticket=await secure.call('libraryIssueSelectedRange',grant.handle,grant.request,grant.revision,offset,count);","const diagId=++cbzRangeOrdinal;cbzPhase('grant-begin',diagId);const ticket=await secure.call('libraryIssueSelectedRange',grant.handle,grant.request,grant.revision,offset,count);cbzPhase('grant-end',diagId);"],
+ ["return rangeBytes('/__native_selected_range/',ticket.token,offset,count,file.size,signal);","return rangeBytes('/__native_selected_range/',ticket.token,offset,count,file.size,signal,diagId);"]
+]);
+change(join(proto,'serial-storage-transport.mjs'),[
+ ['export async function readExactNativeRange(response,size,signal){','export async function readExactNativeRange(response,size,signal,diag){'],
+ ['if(done)break;', "if(done){diag?.('body-eof');break;}"],
+ ['output.set(value,bytes);bytes+=value.byteLength;', "if(bytes===0)diag?.('body-first');output.set(value,bytes);bytes+=value.byteLength;if(bytes===size)diag?.('body-exact');"],
+ ['if(bytes!==size)throw Error(\'Native range truncated\');','if(bytes!==size)throw Error(\'Native range truncated\');diag?.(\'body-complete\');']
+]);
+change(join(proto,'comic-library.mjs'),[
+ ['const DB=',phase+'let cbzBitmapOrdinal=0;\nconst DB='],
+ ['const blob=new Blob([content],{type:mime(name)}),bitmap=await createImageBitmap(blob);',"const blob=new Blob([content],{type:mime(name)}),diagId=++cbzBitmapOrdinal;cbzPhase('bitmap-begin',diagId);const bitmap=await createImageBitmap(blob);cbzPhase('bitmap-end',diagId);"]
+]);
+change(join(proto,'zip-range-reader.mjs'),[
+ ['export async function openZipRanges(',phase+'let cbzEntryOrdinal=0;\nexport async function openZipRanges('],
+ ['const entry=await deferredEntryScope(e,headers,scoped,dir,pageSignal||signal),output=new Uint8Array(e.expanded);',"const diagId=++cbzEntryOrdinal;cbzPhase('entry-begin',diagId);const entry=await deferredEntryScope(e,headers,scoped,dir,pageSignal||signal),output=new Uint8Array(e.expanded);cbzPhase('header-proved',diagId);"],
+ ['if(e.method===0)await copyStored(entry.proven,entry.read,output);else await inflateEntry(entry.proven,entry.read,output,Inflate);',"cbzPhase('payload-begin',diagId);if(e.method===0)await copyStored(entry.proven,entry.read,output);else await inflateEntry(entry.proven,entry.read,output,Inflate);cbzPhase('payload-end',diagId);"],
+ ['cancellation(signal);cancellation(pageSignal);verifyZipOutput(output,e);',"cancellation(signal);cancellation(pageSignal);cbzPhase('crc-begin',diagId);verifyZipOutput(output,e);cbzPhase('crc-end',diagId);"]
+]);
+change(join(native,'NativeGameLabActivity.java'),[
+ ['if(message.matches("BH_CBZ_SAF [A-Za-z0-9_-]+ [0-9]+"))android.util.Log.i("BH_CBZ_SAF",message);','if(message.matches("BH_CBZ_SAF [A-Za-z0-9_-]+ [0-9]+"))android.util.Log.i("BH_CBZ_SAF",message);else if(message.matches("BH_CBZ_PHASE (grant-begin|grant-end|fetch-begin|headers|body-first|body-exact|body-eof|body-complete|entry-begin|header-proved|payload-begin|payload-end|crc-begin|crc-end|bitmap-begin|bitmap-end) [0-9]{1,4} [0-9]{1,8}"))android.util.Log.i("BH_CBZ_PHASE",message);']
+]);
+change(join(logical,'SelectedSourceBroker.java'),[
+ ['{stage=Stage.CANCELLED;name=null;}}','{android.util.Log.i("BH_CBZ_PHASE","BROKER_EXPIRE_"+(stage==Stage.PENDING?"PICK":"SOURCE")+" "+((clock.getAsLong()-since)/1000000L));stage=Stage.CANCELLED;name=null;}}'],
+ ['if(closed||!id.equals(request))throw new IOException("Selection owner mismatch");','if(closed||!id.equals(request)){android.util.Log.i("BH_CBZ_PHASE","BROKER_OWNER_DENIED");throw new IOException("Selection owner mismatch");}'],
+ ['if(stage!=Stage.READING||!selected.equals(name))throw new IOException("Preview revoked");','if(stage!=Stage.READING||!selected.equals(name)){android.util.Log.i("BH_CBZ_PHASE","BROKER_PREVIEW_DENIED_"+stage.name());throw new IOException("Preview revoked");}'],
+ ['if(clock.getAsLong()-rangeStarted>=300_000_000_000L){stage=Stage.CANCELLED;','if(clock.getAsLong()-rangeStarted>=300_000_000_000L){android.util.Log.i("BH_CBZ_PHASE","BROKER_TOTAL_EXPIRE");stage=Stage.CANCELLED;']
+]);
+change(join(logical,'SelectedRangeSession.java'),[
+ ['if(closed||sealed||!request.equals(owner)||revision!=rev)throw new IOException("Selected owner denied");','if(closed||sealed||!request.equals(owner)||revision!=rev){android.util.Log.i("BH_CBZ_PHASE","SELECTED_OWNER_DENIED");throw new IOException("Selected owner denied");}'],
+ ['if(!authority.current(request,revision)){close();throw new IOException("Selected owner revoked");}','if(!authority.current(request,revision)){android.util.Log.i("BH_CBZ_PHASE","SELECTED_OWNER_REVOKED");close();throw new IOException("Selected owner revoked");}'],
+ ['if(g==null||!g.token.equals(token)||expired(g))throw new IOException("Selected range expired or replay");','if(g==null||!g.token.equals(token)||expired(g)){android.util.Log.i("BH_CBZ_PHASE","SELECTED_GRANT_DENIED");throw new IOException("Selected range expired or replay");}'],
+ ['return new FilterInputStream(reader.range(offset,length)){','InputStream diagnosticStream=reader.range(offset,length);android.util.Log.i("BH_CBZ_PHASE","NATIVE_WINDOW_OPEN "+offset+" "+length);return new FilterInputStream(diagnosticStream){\n            private long diagnosticBytes=0;private boolean diagnosticClosed=false;'],
+ ['if(expired(g))throw new IOException("Selected range expired");','if(expired(g)){android.util.Log.i("BH_CBZ_PHASE","SELECTED_STREAM_GRANT_EXPIRE");throw new IOException("Selected range expired");}'],
+ ['@Override public int read()throws IOException{try{authorize();return super.read();}catch(IOException failure){close();throw failure;}}','@Override public int read()throws IOException{try{authorize();int n=super.read();if(n>=0)diagnosticBytes++;else android.util.Log.i("BH_CBZ_PHASE","NATIVE_WINDOW_EOF "+offset+" "+length+" "+diagnosticBytes);return n;}catch(IOException failure){android.util.Log.i("BH_CBZ_PHASE","NATIVE_WINDOW_ERROR "+offset+" "+length+" "+diagnosticBytes);close();throw failure;}}'],
+ ['@Override public int read(byte[] bytes,int off,int len)throws IOException{try{authorize();return super.read(bytes,off,len);}catch(IOException failure){close();throw failure;}}','@Override public int read(byte[] bytes,int off,int len)throws IOException{try{authorize();int n=super.read(bytes,off,len);if(n>0)diagnosticBytes+=n;else if(n<0)android.util.Log.i("BH_CBZ_PHASE","NATIVE_WINDOW_EOF "+offset+" "+length+" "+diagnosticBytes);return n;}catch(IOException failure){android.util.Log.i("BH_CBZ_PHASE","NATIVE_WINDOW_ERROR "+offset+" "+length+" "+diagnosticBytes);close();throw failure;}}\n            @Override public void close()throws IOException{try{super.close();}finally{if(!diagnosticClosed){diagnosticClosed=true;android.util.Log.i("BH_CBZ_PHASE","NATIVE_WINDOW_CLOSE "+offset+" "+length+" "+diagnosticBytes);}}}']
+]);

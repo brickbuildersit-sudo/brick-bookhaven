@@ -91,6 +91,8 @@ for ix,kind in enumerate(('A','B','B','A'),1):
   save();break
  finally:
   if scope:
+   try:smoke.ci_trace(scope['a'],scope['report'],scope['adb'])
+   except Exception:scope['report']['phaseCapture']='UNAVAILABLE'
    try:(E/f'arm-{ix}-runtime.json').write_text(json.dumps(scope['report'],ensure_ascii=False,indent=2))
    except Exception:pass
   save()
