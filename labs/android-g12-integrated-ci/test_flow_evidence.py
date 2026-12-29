@@ -54,3 +54,9 @@ for v in ('surface=settings','touch=settings music 393 748 150 450 690 1','point
 for v in ('surface=private','touch=settings music 9999 748 150 450 690 1','pointer=credential','reader_fixture=visible_exact_excerpt token=x','drive_prompt=secret'):
  assert parse_marker('I/BH_G12_FLOW(123): '+v) is None
 print('PASS finite touch/surface/reader/Drive prompt markers, malformed denied')
+
+for v in ('gesture=settings 393 748 13 660 250 690 7 90 386 680 0 250 1','sheet_scroll=100 2','drive_field=EXACT','drive_field=PREFIX_17','drive_field=EMPTY','drive_field=OTHER'):
+ assert parse_marker('I/BH_G12_FLOW(123): '+v)==v,v
+for v in ('gesture=settings 393 748 13 660 250 690 7 90 386 691 0 250 1','drive_field=PREFIX_18','drive_field=password','drive_field=EXACT raw=x'):
+ assert parse_marker('I/BH_G12_FLOW(123): '+v) is None,v
+print('PASS finite scroll and fixture-input enums, no values accepted')

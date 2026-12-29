@@ -46,3 +46,56 @@ def latest_pair(events,surface,alias):
  # A partially emitted following frame is not trusted until its completion.
  if any(v.startswith(('surface=','touch=')) for v in events[b+1:]):return None
  return tuple(result)
+
+GESTURE=r'gesture=settings'+r' ([0-9]{1,4})'*13
+
+def parse_gesture(raw):
+ m=re.fullmatch(GESTURE,raw)
+ if not m:return None
+ vw,vh,x,y1,y2,dt,l,t,r,b,top,maximum,seq=v=tuple(map(int,m.groups()))
+ if not (0<vw<=2500 and 0<vh<=2500 and 0<=l<x<r<=vw and 0<=t<y2<y1<b+4<dt<=vh and y1-y2>=100 and 0<=top<maximum<=9999):return None
+ if y1>=b-4 or y2<=t+4:return None
+ return v
+
+def complete_frames(events):
+ frames=[(i,m) for i,e in enumerate(events) if (m:=re.fullmatch(FRAME,e))]
+ if len(frames)<2:return None
+ (a,ma),(b,mb)=frames[-2:];sa,qa=ma.groups();sb,qb=mb.groups();qa=int(qa);qb=int(qb)
+ if sa!='settings' or sb!='settings' or (qa+1)%10000!=qb:return None
+ if any(v.startswith(('surface=','touch=','gesture=','sheet_scroll=')) for v in events[b+1:]):return None
+ return ((frames[-3][0] if len(frames)>=3 else -1,a,qa),(a,b,qb))
+
+def latest_gesture(events):
+ bounds=complete_frames(events)
+ if not bounds:return None
+ values=[]
+ for start,end,seq in bounds:
+  hits=[raw for raw in events[start+1:end] if (v:=parse_gesture(raw)) and v[-1]==seq]
+  if len(hits)!=1:return None
+  values.append(hits[0])
+ return values
+
+def approved_gesture(pair,webview,sheet,viewport):
+ if not pair or len(pair)!=2:return None
+ a,b=map(parse_gesture,pair)
+ if not a or not b or a[:-1]!=b[:-1] or (a[-1]+1)%10000!=b[-1]:return None
+ vw,vh,x,y1,y2,dt,l,t,r,bottom,top,maximum,seq=b
+ wl,wt,wr,wb=webview;sl,st,sr,sb=sheet;sw,sh=viewport
+ if not (0<=wl<wr<=sw and 0<=wt<wb<=sh and 0<=sl<sr<=sw and 0<=st<sb<=sh):return None
+ sx=(wr-wl)/vw;sy=(wb-wt)/vh
+ if not (0.1<=sx<=5 and 0.1<=sy<=5 and abs(sx-sy)<=.025):return None
+ mapped=(round(wl+l*sx),round(wt+t*sy),round(wl+r*sx),round(wt+bottom*sy))
+ if any(abs(a-b)>4 for a,b in zip(mapped,sheet)):return None
+ px=round(wl+x*sx);py1=round(wt+y1*sy);py2=round(wt+y2*sy);dock=round(wt+dt*sy)
+ if not (sl+3<px<sr-3 and st+4<py2<py1<sb-4 and py1+4<dock):return None
+ return px,py1,py2,top
+
+def scroll_progress(events,prior):
+ bounds=complete_frames(events)
+ if not bounds:return False
+ vals=[]
+ for start,end,seq in bounds:
+  hits=[int(m.group(1)) for raw in events[start+1:end] if (m:=re.fullmatch(r'sheet_scroll=([0-9]{1,4}) ([0-9]{1,4})',raw)) and int(m.group(2))==seq]
+  if len(hits)!=1:return False
+  vals.append(hits[0])
+ return vals[0]>prior and vals[1]>=vals[0]

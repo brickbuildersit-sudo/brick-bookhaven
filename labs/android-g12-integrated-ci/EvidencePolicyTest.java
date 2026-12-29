@@ -52,6 +52,11 @@ public final class EvidencePolicyTest {
   no(EvidencePolicy.js(o+"touch-witness.mjs","BH_G12_JS touch=settings music -1 748 150 450 690 1"));
   no(EvidencePolicy.js(o+"touch-witness.mjs","BH_G12_JS pointer=credential"));
   no(EvidencePolicy.js(o+"touch-witness.mjs","BH_G12_JS reader_fixture=visible_exact_excerpt text=x"));
+  yes(EvidencePolicy.js(o+"touch-witness.mjs","BH_G12_JS gesture=settings 393 748 13 660 250 690 7 90 386 680 0 250 1"));
+  yes(EvidencePolicy.js(o+"touch-witness.mjs","BH_G12_JS pointer=sheet_scroll"));
+  yes(EvidencePolicy.js(o+"touch-witness.mjs","BH_G12_JS sheet_scroll=100 2"));
+  no(EvidencePolicy.js(o+"touch-witness.mjs","BH_G12_JS gesture=room 393 748 13 660 250 690 7 90 386 680 0 250 1"));
+  no(EvidencePolicy.js(o+"touch-witness.mjs","BH_G12_JS sheet_scroll=100 2 raw=secret"));
   System.out.println("G12 evidence policy "+ok+" positive "+neg+" negative PASS");
  }
 }

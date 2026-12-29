@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict';import {point,surface,pointerAlias,readerWitness} from './touch-witness.mjs';
+import assert from 'node:assert/strict';import {point,surface,pointerAlias,readerWitness,scrollWitness} from './touch-witness.mjs';
 const mk=(r,text='')=>({hidden:false,disabled:false,textContent:text,innerText:text,closest:()=>null,getClientRects:()=>[r],getBoundingClientRect:()=>r,contains(n){return this===n;}});
 const r=(left,top,right,bottom)=>({left,top,right,bottom,width:right-left,height:bottom-top});
 const sheet=mk(r(4,4,389,689)),title=mk(r(4,4,389,40),'Ajustes'),music=mk(r(130,430,170,470)),dock=mk(r(0,690,393,748)),reader=mk(r(20,90,373,650),'G12 synthetic reading fixture The original synthetic book has three short paragraphs. The library keeps the pages in order and the reader can change the display. This test passage contains only ordinary invented English text.');
@@ -11,4 +11,11 @@ win.visualViewport.offsetTop=1;assert.equal(point(doc,win,'music',2),null);win.v
 map['#sheet input[aria-label="Música de fondo"]']=[music,music];assert.equal(point(doc,win,'music',2),null);map['#sheet input[aria-label="Música de fondo"]']=[music];
 title.textContent='Lectura';assert.equal(point(doc,win,'music',2),null);assert.equal(await readerWitness(doc,win),true);reader.innerText='wrong';assert.equal(await readerWitness(doc,win),false);
 assert.equal(pointerAlias(doc,{isTrusted:false,target:music}),null);assert.equal(pointerAlias(doc,{isTrusted:true,target:music}),'music');
-console.log('11 isolated DOM witness checks PASS; fake geometry only, no native runtime');
+title.textContent='Ajustes';sheet.getBoundingClientRect=()=>r(7,90,386,680);sheet.scrollTop=0;sheet.scrollHeight=900;sheet.clientHeight=590;sheet.contains=n=>n===sheet||n===music;hit=sheet;
+assert.equal(scrollWitness(doc,win,1),'gesture=settings 393 748 13 660 237 690 7 90 386 680 0 310 1');
+assert.equal(pointerAlias(doc,{isTrusted:true,target:sheet}),'sheet_scroll');
+hit=dock;assert.equal(scrollWitness(doc,win,1),null);hit=sheet;
+const original=doc.elementFromPoint;doc.elementFromPoint=(x,y)=>y<450&&y>400?dock:sheet;assert.equal(scrollWitness(doc,win,1),null);doc.elementFromPoint=original;
+sheet.scrollTop=310;assert.equal(scrollWitness(doc,win,1),null);sheet.scrollTop=0;
+title.textContent='Lectura';assert.equal(scrollWitness(doc,win,1),null);title.textContent='Ajustes';
+console.log('17 isolated DOM witness checks PASS; fake geometry only, no native runtime');

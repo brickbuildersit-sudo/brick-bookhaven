@@ -27,7 +27,7 @@ def observed():
  pid=adb('shell','pidof',pkg);require(re.fullmatch(r'\d+',pid),'Own PID missing')
  lines=adb('logcat','-d','-v','brief','--pid='+pid,'-s','BH_G12_FLOW:I','BH_G17_UPD:I','*:S').splitlines()
  return [m for l in lines if (m:=parse_marker(l)) is not None]
-def marker():return [v for v in observed() if not v.startswith(('surface=','frame=','touch=','pointer=','reader_fixture='))]
+def marker():return [v for v in observed() if not v.startswith(('surface=','frame=','touch=','gesture=','sheet_scroll=','pointer=','reader_fixture='))]
 def fresh_surface(expected,seconds=5):
  require(foreground({pkg}),'Unexpected foreground')
  old=len(observed());deadline=time.monotonic()+seconds
@@ -96,6 +96,30 @@ def webview_bounds():
  adb('shell','uiautomator','dump',dump);tree=ET.fromstring(adb('shell','cat',dump));view=viewport()
  values={b for n in tree.iter('node') if n.get('package')==pkg and n.get('class')=='android.webkit.WebView' and (b:=bounds(n,view))}
  require(len(values)==1,'Unique exact WebView viewport unavailable');return next(iter(values))
+def settings_sheet_bounds():
+ require(foreground({pkg}),'Settings foreground changed')
+ adb('shell','uiautomator','dump',dump);tree=ET.fromstring(adb('shell','cat',dump));view=viewport()
+ values={b for n in tree.iter('node') if n.get('package')==pkg and 'Ajustes' in (n.get('text'),n.get('content-desc')) and n.get('clickable')!='true' and (b:=bounds(n,view)) and b[2]-b[0]>=view[0]*.6 and b[3]-b[1]>=view[1]*.4}
+ require(len(values)==1,'Exact current sheet bounds unavailable');return next(iter(values))
+def measured_settings_scroll():
+ from strict_touch import latest_gesture,approved_gesture,scroll_progress
+ fresh_surface('settings');wv=webview_bounds();sheet=settings_sheet_bounds();view=viewport();pid=adb('shell','pidof',pkg);require(re.fullmatch(r'[1-9][0-9]*',pid),'Own PID missing')
+ old=len(observed());deadline=time.monotonic()+5;gesture=None
+ while time.monotonic()<deadline:
+  pair=latest_gesture(observed()[old:]);gesture=approved_gesture(pair,wv,sheet,view)
+  if gesture:break
+  time.sleep(.2)
+ require(gesture is not None,'No exact safe settings gesture; refused swipe')
+ require(settings_sheet_bounds()==sheet and webview_bounds()==wv and foreground({pkg}) and adb('shell','pidof',pkg)==pid,'Sheet/viewport/foreground changed')
+ require(approved_gesture(latest_gesture(observed()[old:]),wv,sheet,view)==gesture,'Gesture witness changed')
+ x,y1,y2,scroll_top=gesture;before=len(observed());adb('shell','input','swipe',str(x),str(y1),str(x),str(y2),'500')
+ deadline=time.monotonic()+7
+ while time.monotonic()<deadline:
+  v=observed()[before:];actions=[e for e in v if e.startswith('pointer=')]
+  if actions:require(actions==['pointer=sheet_scroll'],'Unexpected actual swipe origin; no alternative')
+  if actions and scroll_progress(v,scroll_top) and foreground({pkg}) and adb('shell','pidof',pkg)==pid:return
+  time.sleep(.25)
+ raise RuntimeError('Settings swipe had no witnessed progress')
 def guarded_click(label,surface,alias,seconds=8):
  from strict_touch import approved_point,latest_pair
  fresh_surface(surface)
@@ -298,11 +322,18 @@ def drive():
  find('Conectar biblioteca original')
  wait_mark(lambda v:'drive_prompt=SHOWN'in v,prompt_start,8)
  field=find([],kind='EditText',action=True);require(field[0].get('password')=='true','Expected exact password field');tap(field)
- adb('shell','input','text','G12-synthetic-only')
+ # Do not send keystrokes while IME/layout is still opening. Require exact focused password twice.
+ for _ in range(2):
+  find('Conectar biblioteca original',seconds=5);focused=find([],kind='EditText',action=True,seconds=5)
+  require(focused[0].get('password')=='true' and focused[0].get('focused')=='true' and foreground({pkg}),'Synthetic field focus not verified before typing')
+  time.sleep(.25)
+ input_start=len(marker());adb('shell','input','text','G12-synthetic-only')
+ # Native finite observer proves exact fixture input, not masked AX or string length inference.
+ wait_mark(lambda v:'drive_field=EXACT'in v and [x for x in v if x.startswith('drive_field=')][-1:] == ['drive_field=EXACT'],input_start,8)
  # Re-read focused input and positive action after keyboard/layout change; no password text output.
  find('Conectar biblioteca original',seconds=5);current=find([],kind='EditText',action=True,seconds=5)
  require(current[0].get('password')=='true' and current[0].get('focused')=='true','Post-keyboard focused password field missing')
- positive=find('Conectar',action=True,seconds=5);before=len(marker());tap(positive)
+ positive=find('Conectar',action=True,seconds=5);require([m for m in marker()[input_start:] if m.startswith('drive_field=')][-1:]==['drive_field=EXACT'],'Actual fixture input no longer exact; no submit');before=len(marker());tap(positive)
  wait_mark(lambda v:'drive_prompt=POSITIVE'in v,before,8)
  wait_mark(lambda v:'drive_fixture=login_ok'in v and 'drive_event=connected'in v,before,20)
  wait_mark(lambda v:'drive_fixture=catalog_root'in v and 'drive_event=catalog'in v,before,30)
@@ -314,7 +345,9 @@ def drive():
  open_ficha('Abrir ficha de G12 Comic sintetico','G12%sComic%ssintetico');click('Leer')
  find('Página 1 / 2');click('Página siguiente');find('Página 2 / 2')
 def update():
- open_settings(require_music=False);before=len(marker());guarded_click('Actualizaciones','settings','updates');wait_mark(lambda v:'update_ui=open'in v and 'panel=updates'in v,before,12);click('Vincular')
+ open_settings(require_music=False);before=len(marker());
+ # Prior exact AX geometry is below the sheet; one guarded, witnessed settings swipe.
+ measured_settings_scroll();guarded_click('Actualizaciones','settings','updates');wait_mark(lambda v:'update_ui=open'in v and 'panel=updates'in v,before,12);click('Vincular')
  wait_mark(lambda v:'update_ui=link'in v and 'update_native=link'in v,before,12)
  find('Vincular actualizaciones')
  tap(find([],kind='EditText',action=True));adb('shell','input','text','G12-fixture-only');click('Vincular')

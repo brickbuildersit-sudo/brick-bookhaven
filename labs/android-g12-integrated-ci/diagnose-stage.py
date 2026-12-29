@@ -42,7 +42,18 @@ edit(f,'open.onclick=()=>go(p);','open.onclick=()=>{'+trace('"drive_ui=folder_op
 f=host if arm=='base' else j/'NativeDriveController.java'
 guard='if(!trustedDrivePage())return;' if arm=='base' else 'if(!trusted.getAsBoolean())return;'
 append_after(f,'private void driveEvent(String state,String message,JSONObject fields){\n        '+guard,'\n        if(EvidencePolicy.drive(state))android.util.Log.i("BH_G12_FLOW","drive_event="+state);')
-append_after(f,'submitted[0]=true;','android.util.Log.i("BH_G12_FLOW","drive_prompt=POSITIVE");')
+append_after(f,'field.setHint("Clave original de Bookhaven");',"""
+        field.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){
+                int n=s.length();String expected=FixtureDriveTransport.KEY;boolean prefix=n<=expected.length();
+                for(int i=0;prefix&&i<n;i++)if(s.charAt(i)!=expected.charAt(i))prefix=false;
+                String state=n==0?"EMPTY":prefix&&n==expected.length()?"EXACT":prefix?"PREFIX_"+n:"OTHER";
+                android.util.Log.i("BH_G12_FLOW","drive_field="+state);
+            }
+            public void afterTextChanged(android.text.Editable s){}
+        });""")
+append_after(f,'submitted[0]=true;' ,'android.util.Log.i("BH_G12_FLOW","drive_prompt=POSITIVE");')
 append_after(f,'if(password.length<12||password.length>256){','android.util.Log.i("BH_G12_FLOW","drive_prompt=LENGTH_DENY");')
 append_after(f,'originalDrive.login(password);','android.util.Log.i("BH_G12_FLOW","drive_prompt=LOGIN_OK");')
 edit(f,'originalDrive.login(password);','android.util.Log.i("BH_G12_FLOW","drive_prompt=LOGIN_START");originalDrive.login(password);')

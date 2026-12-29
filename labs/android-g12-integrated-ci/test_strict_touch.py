@@ -1,5 +1,5 @@
 import unittest
-from strict_touch import approved_point,parse_touch,latest_pair
+from strict_touch import approved_point,parse_touch,latest_pair,parse_gesture,latest_gesture,approved_gesture,scroll_progress
 class TestStrictTouch(unittest.TestCase):
  def setUp(self):
   self.a='touch=settings music 393 748 150 450 690 1';self.b=self.a[:-1]+'2'
@@ -22,4 +22,18 @@ class TestStrictTouch(unittest.TestCase):
  def test_duplicate_current_target(self):self.assertIsNone(latest_pair([self.a,'frame=settings 1',self.b,self.b,'frame=settings 2'],'settings','music'))
  def test_wrong_frame_panel(self):self.assertIsNone(latest_pair([self.a,'frame=settings 1',self.b,'frame=room 2'],'settings','music'))
  def test_out_of_order_frame(self):self.assertIsNone(latest_pair([self.b,'frame=settings 2',self.a,'frame=settings 1'],'settings','music'))
+class TestScroll(unittest.TestCase):
+ def setUp(self):
+  self.a='gesture=settings 393 748 13 660 250 690 7 90 386 680 0 250 1';self.b=self.a[:-1]+'2';self.wv=(0,144,786,1640);self.sheet=(14,324,772,1504);self.view=(786,1704)
+ def g(self,pair=None,sheet=None):return approved_gesture(pair or [self.a,self.b],self.wv,sheet or self.sheet,self.view)
+ def test_safe(self):self.assertEqual(self.g(),(26,1464,644,0))
+ def test_foreign_sheet(self):self.assertIsNone(self.g(sheet=(14,400,772,1504)))
+ def test_dock_overlap(self):self.assertIsNone(parse_gesture(self.a.replace('680 0','691 0')))
+ def test_ambiguous_frame(self):self.assertIsNone(latest_gesture([self.a,'frame=settings 1',self.b,self.b,'frame=settings 2']))
+ def test_missing_latest(self):self.assertIsNone(latest_gesture([self.a,'frame=settings 1',self.b,'frame=settings 2','frame=settings 3']))
+ def test_geometry_change(self):self.assertIsNone(self.g(pair=[self.a,self.b.replace('13 660','14 660')]))
+ def test_progress(self):self.assertTrue(scroll_progress(['sheet_scroll=100 1','frame=settings 1','sheet_scroll=108 2','frame=settings 2'],0))
+ def test_no_progress(self):self.assertFalse(scroll_progress(['sheet_scroll=0 1','frame=settings 1','sheet_scroll=0 2','frame=settings 2'],0))
+ def test_backwards(self):self.assertFalse(scroll_progress(['sheet_scroll=100 1','frame=settings 1','sheet_scroll=80 2','frame=settings 2'],0))
+ def test_wrong_panel(self):self.assertFalse(scroll_progress(['sheet_scroll=100 1','frame=settings 1','sheet_scroll=108 2','frame=room 2'],0))
 if __name__=='__main__':unittest.main()

@@ -20,7 +20,9 @@ FIXED=(
  r'drive_prompt=(?:SHOWN|POSITIVE|LOGIN_START|LOGIN_OK|LOGIN_ERROR|LENGTH_DENY|DISMISS_SUBMITTED|DISMISS_CANCELLED)',
  r'surface=(?:room|settings|reader|library|updates|other)',
  r'frame=(?:room|settings|reader|library|updates|other) [0-9]{1,4}',
- r'pointer=(?:settings|music|updates|room|library|close|other_dock|other)',
+ r'pointer=(?:settings|music|updates|room|library|close|sheet_scroll|other_dock|other)',
+ r'sheet_scroll=[0-9]{1,4} [0-9]{1,4}',
+ r'drive_field=(?:EMPTY|EXACT|OTHER|PREFIX_(?:[1-9]|1[0-7]))',
  r'reader_fixture=visible_exact_excerpt',
 )
 def parse_marker(line):
@@ -29,8 +31,8 @@ def parse_marker(line):
  if m:
   v=m.group(1)
   if any(re.fullmatch(q,v) for q in FIXED):return v
-  from strict_touch import parse_touch
-  if parse_touch(v):return v
+  from strict_touch import parse_touch,parse_gesture
+  if parse_touch(v) or parse_gesture(v):return v
   if re.fullmatch(r'gain=[0-9]{1,2}(?:\.[0-9]{1,16})?(?:[eE]-?[0-9]{1,2})?',v):
    n=float(v[5:])
    return v if math.isfinite(n) and 0<=n<=1 else None

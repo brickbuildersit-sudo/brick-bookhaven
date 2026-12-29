@@ -29,5 +29,22 @@ export async function readerWitness(doc,win){
  // No user text, hash or inferred content output; fixed original test sentence/heading only.
  return actual.includes(heading)&&actual.includes(original);
 }
-export function pointerAlias(doc,event){if(!event.isTrusted)return null;const target=event.target;if(!target?.closest)return 'other';for(const [alias,sel] of Object.entries(selector)){const el=one(doc,sel);if(el?.contains(target))return alias;}return target.closest('.app > nav[aria-label="Menú principal"]')?'other_dock':'other';}
-export function install(doc=window.document,win=window){let i=0;const log=s=>console.info('BH_G12_JS '+s); doc.addEventListener('pointerdown',e=>{const a=pointerAlias(doc,e);if(a)log('pointer='+a);},true);win.setInterval(()=>{const current=surface(doc);log('surface='+current);for(const alias of Object.keys(selector)){const s=point(doc,win,alias,i);if(s)log(s);}log('frame='+current+' '+i);i=(i+1)%10000;readerWitness(doc,win).then(ok=>{if(ok)log('reader_fixture=visible_exact_excerpt');});},900);}
+function gestureSafe(node,sheet){return !!node&&sheet.contains(node)&&!node.closest('button,input,select,textarea,label,summary,a,[role="button"],[contenteditable="true"]');}
+export function scrollWitness(doc,win,sequence){
+ if(surface(doc)!=='settings')return null;
+ const vv=win.visualViewport,sheet=one(doc,'#sheet'),dock=one(doc,'.app > nav[aria-label="Menú principal"]');
+ if(!vv||vv.offsetLeft!==0||vv.offsetTop!==0||vv.scale!==1||!visible(sheet)||!visible(dock))return null;
+ const r=sheet.getBoundingClientRect(),l=Math.ceil(r.left),t=Math.ceil(r.top),rr=Math.floor(r.right),b=Math.floor(r.bottom),vw=Math.floor(vv.width),vh=Math.floor(vv.height),dt=Math.floor(dock.getBoundingClientRect().top),top=Math.round(sheet.scrollTop),max=Math.floor(sheet.scrollHeight-sheet.clientHeight);
+ if(!(0<=l&&l<rr&&rr<=vw&&0<=t&&t<b&&b+4<dt&&dt<=vh&&0<=top&&top<max&&max<=9999))return null;
+ const y1=b-20,y2=t+Math.max(80,Math.floor((b-t)*.25));if(y1-y2<100)return null;
+ // Fixed interior gutter candidates, entire sampled path must hit noninteractive sheet content.
+ // No gesture when overlay/controls occupy any sampled point; no DOM scrolling.
+ for(const x of [l+6,l+10,rr-6,rr-10]){
+  if(x<=l||x>=rr)continue;
+  const points=Array.from({length:21},(_,i)=>Math.round(y1+(y2-y1)*i/20));
+  if(points.every(y=>gestureSafe(doc.elementFromPoint(x,y),sheet)))return `gesture=settings ${vw} ${vh} ${x} ${y1} ${y2} ${dt} ${l} ${t} ${rr} ${b} ${top} ${max} ${sequence%10000}`;
+ }
+ return null;
+}
+export function pointerAlias(doc,event){if(!event.isTrusted)return null;const target=event.target;if(!target?.closest)return 'other';for(const [alias,sel] of Object.entries(selector)){const el=one(doc,sel);if(el?.contains(target))return alias;}const sheet=one(doc,'#sheet');if(surface(doc)==='settings'&&sheet&&gestureSafe(target,sheet))return 'sheet_scroll';return target.closest('.app > nav[aria-label="Menú principal"]')?'other_dock':'other';}
+export function install(doc=window.document,win=window){let i=0;const log=s=>console.info('BH_G12_JS '+s); doc.addEventListener('pointerdown',e=>{const a=pointerAlias(doc,e);if(a)log('pointer='+a);},true);win.setInterval(()=>{const current=surface(doc);log('surface='+current);for(const alias of Object.keys(selector)){const s=point(doc,win,alias,i);if(s)log(s);}const gesture=scrollWitness(doc,win,i);if(gesture)log(gesture);if(current==='settings'){const sheet=one(doc,'#sheet');if(sheet&&sheet.scrollTop>=0&&sheet.scrollTop<=9999)log('sheet_scroll='+Math.round(sheet.scrollTop)+' '+i);}log('frame='+current+' '+i);i=(i+1)%10000;readerWitness(doc,win).then(ok=>{if(ok)log('reader_fixture=visible_exact_excerpt');});},900);}

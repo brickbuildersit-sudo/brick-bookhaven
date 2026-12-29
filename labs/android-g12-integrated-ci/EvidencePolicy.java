@@ -5,9 +5,9 @@ final class EvidencePolicy {
  static final String ORIGIN="https://appassets.androidplatform.net/prototype/";
  private static final Pattern RECEIPT=Pattern.compile("local_receipt imported=[0-9]{1,2} failed=[0-9]{1,2} duplicate=[0-9]{1,2} cancelled=[0-9]{1,2}");
  static boolean js(String source,String raw){
-  if(source==null||raw==null||raw.length()>100||!raw.startsWith("BH_G12_JS "))return false;
+  if(source==null||raw==null||raw.length()>160||!raw.startsWith("BH_G12_JS "))return false;
   String msg=raw.substring(10);
-  if(source.equals(ORIGIN+"touch-witness.mjs"))return msg.matches("surface=(room|settings|reader|library|updates|other)|frame=(room|settings|reader|library|updates|other) [0-9]{1,4}|touch=(room|settings|reader|library|updates|other) (settings|music|updates|room|library|close) [0-9]{1,4} [0-9]{1,4} [0-9]{1,4} [0-9]{1,4} [0-9]{1,4} [0-9]{1,4}|pointer=(settings|music|updates|room|library|close|other_dock|other)|reader_fixture=visible_exact_excerpt");
+  if(source.equals(ORIGIN+"touch-witness.mjs"))return msg.matches("surface=(room|settings|reader|library|updates|other)|frame=(room|settings|reader|library|updates|other) [0-9]{1,4}|touch=(room|settings|reader|library|updates|other) (settings|music|updates|room|library|close) [0-9]{1,4} [0-9]{1,4} [0-9]{1,4} [0-9]{1,4} [0-9]{1,4} [0-9]{1,4}|gesture=settings(?: [0-9]{1,4}){13}|sheet_scroll=[0-9]{1,4} [0-9]{1,4}|pointer=(settings|music|updates|room|library|close|sheet_scroll|other_dock|other)|reader_fixture=visible_exact_excerpt");
   if(source.equals(ORIGIN+"sound-runtime.mjs"))return msg.matches("music_toggle=(true|false)|music_track=(herbs|snow)");
   if(source.equals(ORIGIN+"game.mjs"))return msg.matches("panel=(settings|library|reader|updates|room)|local_files=[0-9]{1,2}")||RECEIPT.matcher(msg).matches();
   if(source.equals(ORIGIN+"library-screen.mjs"))return msg.matches("local_files=[0-9]{1,2}");
