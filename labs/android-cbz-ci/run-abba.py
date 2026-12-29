@@ -24,7 +24,7 @@ def guard():
 def trace(process):
  raw=adb('logcat','-d','--pid='+process,'-s','BH_CBZ_SAF',check=False)
  get=lambda name:[int(x) for x in re.findall(r"BH_CBZ_SAF "+name+r" (\d+)\s*$",raw,re.M)]
- return dict(submit=get('importer-submit'),grants=get('wire-ack-libraryIssueSelectedRange'),seal=get('wire-ack-librarySealSelectedRange'),importAck=get('wire-ack-libraryStartLargeImport'),poll=get('wire-ack-libraryPollLargeImport'))
+ return dict(submit=get('importer-submit'),grants=get('wire-ack-libraryIssueSelectedRange'),seal=get('wire-ack-librarySealSelectedRange'),importAck=get('wire-ack-libraryStartLargeImport'),poll=get('wire-ack-libraryPollLargeImport'),nativePreparation=[len(re.findall(r'BH_CBZ_SAF:\s*'+x+r'\s*$',raw,re.M)) for x in ('PREP_BEGIN','HASH_PROOF_DONE','READY_RANGE')])
 def pss(process):
  raw=adb('shell','dumpsys','meminfo',process);m=re.search(r'TOTAL PSS:\s*(\d+)',raw)
  return int(m[1]) if m else None
@@ -67,10 +67,11 @@ for ix,kind in enumerate(('A','B','B','A'),1):
    if root:scope['tap'](root)
    item=scope['find'](('new.cbz',),seconds=15,packages=packages)
   assert item,'Synthetic provider item absent'
-  start=time.monotonic();scope['tap'](item)
+  start=time.monotonic();smoke.ci_pick_exact(scope['a'],scope['report'],scope['adb'])
   try:scope['wait_label']('3 libros descargados',seconds=240)
   except RuntimeError:row['censoredAtMs']=round((time.monotonic()-start)*1000);raise
   row['userVisibleImportMs']=round((time.monotonic()-start)*1000);t=trace(process);row['trace']=t
+  assert t['nativePreparation']==[1,1,1] and scope['report']['saf_picker_oracle']['status']=='SELECTED_EXACT'
   assert len(t['grants'])==expect and len(t['submit'])==len(t['seal'])==len(t['importAck'])==1 and t['poll'],'Exact grants/seal/commit phases absent'
   assert t['submit'][0]<=t['grants'][0]<=t['grants'][-1]<=t['seal'][0]<=t['importAck'][0]<=t['poll'][-1]
   row['grants']=expect;row['submitToSealMs']=t['seal'][0]-t['submit'][0];row['submitToFinalPollAckMs']=t['poll'][-1]-t['submit'][0]

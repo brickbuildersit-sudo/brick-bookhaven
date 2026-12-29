@@ -23,6 +23,8 @@ change(join(proto,'secure-native.mjs'),[
  ["finish(reply.id,reply.ok?'resolve':'reject',reply.ok?reply.value:new Error(String(reply.error||'DENIED')));","pending.get(reply.id)?.trace?.(reply.ok?'wire-ack':'wire-denied');finish(reply.id,reply.ok?'resolve':'reject',reply.ok?reply.value:new Error(String(reply.error||'DENIED')));"]
 ]);
 change(join(native,'NativeGameLabActivity.java'),[
+ ['try{startActivityForResult(intent,PICK_SYNTHETIC);}','try{android.util.Log.i("BH_SAF","LAUNCH_REQUESTED");startActivityForResult(intent,PICK_SYNTHETIC);android.util.Log.i("BH_SAF","LAUNCH_DISPATCHED");}'],
+ ['super.onActivityResult(request,result,data);if(request!=PICK_SYNTHETIC||pendingRequest==null)return;','super.onActivityResult(request,result,data);if(request!=PICK_SYNTHETIC||pendingRequest==null){android.util.Log.i("BH_SAF","RESULT_UNMATCHED");return;}android.util.Log.i("BH_SAF",result==RESULT_OK?"RESULT_OK":"RESULT_CANCELLED");'],
  ['web.setWebViewClient(new WebViewClient(){','web.setWebChromeClient(new WebChromeClient(){@Override public boolean onConsoleMessage(ConsoleMessage m){String message=m.message();if(message.matches("BH_CBZ_SAF [A-Za-z0-9_-]+ [0-9]+"))android.util.Log.i("BH_CBZ_SAF",message);return true;}});web.setWebViewClient(new WebViewClient(){']
 ]);
 const ops='java.util.Arrays.asList("libraryStartSelection","libraryPollSelection","libraryCancelSelection","libraryIssueSelectedRange","librarySealSelectedRange","libraryStartLargeImport","libraryPollLargeImport")';

@@ -2,7 +2,9 @@
 """Fresh GitHub-hosted Android35 user-build only, augment historical lab31 runner.
 No application changes, no stage-only raster guard, never publish APK or key.
 """
-import hashlib,json,os,pathlib,re,shutil,struct,subprocess,sys,time,zlib
+import hashlib,json,os,pathlib,re,shutil,struct,subprocess,sys,time,zlib,runpy
+_picker=runpy.run_path(str(pathlib.Path(__file__).with_name("picker-oracle.py")))
+ci_pick_exact=_picker["pick"]
 
 PACKAGE="org.brick.bookhaven.nativegamelab31"
 SERIAL="emulator-5554"
@@ -119,6 +121,10 @@ def ci_trace(a,report,adb):
 def ci_assert_admission(a,report,adb):
     process=adb("shell","pidof",PACKAGE);assert process.isdecimal()
     raw=adb("logcat","-d","--pid="+process,"-s","BH_CBZ_SAF")
+    assert report.get("saf_picker_oracle",{}).get("status")=="SELECTED_EXACT","No actual SAF receipt"
+    phases=[len(re.findall(r"BH_CBZ_SAF:\s*"+x+r"\s*$",raw,re.M)) for x in ("PREP_BEGIN","HASH_PROOF_DONE","READY_RANGE")]
+    assert phases==[1,1,1],"Exact native preparation receipt missing"
+    report["saf_picker_oracle"]["nativePreparation"]="PASS"
     grants=[int(x) for x in re.findall(r"BH_CBZ_SAF wire-ack-libraryIssueSelectedRange (\d+)\s*$",raw,re.M)]
     send=re.findall(r"BH_CBZ_SAF importer-submit (\d+)\s*$",raw,re.M)
     seal=re.findall(r"BH_CBZ_SAF wire-ack-librarySealSelectedRange (\d+)\s*$",raw,re.M)
@@ -179,6 +185,7 @@ def patch(src):
         ('assert a.adb and a.adb_port==5039 and a.serial=="emulator-5580" and a.avd_name=="BookHavenLab35","Private AVD only"','ci_preflight(a,report,adb)'),
         ('assert "Success" in adb("install",a.apk);installed=True','assert "Success" in adb("install",a.apk);installed=True;ci_verify_installed(a,report,adb)'),
         ('    wait_label("Página "+str(n),exact=True)','    box=wait_label("Página "+str(n),exact=True);ci_verify_page(a,report,box,n,adb)'),
+        ('        assert item,"Synthetic CBZ provider document not visible";tap(item)','        assert item,"Synthetic CBZ provider document not visible";ci_pick_exact(a,report,adb)'),
         ('        if a.large_range_cbz:wait_label("Abrir ficha de "+large_profile["title"],seconds=240)','        if a.large_range_cbz:wait_label("3 libros descargados",seconds=240);ci_assert_admission(a,report,adb)'),
         ('    if not label(chooser,seconds=2):\n        room=label("Interactuar con Librero",seconds=3)\n        if room:tap(room);tap(wait_label("Abrir biblioteca"))\n        else:tap(wait_label("Biblioteca"))\n    wait_label(chooser)', '    if not label(chooser,seconds=2):\n        room=label("Interactuar con Librero",seconds=3)\n        if room:tap(room);ci_room_library(chooser,label,tap)\n        else:tap(wait_label("Biblioteca"))\n    wait_label(chooser)'),
         ('def cold():\n    adb("shell","am","force-stop",PACKAGE)','def cold():\n    ci_trace(a,report,adb);report["ci_pre_cold_pid"]=adb("shell","pidof",PACKAGE)\n    adb("shell","am","force-stop",PACKAGE)'),
