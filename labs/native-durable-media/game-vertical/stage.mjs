@@ -5,8 +5,8 @@ import {resolve} from 'node:path';
 const expected={
  'game.mjs':'cb5b75bb280348566522dbbcdf2424c5ea73b66f',
  'index.html':'01a206aa16be26e94049434824ece37941be6fc1',
- 'reader-v2.mjs':'fd52cc79f67487cfd0dfebae9a201940edc61210',
- 'comic-reader.mjs':'05a3a1921887822932c125cfadb7773526f9a73f'
+ 'reader-v2.mjs':'753e543436bfde14ae16c080865213d9aa5896ec',
+ 'comic-reader.mjs':'e212c29cf2cbd38779b6aca192fe4cc499a45c38'
 };
 function exact(root,name){const s=readFileSync(resolve(root,'prototype',name),'utf8').replaceAll('\r\n','\n');const h=createHash('sha1').update(`blob ${Buffer.byteLength(s)}\0`).update(s).digest('hex');if(h!==expected[name])throw Error('LAB preimage mismatch '+name);return s;}
 function sub(s,a,b){if(s.split(a).length!==2)throw Error('LAB anchor mismatch '+a.slice(0,90));return s.replace(a,b);}

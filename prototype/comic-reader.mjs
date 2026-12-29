@@ -9,6 +9,7 @@ import {graphicDocumentPorts,needsLocalOcrUpgrade} from './graphic-document-plat
 import {browserReaderStorage} from './reader-storage-port.mjs';
 import {makePageTurn} from './reader-page-turn.mjs';
 import {hintSeen,markHintSeen} from './context-hints.mjs';
+import {mountAccessibleReaderControls} from './reader-accessibility-controls.mjs';
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
 export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},initialPage=null,onPrepared=null,showAudioHint=false,documentPorts=graphicDocumentPorts}={}){
  const storage=browserReaderStorage();const pdfMode=!!book.pdfKey&&!book.comicKey;
@@ -20,8 +21,8 @@ export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},i
  const readerSession=createGraphicReaderSession({pdfMode,direction:book.metadata?.direction,record:storage.graphic(book),initialPage,getTotal:max,isPanoramic:panoramic,
   persist:value=>storage.saveGraphic(book,value),onProgress});
  const p=readerSession.view,save=readerSession.save,indicesAt=readerSession.indicesAt,targetIndex=readerSession.targetIndex;
- const btn=(name,label,fn)=>{const b=el('button','rv2-icon');b.type='button';b.title=label;b.setAttribute('aria-label',label);b.append(actionIcon(name));b.onclick=e=>{e.stopPropagation();if((turning||foldLoading)&&!label.startsWith('Cerrar'))return;fn();};return b;};
- const textBtn=(text,label,fn)=>{const b=btn('info',label,fn);b.textContent=text;return b;};
+ const btn=(name,label,fn)=>{const b=el('button','rv2-icon'),face=el('span','rv2-icon-face');b.type='button';b.title=label;b.setAttribute('aria-label',label);face.setAttribute('aria-hidden','true');face.append(actionIcon(name));b.append(face);b.onclick=e=>{e.stopPropagation();if((turning||foldLoading)&&!label.startsWith('Cerrar'))return;fn();};return b;};
+ const textBtn=(text,label,fn)=>{const b=btn('info',label,fn);b.querySelector('.rv2-icon-face').textContent=text;return b;};
  const prev=btn('left','Página anterior',()=>step(-1)),next=btn('right','Página siguiente',()=>step(1));
  const direction=textBtn('LTR','Modo de lectura',()=>{readerSession.cycleMode();save();render();});
  const spread=btn('read','Páginas dobles',()=>{readerSession.toggleSpread();save();render();});
@@ -67,6 +68,9 @@ export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},i
  if(pdfMode){const graphic=btn('catalog','Modo gráfico del PDF',()=>{if(view.preparing||view.reopening)return;readerSession.toggleGraphic();graphic.setAttribute('aria-pressed',String(p.graphic));[direction,spread,guide].forEach(x=>x.hidden=!p.graphic);save();render();});graphic.setAttribute('aria-pressed',String(p.graphic));[direction,spread,guide].forEach(x=>x.hidden=!p.graphic);top.append(btn('left','Cerrar PDF',onClose),audioButton,graphic,direction,spread,guide,zoomOut,zoomIn);audioButton.disabled=true;audioButton.dataset.audioState='unprepared';}
  else top.append(btn('left','Cerrar cómic',onClose),direction,spread,guide,zoomOut,zoomIn);
  bar.append(prev,scrub,next,brightness);
+ const access=mountAccessibleReaderControls({host:stage,onChange:enabled=>{if(enabled)setChrome(true);}});
+ function setChrome(value){chrome=access.resolveChromeVisibility(value,[top,bar]);stage.dataset.chrome=String(chrome);}
+ setChrome(chrome);
  const surface=createGraphicReaderSurface({stage,stageBody,status,direction,spread,guide,scrub,readerSession,max,getDocument:()=>view.document,getPages:()=>view.pages,getPage:source.getPage,isLazy:()=>view.lazy,getChrome:()=>chrome,
   isDead:()=>dead,isPreparing:()=>view.preparing,canRender:()=>!dead&&!view.preparing&&!turning,beforeRender:()=>gestures.beforeRender(),onScrollAdjustment:value=>gestures.scrollAdjusted(value)});
  const {clear,display,render}=surface;
@@ -87,7 +91,7 @@ export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},i
  }
  function step(dir){if(view.preparing||view.reopening||surface.isRendering()||turning||foldLoading)return;if(p.panel>=0&&p.panel+dir>=0&&p.panel+dir<surface.panelCount()){readerSession.setPanel(p.panel+dir);render();return;}const index=targetIndex(dir);if(index===p.index)return;if(p.panel<0){const fold=startPdfCurl(dir);if(fold){fold.release(0,0,true);return;}}if(p.panel>=0)readerSession.setPanel(dir>0?0:3);emitSound('reader:page');readerSession.setIndex(index);readerSession.setZoom(1);save();render();}
  const gestures=mountGraphicReaderGestures({stageBody,p,pdfMode,surface,isPreparing:()=>view.preparing,isReopening:()=>view.reopening,isFoldLoading:()=>foldLoading,isDead:()=>dead,getTurn:()=>turning,startPdfCurl,
-  setZoom:readerSession.setZoom,step,toggleChrome:()=>{chrome=!chrome;stage.dataset.chrome=String(chrome);},max,
+  setZoom:readerSession.setZoom,step,toggleChrome:()=>setChrome(!chrome),max,
   onPageVisible:(i,shouldRender)=>{readerSession.setIndex(i);save();status.textContent='Página '+(i+1)+' / '+max();scrub.value=i;if(shouldRender||view.lazy&&p.mode==="vertical"&&i>0&&i<max()-1)render();}});
 
  function showPreparedHint(preparation){

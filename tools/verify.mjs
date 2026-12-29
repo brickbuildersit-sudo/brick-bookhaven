@@ -63,8 +63,9 @@ for(const m of modules){for(const d of m.dependencies||[]){
   'prototype/reader-panes.mjs':['prototype/reader-document.mjs'],
   'prototype/reader-session.mjs':['prototype/reader-pagination.mjs'],
   'prototype/graphic-reader-session.mjs':[],
-   'prototype/comic-reader.mjs':['prototype/graphic-document-session.mjs','prototype/graphic-page-turn.mjs','prototype/graphic-reader-gestures.mjs','prototype/graphic-reader-surface.mjs','prototype/graphic-reader-session.mjs','prototype/sound-mixer.mjs','prototype/radial-icons.mjs','prototype/graphic-document-platform.mjs','prototype/reader-storage-port.mjs','prototype/reader-page-turn.mjs','prototype/context-hints.mjs'],
-   'prototype/reader-v2.mjs':['prototype/source-page-turn.mjs','prototype/text-reader-gestures.mjs','prototype/reader-narration-controller.mjs','prototype/reader-panes.mjs','prototype/text-reader-surface.mjs','prototype/reader-session.mjs','prototype/book-identity.mjs','prototype/reader-storage-port.mjs','prototype/sound-mixer.mjs','prototype/radial-icons.mjs','prototype/reader-document.mjs','prototype/reader-narration-policy.mjs','prototype/reader-media-platform.mjs','prototype/voice-policy.mjs','prototype/reader-page-turn.mjs','prototype/context-hints.mjs'],
+   'prototype/reader-accessibility-controls.mjs':['prototype/radial-icons.mjs'],
+   'prototype/comic-reader.mjs':['prototype/graphic-document-session.mjs','prototype/graphic-page-turn.mjs','prototype/graphic-reader-gestures.mjs','prototype/graphic-reader-surface.mjs','prototype/graphic-reader-session.mjs','prototype/sound-mixer.mjs','prototype/radial-icons.mjs','prototype/graphic-document-platform.mjs','prototype/reader-storage-port.mjs','prototype/reader-page-turn.mjs','prototype/context-hints.mjs','prototype/reader-accessibility-controls.mjs'],
+   'prototype/reader-v2.mjs':['prototype/source-page-turn.mjs','prototype/text-reader-gestures.mjs','prototype/reader-narration-controller.mjs','prototype/reader-panes.mjs','prototype/text-reader-surface.mjs','prototype/reader-session.mjs','prototype/book-identity.mjs','prototype/reader-storage-port.mjs','prototype/sound-mixer.mjs','prototype/radial-icons.mjs','prototype/reader-document.mjs','prototype/reader-narration-policy.mjs','prototype/reader-media-platform.mjs','prototype/voice-policy.mjs','prototype/reader-page-turn.mjs','prototype/context-hints.mjs','prototype/reader-accessibility-controls.mjs'],
    'prototype/graphic-document-session.mjs':[],
    'prototype/prepared-page-session.mjs':[],
    'prototype/pdf-prepared-reader.mjs':['prototype/graphic-document-platform.mjs','prototype/reader-v2.mjs','prototype/reader-document.mjs','prototype/prepared-page-session.mjs'],
@@ -98,6 +99,7 @@ const responsiveEvidence=mkdtempSync(join(tmpdir(),'bookhaven-g13-responsive-'))
 try{
  run('Accessibility responsive reader keyboard and font (synthetic actual game)',process.execPath,['android-build/tests/g13-responsive-reader.cjs',join(responsiveEvidence,'unused-baseline'),cwd,join(responsiveEvidence,'evidence'),'--candidate-only']);
 }finally{rmSync(responsiveEvidence,{recursive:true,force:true});}
+run('Reader semantic actions, AX content and compact geometry (synthetic actual reader)',process.execPath,['android-build/tests/g13-accessible-controls-browser.cjs']);
 run('Reader pane lifecycle (real reader, synthetic document)',process.execPath,['android-build/tests/reader-panes-browser.cjs']);
 run('Text reader session: fixed source and speech events',process.execPath,['android-build/tests/reader-session-browser.cjs']);
 run('Graphical reader session: actual local image pages',process.execPath,['android-build/tests/graphic-reader-session-browser.cjs']);

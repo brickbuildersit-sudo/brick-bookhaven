@@ -168,31 +168,46 @@
 
 /* G13: native AX bounds are the button, not the decorative face.
    Keep the original icon/face styling and increase only the hit target.
-   Restricted to the text reader until graphic-reader parity is measured. */
-.rv2 .rv2-icon{--rv2-face-w:42px;--rv2-face-h:44px;position:relative;display:inline-grid;place-items:center;min-width:48px;min-height:48px;flex:0 0 auto;padding:0;border:0!important;background:transparent!important;box-shadow:none!important}
-.rv2 .rv2-icon-face{display:inline-grid;place-items:center;min-width:var(--rv2-face-w);min-height:var(--rv2-face-h);padding:3px;border:1px solid transparent;border-radius:9px;pointer-events:none}
-.rv2 .rv2-icon[data-bh-control]::before{inset:auto;box-sizing:border-box;left:calc(50% - var(--rv2-face-w) / 2 - 1px);top:calc(50% - var(--rv2-face-h) / 2 - 1px);width:calc(var(--rv2-face-w) + 2px);height:calc(var(--rv2-face-h) + 2px)}
-.rv2 .rv2-icon:active>.rv2-icon-face,.rv2 .rv2-icon[aria-pressed="true"]>.rv2-icon-face{background:#614120;border-color:#c79c58}
-.rv2 .rv2-icon[data-audio-state="unprepared"]>.rv2-icon-face{background:#39332d;border-color:#aa946e}
-.rv2 .rv2-icon:is([data-audio-state="paused"],[data-audio-state="error"],[data-audio-state="needs-ocr"])>.rv2-icon-face{background:#39332d;border-color:#786e65}
-.rv2 .rv2-icon[data-audio-state="preparing"]{animation:none}
-.rv2 .rv2-icon[data-audio-state="preparing"]>.rv2-icon-face{background:#493316;border-color:#9c7845;animation:bh-prepare-glow 1.6s ease-in-out infinite}
-.rv2 .rv2-icon[data-audio-state="ready"]>.rv2-icon-face{background:#253e26;border-color:#628b61}
-.rv2 .rv2-icon[data-audio-state="ready"][aria-pressed="false"]>.rv2-icon-face{background:transparent;border-color:#73996d;box-shadow:none}
-.rv2 .rv2-icon[data-audio-state="ready"][aria-pressed="true"]>.rv2-icon-face{background:#385b31;border-color:#b3daa0;box-shadow:0 0 8px #91c98266;outline:1px solid #d6efb9;outline-offset:1px}
-.rv2 .rv2-icon[data-audio-state="ready"][aria-pressed="true"]:not(:focus-visible){outline:none}
-.rv2 .rv2-icon[data-bh-selected="true"]>.rv2-icon-face{background:#51381d;border-color:#c39455;box-shadow:inset 0 0 8px #bf8b393d,0 1px 8px #b5853533}
+   Applies to text and graphical reader controls. */
+:is(.rv2,.cr2) .rv2-icon{--rv2-face-w:42px;--rv2-face-h:44px;position:relative;display:inline-grid;place-items:center;min-width:48px;min-height:48px;flex:0 0 auto;padding:0;border:0!important;background:transparent!important;box-shadow:none!important}
+:is(.rv2,.cr2) .rv2-icon-face{display:inline-grid;place-items:center;min-width:var(--rv2-face-w);min-height:var(--rv2-face-h);padding:3px;border:1px solid transparent;border-radius:9px;pointer-events:none}
+:is(.rv2,.cr2) .rv2-icon[data-bh-control]::before{inset:auto;box-sizing:border-box;left:calc(50% - var(--rv2-face-w) / 2 - 1px);top:calc(50% - var(--rv2-face-h) / 2 - 1px);width:calc(var(--rv2-face-w) + 2px);height:calc(var(--rv2-face-h) + 2px)}
+:is(.rv2,.cr2) .rv2-icon:active>.rv2-icon-face,:is(.rv2,.cr2) .rv2-icon[aria-pressed="true"]>.rv2-icon-face{background:#614120;border-color:#c79c58}
+:is(.rv2,.cr2) .rv2-icon[data-audio-state="unprepared"]>.rv2-icon-face{background:#39332d;border-color:#aa946e}
+:is(.rv2,.cr2) .rv2-icon:is([data-audio-state="paused"],[data-audio-state="error"],[data-audio-state="needs-ocr"])>.rv2-icon-face{background:#39332d;border-color:#786e65}
+:is(.rv2,.cr2) .rv2-icon[data-audio-state="preparing"]{animation:none}
+:is(.rv2,.cr2) .rv2-icon[data-audio-state="preparing"]>.rv2-icon-face{background:#493316;border-color:#9c7845;animation:bh-prepare-glow 1.6s ease-in-out infinite}
+:is(.rv2,.cr2) .rv2-icon[data-audio-state="ready"]>.rv2-icon-face{background:#253e26;border-color:#628b61}
+:is(.rv2,.cr2) .rv2-icon[data-audio-state="ready"][aria-pressed="false"]>.rv2-icon-face{background:transparent;border-color:#73996d;box-shadow:none}
+:is(.rv2,.cr2) .rv2-icon[data-audio-state="ready"][aria-pressed="true"]>.rv2-icon-face{background:#385b31;border-color:#b3daa0;box-shadow:0 0 8px #91c98266;outline:1px solid #d6efb9;outline-offset:1px}
+:is(.rv2,.cr2) .rv2-icon[data-audio-state="ready"][aria-pressed="true"]:not(:focus-visible){outline:none}
+:is(.rv2,.cr2) .rv2-icon[data-bh-selected="true"]>.rv2-icon-face{background:#51381d;border-color:#c39455;box-shadow:inset 0 0 8px #bf8b393d,0 1px 8px #b5853533}
 .rv2 .rv2-status .rv2-icon>.rv2-icon-face{background:#21160fe8;border-color:#ad8751}
-.rv2 .rv2-icon:focus-visible{outline:2px solid #f0c77a;outline-offset:2px}
-.rv2 .rv2-icon[hidden]{display:none}
+:is(.rv2,.cr2) .rv2-icon:focus-visible{outline:2px solid #f0c77a;outline-offset:2px}
+:is(.rv2,.cr2) .rv2-icon[hidden]{display:none}
 .rv2 .rv2-top,.rv2 .rv2-bottom,.rv2 .rv2-pref-icons{flex-wrap:wrap}
 .rv2 .rv2-range-label{padding:0}
 .rv2 .rv2-range:has(>input[type=range]){padding-block:8px}
 .rv2 .rv2-range input[type=range]{min-height:48px}
-@media(prefers-reduced-motion:reduce){.rv2 .rv2-icon[data-audio-state="preparing"]>.rv2-icon-face{animation:none}}
+@media(prefers-reduced-motion:reduce){:is(.rv2,.cr2) .rv2-icon[data-audio-state="preparing"]>.rv2-icon-face{animation:none}}
 @media(max-width:340px){
- .rv2 .rv2-icon{--rv2-face-w:37px}
+ :is(.rv2,.cr2) .rv2-icon{--rv2-face-w:37px}
  .rv2[data-chrome="true"]:not([data-source-page="true"]) .rv2-top,
  .rv2[data-chrome="true"]:not([data-source-page="true"]) .rv2-bottom{position:relative;inset:auto;flex:none;align-self:stretch;margin:0 0 5px}
 }
-@media(max-width:260px){.rv2 .rv2-icon{--rv2-face-w:48px}}
+@media(max-width:260px){:is(.rv2,.cr2) .rv2-icon{--rv2-face-w:48px}}
+
+/* Focus-only entry is in the accessibility tree, but never intercepts ordinary
+   touch or page text. Explicit accessibility mode opts into persistent controls. */
+.reader-accessible-controls{position:absolute;top:8px;right:8px;z-index:6;display:flex;justify-content:center;align-items:center;gap:4px;pointer-events:none}
+.reader-accessible-action{appearance:none;border:1px solid transparent;background:transparent;color:transparent;box-shadow:none;display:grid;place-items:center;width:48px;min-width:48px;height:48px;min-height:48px;padding:0;border-radius:9px;pointer-events:none}
+.reader-accessible-action svg{width:22px;height:22px;pointer-events:none}
+.reader-accessible-action[hidden]{display:none}
+.reader-accessible-action:focus-visible,[data-accessible-controls="true"] .reader-accessible-action{color:#f0d5a1;border-color:#ad8751;background:#21160f;pointer-events:auto}
+.reader-accessible-action:focus-visible{outline:2px solid #f0c77a;outline-offset:1px}
+.reader-accessible-action:disabled{opacity:.45}
+[data-accessible-controls="true"]>.reader-accessible-controls{position:relative;inset:auto;flex:none;align-self:stretch;pointer-events:auto;padding:2px 0}
+.rv2[data-accessible-controls="true"] .rv2-top,.rv2[data-accessible-controls="true"] .rv2-bottom,.cr2[data-accessible-controls="true"] .cr2-top,.cr2[data-accessible-controls="true"] .cr2-bar,.cr2[data-accessible-controls="true"] .cr2-status{position:relative;inset:auto;flex:none;align-self:stretch;margin:0 0 4px}
+.rv2[data-accessible-controls="true"] .rv2-page,.rv2[data-accessible-controls="true"]:has(.rv2-bottom:not([hidden])) .rv2-page{padding-top:16px;padding-bottom:10px}
+.cr2 .cr2-bar input{min-width:48px;min-height:48px}
+.cr2 .cr2-bar{flex-wrap:wrap}

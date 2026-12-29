@@ -63,7 +63,7 @@ export function createGraphicReaderSurface({stage,stageBody,status,direction,spr
  }
  function display(){
   stage.dataset.mode=p.mode;stage.dataset.double=String(p.double&&p.mode!=='vertical'&&p.panel<0);stage.dataset.chrome=String(getChrome());
-  direction.textContent=p.mode==='vertical'?'↕':p.mode.toUpperCase();spread.setAttribute('aria-pressed',String(p.double));guide.setAttribute('aria-pressed',String(p.panel>=0));stage.style.filter='brightness('+p.brightness+')';
+  const directionLabel=direction.querySelector?.('.rv2-icon-face')||direction;directionLabel.textContent=p.mode==='vertical'?'↕':p.mode.toUpperCase();spread.setAttribute('aria-pressed',String(p.double));guide.setAttribute('aria-pressed',String(p.panel>=0));stage.style.filter='brightness('+p.brightness+')';
   readerSession.clampIndex();status.textContent=max()?('Página '+(p.index+1)+' / '+max()+(p.panel>=0?' · Cuadrante '+(p.panel+1)+' / 4':'')):'Sin páginas';scrub.max=String(Math.max(0,max()-1));scrub.value=p.index;
  }
  async function render(){

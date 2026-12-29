@@ -15,6 +15,7 @@ import {browserReaderMedia} from './reader-media-platform.mjs';
 import {languageLabel,voiceLocale} from './voice-policy.mjs';
 import {makePageTurn} from './reader-page-turn.mjs';
 import {makeHint} from './context-hints.mjs';
+import {mountAccessibleReaderControls} from './reader-accessibility-controls.mjs';
 const el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!=null)x.textContent=text;return x;};
 let rangeLabelSerial=0;
 function iconContent(button,node){button.querySelector('.rv2-icon-face').replaceChildren(node);}
@@ -46,7 +47,9 @@ export function mountReaderV2(target,book,doc,options={}){
  const reading=session.readModel;
  let dead=false,chrome=initialChrome??audio,pane='',selected=null,spoken=null,narrator=null,curl=null;
  const {host,top,page,body,foot,bottom,overlay,status,readingHint}=buildReaderShell(target,book,prefs,sourceMeta,chrome);
- const setChrome=value=>{chrome=value;host.dataset.chrome=String(value);if(fixedSource&&spoken&&prefs.follow&&['playing','waiting','starting'].includes(narrator?.phase))requestAnimationFrame(()=>{if(!dead)followSpoken();});};
+ const access=mountAccessibleReaderControls({host,onPrevious:()=>turn(-1),onNext:()=>turn(1),onChange:enabled=>{if(enabled)setChrome(true);}});
+ const setChrome=value=>{chrome=access.resolveChromeVisibility(value,[top,bottom]);host.dataset.chrome=String(chrome);if(fixedSource&&spoken&&prefs.follow&&['playing','waiting','starting'].includes(narrator?.phase))requestAnimationFrame(()=>{if(!dead)followSpoken();});};
+ setChrome(chrome);
  const textSurface=createTextReaderSurface({host,page,body,foot,doc,book,blocks,sourceMeta,session,getPrefs:()=>prefs,getAudio:()=>audio,getSpoken:()=>spoken});
  const {fit,updateMagic,sourceSnapshot,followSpoken,scrollAnchor,apply}=textSurface;
  const paneButtons=new Map();
@@ -60,7 +63,7 @@ export function mountReaderV2(target,book,doc,options={}){
  top.append(ico('left','Cerrar libro',onClose),paneButton('index',ico('catalog','Índice',()=>setPane('index'))),paneButton('search',ico('search','Buscar texto',()=>setPane('search'))),paneButton('marks',ico('bookmark','Mis marcadores',()=>setPane('marks'))),paneButton('settings',txtIcon('Aa','Ajustes de lectura',()=>setPane('settings'))),audioButton);
  if(unavailableSource){audioButton.disabled=true;audioButton.dataset.audioState='needs-ocr';audioButton.setAttribute('aria-label','Página sin texto narrable');}if(onPdf)top.append(ico('page','Ver página original del PDF',onPdf));
  function setStatus(s){status.textContent=s||'';}
- function render(){if(!dead&&!curl)textSurface.render();}
+ function render(){if(!dead&&!curl){textSurface.render();access.setNavigationAvailable(fixedSource?canSourceTurn(-1):!!candidate(-1)||!!onBoundary,fixedSource?canSourceTurn(1):!!candidate(1)||!!onBoundary);}}
  function canSourceTurn(dir){return fixedSource&&getBoundaryPage&&sourceMeta.page+dir>=1&&sourceMeta.page+dir<=sourceMeta.total;}
  function startSourceCurl(direction,opts={audio,autoplay:false,chrome}){
   if(!canSourceTurn(direction)||curl||pane||dead||!prefs.motion||matchMedia('(prefers-reduced-motion: reduce)').matches)return null;
