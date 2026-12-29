@@ -361,7 +361,7 @@ const blockTags=new Set(['p','div','section','article','blockquote','h1','h2','h
 function appendBodyElement(node,after,chunks,stack){
     if(node.nodeType!==1)return;
     const tag=String(node.localName||'').toLowerCase();
-    if(skipTags.has(tag)||node.getAttribute?.('aria-hidden')==='true'||node.hasAttribute?.('hidden'))return;
+    if(hiddenReadingElement(node,tag))return;
     if(after){if(blockTags.has(tag))chunks.push('\n\n');return}
     if(blockTags.has(tag))chunks.push('\n\n');
     if(tag==='br'||tag==='hr')return;
@@ -382,29 +382,89 @@ function extractBody(doc){
   }
   return normalized(chunks.join('').replace(/ {2,}/g,' '));
 }
-function semanticBlockCopy(node){
-   const copy=node.cloneNode(true);for(const a of [...copy.getElementsByTagName('*')]){const t=a.getAttribute?.('epub:type')||a.getAttributeNS?.('http://www.idpf.org/2007/ops','type')||'';if(/(?:noteref|pagebreak)/.test(t))a.remove();}
- return copy;
+function hiddenReadingElement(node,tag){
+ if(skipTags.has(tag)||node.hasAttribute('hidden')||node.getAttribute('aria-hidden')==='true')return true;
+ if(!node.hasAttribute('style'))return false;
+ // Consult only an inert CSS declaration, never attach book DOM/styles or
+ // resolve a stylesheet/URL. CSS cascade/class visibility is not evaluated.
+ const css=node.style||document.createElement('span').style;
+ if(!node.style)css.cssText=node.getAttribute('style');
+ const display=css.getPropertyValue('display').trim().toLowerCase();
+ const visibility=css.getPropertyValue('visibility').trim().toLowerCase();
+ const content=css.getPropertyValue('content-visibility').trim().toLowerCase();
+ return display==='none'||visibility==='hidden'||visibility==='collapse'||content==='hidden';
 }
-function walkLooseText(node,sourceRef,result,walk){
-  let loose='';const flush=()=>{if(loose.trim())result.push({kind:'paragraph',text:loose,sourceRef});loose='';};
-  for(const c of node.childNodes){if(c.nodeType===3||c.nodeType===4)loose+=c.nodeValue||'';else if(c.nodeType===1){flush();walk(c);}}flush();
+function semanticType(node){
+ const type=node.getAttributeNS?.('http://www.idpf.org/2007/ops','type')||node.getAttribute?.('epub:type')||'';
+ const tokens=type.split(/\s+/);
+ if(tokens.includes('noteref'))return 'reference';
+ if(tokens.includes('pagebreak'))return 'page-number';
+ if(tokens.includes('footnote')||tokens.includes('endnote'))return 'note';
+ return null;
 }
-function hiddenSemanticElement(node,tag){return skipTags.has(tag)||node.hasAttribute('hidden')||node.getAttribute('aria-hidden')==='true';}
+const semanticTag=node=>String(node.localName||'').toLowerCase();
+function createSemanticBudget(sourceRef){
+ const result=[];let seen=0,chars=0,emitted=0;
+ const visit=()=>{if(++seen>200_000)fail('EPUB_LIMIT','Un capítulo contiene demasiados nodos semánticos.');};
+ const readText=node=>{visit();const text=node.nodeValue||'';chars+=text.length;if(chars>limit.epubTextEntryBytes)fail('EPUB_LIMIT','Un capítulo contiene demasiado texto semántico.');return text;};
+ const emit=(kind,text)=>{
+  if(!text?.trim())return;
+  emitted+=text.length+2;
+  if(emitted>limit.extractedChars||result.length>=200_000)fail('TEXT_LIMIT','El EPUB supera el límite de estructura semántica.');
+  result.push({kind,text,sourceRef});
+ };
+ return {result,visit,readText,emit};
+}
+function pushSemanticChildren(stack,node){for(let i=node.childNodes.length-1;i>=0;i--)stack.push(node.childNodes[i]);}
+// DOMParser documents are inert; never copy document nodes into the live reader.
+// Nested notes/page markers are queued once, not included in the enclosing text.
+function collectSemanticText(node,budget){
+ const pending=[],chunks=[],nested=[];pushSemanticChildren(pending,node);
+ while(pending.length){
+  const child=pending.pop();
+  if(child.nodeType===3||child.nodeType===4){chunks.push(budget.readText(child));continue;}
+  if(child.nodeType!==1)continue;
+  const tag=semanticTag(child),kind=semanticType(child);
+  if(hiddenReadingElement(child,tag)||kind==='reference'){budget.visit();continue;}
+  if(kind==='note'||kind==='page-number'){nested.push(child);continue;}
+  budget.visit();if(tag==='br'||tag==='hr'){chunks.push(' ');continue;}
+  pushSemanticChildren(pending,child);
+ }
+ return {text:chunks.join(''),nested};
+}
+function semanticBlockKind(tag,kind){
+ if(kind==='page-number'||kind==='note')return kind;
+ if(/^h[1-6]$/.test(tag))return 'heading';
+ return ['p','li','blockquote','figcaption'].includes(tag)?'paragraph':null;
+}
+function emitSemanticBlock(node,kind,budget,stack){
+ const {text,nested}=collectSemanticText(node,budget);
+ budget.emit(kind,kind==='page-number'&&!text.trim()?node.getAttribute('title'):text);
+ for(let i=nested.length-1;i>=0;i--)stack.push({node:nested[i]});
+}
+function queueLooseSemantic(node,budget,stack){
+ // Preserve text runs and child order without recursively descending nesting.
+ const ordered=[];let loose='';
+ const flush=()=>{if(loose.trim())ordered.push({loose});loose='';};
+ for(const child of node.childNodes){
+  if(child.nodeType===3||child.nodeType===4)loose+=budget.readText(child);
+  else if(child.nodeType===1){flush();ordered.push({node:child});}
+ }
+ flush();for(let i=ordered.length-1;i>=0;i--)stack.push(ordered[i]);
+}
 function epubSemantic(doc,sourceRef){
- const result=[];const root=nodes(doc,'body')[0]||doc.documentElement;
- const walk=(node)=>{
-  if(node.nodeType!==1)return;
-  const tag=String(node.localName||'').toLowerCase(),type=node.getAttributeNS?.('http://www.idpf.org/2007/ops','type')||node.getAttribute?.('epub:type')||'';
-  if(hiddenSemanticElement(node,tag))return;
-  if(/(?:^|\s)pagebreak(?:\s|$)/.test(type)){result.push({kind:'page-number',text:node.textContent||node.getAttribute('title'),sourceRef});return;}
-  if(/(?:footnote|endnote)/.test(type)){result.push({kind:'note',text:node.textContent,sourceRef});return;}
-  if(/^h[1-6]$/.test(tag)||['p','li','blockquote','figcaption'].includes(tag)){
-   const copy=semanticBlockCopy(node);
-   result.push({kind:/^h[1-6]$/.test(tag)?'heading':'paragraph',text:copy.textContent,sourceRef});return;
-  }
-  walkLooseText(node,sourceRef,result,walk);
- };walk(root);return result;
+ const root=nodes(doc,'body')[0]||doc.documentElement,budget=createSemanticBudget(sourceRef),stack=[{node:root}];
+ while(stack.length){
+  const item=stack.pop();
+  if(item.loose!==undefined){budget.emit('paragraph',item.loose);continue;}
+  const node=item.node;if(node.nodeType!==1)continue;
+  budget.visit();const tag=semanticTag(node),kind=semanticType(node);
+  if(hiddenReadingElement(node,tag)||kind==='reference')continue;
+  const block=semanticBlockKind(tag,kind);
+  if(block)emitSemanticBlock(node,block,budget,stack);
+  else queueLooseSemantic(node,budget,stack);
+ }
+ return budget.result;
 }
 let zipLoading;
 function inflateEpubMarkup(bytes,unzipSync,signal){
@@ -460,7 +520,12 @@ function readEpubPackage(z){
  return {rootPath,metaRoot,metadata,manifest,manifestMap,items};
 }
 async function readEpubChapters(z,rootPath,manifestMap,items,{signal,onProgress}){
-    const parts=[],semantic=[];let contentChars=0,chapters=0;
+    const parts=[],semantic=[];let contentChars=0,semanticChars=0,chapters=0;
+    const appendSemantic=blocks=>{for(const block of blocks){
+      semanticChars+=String(block.text||'').length+2;
+      if(semanticChars>limit.extractedChars||semantic.length>=200_000)fail('TEXT_LIMIT','El EPUB supera el límite de estructura semántica.');
+      semantic.push(block);
+    }};
     const warnings=[];
     for(let i=0;i<items.length;i++){
       cancelIfNeeded(signal);
@@ -474,8 +539,8 @@ async function readEpubChapters(z,rootPath,manifestMap,items,{signal,onProgress}
       const chapter=z[pathname];
       if(!chapter)fail('EPUB_INVALID','No se encontró un capítulo local: '+pathname);
       let part;
-      if(type==='text/plain'){part=normalized(decodeText(chapter,warnings));ensureNotBinary(part);semantic.push(...documentFromText(part).blocks)}
-      else {const doc=parseXml(chapter,pathname);part=extractBody(doc);semantic.push(...epubSemantic(doc,pathname));}
+      if(type==='text/plain'){part=normalized(decodeText(chapter,warnings));ensureNotBinary(part);appendSemantic(documentFromText(part).blocks)}
+      else {const doc=parseXml(chapter,pathname);part=extractBody(doc);appendSemantic(epubSemantic(doc,pathname));}
       if(part){contentChars+=part.length+2;if(contentChars>limit.extractedChars)fail('TEXT_LIMIT','El EPUB supera el límite local de texto. Divide el archivo en secciones.');parts.push(part);chapters++}
       progress(onProgress,i+1,items.length);
       // Yield to the event loop between chapters to keep mobile UI responsive.
