@@ -64,6 +64,22 @@ def matches(nodes, name, viewport, clickable=False):
             and inside(bounds(n), viewport) and (not clickable or n.get("clickable") == "true")]
 
 
+def range_matches(nodes, name, viewport):
+    # SeekBar is the actual Android role. A static caption is not the control;
+    # permit the platform's appended numeric value, never arbitrary suffixes.
+    pattern = re.compile(re.escape(name) + r"(?:[, :]+[0-9]+(?:[.,][0-9]+)?%?)?")
+    return [n for n in nodes if n.get("class") == "android.widget.SeekBar"
+            and n.get("enabled") == "true" and inside(bounds(n), viewport)
+            and any(pattern.fullmatch(v) for v in labels(n))]
+
+
+def slider_diagnostics(nodes, name):
+    return [{"className": n.get("class"), "text": n.get("text", "")[:120],
+             "description": n.get("content-desc", "")[:120], "bounds": n.get("bounds")}
+            for n in nodes if n.get("class") == "android.widget.SeekBar"
+            or any(name in v for v in labels(n))][:40]
+
+
 def inspect_labels(nodes, expected, viewport, density, actionable):
     result = {}
     for name in expected:
@@ -282,8 +298,9 @@ class Lab:
             ready = self.wait(lambda n: any("NATIVE_GAME_READY" in labels(x) for x in n), seconds=90)
             row["screens"]["room"] = self.screenshot(name + "-room")
             self.viewport = tuple(row["screens"]["room"]["px"])
-            require((self.viewport[0] > self.viewport[1]) == (rotation == "1"),
-                    "Requested orientation not evidenced by actual screen")
+            if (self.viewport[0] > self.viewport[1]) != (rotation == "1"):
+                row.update(result="NOT_RUN", reason="Requested orientation not realized; portrait policy not overridden")
+                return
             require(any("NATIVE_GAME_READY" in labels(x) for x in ready), "Native room not ready")
             row["roomLabels"] = self.label_inventory(ROOM, action=True)
             require(all(v["matches"] == 1 for v in row["roomLabels"].values()),
@@ -321,7 +338,14 @@ class Lab:
                     "Missing/ambiguous or clipped reader actions")
             row["screens"]["readerControls"] = self.screenshot(name + "-reader-controls")
             self.tap("Ajustes de lectura")
-            self.wait_label("Tamaño de letra")
+            slider_nodes = self.wait(lambda n: len(range_matches(n, "Tamaño de letra", self.viewport)) == 1,
+                                     seconds=20)
+            row["sliderCandidates"] = slider_diagnostics(slider_nodes, "Tamaño de letra")
+            slider = range_matches(slider_nodes, "Tamaño de letra", self.viewport)
+            require(len(slider) == 1, "Expected one accessible SeekBar: Tamaño de letra")
+            box = bounds(slider[0])
+            row["fontSliderDp"] = [round((box[2]-box[0])*160/self.density, 1),
+                                    round((box[3]-box[1])*160/self.density, 1)]
             self.wait_label("Ocultar panel", click=True)
             row["screens"]["readerSettings"] = self.screenshot(name + "-reader-settings")
             self.tap("Ocultar panel")

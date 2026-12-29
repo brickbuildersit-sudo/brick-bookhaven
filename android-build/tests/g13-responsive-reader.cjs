@@ -18,7 +18,7 @@ async function routeGame(ctx,root,external){
 async function shot(page,name){const bytes=await page.screenshot({path:path.join(out,name+'.png'),animations:'disabled'});return sha(bytes);}
 async function geometry(page,selector){return page.evaluate(selector=>{
  const vp={width:innerWidth,height:innerHeight},buttons=[...document.querySelectorAll(selector)].filter(n=>!n.disabled&&n.getClientRects().length);
- const rows=buttons.map(n=>{const r=n.getBoundingClientRect(),name=n.getAttribute('aria-label')||n.textContent.trim(),x=r.x+r.width/2,y=r.y+r.height/2,inside=r.left>=-1&&r.top>=-1&&r.right<=vp.width+1&&r.bottom<=vp.height+1,hit=inside&&n.contains(document.elementFromPoint(x,y));return {id:n.id||name.slice(0,80),name:!!name,width:+r.width.toFixed(1),height:+r.height.toFixed(1),inside,hit};});
+ const rows=buttons.map(n=>{const r=n.getBoundingClientRect(),name=n.getAttribute('aria-label')||n.textContent.trim(),x=r.x+r.width/2,y=r.y+r.height/2,inside=r.left>=-1&&r.top>=-1&&r.right<=vp.width+1&&r.bottom<=vp.height+1,hit=inside&&n.contains(document.elementFromPoint(x,y));return {id:n.id||name.slice(0,80),name:!!name,x:+r.x.toFixed(1),y:+r.y.toFixed(1),width:+r.width.toFixed(1),height:+r.height.toFixed(1),inside,hit};});
  return {viewport:vp,documentWidth:document.documentElement.scrollWidth,appWidth:document.querySelector('.app').clientWidth,appScrollWidth:document.querySelector('.app').scrollWidth,rows};
  },selector);}
 async function keyboardSettings(page){
@@ -53,8 +53,9 @@ async function reader(page,name){
  if(await page.locator('.rv2').getAttribute('data-chrome')==='false')await page.mouse.click(textBox.x+textBox.width/2,textBox.y+textBox.height*.85);
  const settings=page.getByRole('button',{name:'Ajustes de lectura',exact:true});await settings.waitFor({state:'visible',timeout:5000});
  const keyboardSteps={};if(keyboardReveal)keyboardSteps.settings=await tabTo(page,settings);else await settings.focus({timeout:5000});await page.keyboard.press('Enter');
- const range=page.locator('.rv2-range').filter({hasText:'Tama\u00f1o de letra'}).locator('input[type=range]');await range.waitFor({timeout:8000});
+ const range=page.getByRole('slider',{name:'Tamaño de letra',exact:true});await range.waitFor({timeout:8000});
  if(keyboardReveal)keyboardSteps.font=await tabTo(page,range);else await range.focus();await page.keyboard.press('End');await page.waitForTimeout(300);
+ const rangeAssociation=await range.evaluate(n=>({explicit:n.labels?.length===1&&n.labels[0].htmlFor===n.id&&!!n.id,duplicateAria:n.hasAttribute('aria-label')}));
  const max=Number(await range.inputValue()),paneFocus=await range.evaluate(n=>document.activeElement===n);
  if(keyboardReveal)keyboardSteps.returnToSettings=await tabTo(page,settings,'Shift+Tab');else await settings.focus({timeout:5000});await page.keyboard.press('Enter');await page.waitForTimeout(300);
  const after=await font(),afterShot=await shot(page,name+'-reader-large');
@@ -69,7 +70,7 @@ async function reader(page,name){
  }
  const close=page.getByRole('button',{name:'Cerrar libro',exact:true});if(keyboardReveal)keyboardSteps.close=await tabTo(page,close,'Shift+Tab');else await close.focus();await page.keyboard.press('Enter');
  const closed=await page.locator('.rv2').isHidden(),closeRestored=await page.evaluate(()=>document.activeElement.id==='openbook');
- return {before,after,max,paneFocus,closed,beforeShot,afterShot,chrome,keyboardReveal,keyboardTrail,keyboardSteps,arrowRoundTrip,closeRestored};
+ return {before,after,max,paneFocus,rangeAssociation,closed,beforeShot,afterShot,chrome,keyboardReveal,keyboardTrail,keyboardSteps,arrowRoundTrip,closeRestored};
 }
 async function profile(browser,root,arm,width,height,kind){
  const name=arm+'-'+kind,external=[],errors=[];
@@ -84,7 +85,7 @@ async function profile(browser,root,arm,width,height,kind){
  finally{await ctx.close();}
 }
 (async()=>{await fs.mkdir(out,{recursive:false});const portable=chrome?null:require('@sparticuz/chromium').default;const browser=await chromium.launch({headless:true,executablePath:chrome||await portable.executablePath(),args:chrome?[]:portable.args});const results=[];
- try{for(const [arm,root] of (process.argv.includes('--candidate-only')?[['candidate',candidate]]:[['baseline',baseline],['candidate',candidate]]))for(const [kind,w,h] of [['portrait',393,852],['landscape',852,393],['reflow200',196,426]]){
+ try{for(const [arm,root] of (process.argv.includes('--candidate-only')?[['candidate',candidate]]:[['baseline',baseline],['candidate',candidate]]))for(const [kind,w,h] of [['portrait',393,852],['landscape',852,393],['compact',320,568],['reflow200',196,426]]){
   const row=await profile(browser,root,arm,w,h,kind);results.push(row);console.log(JSON.stringify(row));}
  }finally{await browser.close();}
  await fs.writeFile(path.join(out,'report.json'),JSON.stringify(results,null,2));
@@ -95,7 +96,10 @@ async function profile(browser,root,arm,width,height,kind){
   assert(row.settings.openedFocus==='sheet'&&row.settings.tabs.every(t=>t.inside)&&row.settings.closed&&row.settings.restored,'Settings focus: '+row.kind);
   assert(row.reader.keyboardReveal&&row.reader.arrowRoundTrip&&row.reader.closeRestored&&row.reader.closed&&row.reader.paneFocus,'Reader keyboard: '+row.kind);
   assert(row.reader.after.font===30&&row.reader.after.width===row.reader.after.scrollWidth&&row.reader.after.visibleBlocks>0,'Reader font: '+row.kind);
-  assert(row.reader.chrome.rows.every(r=>r.name&&r.inside&&r.hit),'Reader control clipping: '+row.kind);
+  assert(row.reader.chrome.rows.every(r=>r.name&&r.inside&&r.hit&&r.width>=48&&r.height>=48),'Reader control geometry: '+row.kind);
+  assert(row.room.rows.filter(r=>r.id==='settings').every(r=>r.width>=48&&r.height>=48),'Room settings touch size: '+row.kind);
+  assert(row.reader.rangeAssociation.explicit&&!row.reader.rangeAssociation.duplicateAria,'Explicit accessible slider label: '+row.kind);
+  for(const rows of [row.room.rows,row.reader.chrome.rows])for(let i=0;i<rows.length;i++)for(let j=i+1;j<rows.length;j++){const a=rows[i],b=rows[j];assert(!(Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x)>0.2&&Math.min(a.y+a.height,b.y+b.height)-Math.max(a.y,b.y)>0.2),'Overlapping controls: '+row.kind+' '+a.id+' / '+b.id);}
  }
  console.log('Recorded actual browser outcomes; reflow200 is half-size CSS viewport proxy, not Android font scale, no gate claim');
 })().catch(e=>{console.error(e);process.exitCode=1});

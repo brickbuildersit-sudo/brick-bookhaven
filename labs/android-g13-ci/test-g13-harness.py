@@ -74,6 +74,13 @@ class Test(unittest.TestCase):
     def test_xml_cap_and_invalid_root(self):
         for raw in (b"<other/>",b"x"*(2*1024*1024+1)):
             with self.assertRaises(g.EvidenceError):g.parse_nodes(raw,P)
+    def test_slider_specific_role_and_duplicate(self):
+        caption = node("Tamaño de letra", **{"class":"android.widget.TextView"})
+        slider = node("Tamaño de letra, 22", **{"class":"android.widget.SeekBar"})
+        self.assertEqual(g.range_matches([caption, slider], "Tamaño de letra", V), [slider])
+        self.assertEqual(len(g.range_matches([slider, slider], "Tamaño de letra", V)), 2)
+        self.assertFalse(g.range_matches([caption, node("Tamaño de letra incorrecto", **{"class":"android.widget.SeekBar"})], "Tamaño de letra", V))
+        self.assertEqual(len(g.slider_diagnostics([caption, slider], "Tamaño de letra")), 2)
     def test_png_header_guards(self):
         import struct
         fake=b"\x89PNG\r\n\x1a\n"+b"\0\0\0\rIHDR"+struct.pack(">II",786,1704)

@@ -174,3 +174,14 @@
  .room-scroll>header{padding-inline:10px;height:auto;min-height:76px}
  .room-scroll>header .medallion{flex:0 0 43px}
 }
+
+/* G13: keep the 43px brass medallion visually intact inside a non-shrinking
+   48px semantic target. Negative half-delta preserves its original center. */
+.room-scroll>header{height:auto;min-height:76px}
+.room-scroll>header .brand{min-width:0;overflow-wrap:anywhere}
+.room-scroll>header #settings{position:relative;isolation:isolate;display:grid;place-items:center;width:48px;height:48px;min-width:48px;flex:0 0 48px;margin-inline:-2.5px;border:0;background:transparent!important;box-shadow:none!important}
+.room-scroll>header #settings::after{content:"";position:absolute;width:43px;height:43px;left:50%;top:50%;transform:translate(-50%,-50%);box-sizing:border-box;border-radius:50%;border:1px solid #95704a;background:#261a14;pointer-events:none;z-index:-1}
+.room-scroll>header #settings[data-bh-control]::before{inset:1.5px;box-sizing:border-box}
+.room-scroll>header #settings[data-bh-selected="true"]::after{background:#51381d;border-color:#c39455;box-shadow:inset 0 0 8px #bf8b393d,0 1px 8px #b5853533}
+@media(max-width:390px){.room-scroll>header{min-height:64px}}
+@media(max-width:260px){.room-scroll>header{min-height:76px}}
