@@ -42,13 +42,14 @@ final class AndroidRoomMusic implements RoomMusicController.Backend {
         @Override public void release(){mp.release();}
     }
     @Override public void cancelRamp(){if(pendingRamp!=null)handler.removeCallbacks(pendingRamp);pendingRamp=null;fading=null;}
-    @Override public void ramp(RoomMusicController.Player player,float from,float to,Runnable finished){
+    @Override public void ramp(RoomMusicController.Player player,float from,float to,Runnable finished){rampChecked(player,from,to,finished,()->{});}
+    @Override public void rampChecked(RoomMusicController.Player player,float from,float to,Runnable finished,Runnable failed){
         cancelRamp();NativePlayer p=(NativePlayer)player;fading=p;final float start=p.current;
         final long begin=SystemClock.uptimeMillis();final long duration=to<start?120L:400L;
         if(Math.abs(start-to)<0.0001f){p.setVolume(to);finished.run();return;}
         pendingRamp=new Runnable(){@Override public void run(){
             if(fading!=p)return;float fraction=Math.min(1f,(SystemClock.uptimeMillis()-begin)/(float)duration);
-            try{p.setVolume(start+(to-start)*fraction);}catch(Exception failure){cancelRamp();return;}
+            try{p.setVolume(start+(to-start)*fraction);}catch(Exception failure){cancelRamp();failed.run();return;}
             if(fraction<1f)handler.postDelayed(this,20);else{pendingRamp=null;fading=null;finished.run();}
         }};
         handler.post(pendingRamp);

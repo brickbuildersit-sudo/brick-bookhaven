@@ -68,7 +68,7 @@ export function pickLocalVoices(values,requested){
  return matching.map(v=>({v,n:rank(v)})).filter(x=>Number.isFinite(x.n)).sort((a,b)=>a.n-b.n||String(a.v.voiceURI||a.v.name).localeCompare(String(b.v.voiceURI||b.v.name))).map(x=>x.v);
 }
 export function localVoiceInventory(host){
- try{return host.BookhavenAndroid?JSON.parse(host.BookhavenAndroid.availableVoices()):host.speechSynthesis?.getVoices()||[];}catch{return [];}
+ try{return host.location?.origin==='https://appassets.androidplatform.net'?[]:host.speechSynthesis?.getVoices()||[];}catch{return [];}
 }
 export function languageLabel(tag){
  if(tag==='es'||tag==='es-419')return 'español latinoamericano';

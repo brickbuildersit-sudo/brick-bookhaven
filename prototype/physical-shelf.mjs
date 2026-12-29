@@ -68,7 +68,7 @@ function waitAnimation(el,frames,ms){
  * @returns cleanup, with setDoors(open), returnBook(), and getState().
  */
 export function mountShelf(host,books,opts={}){
- const {label='Librero',describe=()=>'',actions=()=>[],preview,hasRear,requestPreview,onSelect,initialId,shelfManifest,onAssignCover}=opts;
+ const {label='Librero',describe=()=>'',actions=()=>[],preview,hasRear,requestPreview,onSelect,initialId,shelfManifest,coverLoader}=opts;
  const binding=opts.binding??currentBookBinding();
  const groupMode=Boolean(opts.collectionMode),slotYaw=opts.faceForward?0:SHELF_YAW;
  const capacity=groupMode?3:bound(Math.floor(opts.pageSize)||12,1,MAX_BOOKS_PER_PAGE);
@@ -177,7 +177,11 @@ export function mountShelf(host,books,opts={}){
  function setDim(open){
    stage.dataset.inspecting=String(open);
  }
+ const nativeCoverEnabled=book=>!!coverLoader&&!book.demo;
+ const nativeRearVisible=(rear,object)=>!rear||selected?.object===object;
+ function refreshNativeRear(entry){if(nativeCoverEnabled(entry.book))entry.repaint(true);}
  function labelCover(entry){
+   if(nativeCoverEnabled(entry.book))return entry.back.querySelector('.book-covers:not([hidden]) img')?'Contraportada':'Reverso';
    if(entry.book.coverBack)return entry.book.coverBackKind==='pdf-last-page'?'Última página':'Contraportada';
    if(entry.book.pdfKey||hasRear?.(entry.book)||entry.back.querySelector('img'))return 'Última página';
    return 'Reverso';
@@ -218,6 +222,12 @@ export function mountShelf(host,books,opts={}){
      const index=rear?1:0,side=rear?back:front,assigned=rear?book.coverBack:book.coverFront;
      coverCleanup[index]?.();coverCleanup[index]=null;
      side.querySelectorAll('.book-covers').forEach(el=>el.remove());
+     if(nativeCoverEnabled(book)){
+       // Back art is not visible until this volume is inspected; avoid
+       // starving visible fronts with queued native PDF rear renders.
+       if(!nativeRearVisible(rear,object))return;
+       coverCleanup[index]=mountBookCovers(side,book,{rear,loader:coverLoader});return;
+     }
      if(paintStaticCover(side,assigned,rear))return;
      if(book.pdfKey||assigned)coverCleanup[index]=mountBookCovers(side,book,{rear});
      else if(preview&&!rear)coverCleanup[index]=preview(side,book,{rear});
@@ -287,6 +297,7 @@ export function mountShelf(host,books,opts={}){
  function finishReturn(entry,focus){
    slotLayer.append(entry.object);entry.object.dataset.location='slot';entry.shadow.dataset.empty='false';
    selected=null;menu=null;yaw=0;hinge=0;frontLayer.tabIndex=-1;setDim(false);setPhase('ready');
+   refreshNativeRear(entry);
    frontLayer.removeAttribute('aria-label');drawDetails(false);syncControls();updatePositions();announce('Libro devuelto a su estante.');
    onSelect?.(null);if(focus&&panel.isConnected)entry.hit.focus({preventScroll:true});
  }
@@ -322,6 +333,7 @@ export function mountShelf(host,books,opts={}){
    if(selected)await returnBook({focus:false});
    if(selectionBlocked())return;
    const sequence=++op;menu=null;selected=entry;entry.shadow.dataset.empty='true';
+   refreshNativeRear(entry);
    if(notify)onSelect?.(entry.book.id??null);
    setDim(true);setPhase('extracting');syncControls();
    const from=entry.object.style.transform,to=position(entry,false);
@@ -449,7 +461,7 @@ export function mountShelf(host,books,opts={}){
    for(let i=0;i<count;i++){const spine=element('span','physical-collection-spine');spine.append(element('span','',book.title));volumes.append(spine);}
    cover.append(element('span','physical-collection-cover-name',book.title));let cleanup=()=>{};
    const sample=book.items?.find(b=>b.availability==='local'&&(b.pdfKey||b.coverFront));
-   if(sample){const art=element('div','physical-collection-art');cover.append(art);cleanup=mountBookCovers(art,sample);}
+   if(sample){const art=element('div','physical-collection-art');cover.append(art);cleanup=mountBookCovers(art,sample,{loader:coverLoader&&!sample.demo?coverLoader:undefined});}
    volumes.append(cover);
    const plaque=element('span','physical-collection-plaque',book.title+' · '+book.count+' ›');
    object.append(volumes,plaque);const hit=button('',()=>{if(!doorsOpen){void toggleMoon();return;}if(!lock())opts.onCollection?.(book);},'physical-shelf-hit physical-collection-hit');
@@ -544,6 +556,7 @@ export function mountShelf(host,books,opts={}){
      const i=books.findIndex(book=>book.id===selected.book.id);
      if(i<0||Math.floor(i/capacity)!==page||i%capacity!==selected.row*columns+selected.col){
        selected=null;menu=null;yaw=0;hinge=0;frontLayer.tabIndex=-1;setDim(false);setPhase('ready');
+   refreshNativeRear(entry);
        frontLayer.removeAttribute('aria-label');drawDetails(false);onSelect?.(null);
      }
    }
@@ -569,8 +582,9 @@ export function mountShelf(host,books,opts={}){
      const entry=previous.find(e=>e.book.id===book.id&&e.row*columns+e.col===idx);
      if(!entry)return createEntry(book,idx);
      reused.add(entry);
-     const frontChanged=entry.book.coverFront!==book.coverFront||entry.book.pdfKey!==book.pdfKey;
-     const backChanged=entry.book.coverBack!==book.coverBack||entry.book.pdfKey!==book.pdfKey;
+     const sourceChanged=entry.book.pdfKey!==book.pdfKey||entry.book.incarnation!==book.incarnation||entry.book.source?.id!==book.source?.id;
+     const changed=role=>sourceChanged||[role,role+'Kind',role+'Color'].some(key=>entry.book[key]!==book[key]);
+     const frontChanged=changed('coverFront'),backChanged=changed('coverBack');
      Object.assign(entry.book,book);
      entry.hit.title=book.title;entry.hit.setAttribute('aria-label',doorsOpen?'Abrir ficha de '+book.title:'Abrir librero: '+book.title);
      if(entry.badge){const icon=entry.badge.querySelector('.physical-issue-icon');icon.dataset.availability=book.availability||'local';icon.replaceChildren(actionIcon(book.availability==='cloud'?'drive':'confirm'));entry.badge.title=book.availability==='cloud'?'Solo en Drive':'Disponible sin conexión';entry.badge.setAttribute('aria-label',entry.badge.title);}

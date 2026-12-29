@@ -7,7 +7,7 @@ import {actionIcon} from './radial-icons.mjs';
 
 function el(tag,txt,cls){const n=document.createElement(tag);if(txt!=null)n.textContent=txt;if(cls)n.className=cls;return n;}
 
-export function mountLibraryScreen({body:b,panel,close,navigation,workflow,management,history,getTheme,notify,onClose}){
+export function mountLibraryScreen({body:b,panel,close,navigation,workflow,management,history,getTheme,notify,onClose,chooseLocal,coverLoader,nativeCoverAssignment}){
   const head=panel.querySelector('.sheethead');
   const oldSearch=head.querySelector('.r49-library-search-button');oldSearch?.remove();
   const searchHead=el('button',null,'r49-library-search-button');searchHead.type='button';searchHead.setAttribute('aria-label','Buscar en la biblioteca');searchHead.append(actionIcon('search'));head.insertBefore(searchHead,close);
@@ -22,13 +22,14 @@ export function mountLibraryScreen({body:b,panel,close,navigation,workflow,manag
   const sourceIcon=el('span',null,'library-sync-source'),track=el('div',null,'library-sync-track'),line=el('div',null,'library-sync-line'),status=el('p',null,'library-sync-title'),sub=el('p',null,'library-sync-detail'),bar=el('progress',null,'library-sync-progress'),percent=el('span',null,'library-sync-percent'),controls=el('div',null,'library-sync-controls');
   status.setAttribute('role','status');status.setAttribute('aria-live','polite');bar.setAttribute('aria-label','Archivos procesados');line.append(status,percent);track.append(line,bar,sub);strip.append(sourceIcon,track,controls);b.append(strip);
   const shelfHost=el('div',null,'library-cabinet-host');b.append(shelfHost);
-  let unmountLocal,active=true,dialog=null,viewKind=null;
-  const {busy,state,driveState,placeholders:placeholderState}=workflow;
+  let unmountLocal,active=true,dialog=null,viewKind=null,choosing=false,coverPrompt=null;
+  const {state,driveState,placeholders:placeholderState}=workflow;const busy=()=>choosing||workflow.busy();
+  async function runLocal(){if(busy())return;if(!chooseLocal){input.click();return;}choosing=true;drawShelf();try{const files=await chooseLocal();if(active&&files.length)workflow.startLocal(files);}catch(error){if(active)notify(error.message||'No se confirmó la selección de archivos.');}finally{choosing=false;if(active)drawShelf();}}
   function syncFilter(){search.value=navigation.snapshot().query;tools.hidden=!search.value;}
   function clearFilter(){navigation.clearFilter();syncFilter();}
   function setDialogInert(value){nav.inert=value;shelfHost.inert=value;tools.inert=value;}
   function runDrive(forceRefresh=false){
-    if(dialog)return;
+    if(dialog||choosing)return;
     const session=workflow.prepareDrive(forceRefresh,syncFilter);
     if(!session)return;
     dialog=mountDriveSelection(panel,{...session.dialog,onClose:()=>{
@@ -36,8 +37,9 @@ export function mountLibraryScreen({body:b,panel,close,navigation,workflow,manag
     }});
     setDialogInert(true);session.start();dialog?.render();
   }
-  function importCommand(source,id){
-    const result=workflow.command(source,id);
+  async function importCommand(source,id){
+    const result=await workflow.command(source,id);
+    if(!active)return;
     if(result.kind==='message')notify(result.message);
     if(result.kind==='mobile')mobilePrompt(panel,result.count,result.bytes,result.resume);
   }
@@ -86,17 +88,34 @@ export function mountLibraryScreen({body:b,panel,close,navigation,workflow,manag
     await showArrival(record,source);
   }
 
+  function chooseCover(book){
+    if(!active||busy()||coverPrompt||!nativeCoverAssignment||!management.canOrganize(book))return;
+    let side='front';
+    coverPrompt=themedPrompt(panel,{title:'Cambiar cubierta',detail:'Elige qué cara del libro deseas cambiar.',icon:'cover',confirmIcon:'local',confirmLabel:'Elegir imagen',onConfirm:async()=>{
+      if(!active)return;
+      const patch=await nativeCoverAssignment(book,side);if(patch&&active)await refreshShelf();coverPrompt=null;
+    },build:content=>{
+      const choices=el('div',null,'r495-collection-rows');choices.setAttribute('role','radiogroup');choices.setAttribute('aria-label','Cara del libro');
+      [['front','Portada','cover'],['back','Contraportada','reverse']].forEach(([value,label,icon])=>{
+        const choice=el('button',null,'r495-choice');choice.type='button';choice.setAttribute('role','radio');choice.setAttribute('aria-checked',String(value===side));choice.setAttribute('aria-label',label);choice.append(actionIcon(icon),el('span',label));
+        choice.onclick=()=>{side=value;for(const b of choices.children)b.setAttribute('aria-checked',String(b===choice));};choices.append(choice);
+      });content.append(choices);
+    }});
+    // themedPrompt restores focus/inert on close; reset local guard even on cancel.
+    const existing=coverPrompt,element=panel.querySelector('.r495-prompt-veil');
+    if(element&&typeof MutationObserver==='function'){const watch=new MutationObserver(()=>{if(!element.isConnected){watch.disconnect();if(coverPrompt===existing)coverPrompt=null;}});watch.observe(panel,{childList:true});}
+  }
   function drawShelf(){
     if(!active)return;
     const initialOpen=unmountLocal?.getState?.().doorsOpen??false;
     const view=currentView(),{selection:librarySelection,path:libraryPath,type:libraryType}=navigation.snapshot();viewKind=view.kind;updateNav(view);
     unmountLocal?.();shelfHost.replaceChildren();displayProgress();
     unmountLocal=mountShelf(shelfHost,view.entries,{
-      ...placeholderState(),label:'Librero local',radial:true,theme:getTheme(),getTheme,initialId:librarySelection,initialOpen,keepDoorsOpen:initialOpen,onSelect:navigation.select,
+      ...placeholderState(),label:'Librero local',radial:true,coverLoader,theme:getTheme(),getTheme,initialId:librarySelection,initialOpen,keepDoorsOpen:initialOpen,onSelect:navigation.select,
       collectionMode:view.kind==='collections',faceForward:view.kind==='issues'&&(libraryPath.length>0||libraryType==='Cómics'),rangePager:view.kind==='issues',localOnlyPager:true,issueNumber:numberOf,
       onCollection:group=>{navigation.enter(group);drawShelf();},
       cabinetActions:()=>[
-        {id:'import-local',label:'Importar desde dispositivo',icon:'local',run:()=>{if(!busy())input.click();},disabled:busy()},
+        {id:'import-local',label:'Importar desde dispositivo',icon:'local',run:()=>void runLocal(),disabled:busy()},
         {id:'import-drive',label:'Importar desde Drive',icon:'drive',run:()=>runDrive(),disabled:busy()},
         {id:'search',label:'Buscar un libro',icon:'search',run:searchToggle},
         {id:'refresh',label:'Actualizar catálogo Drive',icon:'refresh',run:()=>runDrive(true),visible:workflow.connected(),disabled:busy()}
@@ -113,14 +132,14 @@ export function mountLibraryScreen({body:b,panel,close,navigation,workflow,manag
       },
       actions:book=>[
        {id:'read',icon:'read',label:'Leer',run:()=>{management.read(book);},primary:true},
-       ...(book.demo?[]:[{id:'move',icon:'move',label:'Mover a colección',run:()=>moveLocal(book),disabled:busy()},{id:'remove',icon:'remove',label:'Quitar del librero',run:()=>removeLocal(book),disabled:busy()}])
+       ...(book.demo?[]:[...(nativeCoverAssignment?[{id:'cover',icon:'cover',label:'Cambiar cubierta',run:()=>chooseCover(book),disabled:busy()}]:[]),{id:'move',icon:'move',label:'Mover a colección',run:()=>moveLocal(book),disabled:busy()},{id:'remove',icon:'remove',label:'Quitar del librero',run:()=>removeLocal(book),disabled:busy()}])
       ],
     });
   }
   search.addEventListener('input',()=>{navigation.setQuery(search.value);drawShelf();});
   clearSearch.onclick=()=>{clearFilter();drawShelf();};
   drawShelf();
-  function destroy(){active=false;dialog?.close();searchHead.remove();progressView.destroy();onClose();unmountLocal?.();unmountLocal=null;}
+  function destroy(){active=false;coverPrompt?.close();dialog?.close();searchHead.remove();progressView.destroy();onClose();unmountLocal?.();unmountLocal=null;}
   input.onchange=()=>{const files=Array.from(input.files||[]);input.value='';if(files.length)workflow.startLocal(files);};
   return Object.freeze({refresh:refreshShelf,destroy});
 }

@@ -11,8 +11,8 @@ import {makePageTurn} from './reader-page-turn.mjs';
 import {hintSeen,markHintSeen} from './context-hints.mjs';
 import {mountAccessibleReaderControls} from './reader-accessibility-controls.mjs';
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
-export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},initialPage=null,onPrepared=null,showAudioHint=false,documentPorts=graphicDocumentPorts}={}){
- const storage=browserReaderStorage();const pdfMode=!!book.pdfKey&&!book.comicKey;
+export function mountComicReader(target,book,{onClose=()=>{},onProgress=()=>{},initialPage=null,onPrepared=null,showAudioHint=false,documentPorts=graphicDocumentPorts,readerStorage}={}){
+ const storage=readerStorage??browserReaderStorage();const pdfMode=!!book.pdfKey&&!book.comicKey;
  const stage=el('section','cr2'),top=el('div','cr2-top'),stageBody=el('div','cr2-body'),bar=el('div','cr2-bar'),status=el('div','cr2-status','Abriendo…');
  stage.dataset.pdf=String(pdfMode);stage.append(top,stageBody,status,bar);target.append(stage);let dead=false,chrome=true,turning=null,foldLoading=false;
  const source=createGraphicDocumentSession({comicKey:book.comicKey,pdfKey:book.pdfKey,ports:documentPorts,hooks:{onState:updateAudio,onLock:locked=>{if(locked)surface.invalidate();[prev,next,scrub,zoomIn,zoomOut].forEach(x=>x.disabled=locked);},onResult:showPreparationResult,onError:error=>showPrepMessage(error.message||'No se pudo preparar el audiolibro. Puedes reintentar.'),onReopen:()=>render(),onReopenError:()=>{status.textContent='No se pudo reabrir el PDF original.';}}});

@@ -48,7 +48,7 @@ async function comicZip(source,signal){
  return {pages,comicMetadata};
 }
 function readComicMetadata(files){const comicMetadata={};for(const [name,payload] of files){if(!comicInfo(name))continue;files.delete(name);try{const text=new TextDecoder().decode(payload);if(/<!ENTITY|<!DOCTYPE/i.test(text))continue;const doc=new DOMParser().parseFromString(text,'application/xml');if(doc.querySelector('parsererror'))continue;for(const label of ['Title','Series','Number','Volume','Writer','Manga']){const value=doc.querySelector(label)?.textContent?.trim().slice(0,140);if(value)comicMetadata[label.toLowerCase()]=value;}}catch{}}return comicMetadata;}
-async function decodeComicPage(name,content){
+export async function decodeComicPage(name,content){
  if(!content?.length||content.length>entryMax)throw Error('Página de cómic inválida.');
  const blob=new Blob([content],{type:mime(name)}),bitmap=await createImageBitmap(blob);
  try{if(bitmap.width*bitmap.height>40_000_000)throw Error('Imagen de cómic demasiado grande.');

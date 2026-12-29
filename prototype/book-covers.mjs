@@ -160,8 +160,8 @@ function assignedCoverFor(book,rear){
 function coverAltText(book,rear,manual){
   return manual?(rear?(book.coverBackKind==='pdf-back-cover'?'Contraportada del PDF':'Contraportada asignada'):(book.coverFrontKind==='embedded'?'Portada integrada del EPUB':book.coverFrontKind==='pdf-page'?'Primera página del PDF':'Portada asignada')):(rear?'Contraportada del PDF':'Primera página del PDF');
 }
-async function resolvedCoverArtwork(answer,book,rear,manual){
-    let art=answer,color=rear?book.coverBackColor:book.coverFrontColor;
+async function resolvedCoverArtwork(answer,book,rear,manual,providedColor){
+    let art=answer,color=providedColor??(rear?book.coverBackColor:book.coverFrontColor);
     try{
       if(typeof color!=='string'||!/^#[0-9a-f]{6}$/i.test(color)){
         if(manual){const processed=await normalizeCoverBlob(answer);art=processed.blob;color=processed.color;}
@@ -170,25 +170,35 @@ async function resolvedCoverArtwork(answer,book,rear,manual){
     }catch{}
   return {art,color};
 }
-export function mountBookCovers(parent,book,{rear=false}={}){
-  const assigned=assignedCoverFor(book,rear);
+async function loadCoverArtwork(loader,assigned,book,rear,signal){
+  if(loader){
+    const native=await loader(book,{rear,signal}).catch(()=>null);
+    return native?{answer:native.blob,manual:native.manual,color:native.color,provenance:native.provenance}:null;
+  }
+  const manual=assigned?await getAssignedCover(assigned).catch(()=>null):null;
+  const answer=manual||(book.pdfKey?await cover(book.pdfKey,rear):null);
+  return answer?{answer,manual}:null;
+}
+export function mountBookCovers(parent,book,{rear=false,loader}={}){
+  const assigned=loader?null:assignedCoverFor(book,rear);
   // A rear can be generated only from verified evidence in the original PDF.
   // Legacy last-page blobs are ignored; no source means no fallback image.
-  if(!assigned&&typeof book?.pdfKey!=='string')return ()=>{};
+  if(!loader&&!assigned&&typeof book?.pdfKey!=='string')return ()=>{};
   const wrapper=document.createElement('span');wrapper.className='book-covers';wrapper.hidden=true;parent.append(wrapper);
-  let active=true,watch=null,url=null;
-  const cleanup=()=>{active=false;watch?.disconnect();if(url)URL.revokeObjectURL(url);url=null;wrapper.remove();};
+  let active=true,watch=null,url=null;const aborter=loader?new AbortController():null;
+  const cleanup=()=>{active=false;aborter?.abort();watch?.disconnect();if(url)URL.revokeObjectURL(url);url=null;wrapper.remove();};
   async function show(){
     watch?.disconnect();
     if(!active||!wrapper.isConnected)return;
-    const manual=assigned?await getAssignedCover(assigned).catch(()=>null):null;
-    const answer=manual||(book.pdfKey?await cover(book.pdfKey,rear):null);
-    if(!active||!wrapper.isConnected||!answer)return;
-    const {art,color}=await resolvedCoverArtwork(answer,book,rear,manual);
+    // Native authority never calls the legacy assigned-cover/PDF stores.
+    const loaded=await loadCoverArtwork(loader,assigned,book,rear,aborter?.signal);
+    if(!active||!wrapper.isConnected||!loaded)return;
+    if(loader)wrapper.dataset.coverProvenance=loaded.provenance;
+    const {art,color}=await resolvedCoverArtwork(loaded.answer,book,rear,loaded.manual,loaded.color);
     if(!active||!wrapper.isConnected)return;
     if(typeof color==='string'&&/^#[0-9a-f]{6}$/i.test(color)){wrapper.style.backgroundColor=color;wrapper.style.setProperty('--cover-matte',color);}
     const picture=document.createElement('img');picture.className=rear?'book-cover-rear':'book-cover-front';
-    picture.alt=coverAltText(book,rear,manual);picture.decoding='async';
+    picture.alt=coverAltText(book,rear,loaded.manual);picture.decoding='async';
     url=URL.createObjectURL(art);
     const revoke=()=>{if(url)URL.revokeObjectURL(url);url=null;};
     picture.onload=()=>{revoke();if(active&&wrapper.isConnected)wrapper.hidden=false;};

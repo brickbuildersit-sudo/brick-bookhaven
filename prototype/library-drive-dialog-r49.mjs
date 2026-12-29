@@ -3,7 +3,7 @@ import {actionIcon} from './radial-icons.mjs';
 import {circularIcon,mobilePrompt,themedPrompt} from './library-organize-r495.mjs';
 const node=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
 const WIFI_KEY='bookhaven-r495-wifi-only';
-export function mountDriveSelection(host,{getCatalog,getFolders,getState,alreadyLocal,onConfirm,onClose,onCancel,onRetry,canDownload,getConstraints=()=>({network:'unknown',bytes:null}),getPending=()=>[],getLiveIds=()=>new Set(getCatalog().map(b=>b.id)),initialIds=[]}){
+export function mountDriveSelection(host,{getCatalog,getFolders,getState,alreadyLocal,onConfirm,onClose,onCancel,onRetry,canDownload,getConstraints=()=>({network:'unknown',bytes:null}),refreshConstraints,getPending=()=>[],getLiveIds=()=>new Set(getCatalog().map(b=>b.id)),initialIds=[]}){
  const veil=node('div','r49-drive-veil'),panel=node('section','r49-drive-dialog r495-catalog');panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-label','Catálogo Drive');
  const head=node('header','r49-drive-head'),title=node('h3','','Catálogo Drive');
  const query=node('input','r49-drive-search');query.type='search';query.placeholder='Buscar archivo o colección';query.setAttribute('aria-label','Buscar en catálogo Drive');query.hidden=true;
@@ -23,18 +23,30 @@ export function mountDriveSelection(host,{getCatalog,getFolders,getState,already
  panel.append(head,query,status,progress,crumb,summary,content,footer);veil.append(panel);
  const underlay=[...host.children].map(e=>[e,e.inert]),previousFocus=document.activeElement,scrollTop=host.scrollTop;for(const [e] of underlay)e.inert=true;host.scrollTop=0;host.classList.add('r49-drive-open');host.append(veil);
  const header=host.querySelector('.sheethead');const measure=()=>veil.style.setProperty('--r49-drive-top',Math.max(0,Math.round(header?.getBoundingClientRect().height||0))+'px');measure();const observer=typeof ResizeObserver==='function'?new ResizeObserver(measure):null;observer?.observe(host);if(header)observer?.observe(header);
- const chosen=new Set(initialIds);let closed=false,items=[],folders=[],currentPath=[],visible=80,modal=null,lastError='';
+ const chosen=new Set(initialIds);let closed=false,items=[],folders=[],currentPath=[],visible=80,modal=null,lastError='',checking=false,refreshTimer=0;
  const pathEq=(p,q)=>q.every((id,i)=>p[i]?.id===id),local=b=>alreadyLocal(b.id),live=b=>getLiveIds().has(b.id);
  const eligible=b=>!local(b)&&canDownload(b)&&live(b);
  const matched=b=>{const q=query.value.trim().toLocaleLowerCase('es');return !q||[b.title,...(b.path||[]).map(p=>p.title)].some(s=>String(s).toLocaleLowerCase('es').includes(q));};
  function scope(){return items.filter(b=>pathEq(b.path||[],currentPath.map(p=>p.id))&&matched(b));}
- function done(){if(closed)return;closed=true;modal?.close();observer?.disconnect();veil.remove();host.classList.remove('r49-drive-open');for(const [e,i] of underlay)e.inert=i;host.scrollTop=scrollTop;onClose?.();if(previousFocus?.isConnected)previousFocus.focus({preventScroll:true});}
+ function done(){if(closed)return;closed=true;clearTimeout(refreshTimer);modal?.close();observer?.disconnect();veil.remove();host.classList.remove('r49-drive-open');for(const [e,i] of underlay)e.inert=i;host.scrollTop=scrollTop;onClose?.();if(previousFocus?.isConnected)previousFocus.focus({preventScroll:true});}
  function selected(){return items.filter(b=>chosen.has(b.id)&&eligible(b));}
- function selectAll(){const list=scope().filter(eligible);const remove=list.length&&list.every(b=>chosen.has(b.id));for(const b of list)remove?chosen.delete(b.id):chosen.add(b.id);render();}
- function submit(){
-  if(closed||confirm.disabled)return;
-  const list=selected(),gate=getConstraints();if(!list.length)return;
-  const begin=(allowMobile=false)=>{try{const accepted=onConfirm(list,{wifiOnly:onlyWifi,allowMobile});if(accepted!==false){done();return true;}return false;}catch(e){lastError=e.message;render();return false;}};
+ function selectAll(){const list=scope().filter(eligible);const remove=list.length&&list.every(b=>chosen.has(b.id));for(const b of list)remove?chosen.delete(b.id):chosen.add(b.id);refreshSelection();}
+ async function observeConstraints(){
+  let gate=getConstraints();
+  if(refreshConstraints){checking=true;render();try{gate=await refreshConstraints();}catch{gate={network:'unknown',bytes:null};}finally{checking=false;render();}}
+  return gate;
+ }
+ function scheduleRefresh(){if(!refreshConstraints||closed)return;refreshTimer=setTimeout(()=>{if(closed)return;refreshSelection();scheduleRefresh();},4000);}
+ function refreshSelection(){render();if(refreshConstraints&&!checking&&!getState().busy)void observeConstraints();}
+ async function submit(){
+  if(closed||confirm.disabled||checking)return;
+  const gate=await observeConstraints();
+  if(closed)return;const list=selected();if(!list.length)return;
+  if(refreshConstraints&&(gate.network==='unknown'||gate.bytes==null)){lastError='No se confirmó conexión o espacio local.';render();return;}
+  const begin=async(allowMobile=false)=>{try{
+    if(refreshConstraints){const fresh=await refreshConstraints();if(closed)return false;if(fresh.network==='unknown'||fresh.network==='offline'||fresh.bytes==null)throw Error('No se confirmó conexión o espacio local.');}
+    const accepted=await onConfirm(list,{wifiOnly:onlyWifi,allowMobile});if(accepted!==false){done();return true;}return false;
+  }catch(e){lastError=e.message;render();return false;}};
   if(gate.network==='wifi'&&list.some(b=>b.modifiedTime==='legacy-v1')){modal=themedPrompt(panel,{title:'Tamaño no informado',detail:'El servidor no informa el tamaño de uno o más libros. ¿Descargar?',icon:'drive',confirmIcon:'drive',confirmLabel:'Descargar',onConfirm:()=>begin(false)});}else if(gate.network==='wifi')begin(false);
   else if(!onlyWifi&&gate.network!=='offline'){modal=mobilePrompt(panel,list.length,selectedBytes(list),()=>begin(true),list.some(b=>b.modifiedTime==='legacy-v1'));}
  }
@@ -46,19 +58,19 @@ export function mountDriveSelection(host,{getCatalog,getFolders,getState,already
   for(const g of [...children.values()].sort((a,b)=>titleOrder.compare(a.title,b.title))){
    const p=[...currentPath,g],group=list.filter(b=>pathEq(b.path||[],p.map(v=>v.id))),valid=group.filter(eligible),picked=valid.filter(b=>chosen.has(b.id)).length;
    const row=node('div','r49-drive-row r495-folder-row'),open=node('button','r495-folder-open');open.type='button';open.setAttribute('aria-label','Abrir colección '+g.title);open.append(actionIcon('folder'),node('span','',g.title),node('small','',String(group.length)),actionIcon('right'));open.onclick=()=>go(p);
-   row.append(open,choice('Seleccionar carpeta '+g.title,picked===valid.length&&valid.length?'confirm':'selectall',picked===valid.length&&valid.length>0,busy||!valid.length,()=>{const deselect=valid.every(b=>chosen.has(b.id));for(const b of valid)deselect?chosen.delete(b.id):chosen.add(b.id);render();}));tree.append(row);
+   row.append(open,choice('Seleccionar carpeta '+g.title,picked===valid.length&&valid.length?'confirm':'selectall',picked===valid.length&&valid.length>0,busy||!valid.length,()=>{const deselect=valid.every(b=>chosen.has(b.id));for(const b of valid)deselect?chosen.delete(b.id):chosen.add(b.id);refreshSelection();}));tree.append(row);
   }
  }
  function drawFileRows(rows,busy){
   for(const b of rows.slice(0,visible)){
    const row=node('div','r49-drive-row r495-file-row'),desc=node('div','r495-file-desc');const ico=node('span','r49-drive-row-icon');ico.append(actionIcon('read'));const name=node('span','r49-drive-name',b.title);name.title=b.title;
-   const label=local(b)?'Descargado':!canDownload(b)?'No compatible':b.modifiedTime==='legacy-v1'?'Tamaño sin informar':bytesLabel(b.size);desc.append(name,node('small','',label));row.append(ico,desc,choice(local(b)?'Ya descargado '+b.title:'Seleccionar '+b.title,local(b)||chosen.has(b.id)?'confirm':'anchor',local(b)||chosen.has(b.id),busy||!eligible(b),()=>{chosen.has(b.id)?chosen.delete(b.id):chosen.add(b.id);render();}));tree.append(row);
+   const label=local(b)?'Descargado':!canDownload(b)?'No compatible':b.modifiedTime==='legacy-v1'?'Tamaño sin informar':bytesLabel(b.size);desc.append(name,node('small','',label));row.append(ico,desc,choice(local(b)?'Ya descargado '+b.title:'Seleccionar '+b.title,local(b)||chosen.has(b.id)?'confirm':'anchor',local(b)||chosen.has(b.id),busy||!eligible(b),()=>{chosen.has(b.id)?chosen.delete(b.id):chosen.add(b.id);refreshSelection();}));tree.append(row);
   }
  }
  function draw(){
   const prev=content.scrollTop;crumb.replaceChildren();const back=circularIcon('left','Volver a carpeta anterior',()=>go(currentPath.slice(0,-1)));back.disabled=!currentPath.length;crumb.append(back,node('span','',currentPath.length?currentPath.map(p=>p.title).join(' / '):'Mi Drive'));
   const list=scope();summary.textContent=list.length+' disponibles · '+list.filter(local).length+' descargados';
-  tree.replaceChildren();const busy=getState().busy;
+  tree.replaceChildren();const busy=getState().busy||checking;
   drawFolders(list,busy);
   const rows=list.filter(b=>query.value.trim()||(b.path||[]).length===currentPath.length).sort((a,b)=>(numberOf(a)??Infinity)-(numberOf(b)??Infinity)||titleOrder.compare(a.title,b.title));
   drawFileRows(rows,busy);
@@ -69,11 +81,15 @@ export function mountDriveSelection(host,{getCatalog,getFolders,getState,already
  function renderStatus(s){
   const scanning=!!s.busy&&['connecting','refreshing'].includes(s.phase);progress.hidden=!scanning;status.textContent=scanning?s.message||'Consultando catálogo…':s.catalogStatus==='complete'?'Catálogo disponible · '+items.length+' archivo(s).':s.message||'Catálogo disponible';status.dataset.warning=String(!scanning&&['partial','error','legacy'].includes(s.catalogStatus));
   if(scanning)status.textContent=s.phase==='connecting'?'Conectando Drive…':'Consultando catálogo · '+(s.catalogCount||0)+' encontrados';
-  retry.disabled=s.busy;retry.classList.toggle('r495-spinning',scanning);stop.hidden=!scanning;wifi.disabled=s.busy;wifi.setAttribute('aria-checked',String(onlyWifi));
+  retry.disabled=s.busy;retry.classList.toggle('r495-spinning',scanning);stop.hidden=!scanning;wifi.disabled=s.busy||checking;wifi.setAttribute('aria-checked',String(onlyWifi));
+ }
+ function constraintMessage({unknown,space,offline,wifiRequired,selected}){
+  if(lastError)return lastError;if(checking)return 'Comprobando conexión y espacio…';if(unknown)return 'No se confirmó conexión o espacio local.';if(space)return 'Espacio local insuficiente.';if(offline)return 'Sin conexión.';if(wifiRequired)return 'Esperando Wi-Fi.';return selected?'Solo se descargarán los seleccionados.':'';
  }
  function renderConstraints(s,list,gate,bytes){
-  const space=gate.bytes!=null&&bytes>gate.bytes;confirm.disabled=s.busy||!list.length||gate.network==='offline'||space||onlyWifi&&gate.network!=='wifi';
-  note.textContent=lastError||(space?'Espacio local insuficiente.':gate.network==='offline'?'Sin conexión.':onlyWifi&&gate.network!=='wifi'?'Esperando Wi-Fi.':list.length?'Solo se descargarán los seleccionados.':'');
+  const space=gate.bytes!=null&&bytes>gate.bytes,unknown=!!refreshConstraints&&(gate.network==='unknown'||gate.bytes==null),offline=gate.network==='offline',wifiRequired=onlyWifi&&gate.network!=='wifi';
+  confirm.disabled=checking||s.busy||!list.length||offline||space||unknown||wifiRequired;
+  note.textContent=constraintMessage({unknown,space,offline,wifiRequired,selected:list.length});
  }
  function render(){
   if(closed)return;items=getCatalog();folders=getFolders();const s=getState(),list=selected(),gate=getConstraints(),bytes=selectedBytes(list),unknown=list.some(b=>b.modifiedTime==='legacy-v1');
@@ -85,5 +101,5 @@ export function mountDriveSelection(host,{getCatalog,getFolders,getState,already
  }
  query.oninput=()=>{visible=80;render();};veil.onclick=e=>{if(e.target===veil)done();};
  panel.onkeydown=e=>{if(e.key==='Escape'&&!panel.querySelector('.r495-prompt-veil')){e.preventDefault();done();}};
- render();close.focus({preventScroll:true});return {render,close:done};
+ refreshSelection();scheduleRefresh();close.focus({preventScroll:true});return {render,close:done};
 }

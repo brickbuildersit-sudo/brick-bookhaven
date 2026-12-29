@@ -1,3 +1,4 @@
+import {createRoomMusicPort,isNativeRoomMusic} from './room-music-port.mjs';
 // R44: prerecorded, user-provided licensed music; a single streaming element and dedicated music bus.
 // Existing short sound effects still use decoded buffers. No remote media.
 export const MUSIC_TRACKS=Object.freeze({herbs:{title:'Herbs on the Windowsill',artist:'UIT GAMES',file:'herbs.ogg',license:'UIT GAMES Free Game Music License'},snow:{title:'The Snow Queen',artist:'Kevin MacLeod',file:'snow-queen.ogg',license:'CC BY 4.0'}});
@@ -50,16 +51,28 @@ function cueGap(key){return key==='meow'?3500:key==='moon'?850:key.startsWith('s
 const storageKey='bookhaven-audio-r41';
 export function createMixer({host=globalThis,assets=FILES,fetcher=host.fetch?.bind(host),contextFactory=()=>new (host.AudioContext||host.webkitAudioContext)(),clock=()=>host.performance?.now?.()||Date.now()}={}){
  let prefs;try{prefs=sanitizePrefs(JSON.parse(host.localStorage?.getItem(storageKey)||'{}'));}catch{prefs=sanitizePrefs();}
- let state={scene:'room',fire:true,window:true,windowAmount:0,snitchVisible:false,snitchTransit:0,snitchX:240,narrating:false,hidden:!!host.document?.hidden},ctx=null,buses={},buffers=new Map(),pending=new Map(),loops=new Map(),voices=new Set(),last=new Map(),ready=false,unlocking=null,errors=[],events=[],disposed=false,music=null,musicNode=null,musicTrack=null,musicPlayPending=null,musicWanted=false,musicError=null,nativeMusicKey=null;
+ let state={scene:'room',fire:true,window:true,windowAmount:0,snitchVisible:false,snitchTransit:0,snitchX:240,narrating:false,hidden:!!host.document?.hidden},ctx=null,buses={},buffers=new Map(),pending=new Map(),loops=new Map(),voices=new Set(),last=new Map(),ready=false,unlocking=null,errors=[],events=[],disposed=false,music=null,musicNode=null,musicTrack=null,musicPlayPending=null,musicWanted=false,musicError=null,nativeMusicKey=null,nativeMusicPort=null,nativeMusicState=null,nativeMusicPending=false,nativeMusicDesired=null,nativeRevision=0,nativeAttempted=false,nativeDisposing=false;
  const log=(name,extra={})=>{events.push({name,...extra});if(events.length>80)events.shift();};
  function smooth(param,to,d=.22){if(!ctx)return;try{const now=ctx.currentTime;param.cancelScheduledValues(now);param.setTargetAtTime(to,now,Math.max(.012,d/3));}catch{param.value=to;}}
  function stopVoice(v){try{v.node.stop();}catch{}voices.delete(v);}
- function syncNativeMusic(bridge,retry){
-  const target=targets(state,prefs),gain=target.music*target.master,active=gain>0&&!state.hidden;
+ function initNativeMusic(){
+  if(nativeAttempted)return;nativeAttempted=true;nativeMusicPort=createRoomMusicPort(host);
+  if(!nativeMusicPort){musicError='native-music-unavailable';return;}
+  nativeMusicPort.subscribe(value=>{nativeRevision++;nativeMusicState=value;if(value.phase==='error')musicError='native-music-error';});
+  const before=nativeRevision;void nativeMusicPort.status().then(value=>{if(before===nativeRevision)nativeMusicState=value;}).catch(()=>{musicError='native-music-status';});
+ }
+ function flushNativeMusic(){
+  if(disposed||nativeMusicPending||!nativeMusicPort||!nativeMusicDesired)return;
+  const desired=nativeMusicDesired;if(desired.key===nativeMusicKey&&!desired.retry)return;desired.retry=false;
+  nativeMusicPending=true;musicError=null;
+  void nativeMusicPort.configure(desired.track,desired.gain,desired.active).then(()=>{nativeMusicKey=desired.key;}).catch(()=>{musicError='native-music-command';}).finally(()=>{nativeMusicPending=false;if(nativeDisposing)finishNativeDispose();else if(nativeMusicDesired!==desired)flushNativeMusic();});
+ }
+ function finishNativeDispose(){if(!nativeMusicPort||nativeMusicPending)return;nativeMusicPending=true;void nativeMusicPort.configure(prefs.track,0,false).catch(()=>{musicError='native-music-stop';}).finally(()=>nativeMusicPort.close());}
+ function syncNativeMusic(retry){
+  initNativeMusic();const target=targets(state,prefs),gain=target.music*target.master,active=gain>0&&!state.hidden;
   const key=JSON.stringify([prefs.track,Math.round(gain*10000)/10000,active]);
-  if(key!==nativeMusicKey||retry&&musicError){
-   try{bridge.setRoomMusic(prefs.track,gain,active);nativeMusicKey=key;musicError=null;}catch(e){musicError=e.name||'native-music';}
-  }
+  if(nativeMusicDesired?.key!==key||retry&&musicError)nativeMusicDesired={key,track:prefs.track,gain,active,retry:!!(retry&&musicError)};
+  flushNativeMusic();
  }
  function makeMusic(){
   music=host.document.createElement('audio');music.preload='none';music.loop=true;music.playsInline=true;
@@ -82,8 +95,7 @@ export function createMixer({host=globalThis,assets=FILES,fetcher=host.fetch?.bi
   if(start&&music.paused&&!musicPlayPending){musicPlayPending=Promise.resolve(music.play()).then(()=>{if(!musicWanted)music.pause();}).catch(e=>{musicError=e.name||'play-error';}).finally(()=>{musicPlayPending=null;});}
  }
  function syncMusic({retry=false}={}){
-  const bridge=host.BookhavenAndroid;
-  if(typeof bridge?.setRoomMusic==='function'){syncNativeMusic(bridge,retry);return;}
+  if(isNativeRoomMusic(host)){syncNativeMusic(retry);return;}
   if(!ready||disposed||!ctx||!host.document?.createElement||!ctx.createMediaElementSource)return;
   const wanted=!state.hidden&&!prefs.muted&&prefs.musicEnabled&&prefs.music>0;
   syncStreamingMusic(wanted,retry);
@@ -158,9 +170,7 @@ export function createMixer({host=globalThis,assets=FILES,fetcher=host.fetch?.bi
  function setScene(patch={}){const next={...state,...patch};if(Object.keys(next).every(k=>next[k]===state[k]))return;const changed=next.scene!==state.scene;state=next;if(changed){for(const v of [...voices])if(v.group!=='ui')stopVoice(v);}apply();}
  function setPrefs(patch){prefs=sanitizePrefs({...prefs,...patch});try{host.localStorage?.setItem(storageKey,JSON.stringify(prefs));}catch{}apply();return {...prefs};}
  function hidden(value){setScene({hidden:!!value});if(!ctx)return;if(value){for(const v of [...voices])stopVoice(v);ctx.suspend().catch(()=>{});}else if(ready)ctx.resume().catch(()=>{});}
- function nativeMusicSnapshot(){
-  let nativeState=null;try{if(typeof host.BookhavenAndroid?.roomMusicState==='function')nativeState=JSON.parse(host.BookhavenAndroid.roomMusicState());}catch{}return nativeState;
- }
+ function nativeMusicSnapshot(){return isNativeRoomMusic(host)?nativeMusicState||{native:true,phase:'unavailable',error:musicError}:null;}
  function musicSnapshot(nativeState){
   return nativeState||{track:musicTrack,paused:music?.paused??true,time:music?.currentTime??0,duration:Number.isFinite(music?.duration)?music.duration:null,loop:music?.loop??false,readyState:music?.readyState??0,error:musicError,gain:buses.music?.gain.value??0};
  }
@@ -168,7 +178,7 @@ export function createMixer({host=globalThis,assets=FILES,fetcher=host.fetch?.bi
   const nativeState=nativeMusicSnapshot();
   return {ready,context:ctx?.state||'none',decoded:[...buffers.keys()],errors:[...errors],voices:voices.size,loops:[...loops.keys()],settings:{...prefs},state:{...state},targets:targets(state,prefs),music:musicSnapshot(nativeState),events:[...events]};
  }
- function dispose(){disposed=true;try{host.BookhavenAndroid?.setRoomMusic?.(prefs.track,0,false);}catch{}if(music){music.pause();music.removeAttribute('src');music.load();musicNode?.disconnect();}for(const v of [...voices])stopVoice(v);for(const l of loops.values())try{l.node.stop();}catch{}loops.clear();buffers.clear();ctx?.close().catch(()=>{});}
+ function dispose(){disposed=true;nativeDisposing=true;finishNativeDispose();if(music){music.pause();music.removeAttribute('src');music.load();musicNode?.disconnect();}for(const v of [...voices])stopVoice(v);for(const l of loops.values())try{l.node.stop();}catch{}loops.clear();buffers.clear();ctx?.close().catch(()=>{});}
  return {unlock,cue,setScene,setPrefs,hidden,snapshot,dispose,get prefs(){return {...prefs}}};
 }
 export function emitSound(name,detail={}){if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent('bh-r41-cue',{detail:{name,...detail}}));}

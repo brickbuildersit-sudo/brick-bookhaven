@@ -1,0 +1,78 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createNativeCoverLoader} from '../prototype/product-native-cover-loader.mjs';
+import {createNativeLibraryUi} from '../prototype/product-native-library-ui.mjs';
+
+const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const image=new Blob(['synthetic bytes'],{type:'image/jpeg'});
+const book=(extra={})=>({entryId:id(1),incarnation:id(2),source:{id:id(3)},format:'pdf',representation:'ORIGINAL',...extra});
+const fake=()=>{const calls=[];const repo={nativeAuthority:true,revision:1,readCover:async(b,rear,opts)=>{calls.push(['cover',b.entryId,rear,opts.signal]);return image;},nativeRange:async b=>{calls.push(['open',b.entryId]);return {size:8,read:async(offset,count)=>{calls.push(['read',offset,count]);return new Uint8Array(count);},close:async()=>{calls.push(['close']);}};}};return {repo,calls};};
+const render=async(_,sides,{rangeSource})=>{assert.equal(rangeSource.length,8);assert.deepEqual(await rangeSource.fetch(1,4),new Uint8Array(3));return [{blob:image,color:'#123456'}];};
+
+test('native assigned front and rear use only owner cover reader, no source fallback',async()=>{
+ const {repo,calls}=fake(),read=createNativeCoverLoader(repo,{render:()=>assert.fail('unexpected PDF render')});
+ const b=book({coverFront:id(4),coverFrontKind:'assigned',coverFrontColor:'#abcdef',coverBack:id(5),coverBackKind:'pdf-back-cover',coverBackColor:'#123456'});
+ assert.deepEqual(await read(b),{blob:image,color:'#abcdef',manual:true,provenance:'native-assigned'});
+ assert.deepEqual(await read(b,{rear:true}),{blob:image,color:'#123456',manual:true,provenance:'native-assigned'});
+ assert.equal(calls.length,2);assert.equal(calls[1][2],true);
+ await read(b);assert.equal(calls.length,2,'same owner/revision cached');
+ repo.revision++;await read(b);assert.equal(calls.length,3,'revision changes invalidate cache key');
+});
+
+test('native PDF range cover closes exact source and carries qualification result',async()=>{
+ const {repo,calls}=fake(),read=createNativeCoverLoader(repo,{render});
+ assert.deepEqual(await read(book()),{blob:image,color:'#123456',manual:false,provenance:'native-pdf'});
+ assert.deepEqual(calls,[['open',id(1)],['read',1,3],['close']]);
+});
+
+test('legacy last page never fetched as back; actual PDF qualification may return no art',async()=>{
+ const {repo,calls}=fake(),read=createNativeCoverLoader(repo,{render:async(_,sides)=>{assert.deepEqual(sides,[true]);return [null];}});
+ assert.equal(await read(book({coverBack:id(5),coverBackKind:'pdf-last-page'}),{rear:true}),null);
+ assert.deepEqual(calls,[['open',id(1)],['close']]);
+});
+
+test('non-PDF and derived source without trusted covers never render guessed page',async()=>{
+ const {repo,calls}=fake(),read=createNativeCoverLoader(repo,{render});
+ assert.equal(await read(book({format:'cbz'})),null);
+ assert.equal(await read(book({representation:'LEGACY_DERIVED_V2'})),null);
+ assert.deepEqual(calls,[]);
+});
+
+test('missing assigned data does not fall back to unrelated source',async()=>{
+ const {repo,calls}=fake();repo.readCover=async()=>null;
+ assert.equal(await createNativeCoverLoader(repo,{render})(book({coverFront:id(4),coverFrontKind:'assigned'})),null);
+ assert.deepEqual(calls,[]);
+});
+
+test('abort and stale revision suppress late results, lease always closes',async()=>{
+ const {repo,calls}=fake();const abort=new AbortController();
+ const read=createNativeCoverLoader(repo,{render:async()=>{abort.abort();return [{blob:image,color:'#123456'}];}});
+ await assert.rejects(read(book(),{signal:abort.signal}));assert.equal(calls.at(-1)[0],'close');
+ const other=createNativeCoverLoader(repo,{render:async()=>{repo.revision++;return [{blob:image}];}});
+ await assert.rejects(other(book()),/obsoleta/);assert.equal(calls.at(-1)[0],'close');
+ assert.equal(await read(book(),{signal:abort.signal}),null);
+});
+
+test('picker cancel is not mutation or projection; exact role and one-use receipt required',async()=>{
+ const b=book(),calls=[],repository={revision:1,initial:{books:[b]},pickCover:async(_,role)=>{calls.push(role);return {cancelled:true};},assignCover:async()=>assert.fail('unexpected mutation')};
+ const ui=createNativeLibraryUi({repository,replaceBooks:()=>assert.fail('unexpected projection'),changed:()=>{}});
+ assert.equal(await ui.assignCover(b,'back'),null);assert.deepEqual(calls,['coverBack']);
+ await assert.rejects(ui.assignCover(b,'wrong'));await assert.rejects(ui.assignCover(b,'front',image));
+ repository.pickCover=async()=>({receipt:id(6),generation:1,unexpected:'bad'});await assert.rejects(ui.assignCover(b,'front'));
+});
+
+test('native assignment projects only acknowledged updated owner and exact receipt',async()=>{
+ const b=book(),calls=[],updated={...b,coverFront:id(4),coverFrontKind:'assigned',coverFrontColor:'#123456'};
+ const repository={revision:1,initial:{books:[b]},pickCover:async(_,role)=>{calls.push(['pick',role]);return {receipt:id(5),generation:2};},assignCover:async(_,role,receipt,generation)=>{calls.push(['assign',role,receipt,generation]);repository.revision++;repository.initial={books:[updated]};}};
+ const ui=createNativeLibraryUi({repository,replaceBooks:rows=>calls.push(['project',rows[0].coverFront]),changed:()=>calls.push(['changed'])});
+ assert.deepEqual(await ui.assignCover(b,'front'),{coverFront:id(4),coverFrontKind:'assigned',coverFrontColor:'#123456'});
+ assert.deepEqual(calls,[['pick','coverFront'],['assign','coverFront',id(5),2],['project',id(4)],['changed']]);
+});
+
+test('picker stale revision and unconfirmed projection never publish cover',async()=>{
+ const b=book(),repository={revision:1,initial:{books:[b]},pickCover:async()=>{repository.revision++;return {receipt:id(5),generation:2};},assignCover:async()=>assert.fail('stale mutation')};
+ const ui=createNativeLibraryUi({repository,replaceBooks:()=>assert.fail('unexpected projection'),changed:()=>{}});
+ await assert.rejects(ui.assignCover(b,'front'),/no confirmada/);
+ repository.pickCover=async()=>({receipt:id(5),generation:3});repository.assignCover=async()=>{};
+ await assert.rejects(ui.assignCover(b,'front'),/no confirmada/);
+});

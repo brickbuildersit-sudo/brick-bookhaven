@@ -20,9 +20,12 @@ test('Spanish Spain is available only on deliberate choice',()=>{assert.deepEqua
 test('English uses only English; US default or GB if available',()=>{assert.equal(pickLocalVoices([cl,gb,us],'en')[0],us);assert.equal(pickLocalVoices([cl,gb],'en')[0],gb)});
 test('engine locale in voice name recovers Latin American tag',()=>assert.equal(voiceLocale(v('es','es-mx-x-voice-local')),'es-MX'));
 test('ISO-639 fallback tags normalized',()=>{assert.equal(normalizeLanguageTag('spa'),'es');assert.equal(normalizeLanguageTag('ES_419'),'es-419');assert.equal(normalizeLanguageTag('eng'),'en')});
-test('native reader selects Chile with Spain first, no network voice or wrong accent',()=>{
- const host=new EventTarget();const calls=[],states=[];host.setTimeout=setTimeout;host.clearTimeout=clearTimeout;host.BookhavenAndroid={availableVoices:()=>JSON.stringify([esES,online,mx,cl,us]),speak:(text,id,voice)=>calls.push(voice),cancel:()=>{}};
- let n=createNarrator(host,[{text:es,pause:1}],{language:'es-419',onState:(p)=>states.push(p)});n.play();assert.deepEqual(calls,['es-CL']);n.destroy();
- n=createNarrator(host,[{text:en,pause:1}],{language:'en'});n.play();assert.equal(calls.at(-1),'en-US');n.destroy();
- n=createNarrator(host,[{text:es,pause:1}],{language:'es-ES'});n.play();assert.equal(calls.at(-1),'es-ES');n.destroy();
+test('native reader selects Chile with Spain first, explicit English/Spain and rejects network status/fallback',async()=>{
+ const host=new EventTarget(),calls=[],states=[];const nav='12345678-1234-abcd-1234-123456789abc';let seq=0,inventory=[esES,mx,cl,us];
+ const ch={postMessage(raw){const r=JSON.parse(raw);queueMicrotask(()=>{if(r.op==='status')ch.onmessage({data:JSON.stringify({nav,id:r.id,ok:true,value:{ready:true,voices:inventory}})});else{ch.onmessage({data:JSON.stringify({nav,id:r.id,ok:true,value:null})});if(r.op==='speak'){calls.push(Buffer.from(r.args[2],'base64url').toString());ch.onmessage({data:JSON.stringify({nav,sequence:++seq,owner:r.args[0],utterance:r.id,type:'start',offset:0})});}}});}};
+ Object.assign(host,{setTimeout,clearTimeout,location:{origin:'https://appassets.androidplatform.net',href:'https://appassets.androidplatform.net/prototype/index.html?updateNav='+nav},top:host,BookhavenSecureReaderSpeech:ch});Object.defineProperty(host,'BookhavenAndroid',{get(){throw Error('legacy fallback');}});const wait=()=>new Promise(r=>setTimeout(r,0));
+ let n=createNarrator(host,[{text:es,pause:1}],{language:'es-419',onState:(p)=>states.push(p)});n.play();await wait();assert.deepEqual(calls,['es-CL']);n.destroy();await wait();
+ n=createNarrator(host,[{text:en,pause:1}],{language:'en'});n.play();await wait();assert.equal(calls.at(-1),'en-US');n.destroy();await wait();
+ n=createNarrator(host,[{text:es,pause:1}],{language:'es-ES'});n.play();await wait();assert.equal(calls.at(-1),'es-ES');n.destroy();await wait();
+ assert.equal(states.includes('playing'),true);const absent=new EventTarget();Object.assign(absent,{setTimeout,clearTimeout,location:host.location,top:absent});Object.defineProperty(absent,'BookhavenAndroid',{get(){throw Error('legacy fallback');}});n=createNarrator(absent,[{text:es,pause:1}],{language:'es-419'});n.play();await wait();assert.equal(n.phase,'unavailable');n.destroy();host.dispatchEvent(new Event('pagehide'));
 });

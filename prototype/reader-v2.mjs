@@ -37,11 +37,12 @@ function buildReaderShell(target,book,prefs,sourceMeta,chrome){
 function focusReaderEntry(target,body){
  if(target.closest('#sheet')===body.ownerDocument.activeElement)body.focus({preventScroll:true});
 }
+function readerStorageFor(options){return options.readerStorage??browserReaderStorage();}
 export function mountReaderV2(target,book,doc,options={}){
  const normalized=readerOptions(options);
  const {onAnchor,onClose,onPdf,sourceMeta,initialAnchor,onBoundary,getBoundaryPage,onJumpSource,onSearch,autoplay,initialChrome}=normalized;
  let {audio}=normalized;
- const storage=browserReaderStorage(),media=browserReaderMedia(),id=bookIdentity(book),record=storage.text(book)||{marks:[],notes:[],anchor:null},prefs=storage.preferences();
+ const storage=readerStorageFor(options),media=browserReaderMedia(),id=bookIdentity(book),record=storage.text(book)||{marks:[],notes:[],anchor:null},prefs=storage.preferences();
  const fixedSource=!!sourceMeta,unavailableSource=fixedSource&&!sourceMeta.hasText;if(unavailableSource)audio=false;const blocks=visibleBlocks(doc);
  const session=createTextReaderSession({blocks,record,initialAnchor,persist:value=>storage.saveText(book,value),onAnchor});
  const reading=session.readModel;
@@ -101,13 +102,14 @@ export function mountReaderV2(target,book,doc,options={}){
  function renderSettings(){
    const themes=el('div','rv2-pref-icons');for(const [theme,icon,label] of [['light','☀','Claro'],['sepia','◉','Sepia'],['dark','☾','Oscuro']]){const b=txtIcon(icon,label,()=>{prefs.theme=theme;savePrefs();buildPane();});b.setAttribute('aria-pressed',String(prefs.theme===theme));themes.append(b);}overlay.append(themes);
    overlay.append(range('Tamaño de letra',14,30,1,prefs.size,v=>{prefs.size=v;savePrefs();}),range('Interlineado',1.2,2,.1,prefs.spacing,v=>{prefs.spacing=v;savePrefs();}),range('Márgenes',12,32,2,prefs.margin,v=>{prefs.margin=v;savePrefs();}),range('Luminosidad',.48,1,.04,prefs.brightness,v=>{prefs.brightness=v;savePrefs();}));
-   if(media.canExport){overlay.append(ico('local','Exportar fragmento WAV',()=>{narrator?.pause();try{media.endMedia();const snippet=textSurface.text().slice(0,3000);if(!snippet.trim())throw Error();const voice=narrator.voiceOptions().preferred;if(!voice)throw Error('No hay voz local de este idioma.');media.exportWav(snippet,voice.voiceURI,book.title);setStatus('Preparando fragmento WAV…');}catch{setStatus('No se pudo exportar el fragmento.');}}));}
+   if(media.canExport){overlay.append(ico('local','Exportar fragmento WAV',async()=>{narrator?.pause();try{await media.endMedia();const snippet=textSurface.text().slice(0,3000);if(!snippet.trim())throw Error();const voice=narrator.voiceOptions().preferred;if(!voice)throw Error('No hay voz local de este idioma.');setStatus('Preparando fragmento WAV…');await media.exportWav(snippet,voice.voiceURI,book.title);}catch{setStatus('No se pudo exportar el fragmento.');}}));}
    renderVoicePreferences();
 
    const magic=txtIcon(prefs.enchanted?'✦✓':'✦','Lectura encantada: revelar párrafos',()=>{prefs.enchanted=!prefs.enchanted;session.clearMagic();savePrefs();buildPane();if(prefs.enchanted)setStatus('Toque en el margen derecho: revelar párrafo.');else setStatus('');});magic.setAttribute('aria-pressed',String(prefs.enchanted));if(!fixedSource)overlay.append(magic);const ink=txtIcon('✦','Lectura encantada del audiolibro',()=>{prefs.audioEnchanted=!prefs.audioEnchanted;savePrefs();buildPane();});ink.setAttribute('aria-pressed',String(prefs.audioEnchanted));overlay.append(ink);overlay.append(txtIcon(prefs.motion?'↔':'–','Animar páginas',()=>{prefs.motion=!prefs.motion;savePrefs();buildPane();}),txtIcon(prefs.notes?'¹✓':'¹','Narrar notas al pie',()=>{prefs.notes=!prefs.notes;storage.saveOptions(prefs);rebuildNarrator();buildPane();}));
 
  }
- function renderVoicePreferences(){const group=el('label','rv2-range');group.append(el('span',null,'Voz del audiolibro'));const select=el('select','rv2-query');select.setAttribute('aria-label','Idioma de voz local');const {current,languages,preferred:selectedVoice}=narrator.voiceOptions();for(const [tag,label] of languages){const option=el('option',null,label);option.value=tag;select.append(option);}select.value=current;select.onchange=()=>{session.setLanguage(select.value||null);rebuildNarrator();buildPane();};group.append(select);group.append(el('small',null,selectedVoice?'Voz local elegida: '+languageLabel(voiceLocale(selectedVoice)):'No hay una voz local de esta variante disponible.'));overlay.append(group);if(media.canInstallVoice)overlay.append(item('Instalar voces sin conexión',()=>media.installVoice(),'Abre las voces del sistema Android; vuelve a BookHaven para reproducir.'));}
+ async function installVoice(){try{await media.installVoice();}catch{setStatus('No se pudo abrir la configuración de voces de Android.');}}
+ function renderVoicePreferences(){const group=el('label','rv2-range');group.append(el('span',null,'Voz del audiolibro'));const select=el('select','rv2-query');select.setAttribute('aria-label','Idioma de voz local');const {current,languages,preferred:selectedVoice}=narrator.voiceOptions();for(const [tag,label] of languages){const option=el('option',null,label);option.value=tag;select.append(option);}select.value=current;select.onchange=()=>{session.setLanguage(select.value||null);rebuildNarrator();buildPane();};group.append(select);group.append(el('small',null,selectedVoice?'Voz local elegida: '+languageLabel(voiceLocale(selectedVoice)):'No hay una voz local de esta variante disponible.'));overlay.append(group);if(media.canInstallVoice)overlay.append(item('Instalar voces sin conexión',()=>installVoice(),'Abre las voces del sistema Android; vuelve a BookHaven para reproducir.'));}
  function startPlayback(index){readingHint.dismiss();if(unavailableSource){setStatus('Esta página no tiene texto narrable.');return;}setChrome(false);narrator?.play(index);}
  const play=ico('play','Reproducir narración',()=>{if(['playing','waiting','starting'].includes(narrator?.phase))narrator.pause();else startPlayback();});
  function audioStep(direction){narrator?.step(direction);}
@@ -125,7 +127,7 @@ export function mountReaderV2(target,book,doc,options={}){
   iconContent(play,actionIcon(playing?'pause':'play'));
   play.setAttribute('aria-label',playing?'Pausar narración':'Reproducir narración');
   if(message)setStatus(message);
-  if(phase==='unavailable'&&media.canInstallVoice&&!status.querySelector('button'))status.append(ico('local','Instalar voz sin conexión',()=>media.installVoice()));
+  if(phase==='unavailable'&&media.canInstallVoice&&!status.querySelector('button'))status.append(ico('local','Instalar voz sin conexión',()=>installVoice()));
   else if(phase==='ended')setStatus(onBoundary?'Fin de la página.':'Fin del libro.');
  }
  function continueNarration(){

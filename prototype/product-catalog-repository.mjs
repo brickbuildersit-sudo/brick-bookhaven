@@ -1,0 +1,189 @@
+/** Explicit authority selection. Never initialize the writable browser repository until the
+ * actual native authority state has been authenticated, and never fall back after ACTIVE. */
+export async function createProductCatalogRepository({host,createBrowser,createNative,required=false}={}){
+ if(!required)return createBrowser();
+ if(!host||typeof host.catalogStatus!=='function')throw Error('Autoridad de biblioteca no disponible.');
+ const state=await host.catalogStatus();
+ if(!state||!['EMPTY','SHADOW','ACTIVE'].includes(state.mode)||!Number.isSafeInteger(state.revision)||state.revision<0)throw Error('Autoridad de biblioteca no confirmada.');
+ if(state.mode==='ACTIVE'){
+  if(typeof createNative!=='function')throw Error('Biblioteca nativa no disponible; los datos se conservan.');
+  const repo=await createNative({host,state});
+  if(repo?.nativeAuthority!==true)throw Error('Biblioteca nativa no confirmada.');
+  return repo;
+ }
+ // A native SEALED cutover may have committed on the next call. The host must retain
+ // an actual browser-writer lease throughout use; it cannot be an unguarded mode snapshot.
+ if(typeof host.withBrowserAuthority!=='function')throw Error('Biblioteca antigua protegida: autorización de escritura no disponible.');
+ return host.withBrowserAuthority(createBrowser,state);
+}
+/** Native window adapter: exact one opened source, never reconstruct entire source Blob. */
+export function createOriginalRangeSource({host,book,revision,purpose="original"}){
+ let handle,closed=false,opening;
+ if(!book||typeof book.id!=='string'||typeof book.incarnation!=='string'||!book.source||!Number.isSafeInteger(book.source.size))throw Error('Fuente no confirmada.');
+ const ensure=async()=>{
+  if(closed)throw Error('Fuente cerrada.');
+  if(!opening)opening=host.catalogOpenSource(revision,book.id,book.incarnation,book.source.id).then(async result=>{
+   if(typeof result?.handle!=='string'||result.revision!==revision||result.size!==book.source.size||result.sha!==book.source.sha)throw Error('Fuente no confirmada.');
+   handle=result.handle;
+   if(closed){await host.catalogCloseSource(handle);throw Error('Fuente cerrada.');}
+   return handle;
+  });
+  return opening;
+ };
+ return Object.freeze({
+  size:book.source.size,
+  async read(offset,count){
+   if(!Number.isSafeInteger(offset)||!Number.isInteger(count)||offset<0||count<1||count>524288||offset>book.source.size-count)throw Error('Rango no válido.');
+   const source=await ensure();
+   const result=await host.readWindow(purpose,source,revision,offset,count);
+   if(closed||!(result instanceof Uint8Array)||result.length!==count)throw Error('Lectura no confirmada.');
+   return result;
+  },
+  async close(){closed=true;if(handle)await host.catalogCloseSource(handle);}
+ });
+}
+
+const PREFS_KEY='bookhaven.native-room-prefs.v1';
+const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const ensure=(v,m)=>{if(!v)throw Error(m);};
+const settingsOnly=s=>Object.fromEntries(['motion','fire','window','windowOpen','chair','telescope','decorItems','packSettings','chispas','bookIndex'].filter(k=>Object.hasOwn(s,k)).map(k=>[k,s[k]]));
+const collectionValue=value=>{
+ const p=JSON.parse(value);ensure(p&&typeof p.id==='string'&&typeof p.title==='string'&&p.id.length>0&&p.title.length>0,'Colección nativa inválida.');return {id:p.id,title:p.title};
+};
+const collectionWire=path=>path.map(p=>{ensure(p&&typeof p.id==='string'&&typeof p.title==='string','Colección inválida.');return JSON.stringify({id:p.id,title:p.title});});
+function loadRoomPreferences(storage){try{return settingsOnly(JSON.parse(storage.getItem(PREFS_KEY)||'{}'));}catch{return {};}}
+function projectRow(row){
+ ensure(UUID.test(row.id)&&UUID.test(row.incarnation)&&row.source&&UUID.test(row.source.id)&&typeof row.title==='string'&&['txt','pdf','cbz','cbr','epub'].includes(row.format),'Proyección nativa inválida.');
+ const key=row.source.id,book={entryId:row.id,id:row.id,incarnation:row.incarnation,title:row.title,format:row.format,identityVersion:1,collectionPathOverride:(row.collections||[]).map(collectionValue),source:row.source,representation:row.representation,page:row.page};
+ if(row.summary&&typeof row.summary==='object')for(const field of ['contentHash','driveId','driveIds','collectionPath','metadata','author','sourceName','language','coverFront','coverBack','coverFrontKind','coverBackKind','coverFrontColor','coverBackColor'])if(Object.hasOwn(row.summary,field))book[field]=row.summary[field];
+ book.nativeAliases=Array.isArray(row.aliases)?[...row.aliases]:[];
+ if(row.format==='pdf')book.pdfKey=key;
+ else if(['cbz','cbr'].includes(row.format))book.comicKey=key;
+ else book.textKey=key;
+ return book;
+}
+/** Actual ACTIVE native repository. No browser catalog writes. The game must use its
+ * explicit typed operations rather than the old generic projection/import mutations. */
+async function hydrateNativeEpub(book,range){
+ const source=await range(book);try{const {inspectNativeEpub}=await import('./local-books.mjs');const value=await inspectNativeEpub(source,book,{metadataOnly:true});Object.assign(book,{title:value.record.title,content:value.record.content,structure:value.record.structure,metadata:value.record.metadata,warnings:value.record.warnings});if(value.kind==='graphic'){book.comicKey=book.source.id;delete book.textKey;}}finally{await source.close();}
+}
+async function readNativeCover(host,b,rev,rear,{signal}={}){
+ const role=rear?'coverBack':'coverFront';if(!b[role])return null;
+ const opened=await host.call('catalogOpenCover',rev,b.entryId,b.incarnation,role);
+ ensure(UUID.test(opened.handle)&&opened.revision===rev&&Number.isSafeInteger(opened.size)&&opened.size>0&&opened.size<=8*1024*1024&&['image/png','image/jpeg'].includes(opened.kind),'Cubierta no confirmada.');
+ try{
+  const parts=[];for(let offset=0;offset<opened.size;offset+=524288){if(signal?.aborted)throw signal.reason||Error('Cancelado');const count=Math.min(524288,opened.size-offset),part=await host.readRange({purpose:'cover',handle:opened.handle,revision:rev,offset,count,signal});ensure(part instanceof Uint8Array&&part.length===count,'Cubierta incompleta.');parts.push(part);}
+  const blob=new Blob(parts,{type:opened.kind}),{hashProductBlob}=await import('./product-sha256-stream.mjs');ensure(await hashProductBlob(blob,{signal})===opened.sha,'Cubierta no verificada.');return blob;
+ }finally{await host.call('catalogCloseSource',opened.handle);}
+}
+export async function createNativeProductRepository({host,state,storage}){
+ ensure(host?.call&&host?.readRange&&state.mode==='ACTIVE','Autoridad nativa requerida.');
+ let revision=state.revision,books=[],blocked=null;let tail=Promise.resolve();
+ const serial=fn=>{const next=tail.then(()=>{if(blocked)throw blocked;return fn();});tail=next.catch(()=>{});return next;};
+ const assertBook=book=>{const row=books.find(b=>b.entryId===book.entryId&&b.incarnation===book.incarnation);ensure(row,'Ejemplar obsoleto.');return row;};
+ async function refresh(){
+  const status=await host.call('catalogStatus');ensure(status?.mode==='ACTIVE'&&Number.isSafeInteger(status.revision)&&status.pending===0,'Biblioteca nativa requiere recuperación.');
+  const rows=[];let offset=0;while(offset!==-1){const result=await host.call('catalogList',status.revision,offset);ensure(result?.revision===status.revision&&Array.isArray(result.books)&&result.books.length<=5&&Number.isInteger(result.nextOffset),'Catálogo incompleto.');
+   rows.push(...result.books.map(projectRow));ensure(rows.length<=5000,'Límite de catálogo.');ensure(result.nextOffset===-1||result.nextOffset===offset+result.books.length&&result.books.length>0,'Orden de catálogo inválido.');offset=result.nextOffset;}
+  ensure(new Set(rows.map(b=>b.entryId)).size===rows.length&&rows.length===status.books,'Catálogo inconsistente.');
+  books=rows;revision=status.revision;return books;
+ }
+ await refresh();
+ const legacyDemo=books.length===0?await host.call('catalogLegacyDemo'):null;
+ let prefs=loadRoomPreferences(storage);
+ async function bookMetadata(book){
+  const b=assertBook(book),reply=await host.call('catalogBookMetadata',revision,b.entryId,b.incarnation);
+  let metadata;try{metadata=JSON.parse(reply.metadata);}catch{throw Error('Metadatos nativos inválidos.');}
+  ensure(metadata&&typeof metadata==='object'&&!Array.isArray(metadata),'Metadatos nativos inválidos.');
+  // Only existing product presentation fields, never use metadata to replace owner/refs.
+  for(const field of ['contentHash','author','metadata','collection','collectionPath','coverFront','coverBack','warnings','sourceName','driveId','textPreview','language'])if(Object.hasOwn(metadata,field))book[field]=metadata[field];
+  return book;
+ }
+ async function nativeRange(book){
+  const initial=assertBook(book),purpose=initial.representation==='LEGACY_DERIVED_V2'?'derived':'original';
+  let boundRevision=-1,lease,closed=false;
+  function currentLease(){
+   ensure(!closed,'Fuente cerrada.');const b=assertBook(initial);
+   ensure(b.source.id===initial.source.id&&b.source.sha===initial.source.sha&&b.source.size===initial.source.size,'Fuente cambió.');
+   if(boundRevision!==revision){
+    // An already-confirmed native mutation retired prior revision. Rebind before a *new*
+    // requested range, never retry a stale or failed response.
+    boundRevision=revision;lease=createOriginalRangeSource({book:b,revision,purpose,host:{
+     catalogOpenSource:(...a)=>host.call(purpose==='derived'?'catalogOpenDerived':'catalogOpenSource',...a),catalogCloseSource:(...a)=>host.call('catalogCloseSource',...a),
+     readWindow:(p,handle,r,offset,count)=>host.readRange({purpose:p,handle,revision:r,offset,count})
+    }});
+   }return lease;
+  }
+  return {size:initial.source.size,async read(offset,count,{signal}={}){
+   ensure(Number.isSafeInteger(offset)&&Number.isInteger(count)&&count>=0&&count<=4*1024*1024&&offset>=0&&offset<=initial.source.size-count,'Rango inválido.');
+   const out=new Uint8Array(count),current=currentLease();
+   for(let i=0;i<count;i+=524288){if(signal?.aborted)throw signal.reason||Error('Cancelado');out.set(await current.read(offset+i,Math.min(524288,count-i)),i);}
+   ensure(boundRevision===revision,'Fuente cambió durante la lectura.');return out;
+  },async close(){closed=true;if(lease&&boundRevision===revision)await lease.close();}};
+ }
+ async function mutate(op,args){const r=await host.call(op,revision,...args);ensure(Number.isSafeInteger(r?.revision)&&r.revision>revision,'Mutación nativa sin confirmar.');await refresh();return r;}
+ const repo={
+  nativeAuthority:true,
+  get initial(){return {...prefs,books:books.length?[...books]:legacyDemo?.book?[legacyDemo.book]:[]};},
+  get revision(){return revision;},
+  get damaged(){return !!blocked;},get recoveryRequired(){return blocked?.message||null;},
+  blockWrites(message){blocked=message instanceof Error?message:Error(String(message));},
+  refresh:()=>serial(refresh),runMutation:action=>serial(()=>action(Object.freeze({revision}))),
+  hydrateBook:async book=>{
+   if(!book?.entryId)return book;await bookMetadata(book);
+   if(book.format==='txt'&&book.representation==='ORIGINAL'){
+    const source=await nativeRange(book);try{ensure(source.size<=1_000_000,'Texto demasiado grande.');const chunks=[];for(let off=0;off<source.size;off+=524288)chunks.push(await source.read(off,Math.min(524288,source.size-off)));const {readLocalBook}=await import('./local-books.mjs');const record=await readLocalBook(new File(chunks,book.title+'.txt',{type:'text/plain'}));Object.assign(book,{content:record.content,structure:record.structure,warnings:record.warnings});}finally{await source.close();}
+   }
+   // Derived/EPUB require their actual typed adapter; do not show fabricated empty content.
+   if(book.format==='epub'&&book.representation==='ORIGINAL')await hydrateNativeEpub(book,nativeRange);
+   if(['txt','epub'].includes(book.format)&&book.representation==='LEGACY_DERIVED_V2'){
+    const source=await nativeRange(book);try{const {openDerivedMedia}=await import('./product-derived-media.mjs');const value=await openDerivedMedia(source,book);book.content=value.content;book.structure=value.structure;}finally{await source.close();}
+   }
+   if(['txt','epub'].includes(book.format)&&typeof book.content!=='string')book.textUnavailable=true;
+   return book;
+  },
+  nativeRange,
+  pickCover:(book,role)=>{const b=assertBook(book);return host.call('catalogPickCover',revision,b.entryId,b.incarnation,role);},
+  assignCover:(book,role,receipt,generation)=>serial(()=>{const b=assertBook(book);return mutate('catalogAssignCover',[b.entryId,b.incarnation,role,receipt,generation]);}),
+  readCover:(book,rear=false,opts={})=>serial(()=>readNativeCover(host,assertBook(book),revision,rear,opts)),
+  pickLocal:()=>host.call('catalogPickLocal'),
+  stageLocal:(selection,generation)=>host.call('catalogStageLocal',selection,generation),
+  openComic:async key=>{
+   const book=books.find(b=>b.comicKey===key||b.format==='epub'&&b.source.id===key);ensure(book,'Cómic no disponible.');
+   if(book.format==='cbr'&&book.representation==='ORIGINAL'){
+    const {openProductCbr}=await import('./product-cbr-reader.mjs');return openProductCbr({host,book,revision,resolveCurrent:()=>({book:assertBook(book),revision})});
+   }
+   const source=await nativeRange(book);
+   try{
+    if(book.representation==='LEGACY_DERIVED_V2'){await bookMetadata(book);const {openDerivedMedia}=await import('./product-derived-media.mjs');return await openDerivedMedia(source,book);}
+    if(book.format==='epub'){const {inspectNativeEpub}=await import('./local-books.mjs');const result=await inspectNativeEpub(source,book);ensure(result.kind==='graphic'&&result.reader,'EPUB gráfico no disponible.');return result.reader;}
+    if(book.format==='cbz'){const {openComicZipIndex}=await import('./comic-library.mjs');const opened=await openComicZipIndex(source,book.title+'.cbz',{fuseAdmission:true});return {...opened,close(){opened.close();void source.close();}};}
+    throw Error('Lector nativo de formato no disponible.');
+   }catch(e){await source.close();throw e;}
+  },
+  transcriptOptions:Object.freeze({
+   secure:host,
+   readRange:range=>host.readRange(range),
+   coordinate:action=>serial(action),
+   resolveOwner:key=>{const b=books.find(row=>row.pdfKey===key);if(!b)return null;return {entry:b.entryId,incarnation:b.incarnation,media:b.source.id,sha:b.source.sha,size:b.source.size,revision};}
+  }),
+  importNativeReceipt:(origin,receipt,generation)=>serial(()=>mutate('catalogImport',[origin,receipt,generation])),
+  moveBook:(book,collections)=>serial(()=>{const b=assertBook(book);return mutate('catalogMove',[b.entryId,b.incarnation,collectionWire(collections)]);}),
+  removeBook:book=>serial(()=>{const b=assertBook(book);return mutate('catalogRemove',[crypto.randomUUID(),b.entryId,b.incarnation]);}),
+  readReaderRecord:async book=>{const b=assertBook(book);const r=await host.call('catalogReaderRecord',revision,b.entryId,b.incarnation);return {page:r.page,record:JSON.parse(r.readerRecord)};},
+  saveReaderRecord:(book,page,kind,delta)=>serial(()=>{const b=assertBook(book);return mutate('catalogProgress',[crypto.randomUUID(),b.entryId,b.incarnation,page,{kind,delta}]);}),
+  persistProjection:async getState=>{
+   // Room prefs separate from authoritative catalog and reader record. Explicit native
+   // reader/move/remove/import operations must replace prior generic save calls.
+   const s=getState(),ids=(s.books||[]).filter(b=>b.format).map(b=>b.entryId);
+   ensure(ids.length===books.length&&ids.every((id,i)=>id===books[i].entryId),'Cambios de biblioteca requieren operación nativa.');
+   prefs=settingsOnly(s);storage.setItem(PREFS_KEY,JSON.stringify(prefs));return repo.initial;
+  }
+ };
+ return Object.freeze(repo);
+}
+export async function createCandidateLibraryRepository({port,storage,createBrowser,required=true,withBrowserAuthority,allowFreshCandidate=false,host:browserHost=globalThis}){
+ const host={...port,catalogStatus:()=>port.call('catalogStatus'),withBrowserAuthority};
+ if(required&&allowFreshCandidate){const state=await host.catalogStatus();if(state.mode==='EMPTY'||state.mode==='SHADOW'&&state.books===0){const {activateFreshCandidate}=await import('./product-catalog-migration.mjs');await activateFreshCandidate({port,storage,host:browserHost});}}
+ return createProductCatalogRepository({required,host,createBrowser,createNative:({state})=>createNativeProductRepository({host,state,storage})});
+}

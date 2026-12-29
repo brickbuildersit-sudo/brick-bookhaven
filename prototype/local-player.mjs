@@ -1,17 +1,17 @@
+import {nativeReaderSpeech,readerSpeechPort} from './reader-speech-port.mjs';
 import {emitNarration} from './sound-mixer.mjs';
 import {autoBookLanguage,pickLocalVoices,localVoiceInventory,languageLabel} from './voice-policy.mjs';
 /** Page narration only. Never select a browser voice that might need network. */
-let nextNativeId=Date.now()%100000000000;
 export function createLocalPlayer(controls, host=window) {
   const {play,pause,stop,status,exportButton,exportStatus,title,onPageEnd,bookLanguage} = controls;
-  let phase='ready', offset=0, token=0, nativeId=null, utterance=null, pageText='', startTimer=0, exporting=false;
-  const bridge=()=>host.BookhavenAndroid;
+  let phase='ready', offset=0, token=0, utterance=null, pageText='', startTimer=0, exporting=false;
+  const native=nativeReaderSpeech(host),port=readerSpeechPort(host),owner=port?.createOwner();let barrier=Promise.resolve();
   const synth=()=>host.speechSynthesis;
   const language=()=>autoBookLanguage({doc:{blocks:[{kind:'paragraph',text:pageText}],language:bookLanguage}});
-  const voices=()=>pickLocalVoices(localVoiceInventory(host),language());
+  const voices=()=>pickLocalVoices(native?(port?.current.voices||[]):localVoiceInventory(host),language());
   const render=(message='')=>{emitNarration(phase);
     if(exporting){play.disabled=true;pause.disabled=true;stop.disabled=true;return;}
-    if(exportButton)exportButton.disabled=typeof bridge()?.exportPassageWav!=='function'||!voices().length||!pageText.trim()||pageText.length>3000;
+    if(exportButton)exportButton.disabled=!owner||!voices().length||!pageText.trim()||pageText.length>3000;
     play.disabled=phase==='starting'||phase==='playing'||!pageText.trim()||!voices().length;
     pause.disabled=phase!=='playing';
     stop.disabled=phase==='ready';
@@ -19,20 +19,23 @@ export function createLocalPlayer(controls, host=window) {
     status.textContent=message||(!pageText.trim()?'Esta página no contiene texto narrable.':voices().length?'Voz local · '+languageLabel(language())+' · sin conexión.':'No hay una voz local para '+languageLabel(language())+'. Instala una voz sin conexión en Android.');
   };
   const cancel=()=>{
-    host.clearTimeout(startTimer);token++;nativeId=null;utterance=null;
-    try {if(bridge())bridge().cancel(); else synth()?.cancel();} catch {}
+    host.clearTimeout(startTimer);token++;utterance=null;
+    if(native){if(owner)barrier=barrier.catch(()=>{}).then(()=>owner.cancel());void barrier.catch(()=>{});}else try{synth()?.cancel();}catch{}
   };
   const end=(error=false)=>{
-    host.clearTimeout(startTimer);phase='ready';offset=0;nativeId=null;utterance=null;
+    host.clearTimeout(startTimer);phase='ready';offset=0;utterance=null;
     if(!error&&typeof onPageEnd==='function'){
       const next=onPageEnd();
       if(typeof next==='string'&&next.trim()){
-        pageText=next;nativeOffset=0;run();return;
+        pageText=next;void run();return;
       }
     }
     render(error?'No se pudo reproducir con la voz local. Puedes volver a intentarlo.':onPageEnd?'Fin del libro.':'Página terminada.');
   };
-  const run=()=>{
+  const run=async()=>{
+    const intent=token;
+    if(native){try{await barrier;if(!owner||!port)throw Error();await port.refresh();}catch{return render('La voz local segura no está disponible.');}}
+    if(intent!==token)return;
     const voice=voices()[0];
     if(!voice||!pageText.trim())return render();
     cancel();
@@ -42,9 +45,8 @@ export function createLocalPlayer(controls, host=window) {
     phase='starting';render('Preparando voz local…');
     startTimer=host.setTimeout(()=>{if(now===token&&phase==='starting'){cancel();end(true);}},8000);
     try {
-      if(bridge()) {
-        nativeId='bh-'+String(++nextNativeId);
-        bridge().speak(text,nativeId,voice.voiceURI,1);
+      if(native) {
+        await barrier;if(now!==token)return;await owner.speak(text,voice.voiceURI,1,(type,at)=>{if(now!==token)return;if(type==='start')whenStart();else if(type==='range')offset=start+at;else if(type==='end')whenEnd(false);else if(type==='error'||type==='stop')whenEnd(true);});
       } else if(synth()&&host.SpeechSynthesisUtterance) {
         const u=new host.SpeechSynthesisUtterance(text);utterance=u;
         u.voice=voice;u.lang=voice.lang;u.onstart=whenStart;u.onend=()=>whenEnd(false);u.onerror=()=>whenEnd(true);
@@ -53,17 +55,8 @@ export function createLocalPlayer(controls, host=window) {
       } else whenEnd(true);
     } catch {whenEnd(true);}
   };
-  let nativeOffset=0;
-  const nativeEvents=e=>{
-    const d=e.detail||{};
-    if(d.type==='voices'){if(phase==='ready'||phase==='paused')render();return;}
-    if(!nativeId||d.id!==nativeId)return;
-    if(d.type==='start'){host.clearTimeout(startTimer);phase='playing';render('Narrando esta página…');}
-    if(d.type==='range'&&Number.isFinite(d.offset))offset=nativeOffset+d.offset;
-    if(d.type==='end'||d.type==='error')end(d.type==='error');
-  };
   const onVoices=()=>{if(phase==='ready'||phase==='paused')render();};
-  play.onclick=()=>{nativeOffset=offset;run();};
+  play.onclick=()=>{void run();};
   pause.onclick=()=>{cancel();phase='paused';render('En pausa. Continúa desde la última posición disponible.');};
   stop.onclick=()=>{cancel();phase='ready';offset=0;render('Reproducción detenida.');};
   const wavEvent=e=>{
@@ -74,26 +67,25 @@ export function createLocalPlayer(controls, host=window) {
     if(['saved','cancelled','error'].includes(state)){exporting=false;render();}
   };
   if(exportButton){
-    if(typeof bridge()?.exportPassageWav!=='function')exportStatus.textContent='La exportación WAV está disponible solo en la aplicación Android.';
-    exportButton.onclick=()=>{
-      const voice=voices()[0],native=bridge();
-      if(exporting||!voice||typeof native?.exportPassageWav!=='function'||!pageText.trim()||pageText.length>3000)return;
+    if(!owner)exportStatus.textContent='La exportación WAV está disponible solo en la aplicación Android.';
+    exportButton.onclick=async()=>{
+      const voice=voices()[0];
+      if(exporting||!voice||!owner||!pageText.trim()||pageText.length>3000)return;
       if(phase==='starting'||phase==='playing')cancel();
       phase='ready';offset=0;exporting=true;exportButton.disabled=true;render('Exportando…');
       exportStatus.textContent='Preparando WAV en este dispositivo…';
-      try{if(native.exportPassageWav(pageText,voice.voiceURI,title)===false)throw Error('Exportación no iniciada');}
+      try{await barrier;await owner.cancel();await owner.endMedia();await owner.exportWav(pageText,voice.voiceURI,title);}
       catch{wavEvent({detail:{state:'error',message:'No se pudo iniciar la exportación WAV.'}});}
     };
-    host.addEventListener('bh-wav-export',wavEvent);
+
   }
-  host.addEventListener('bh-native-tts',nativeEvents);
+  const unsubscribeMedia=owner?.subscribe(e=>{if(e.wav)wavEvent({detail:e.wav});});
+  const unsubscribe=port?.subscribe(onVoices);if(port)void port.refresh().catch(()=>{});
   synth()?.addEventListener?.('voiceschanged',onVoices);
   return {
     setPage(text){pageText=text;render();},
     destroy(){emitNarration('destroyed');
-      if(phase==='starting'||phase==='playing')cancel();
-      host.removeEventListener('bh-native-tts',nativeEvents);
-      host.removeEventListener('bh-wav-export',wavEvent);
+      cancel();unsubscribe?.();unsubscribeMedia?.();
       synth()?.removeEventListener?.('voiceschanged',onVoices);
     },
   };

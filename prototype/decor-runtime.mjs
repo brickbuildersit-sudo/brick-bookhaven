@@ -1,4 +1,5 @@
 import {emitNarration} from './sound-mixer.mjs';
+import {createDecorSpeech} from './speech-port.mjs';
 import {ARTIFACTS,DECOR_BY_ID,placementFor} from './decor-catalog.mjs';
 const tau=Math.PI*2,clamp=(v,a,b)=>Math.min(b,Math.max(a,v)),mix=(a,b,k)=>a+(b-a)*k;
 const smooth=k=>k*k*(3-2*k);
@@ -6,15 +7,16 @@ const smooth=k=>k*k*(3-2*k);
  * Sprite transforms correspond to physical action (floating/turning). Magic
  * lighting is a separate effect layer, with reduced-motion behavior. */
 export function createDecorRuntime({config,art,context,save,notify,event,getTime,getActors,getReading,onLibrary,onWardrobe,onRead,sheet,isReduced}){
+ const decorSpeech=createDecorSpeech(window);
  let light=false,rewound=false,mapped=false,broomLift=false,lastPhrase=0,portraitMode='',portraitAway=false,effects={};let lastAction=null;
  const active=id=>Object.hasOwn(config.decorItems,id);
  const start=(id,kind,duration=2)=>{effects[id]={kind,start:getTime(),duration};lastAction={id,kind};event('decor:'+kind,{id});};
  const age=(id,t)=>{const e=effects[id];return e?clamp((t-e.start)/e.duration,0,1):1;};
  function clear(id){
   delete effects[id];if(id==='wand')light=false;if(id==='time-turner')rewound=false;
-  if(id==='map')mapped=false;if(id==='broom')broomLift=false;if(id==='portrait'){portraitMode='';portraitAway=false;try{window.speechSynthesis?.cancel();emitNarration('ended');}catch{}}
+  if(id==='map')mapped=false;if(id==='broom')broomLift=false;if(id==='portrait'){portraitMode='';portraitAway=false;try{decorSpeech.stop();emitNarration('ended');}catch{}}
  }
- function speak(line){try{if(window.speechSynthesis&&typeof SpeechSynthesisUtterance==='function'){window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(line);u.lang='es-ES';u.rate=.91;u.onstart=()=>emitNarration('playing');u.onend=u.onerror=()=>emitNarration('ended');window.speechSynthesis.speak(u);}}catch{}}
+ function speak(line){void decorSpeech.speak(line,event=>emitNarration(event==='start'?'playing':'ended'));}
  const busy=id=>!!effects[id]&&age(id,getTime())<1;
  function stateAmount(id,on,t,onKind,offKind){if(isReduced()||!config.motion)return on?1:0;const e=effects[id],k=age(id,t);if(!e||k>=1)return on?1:0;return e.kind===onKind?smooth(k):e.kind===offKind?1-smooth(k):on?1:0;}
  const actions={

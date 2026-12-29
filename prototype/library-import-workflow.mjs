@@ -2,7 +2,7 @@
 import {createDownloadSelection} from './library-download-use-case.mjs';
 /** @typedef {{id:string,path?:Array<{id:string,title:string}>,[key:string]:any}} CatalogBook */
 /** @typedef {{busy?:boolean,connected?:boolean,catalogStatus?:string,phase?:string,message?:string,networkPaused?:boolean,wifiOnly?:boolean,remaining?:number,pendingBytes?:number,total?:number,done?:number,paused?:boolean,pauseRequested?:boolean,cancelRequested?:boolean,[key:string]:any}} ImportState */
-/** @typedef {{getCatalog:()=>CatalogBook[],getFolders:()=>any[],canDownload:(book:CatalogBook)=>boolean,constraints:()=>{network:string,[key:string]:any},download:(books:CatalogBook[],options:any)=>boolean,startSync:()=>unknown,pause?:()=>unknown,cancel:()=>unknown,resume:(options?:{allowMobile:boolean})=>unknown}} DrivePort */
+/** @typedef {{getCatalog:()=>CatalogBook[],getFolders:()=>any[],canDownload:(book:CatalogBook)=>boolean,constraints:()=>{network:string,[key:string]:any},refreshConstraints?:()=>Promise<{network:string,[key:string]:any}>,download:(books:CatalogBook[],options:any)=>boolean,startSync:()=>unknown,pause?:()=>unknown,cancel:()=>unknown,resume:(options?:{allowMobile:boolean})=>unknown}} DrivePort */
 /** @typedef {{getState:()=>ImportState,start:(files:File[])=>unknown,pause:()=>unknown,resume:()=>unknown,cancel:()=>unknown}} LocalPort */
 /** @typedef {{snapshot:()=>{query:string},currentView:()=>{entries:CatalogBook[]},navigate:(target:{type:string,path:string[],crumbs:string[]})=>void,importedItem:(record:any,source:any,index:(id:string,legacyId?:string)=>number)=>CatalogBook|undefined}} NavigationPort */
 /** Library import policy and transport orchestration. UI only receives commands and read models.
@@ -46,7 +46,7 @@ export function createLibraryImportWorkflow({drive,getDriveState,local,driveInde
   });
   return Object.freeze({
    dialog:{getCatalog:mergedCatalog,getFolders:()=>drive.getFolders(),getState:getDriveState,alreadyLocal,canDownload,
-    getLiveIds:()=>new Set(liveCatalog().map(b=>b.id)),getConstraints:()=>drive.constraints(),getPending,onConfirm:selection.confirm,
+    getLiveIds:()=>new Set(liveCatalog().map(b=>b.id)),getConstraints:()=>drive.constraints(),refreshConstraints:drive.refreshConstraints?()=>drive.refreshConstraints?.():undefined,getPending,onConfirm:selection.confirm,
     onCancel:()=>drive.cancel(),onRetry:()=>{if(!busy())drive.startSync();}},
    start:()=>{if(refresh)drive.startSync();},
    close:()=>{if(['connecting','refreshing'].includes(getDriveState().phase||''))drive.cancel();}
@@ -54,6 +54,7 @@ export function createLibraryImportWorkflow({drive,getDriveState,local,driveInde
  }
  function resumeDrive(){
   const d=getDriveState(),gate=drive.constraints();
+  if(drive.refreshConstraints&&gate.network==='unknown')return {kind:'message',message:'No se confirmó una red autorizada.'};
   if(d.networkPaused&&gate.network!=='wifi'){
    if(gate.network==='offline')return {kind:'message',message:'Sin conexión.'};
    if(d.wifiOnly)return {kind:'message',message:'Conéctate a Wi-Fi para continuar.'};
@@ -64,7 +65,7 @@ export function createLibraryImportWorkflow({drive,getDriveState,local,driveInde
  /** @param {'local'|'drive'} source @param {'resume'|'pause'|'cancel'} id */
  function command(source,id){
   if(source==='local'){local[id]();return {kind:'done'};}
-  if(id==='resume')return resumeDrive();
+  if(id==='resume')return drive.refreshConstraints?drive.refreshConstraints().then(resumeDrive):resumeDrive();
   drive[id]?.();return {kind:'done'};
  }
  function placeholders(){

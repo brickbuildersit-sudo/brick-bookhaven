@@ -9,7 +9,7 @@ import android.view.WindowInsets;
 import android.os.Build;
 import android.graphics.Insets;
 import android.widget.FrameLayout;
-import android.webkit.JavascriptInterface;
+
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -26,9 +26,20 @@ public final class MainActivity extends Activity {
     private volatile NativeSpeechController speech;
     private WebView view;
     private UpdateController updates;
+    private SecureUpdateChannel secureUpdates;
+    private SecureSpeechChannel secureSpeech;
+    private SecureReaderSpeechChannel secureReaderSpeech;
+    private SecureRoomMusicChannel secureRoomMusic;
+    private SecureDriveCatalogChannel secureDriveCatalog;
+    private SecureDriveTransferChannel secureDriveTransfer;
+    private SecureDriveWindowChannel secureDriveWindow;
+    private ProductCatalogChannel catalogChannel;
+    private ProductNativeAdmission catalogAdmission;
+    private ProductCatalogPicker catalogPicker;
+    private ProductCoverAdmission catalogCovers;
+    private ProductNavigationEpoch navigation;private boolean nativeCatalogRequired;
+    private FrameLayout productRoot;
 
-    private ReadingPositionStore readingDb;
-    private final NativeReadingBridge readingPositionBridge=new NativeReadingBridge(()->trustedBridgeCall()?readingDb:null);
     private volatile boolean trustedDownloadBridge;
     private volatile NativeDriveController drive;
     private volatile boolean destroyed;
@@ -36,9 +47,9 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        try{nativeCatalogRequired=readCatalogMode();}catch(Exception denied){showLaunchFailure();return;}
         UpdateFinishedReceiver.homeOpened(this);
-        readingDb=new ReadingPositionStore(this);
-        speech=new NativeSpeechController(this,this::trustedDrivePage,this::trustedBridgeCall,js->{if(view!=null&&trustedDrivePage())view.evaluateJavascript(js,null);});
+        speech=new NativeSpeechController(this,this::trustedDrivePage,this::trustedBridgeCall);
         File[] stale=getCacheDir().listFiles();if(stale!=null)for(File f:stale)if(f.getName().startsWith("bookhaven-drive-")||f.getName().startsWith("bookhaven-speech-"))f.delete();
         Window window = getWindow();
         window.setStatusBarColor(0xff17100e);
@@ -48,7 +59,7 @@ public final class MainActivity extends Activity {
         // Original app's insets strategy: target35 enforces edge-to-edge on
         // Android 15. Keep bottom playback/navigation controls above system bars.
         if (Build.VERSION.SDK_INT>=30) window.setDecorFitsSystemWindows(false);
-        FrameLayout frame=new FrameLayout(this);
+        FrameLayout frame=new FrameLayout(this);productRoot=frame;
         frame.setBackgroundColor(0xff17100e);
         frame.setOnApplyWindowInsetsListener((container,insets)->{
             if(Build.VERSION.SDK_INT>=30) {
@@ -76,48 +87,102 @@ public final class MainActivity extends Activity {
         settings.setMediaPlaybackRequiresUserGesture(false); // Offline decorative animation only.
         settings.setBlockNetworkLoads(true); // Bundled asset requests are locally intercepted.
         WebView.setWebContentsDebuggingEnabled(false);
-        view.addJavascriptInterface(speech.new LocalSpeech(), "BookhavenLocalSpeech");
-        view.addJavascriptInterface(new LegacySpeech(), "BookhavenAndroid");
-        updates=new UpdateController(this,j->{if(view!=null&&trustedDownloadBridge)view.evaluateJavascript("window.dispatchEvent(new CustomEvent('bh-private-update',{detail:"+j.toString()+"}))",null);});
-        view.addJavascriptInterface(new UpdateBridge(()->trustedBridgeCall()?updates:null),"BookhavenUpdates");
-        drive=new NativeDriveController(this,this::trustedDrivePage,this::trustedBridgeCall,js->{if(view!=null&&trustedDrivePage())view.evaluateJavascript(js,null);});
+
+        updates=new UpdateController(this,j->{if(secureUpdates!=null)secureUpdates.event(j);});
+        secureUpdates=new SecureUpdateChannel(view,new SecureUpdateChannel.Port(){
+            private UpdateController authorized(){if(!trustedBridgeCall()||updates==null)throw new IllegalStateException("UPDATE_HOST_CLOSED");return updates;}
+            public String status(){return authorized().status();}
+            public void check(boolean manual){authorized().check(manual);}
+            public void link(){authorized().link();}
+            public void download(){authorized().download();}
+            public void cancel(){authorized().cancel();}
+            public void install(){authorized().install();}
+        },nativeCatalogRequired);
+        navigation=new ProductNavigationEpoch(secureUpdates.url());
+        secureUpdates.install(false); // No legacy fallback on missing AndroidX feature.
+        secureSpeech=new SecureSpeechChannel(view,secureUpdates.url(),new SecureSpeechChannel.Port(){
+            public org.json.JSONArray voices()throws org.json.JSONException{return speech.secureLocalVoices();}
+            public boolean speak(String text,String voice,String id){return speech.secureLocalSpeak(text,voice,id);}
+            public boolean stop(){return speech.secureLocalStop();}
+        });
+        speech.bindSecureSpeech(secureSpeech);secureSpeech.install();
+        secureReaderSpeech=new SecureReaderSpeechChannel(view,secureUpdates.url(),new SecureReaderSpeechChannel.Port(){
+            public org.json.JSONObject status()throws org.json.JSONException{return speech.readerVoiceStatus();}
+            public boolean speak(String text,String voice,float rate,String id){return speech.typedReaderSpeak(text,voice,rate,id);}
+            public boolean silence(int ms,String id){return speech.typedReaderSilence(ms,id);}
+            public boolean stop(){return speech.typedReaderStop();}
+            public void media(ProductReaderMediaProtocol.Request r){speech.typedReaderMedia(r);}
+            public void endMedia(){speech.typedEndMedia();}
+            public boolean installVoice(){return speech.typedInstallVoice();}
+            public void exportWav(String text,String voice,String title){speech.typedExportWav(text,voice,title);}
+            public void revokeExport(){speech.revokeReaderExport();}
+        });speech.bindReaderSpeech(secureReaderSpeech);secureReaderSpeech.install();
+        secureRoomMusic=new SecureRoomMusicChannel(view,secureUpdates.url(),new SecureRoomMusicChannel.Port(){
+            public org.json.JSONObject status()throws org.json.JSONException{return speech.secureRoomMusicStatus();}
+            public void configure(String track,float gain,boolean enabled){speech.secureRoomMusicConfigure(track,gain,enabled);}
+            public void revoke(){speech.revokeRoomMusic();}
+        });
+        speech.bindSecureRoomMusic(secureRoomMusic);secureRoomMusic.install();
+        drive=new NativeDriveController(this,this::trustedDrivePage,this::trustedBridgeCall,data->{if(secureDriveCatalog!=null)secureDriveCatalog.event(data);});
+        secureDriveCatalog=new SecureDriveCatalogChannel(view,secureUpdates.url(),new SecureDriveCatalogChannel.Port(){
+            public void connect(){drive.typedConnectCatalog();}
+            public void page(String folder,String cursor){drive.typedCatalogPage(folder,cursor);}
+            public void disconnect(){drive.typedDisconnectCatalog();}
+            public void cancelCatalog(){drive.typedCancelCatalog();}
+            public void revokeDocument(){drive.revokeCatalogDocument();}
+        });secureDriveCatalog.install();
+        secureDriveTransfer=new SecureDriveTransferChannel(view,secureUpdates.url(),new SecureDriveTransferChannel.Port(){
+            public org.json.JSONObject constraints(){return drive.typedTransferConstraints();}
+            public int start(String id,String format,String version,long size,boolean wifiOnly,boolean allowMobile){return drive.typedTransferStart(id,format,version,size,wifiOnly,allowMobile);}
+            public void cancel(int generation){drive.typedTransferCancel(generation);}
+            public void revokeDocument(){drive.revokeTransferDocument();}
+        });secureDriveTransfer.install();
+        if(nativeCatalogRequired){
+            ProductNativeAdmission admission=new ProductNativeAdmission(this::trustedBridgeCall,new ProductCbrPreparer(this));catalogAdmission=admission;drive.bindCatalogAdmission(admission);
+            java.util.UUID nonce=java.util.UUID.fromString(Uri.parse(secureUpdates.url()).getQueryParameter("updateNav"));
+            ProductCoverAdmission covers=new ProductCoverAdmission(this::trustedBridgeCall);catalogCovers=covers;
+            ProductMigrationConsent consent=new ProductMigrationConsent(this,nonce,this::trustedBridgeCall);
+            catalogPicker=new ProductCatalogPicker(this,admission,covers,this::trustedBridgeCall);
+            DeferredCatalogHost catalog=new DeferredCatalogHost(()->createCatalogHost(nonce,admission,covers,consent),catalogPicker,consent);
+            catalogChannel=new ProductCatalogChannel(view,secureUpdates.url(),catalog);
+            if(!catalogChannel.install()){retireMessageChannels();showLaunchFailure();return;}
+        }else{
+            secureDriveWindow=new SecureDriveWindowChannel(view,secureUpdates.url(),drive::claimWindow);drive.bindWindowChannel(secureDriveWindow);secureDriveWindow.install();
+        }
         OfflineRequestRouter offlineRequests=drive.router(ORIGIN);
         view.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView w, WebResourceRequest req) {
                 return offlineRequests.respond(req);
             }
             @Override public boolean shouldOverrideUrlLoading(WebView w, WebResourceRequest req) {
-                return !isLocal(req.getUrl()) || (req.isForMainFrame() && !isPageRoute(req.getUrl().getPath()));
+                return !isLocal(req.getUrl()) || (req.isForMainFrame() && !navigation.allows(req.getUrl().toString()));
             }
-            @Override public void onPageStarted(WebView w, String url, android.graphics.Bitmap icon) {Uri page=Uri.parse(url==null?"":url);trustedDownloadBridge=isLocal(page)&&isPageRoute(page.getPath());speech.pageChanged();}
-            @Override public void onPageFinished(WebView w, String url) {
-                Uri page=Uri.parse(url==null?"":url);trustedDownloadBridge=isLocal(page)&&isPageRoute(page.getPath());
-                if (url != null && url.startsWith(ORIGIN + "/")) speech.installSpeechShim();
-            }
+            @Override public void onPageStarted(WebView w,String url,android.graphics.Bitmap icon){startDocument(w,url);}
+            @Override public void onPageFinished(WebView w,String url){trustedDownloadBridge=navigation!=null&&navigation.trusted(url);}
+
         });
         picker=new NativeDocumentPicker(this,this::trustedDrivePage);
         view.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onShowFileChooser(WebView w, ValueCallback<Uri[]> cb, FileChooserParams params) {
+                if(nativeCatalogRequired){cb.onReceiveValue(null);return true;}
                 return picker.open(cb,params.getMode()==FileChooserParams.MODE_OPEN_MULTIPLE);
             }
         });
         speech.initialize();
-        view.loadUrl(HOME);
+        view.loadUrl(secureUpdates.url());
     }
 
     private static boolean isLocal(Uri uri) {
         return uri != null && WebAssetPolicy.isLocal(uri.getScheme(),uri.getHost(),uri.getUserInfo(),uri.getPort());
     }
 
-    private static boolean isPageRoute(String path) {
-        return WebAssetPolicy.isPageRoute(path);
-    }
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] grantResults){
         super.onRequestPermissionsResult(request,permissions,grantResults);
         if(request==UpdateController.UPDATE_NOTIFICATION_REQUEST&&updates!=null&&!destroyed)updates.install();
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
+        if(request==ProductCatalogPicker.REQUEST&&catalogPicker!=null){catalogPicker.result(result,data);return;}
         if(request==NativeSpeechController.SAVE_WAV){speech.result(result,data);return;}
         if(request==NativeDocumentPicker.REQUEST&&picker!=null)picker.result(result,data);
     }
@@ -131,49 +196,48 @@ public final class MainActivity extends Activity {
     private boolean trustedBridgeCall(){return trustedDownloadBridge&&!destroyed&&!isFinishing();}
     private boolean trustedDrivePage(){
         if(view==null||isFinishing()||destroyed)return false;
-        Uri location=Uri.parse(view.getUrl()==null?"":view.getUrl());
-        return isLocal(location)&&isPageRoute(location.getPath());
-    }
-    public final class LegacySpeech {
-        @JavascriptInterface public void connectOriginalLibrary(){if(drive!=null)drive.connectOriginalLibrary();}
-        @JavascriptInterface public void connectOriginalLibraryV2(){if(drive!=null)drive.connectOriginalLibraryV2();}
-        @JavascriptInterface public void refreshOriginalLibrary(){if(drive!=null)drive.refreshOriginalLibrary();}
-        @JavascriptInterface public void disconnectOriginalLibrary(){if(drive!=null)drive.disconnectOriginalLibrary();}
-        @JavascriptInterface public String downloadNetworkState(){return drive==null?"unknown":drive.downloadNetworkState();}
-        @JavascriptInterface public long availableDownloadBytes(){return drive==null?0L:drive.availableDownloadBytes();}
-        @JavascriptInterface public void setOriginalWifiOnly(boolean enabled){if(drive!=null)drive.setOriginalWifiOnly(enabled);}
-        @JavascriptInterface public void refreshOriginalLibraryV2(String folder,String cursor){if(drive!=null)drive.refreshOriginalLibraryV2(folder,cursor);}
-        @JavascriptInterface public void cancelOriginalLibraryV2(){if(drive!=null)drive.cancelOriginalLibraryV2();}
-        @JavascriptInterface public void importOriginalBook(String id,String format,String modifiedTime,long size){if(drive!=null)drive.importOriginalBook(id,format,modifiedTime,size);}
-        @JavascriptInterface public void previewOriginalPdf(String id){if(drive!=null)drive.previewOriginalPdf(id);}
-        @JavascriptInterface public void previewOriginalPdfExplicit(String id){if(drive!=null)drive.previewOriginalPdfExplicit(id);}
-        @JavascriptInterface public void cancelOriginalPreview(){if(drive!=null)drive.cancelOriginalPreview();}
-        @JavascriptInterface public void importOriginalPdf(String id){if(drive!=null)drive.importOriginalPdf(id);}
-        @JavascriptInterface public void exportPassageWav(String text,String voiceURI,String title){if(speech!=null)speech.exportPassageWav(text,voiceURI,title);}
-        @JavascriptInterface public boolean saveReadingPosition(String id,int page,int block,boolean narrating,long time,int structureVersion){
-            return readingPositionBridge.save(id,page,block,narrating,time,structureVersion);
-        }
-        @JavascriptInterface public String readingPositions(){return readingPositionBridge.read();}
-        @JavascriptInterface public void forgetReadingPosition(String id){readingPositionBridge.forget(id);}
-        @JavascriptInterface public void mediaState(String id, String title, int page, int total, String chapter,
-                String art, boolean playing, boolean previous, boolean next){if(speech!=null)speech.mediaState(id,title,page,total,chapter,art,playing,previous,next);}
-        @JavascriptInterface public void silence(int ms, String id){if(speech!=null)speech.silence(ms,id);}
-        @JavascriptInterface public void endMedia(){if(speech!=null)speech.endMedia();}
-        @JavascriptInterface public void setRoomMusic(String track,double gain,boolean enabled){if(speech!=null)speech.setRoomMusic(track,gain,enabled);}
-        @JavascriptInterface public String roomMusicState(){return speech==null?"{}":speech.roomMusicState();}
-        @JavascriptInterface public void installLocalVoices(){if(speech!=null)speech.installLocalVoices();}
-        @JavascriptInterface public boolean speechReady(){return speech==null?false:speech.speechReady();}
-        @JavascriptInterface public String availableVoices(){return speech==null?"[]":speech.availableVoices();}
-        @JavascriptInterface public void speak(String text,String id,String voice,double rate){if(speech!=null)speech.speak(text,id,voice,rate);}
-        @JavascriptInterface public void cancel(){if(speech!=null)speech.cancel();}
-
-        // Local package-specific SQLite starts clean; no production DB imported.
+        return navigation!=null&&navigation.trusted(view.getUrl());
     }
     @Override public void onBackPressed() {
-        if(view==null){super.onBackPressed();return;}
+        if(view==null||!trustedDrivePage()){super.onBackPressed();return;}
         view.evaluateJavascript("(function(){var x=document.getElementById('sheet');if(x&&!x.hidden){var y=document.getElementById('close');if(y){y.click();return true;}}return false;})();",result->{if(!"true".equals(result))finish();});
     }
     @Override protected void onPause(){if(speech!=null)speech.pause();if(!ReaderService.hasSession()&&view!=null)view.onPause();super.onPause();}
-    @Override protected void onResume(){super.onResume();if(view!=null){view.onResume();view.evaluateJavascript("window.dispatchEvent(new CustomEvent('bh-native-tts',{detail:{type:'voices',id:''}}));window.dispatchEvent(new Event('bh-native-resume'));",null);}if(speech!=null)speech.resume();}
-    @Override protected void onDestroy(){destroyed=true;if(updates!=null){updates.close();updates=null;}if(speech!=null){speech.close();speech=null;}if(drive!=null){drive.close();drive=null;}if(readingDb!=null){readingDb.close();readingDb=null;}if(picker!=null){picker.close();picker=null;}if(view!=null){view.removeJavascriptInterface("BookhavenUpdates");view.removeJavascriptInterface("BookhavenLocalSpeech");view.removeJavascriptInterface("BookhavenAndroid");view.destroy();view=null;}super.onDestroy();}
+    @Override protected void onResume(){super.onResume();if(view!=null){view.onResume();if(trustedDrivePage())view.evaluateJavascript("window.dispatchEvent(new Event('bh-native-resume'));",null);}if(speech!=null)speech.resume();}
+    private lab.bookhaven.logical.ProductCatalogHost createCatalogHost(java.util.UUID nonce,ProductNativeAdmission admission,ProductCoverAdmission covers,ProductMigrationConsent consent)throws Exception{
+        lab.bookhaven.logical.ProductCatalogHost host=lab.bookhaven.logical.ProductCatalogHost.create(this,nonce,this::trustedBridgeCall,admission,lab.bookhaven.AndroidCatalog.availableSpace(getNoBackupFilesDir().toPath()));
+        host.permitFreshCandidateEmpty(document->nativeCatalogRequired&&nonce.equals(document)&&trustedBridgeCall());
+        host.permitMigration((document,export,browser)->nativeCatalogRequired&&consent.authorized(document,export,browser));
+        host.enableMutations();host.enableCoverAdmission(covers);
+        return host;
+    }
+    private boolean readCatalogMode()throws Exception{
+        android.content.pm.ApplicationInfo info=getPackageManager().getApplicationInfo(getPackageName(),android.content.pm.PackageManager.GET_META_DATA);
+        Bundle meta=info.metaData;return ProductCatalogMode.required(getPackageName(),meta==null?null:meta.getString(ProductCatalogMode.KEY),meta==null?null:meta.getString(ProductCatalogMode.PACKAGE_KEY));
+    }
+    private void showLaunchFailure(){android.widget.TextView text=new android.widget.TextView(this);text.setText("No se pudo iniciar BookHaven de forma segura.");text.setTextColor(0xffe8c88e);text.setBackgroundColor(0xff17100e);text.setTextSize(18);text.setGravity(android.view.Gravity.CENTER);setContentView(text);}
+    private void startDocument(WebView w,String url){
+        ProductNavigationEpoch.Start decision=navigation.start(url);
+        if(decision!=ProductNavigationEpoch.Start.FIRST){
+            trustedDownloadBridge=false;retireMessageChannels();w.stopLoading();
+            if(decision==ProductNavigationEpoch.Start.RELOAD){if(!w.post(()->{if(!destroyed&&!isFinishing())recreate();}))showLaunchFailure();}else showLaunchFailure();return;
+        }
+        trustedDownloadBridge=true;secureUpdates.started(url);secureSpeech.started(url);secureReaderSpeech.started(url);secureRoomMusic.started(url);secureDriveCatalog.started(url);secureDriveTransfer.started(url);if(secureDriveWindow!=null)secureDriveWindow.started(url);if(catalogChannel!=null)catalogChannel.started(url);speech.pageChanged();
+    }
+    private void retireMessageChannels(){
+        if(navigation!=null)navigation.retire();trustedDownloadBridge=false;
+        if(catalogChannel!=null){catalogChannel.close();catalogChannel=null;}
+        if(catalogPicker!=null){catalogPicker.revoke();catalogPicker=null;}
+        if(catalogAdmission!=null){catalogAdmission.close();catalogAdmission=null;}
+        if(catalogCovers!=null){catalogCovers.close();catalogCovers=null;}
+        if(secureDriveWindow!=null){secureDriveWindow.close();secureDriveWindow=null;}
+        if(secureReaderSpeech!=null){secureReaderSpeech.close();secureReaderSpeech=null;}
+        if(secureDriveTransfer!=null){secureDriveTransfer.close();secureDriveTransfer=null;}
+        if(secureDriveCatalog!=null){secureDriveCatalog.close();secureDriveCatalog=null;}
+        if(secureRoomMusic!=null){secureRoomMusic.close();secureRoomMusic=null;}
+        if(secureSpeech!=null){secureSpeech.close();secureSpeech=null;}
+        if(secureUpdates!=null){secureUpdates.close();secureUpdates=null;}
+        if(updates!=null){updates.close();updates=null;}
+    }
+    @Override protected void onDestroy(){destroyed=true;retireMessageChannels();if(updates!=null){updates.close();updates=null;}if(speech!=null){speech.close();speech=null;}if(drive!=null){drive.close();drive=null;}if(picker!=null){picker.close();picker=null;}if(view!=null){view.destroy();view=null;}productRoot=null;super.onDestroy();}
 }

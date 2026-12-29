@@ -16,6 +16,12 @@ import {storedReader} from './book-formats.mjs';
 import {driveBookIndex,pendingBookIds} from './library-selectors.mjs';
 import {replaceIndexMap} from './shelf-organization.mjs';
 import {createLibraryRepository} from './library-repository.mjs';
+import {openProductLibrary} from './product-library-bootstrap.mjs';
+import {startProductCandidate} from './product-catalog-startup.mjs';
+import {createNativeLibraryUi} from './product-native-library-ui.mjs';
+import {createNativeCoverLoader} from './product-native-cover-loader.mjs';
+import {createNativeReaderStorage} from './product-native-reader-storage.mjs';
+import {createNativeTranscriptPort} from './native-transcript-port.mjs';
 import {createLocalImportBatch} from './library-batch.mjs';
 import {roomAudio,addSoundSettings} from './sound-runtime.mjs';
 import {addAboutSettings,mountAbout} from './app-about.mjs';
@@ -50,7 +56,12 @@ const ROOM_LAYOUT=roomPack.layout;
 const {hasClip,clipInfo,clipDuration,pinClips,preloadClip,preloadClips,isClipReady,drawFlowClip,motionStatus,hitFlowClip}=packMotion(roomPack.alternate,baseMotion);
 let outfitId=roomPack.outfit??readOutfit(localStorage);setRobe(outfitId);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-const libraryRepository=await createLibraryRepository(localStorage);
+const libraryRepository=await openProductLibrary({host:window,storage:localStorage,createBrowser:createLibraryRepository,createCandidate:options=>startProductCandidate({...options,host:window,container:document.querySelector('main')})}).catch(error=>{
+ const main=document.querySelector('main');main.replaceChildren();const notice=document.createElement('p');notice.setAttribute('role','alert');notice.textContent=error?.message||'No se pudo confirmar la biblioteca. Tus datos se conservan.';main.append(notice);throw error;
+});
+const nativeAuthority=libraryRepository.nativeAuthority===true;
+const nativeCoverLoader=nativeAuthority?createNativeCoverLoader(libraryRepository):undefined;
+const nativeTranscript=nativeAuthority?createNativeTranscriptPort(libraryRepository.transcriptOptions):null;
 const seed=libraryRepository.initial;
 const baseConfig={motion:seed.motion??true,fire:seed.fire??true,window:seed.window??true,windowOpen:seed.windowOpen===true&&(seed.window??true),chair:seed.chair??true,telescope:seed.telescope??true,decorItems:readDecoration(seed.decorItems)};
 const alternateConfig=seed.packSettings?.[roomPack.activeId];
@@ -207,7 +218,7 @@ function syncActiveCover(current){
     const cover=$('activeBookCover');cover.replaceChildren();
     if(!current.format){const art=el('img');art.src='../assets/reader/demo-cover-flat-r25.png';art.alt='';cover.append(art);}
     else cover.append(el('span',current.format.toUpperCase(),'active-cover-format'));
-    if(current.pdfKey||current.coverFront)closeActiveCover=mountBookCovers(cover,current);
+    if(current.pdfKey||current.coverFront)closeActiveCover=mountBookCovers(cover,current,{loader:current.entryId?nativeCoverLoader:undefined});
   }
 }
 function meta(){
@@ -286,37 +297,48 @@ function needsLegacyReader(current){return !current.content?.trim()||current.tex
 function activeReaderTarget(target,current){
  return target.isConnected&&!$('sheet').hidden&&$('sheet').dataset.panel==='reader-v2'&&books[bookIndex]===current;
 }
-async function openReader(audio=false){
- const current=books[bookIndex];
- if(storedReader(current)==='graphic'){
-  const anchor=legacyPdfAnchor(current);
-  if(anchor)try{applyLegacyPdfAnchor(current,await loadBookStructure(current.textKey),anchor);}catch{}
-  if(books[bookIndex]!==current)return;openGraphic(current,{audio});return;
- }
- if(needsLegacyReader(current)){if(current.pdfKey){openPdf();return;}openReaderLegacy(audio);return;}
- const target=sheet(audio?'Audiolibro':'Lectura');$('sheet').dataset.panel='reader-v2';
- target.append(el('p','Abriendo el libro…','readerfoot'));
- if(needsReaderStructure(current))try{current.structure=await loadBookStructure(current.textKey);}catch{}
+async function openSelectedGraphic(current,audio){
+ const anchor=nativeAuthority?null:legacyPdfAnchor(current);
+ if(anchor)try{applyLegacyPdfAnchor(current,await loadBookStructure(current.textKey),anchor);}catch{}
+ if(books[bookIndex]===current)await openGraphic(current,{audio});
+}
+function updateReaderAnchor(target,current,a){
+ if(!activeReaderTarget(target,current))return;
+ const block=current.structure.blocks.find(x=>x.id===a.block);if(!block)return;
+ page=clamp(Math.floor((block.offset+(a.offset||0))/Math.max(1,current.structure.length)*pages().length),0,pages().length-1);
+ try{save();meta();}catch{}
+}
+async function openReflowReader(current,audio){
+ const target=sheet(audio?'Audiolibro':'Lectura');$('sheet').dataset.panel='reader-v2';target.append(el('p','Abriendo el libro…','readerfoot'));
+ if(!nativeAuthority&&needsReaderStructure(current))try{current.structure=await loadBookStructure(current.textKey);}catch{}
  if(!activeReaderTarget(target,current))return;
  current.structure ||= documentFromText(current.content,current.format);
- target.replaceChildren();
- localPlayer=mountReaderV2(target,current,current.structure,{audio,onClose:()=>$('close').click(),onPdf:current.pdfKey?()=>openGraphic(current):null,onAnchor:a=>{
-  if(!activeReaderTarget(target,current))return;
-  const b=current.structure.blocks.find(x=>x.id===a.block);
-  if(!b)return;
-  page=clamp(Math.floor((b.offset+(a.offset||0))/Math.max(1,current.structure.length)*pages().length),0,pages().length-1);
-  try{save();meta();}catch{}
- }});
+ const readerStorage=nativeAuthority&&current.entryId?await createNativeReaderStorage(libraryRepository,current,{notify:msg}):undefined;
+ if(!activeReaderTarget(target,current))return;target.replaceChildren();
+ localPlayer=mountReaderV2(target,current,current.structure,{audio,readerStorage,onClose:()=>$('close').click(),onPdf:current.pdfKey?()=>openGraphic(current):null,onAnchor:a=>updateReaderAnchor(target,current,a)});
 }
-function openGraphic(current,{audio=false,pageAt=null}={}){
+async function openReader(audio=false){
+ const current=books[bookIndex];if(storedReader(current)==='graphic')return openSelectedGraphic(current,audio);
+ if(needsLegacyReader(current)){
+  if(nativeAuthority&&current.entryId){msg('El texto nativo no está disponible.');return;}
+  if(current.pdfKey){openPdf();return;}openReaderLegacy(audio);return;
+ }
+ return openReflowReader(current,audio);
+}
+async function openGraphic(current,{audio=false,pageAt=null}={}){
  if(!books.includes(current))return;
  const target=sheet('PDF original');$('sheet').dataset.panel='reader-v2';
- localPlayer=mountComicReader(target,current,{initialPage:pageAt??pdfPositions[current.pdfKey]??null,showAudioHint:audio,onClose:()=>$('close').click(),onPrepared:(meta,page)=>openPreparedPdf(current,meta,page),onProgress:(i,total)=>{if(!books.includes(current))return;if(current.pdfKey)pdfPositions[current.pdfKey]=i+1;try{save();}catch{}}});
+ const readerStorage=nativeAuthority?await createNativeReaderStorage(libraryRepository,current,{notify:msg}):undefined;
+ if(!activeReaderTarget(target,current))return;
+ const documentPorts=nativeAuthority?{getComic:key=>libraryRepository.openComic(key),getPdf:nativeTranscript.descriptor,openPdf:nativeTranscript.openPdf,getPreparation:nativeTranscript.getPreparation,prepare:nativeTranscript.prepare}:undefined;
+ localPlayer=mountComicReader(target,current,{readerStorage,documentPorts,initialPage:pageAt??pdfPositions[current.pdfKey]??null,showAudioHint:audio,onClose:()=>$('close').click(),onPrepared:(meta,page)=>openPreparedPdf(current,meta,page),onProgress:(i,total)=>{if(!books.includes(current))return;if(current.pdfKey)pdfPositions[current.pdfKey]=i+1;try{save();}catch{}}});
 }
-function openPreparedPdf(current,meta,sourcePage){
+async function openPreparedPdf(current,meta,sourcePage){
  if(books[bookIndex]!==current)return;
  const target=sheet('Audiolibro');$('sheet').dataset.panel='reader-v2';
- localPlayer=mountPreparedPdfReader(target,current,meta,{page:sourcePage,audio:true,onClose:()=>$('close').click(),onOriginal:pageAt=>openGraphic(current,{pageAt}),onProgress:pageAt=>{if(!books.includes(current))return;pdfPositions[current.pdfKey]=pageAt;try{save();}catch{}}});
+ let nativePage=sourcePage;const readerStorage=nativeAuthority?await createNativeReaderStorage(libraryRepository,current,{notify:msg,pageForText:()=>nativePage}):undefined;
+ if(!activeReaderTarget(target,current))return;
+ localPlayer=mountPreparedPdfReader(target,current,meta,{readerStorage,preparedPagePorts:nativeTranscript?.preparedPorts,page:sourcePage,audio:true,onClose:()=>$('close').click(),onOriginal:pageAt=>openGraphic(current,{pageAt}),onProgress:pageAt=>{if(!books.includes(current))return;nativePage=pageAt;pdfPositions[current.pdfKey]=pageAt;try{save();}catch{}}});
 }
 function openPdf(){
   const current=books[bookIndex];
@@ -361,14 +383,21 @@ function applyLibraryState(next){
  ({books,bookIndex,page,removedProgress}=next);
  replaceIndexMap(positions,next.positions);replaceIndexMap(bookmarks,next.bookmarks);replaceIndexMap(pdfPositions,next.pdfPositions);
 }
-const libraryUseCases=createLibraryUseCases({repository:libraryRepository,getState:getLibraryState,applyState:applyLibraryState,
+function replaceNativeBooks(next){
+ const previous=books[bookIndex],owned=new Map(books.filter(b=>b.entryId).map(b=>[b.entryId,b]));
+ books=next.length?next.map(row=>{const old=owned.get(row.entryId);if(!old||old.incarnation!==row.incarnation)return row;return Object.assign(old,row);}):[demo];
+ bookIndex=Math.max(0,books.findIndex(b=>b===previous));page=books[bookIndex].page||0;
+}
+const nativeLibrary=nativeAuthority?createNativeLibraryUi({repository:libraryRepository,replaceBooks:replaceNativeBooks,changed:async()=>{await libraryRepository.hydrateBook(books[bookIndex]);meta();}}):null;
+const libraryUseCases=nativeLibrary?.useCases??createLibraryUseCases({repository:libraryRepository,getState:getLibraryState,applyState:applyLibraryState,
  identity:bookIdentity,demo,media:{storeCover:storeCoverWithColor,forgetCover:forgetAssignedCover},onChanged:async()=>{await libraryRepository.hydrateBook(books[bookIndex]);meta();}});
-const libraryImporter=libraryRepository.createImporter({
+const libraryImporter=nativeAuthority?null:libraryRepository.createImporter({
  getBooks:()=>books,driveIndex:(...args)=>driveIndex(...args),save:token=>libraryRepository.persist(getLibraryState(),token),commit:libraryUseCases.commitImport
 });
 if(libraryRepository.recoveryRequired)msg(libraryRepository.recoveryRequired);
-else if(!libraryRepository.damaged)void libraryImporter.recover(books);
+else if(libraryImporter&&!libraryRepository.damaged)void libraryImporter.recover(books);
 async function importBook(file,options){
+ if(!libraryImporter)throw Error('La biblioteca requiere una selección nativa.');
  const result=await libraryImporter.importBook(file,options);
  if(!result.duplicate)meta();
  return result;
@@ -383,6 +412,7 @@ function persistPending(){try{localStorage.setItem(pendingKey,JSON.stringify([..
 
 const driveLibrary=createOriginalCatalog({
   importBook:async(file,source)=>importBook(file,{source}),
+  ...(nativeLibrary?{importNative:(receipt,generation)=>nativeLibrary.importReceipt('drive',receipt,generation)}:{}),
   alreadyImported:(id,book)=>driveIndex(id,book?.legacyId)>=0,
   onImported:async(record,source)=>{pendingDownloads.delete(source.id);persistPending();await updateUnifiedLibrary(record,source);},
   onBatchComplete:()=>updateDriveState(),
@@ -392,7 +422,9 @@ const driveLibrary=createOriginalCatalog({
 });
 let lastSource='drive';
 const driveState=()=>driveLibrary.getState?.()??{connected:false,busy:false,total:0,done:0};
-const localImport=createLocalImportBatch({importBook,driveState,onStateChange:()=>updateDriveState(),onImported:(record,source)=>updateUnifiedLibrary(record,source),onSource:()=>{lastSource='local';}});
+const importFromDevice=nativeLibrary?async file=>{const selected=await libraryRepository.stageLocal(file.selection,file.generation);return nativeLibrary.importReceipt('saf',selected.receipt,selected.generation);}:importBook;
+const chooseNativeLocal=nativeLibrary?async()=>{const selection=await libraryRepository.pickLocal();return selection.files.map(file=>({...file,generation:selection.generation}));}:undefined;
+const localImport=createLocalImportBatch({importBook:importFromDevice,driveState,onStateChange:()=>updateDriveState(),onImported:(record,source)=>updateUnifiedLibrary(record,source),onSource:()=>{lastSource='local';}});
 const {getState:localState,start:localStart,pause:localPause,resume:localResume,cancel:localCancel}=localImport;
 const libraryNavigation=createLibraryNavigation({getBooks:()=>books,getCatalog:()=>remoteCatalog});
 const libraryProgressHistory={key:'',at:0};
@@ -407,7 +439,7 @@ const libraryManagement=createLibraryManagement({resolve:libraryNavigation.resol
 function showLibrary(){
   const body=sheet('Biblioteca');
   const screen=mountLibraryScreen({body,panel:$('sheet'),close:$('close'),navigation:libraryNavigation.view,
-    workflow:libraryWorkflow,management:libraryManagement,history:libraryProgressHistory,getTheme:()=>outfitId,notify:msg,
+    workflow:libraryWorkflow,management:libraryManagement,history:libraryProgressHistory,getTheme:()=>outfitId,notify:msg,chooseLocal:chooseNativeLocal,coverLoader:nativeCoverLoader,nativeCoverAssignment:nativeLibrary?.assignCover,
     onClose:()=>{updateUnifiedLibrary=()=>{};updateDriveState=()=>{};}});
   updateUnifiedLibrary=screen.refresh;updateDriveState=screen.refresh;closeShelf=screen.destroy;
 }

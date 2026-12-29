@@ -1,9 +1,10 @@
 import {createMixer,MUSIC_TRACKS} from './sound-mixer.mjs';
+import {isNativeRoomMusic} from './room-music-port.mjs';
 export const roomAudio=createMixer();
 const unlock=()=>{void roomAudio.unlock();};
 // Android's native WebView explicitly allows media before a gesture. Start
 // the native streaming music immediately; preload the existing ambient loops.
-if(window.BookhavenAndroid){void roomAudio.unlock();window.addEventListener('bh-native-resume',()=>{roomAudio.hidden(document.hidden);void roomAudio.unlock();});}
+if(isNativeRoomMusic(window)){void roomAudio.unlock();window.addEventListener('bh-native-resume',()=>{roomAudio.hidden(document.hidden);void roomAudio.unlock();});}
 document.addEventListener('pointerdown',unlock,{capture:true,passive:true});
 document.addEventListener('keydown',unlock,{capture:true,passive:true});
 document.addEventListener('visibilitychange',()=>roomAudio.hidden(document.hidden));

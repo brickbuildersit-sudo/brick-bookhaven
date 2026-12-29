@@ -1,9 +1,15 @@
 import {spawnSync} from 'node:child_process';
-import {readdirSync,existsSync,mkdtempSync,rmSync} from 'node:fs';
+import {readdirSync,existsSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {join,delimiter} from 'node:path';
 import {tmpdir} from 'node:os';
 import assert from 'node:assert/strict';
 const cwd=process.cwd();
+const localComplexityBase=process.env.BOOKHAVEN_COMPLEXITY_BASE;
+assert.ok(!localComplexityBase||(!process.env.CI&&localComplexityBase==='1dbf707400127a0253231a62a6f8eb84ab77cfdd'),'Complexity baseline override is restricted to the exact local audited source anchor');
+const androidToolchain=process.env.BOOKHAVEN_ANDROID_TOOLCHAIN;
+const androidRequired=process.env.BOOKHAVEN_REQUIRE_ANDROID_TOOLCHAIN;
+assert.ok(androidRequired===undefined||androidRequired==='1','Invalid Android toolchain requirement');
+assert.ok(!androidRequired||androidToolchain,'Required pinned Android toolchain path is missing');
 const walk=dir=>readdirSync(dir,{withFileTypes:true}).flatMap(entry=>entry.isDirectory()?walk(join(dir,entry.name)):[join(dir,entry.name)]);
 const run=(title,cmd,args,{capture=false}={})=>{
  console.log('\n=== '+title+' ===');
@@ -29,7 +35,18 @@ if(complexityPython){
 }else{
  throw Error('Set BOOKHAVEN_COMPLEXITY_PYTHON to the Python executable with pinned Lizard 1.26.2 dependencies before running the complete source gate.');
 }
-run('Monotonic complexity budget',process.execPath,['tools/complexity-budget.mjs','--git-parent']);
+if(localComplexityBase){
+ const baseline=mkdtempSync(join(tmpdir(),'bookhaven-complexity-base-'));
+ try{
+  assert.equal(run('Exact local complexity base','git',['cat-file','-t',localComplexityBase],{capture:true}).trim(),'commit');
+  for(const lang of ['js','java']){
+   const path='docs/complexity-debt-'+lang+'.json';
+   const previous=join(baseline,lang+'.json');
+   writeFileSync(previous,run('Read exact audited complexity baseline '+lang,'git',['show',localComplexityBase+':'+path],{capture:true}),{flag:'wx'});
+   run('Monotonic complexity budget '+lang,process.execPath,['tools/complexity-budget.mjs',previous,path]);
+  }
+ }finally{rmSync(baseline,{recursive:true,force:true});}
+}else run('Monotonic complexity budget',process.execPath,['tools/complexity-budget.mjs','--git-parent']);
 run('SQLite exact streaming owner contract',complexityPython||'python3',['labs/native-durable-media/logical/normalized/tests/sqlite_source_owner_contract.py']);
 const {ESLint}=await import('eslint');
 const boundaryLint=new ESLint({cwd});
@@ -48,6 +65,24 @@ for(const m of modules){for(const d of m.dependencies||[]){
  const pure=['prototype/shelf-storage.mjs','prototype/library-batch.mjs','prototype/library-import.mjs','prototype/pdf-preparation-state.mjs','prototype/book-formats.mjs','prototype/library-catalog-r49.mjs','prototype/library-navigation.mjs','prototype/library-selectors.mjs','prototype/shelf-organization.mjs','prototype/actor-route-plan.mjs','prototype/book-identity.mjs','prototype/content-fingerprint.mjs','prototype/reader-records.mjs','prototype/reader-document.mjs','prototype/voice-policy.mjs','prototype/library-use-cases.mjs','prototype/library-download-use-case.mjs','prototype/library-import-workflow.mjs','prototype/library-management.mjs','prototype/reader-document.mjs','prototype/reader-pagination.mjs','prototype/reader-session.mjs','prototype/graphic-reader-session.mjs','prototype/graphic-document-session.mjs','prototype/prepared-page-session.mjs','prototype/reader-narration-controller.mjs','prototype/reader-narration-policy.mjs','prototype/source-page-turn.mjs','prototype/actor-layer-compositor.mjs','prototype/actor-blend-director.mjs','prototype/book-hydrator.mjs','prototype/pack-manifest.mjs','prototype/library-progress-model.mjs','prototype/room-audio-director.mjs'];
  if(pure.includes(m.source)&&d.resolved?.startsWith('prototype/'))assert.ok(pure.includes(d.resolved),'Pure domain module imports a platform module: '+m.source);
  const boundaries={
+  'prototype/native-transcript-contract.mjs':[],
+  'prototype/native-transcript-migration.mjs':['prototype/local-books.mjs', 'prototype/native-transcript-contract.mjs', 'prototype/pdf-audio.mjs'],
+  'prototype/native-transcript-port.mjs':['prototype/local-books.mjs', 'prototype/native-transcript-prepared.mjs', 'prototype/native-transcript-session.mjs', 'prototype/native-transcript-store.mjs'],
+  'prototype/native-transcript-prepared.mjs':['prototype/native-transcript-contract.mjs', 'prototype/reader-document.mjs'],
+  'prototype/native-transcript-session.mjs':['prototype/local-books.mjs', 'prototype/native-transcript-contract.mjs'],
+  'prototype/native-transcript-store.mjs':['prototype/local-books.mjs', 'prototype/native-transcript-contract.mjs', 'prototype/pdf-audio.mjs'],
+  'prototype/product-catalog-migration.mjs':['prototype/assigned-covers.mjs', 'prototype/book-content.mjs', 'prototype/book-identity.mjs', 'prototype/comic-library.mjs', 'prototype/pdf-library.mjs', 'prototype/product-derived-media.mjs', 'prototype/product-sha256-stream.mjs', 'prototype/reader-records.mjs', 'prototype/shelf-storage.mjs'],
+  'prototype/product-catalog-port.mjs':[],
+  'prototype/product-catalog-recovery.mjs':[],
+  'prototype/product-catalog-repository.mjs':['prototype/comic-library.mjs', 'prototype/local-books.mjs', 'prototype/product-catalog-migration.mjs', 'prototype/product-cbr-reader.mjs', 'prototype/product-derived-media.mjs', 'prototype/product-sha256-stream.mjs'],
+  'prototype/product-catalog-startup.mjs':['prototype/native-transcript-migration.mjs', 'prototype/product-catalog-migration.mjs', 'prototype/product-catalog-recovery.mjs', 'prototype/product-catalog-repository.mjs'],
+  'prototype/product-cbr-reader.mjs':['prototype/product-sha256-stream.mjs'],
+  'prototype/product-derived-media.mjs':['prototype/product-sha256-stream.mjs'],
+  'prototype/product-library-bootstrap.mjs':['prototype/product-catalog-port.mjs'],
+  'prototype/product-native-cover-loader.mjs':['prototype/book-covers.mjs'],
+  'prototype/product-native-library-ui.mjs':[],
+  'prototype/product-native-reader-storage.mjs':['prototype/reader-storage-port.mjs'],
+  'prototype/product-sha256-stream.mjs':[],
   'prototype/room-assets.mjs':['prototype/scene-sprites.mjs'],
    'prototype/actor-director.mjs':['prototype/contact-r47.mjs','prototype/actor-route-plan.mjs','prototype/locomotion.mjs','prototype/actor-polish.mjs','prototype/scene-world.mjs'],
    'prototype/room-renderer.mjs':['prototype/actor-director.mjs','prototype/actor-layer-compositor.mjs','prototype/actor-blend-director.mjs','prototype/scene-effects.mjs','prototype/flame-field.mjs','prototype/window-sky.mjs','prototype/window-interaction.mjs','prototype/actor-polish.mjs','prototype/scene-world.mjs','prototype/room-visual-policy.mjs'],
@@ -70,7 +105,10 @@ for(const m of modules){for(const d of m.dependencies||[]){
    'prototype/prepared-page-session.mjs':[],
    'prototype/pdf-prepared-reader.mjs':['prototype/graphic-document-platform.mjs','prototype/reader-v2.mjs','prototype/reader-document.mjs','prototype/prepared-page-session.mjs'],
    'prototype/reader-storage-port.mjs':['prototype/reader-records.mjs'],
-   'prototype/reader-media-platform.mjs':['prototype/reader-narrator.mjs','prototype/voice-policy.mjs'],
+   'prototype/reader-media-platform.mjs':['prototype/reader-narrator.mjs','prototype/voice-policy.mjs','prototype/reader-speech-port.mjs'],
+   'prototype/reader-speech-port.mjs':[],
+   'prototype/drive-window-port.mjs':[],
+   'prototype/drive-opfs-stage.mjs':[],
    'prototype/graphic-document-platform.mjs':['prototype/comic-library.mjs','prototype/pdf-library.mjs','prototype/local-books.mjs','prototype/pdf-audio.mjs'],
   'prototype/reader-narration-controller.mjs':[],
   'prototype/reader-narration-policy.mjs':['prototype/reader-document.mjs','prototype/voice-policy.mjs'],
@@ -103,16 +141,20 @@ run('Reader semantic actions, AX content and compact geometry (synthetic actual 
 run('Reader pane lifecycle (real reader, synthetic document)',process.execPath,['android-build/tests/reader-panes-browser.cjs']);
 run('Text reader session: fixed source and speech events',process.execPath,['android-build/tests/reader-session-browser.cjs']);
 run('Graphical reader session: actual local image pages',process.execPath,['android-build/tests/graphic-reader-session-browser.cjs']);
+run('EPUB exact range source and hostile ZIP (synthetic browser)',process.execPath,['tests/epub-range-source-browser.cjs']);
 run('Original pack runtime lab (no production registration)',process.execPath,['android-build/tests/pack-runtime-lab-browser.cjs']);
 run('Original pack engine manifest and fallback (synthetic actual renderer)',process.execPath,['android-build/tests/pack-engine-manifest-lab.cjs']);
 run('Original pack selection at actual game entry (synthetic release)',process.execPath,['android-build/tests/pack-game-entry-browser.cjs']);
+run('Pinned Android classpath validation negative controls',complexityPython||'python3',['-B','tools/test-android-verify-classpath.py']);
 const nativeDir=mkdtempSync(join(tmpdir(),'bookhaven-java-'));
 try{
  const nativeFiles=['android-build/src/org/brick/bookhaven/r13/WebAssetPolicy.java','android-build/tests/WebAssetPolicyTest.java','android-build/src/org/brick/bookhaven/r13/UpdateCompletionBus.java','android-build/src/org/brick/bookhaven/r13/UpdateReturnPolicy.java','android-build/tests/G17UpdateChannelTest.java','labs/native-durable-media/vertical/src/lab/bookhaven/logical/SelectedSourceBroker.java','labs/native-durable-media/game-vertical/SelectedSourceBrokerTest.java','labs/native-durable-media/vertical/src/lab/bookhaven/logical/SourceTickets.java','labs/native-durable-media/vertical/tests/SourceTicketsTest.java','labs/native-durable-media/game-vertical/BoundedRangeInput.java','labs/native-durable-media/game-vertical/WebViewRangeInput.java','labs/native-durable-media/game-vertical/RangeLease.java','labs/native-durable-media/game-vertical/RangeLeaseTest.java','labs/native-durable-media/vertical/src/lab/bookhaven/logical/LegacyUpload.java','labs/native-durable-media/vertical/tests/LegacyUploadTest.java','labs/native-durable-media/src/lab/bookhaven/MediaLab.java','labs/native-durable-media/src/lab/bookhaven/GenerationLease.java','labs/native-durable-media/src/lab/bookhaven/LogicalOperationLock.java','labs/native-durable-media/tests/AuthorityLocksTest.java','labs/native-durable-media/tests/CollectedHealthTest.java','labs/native-durable-media/logical/src/lab/bookhaven/logical/SourceProof.java','labs/native-durable-media/logical/tests/SourceProofTest.java','labs/native-durable-media/logical/src/lab/bookhaven/logical/VerifiedRangeReader.java','labs/native-durable-media/logical/tests/VerifiedRangeReaderTest.java','labs/native-durable-media/logical/src/lab/bookhaven/logical/SourceRangeSession.java','labs/native-durable-media/logical/src/lab/bookhaven/logical/SelectedRangeSession.java','labs/native-durable-media/logical/tests/SelectedRangeSessionTest.java','labs/native-durable-media/logical/tests/SourceRangeSessionTest.java','labs/native-durable-media/logical/src/lab/bookhaven/logical/LogicalRepository.java','labs/native-durable-media/logical/src/lab/bookhaven/logical/Codec.java','labs/native-durable-media/logical/src/lab/bookhaven/logical/ProfileLimits.java','labs/native-durable-media/logical/src/lab/bookhaven/logical/CommandFacade.java','labs/native-durable-media/logical/tests/LogicalRepositoryTest.java','labs/native-durable-media/logical/normalized/src/lab/bookhaven/logical/NormalizedSchema.java','labs/native-durable-media/logical/normalized/tests/LegacyRepresentationTest.java'];
  const javac=spawnSync('javac',['-version'],{encoding:'utf8'});
- const ecj='android-build/toolchain/ecj-3.40.0.jar';
+ const toolchain=androidToolchain?JSON.parse(run('Pinned offline Android SDK35/ECJ and full Maven closure',complexityPython||'python3',['tools/android-verify-classpath.py',androidToolchain,join(nativeDir,'verified-classpath')],{capture:true})):null;
+ const ecj=toolchain?.ecj||'android-build/toolchain/ecj-3.40.0.jar';
  if(javac.status===0){run('Native boundary policy compile','javac',['-d',nativeDir,...nativeFiles]);run('Native boundary policy assertions','java',['-ea','-cp',nativeDir,'org.brick.bookhaven.r13.WebAssetPolicyTest']);}
  else if(existsSync(ecj)){run('Native boundary policy compile (ECJ)','java',['-jar',ecj,'-8','-proc:none','-d',nativeDir,...nativeFiles]);run('Native boundary policy assertions','java',['-ea','-cp',nativeDir,'org.brick.bookhaven.r13.WebAssetPolicyTest']);}
+ else if(androidRequired)throw Error('Required Java compiler unavailable');
  else console.log('NOT_RUN: Java policy assertions, no compiler in this environment');
  if(javac.status===0||existsSync(ecj)){
   run('Native private installer completion routing', 'java',['-ea','-cp',nativeDir,'org.brick.bookhaven.r13.G17UpdateChannelTest']);
@@ -129,16 +171,42 @@ try{
    run('Cross-process logical authority and generation leases','java',['-ea','-cp',nativeDir,'lab.bookhaven.AuthorityLocksTest']);
    run('Synthetic repository receipt, retirement and shared reference model', 'java',['-ea','-cp',nativeDir,'lab.bookhaven.logical.LogicalRepositoryTest']);
  }
- const sdk='android-build/toolchain/android-35/android.jar';
- if(existsSync(ecj)&&existsSync(sdk)){
-  const sources=walk('android-build/src').filter(file=>file.endsWith('.java'));
-  run('Compile Android bridge contracts (ECJ SDK35)', 'java',['-jar',ecj,'-8','-proc:none','-nowarn','-classpath',sdk,'-d',nativeDir,...sources,'android-build/tests/UpdateBridgeTest.java','android-build/tests/NativeReadingBridgeTest.java','android-build/tests/PreviewRangeTest.java','android-build/tests/G17NativeBoundaryTest.java','android-build/tests/DriveReadGrantTest.java']);
-  run('Native update bridge denied-page API', 'java',['-ea','-cp',nativeDir+delimiter+sdk,'org.brick.bookhaven.r13.UpdateBridgeTest']);
-  run('Native preview range budget', 'java',['-ea','-cp',nativeDir+delimiter+sdk,'org.brick.bookhaven.r13.PreviewRangeTest']);
-  run('Native reading bridge denied-page API', 'java',['-ea','-cp',nativeDir+delimiter+sdk,'org.brick.bookhaven.r13.NativeReadingBridgeTest']);
-  run('Native synthetic negative boundaries', 'java',['-ea','-cp',nativeDir+delimiter+sdk,'org.brick.bookhaven.r13.G17NativeBoundaryTest']);
-  run('Native Drive revocable stream lifetime','java',['-ea','-Xmx32m','-cp',nativeDir+delimiter+sdk,'org.brick.bookhaven.r13.DriveReadGrantTest']);
- }else console.log('NOT_RUN: update bridge native compilation, Android SDK35/ECJ not available');
+ // Separate output from legacy/lab model assertions: actual canonical class names can never be shadowed by lab classes.
+ if(toolchain){
+  const canonicalDir=join(nativeDir,'canonical');
+  const sources=walk('android-build/src').filter(file=>file.endsWith('.java')).sort();
+  const orgTests=[
+   'UpdateBridgeTest','NativeReadingBridgeTest','PreviewRangeTest','G17NativeBoundaryTest','DriveReadGrantTest',
+   'ProductCatalogFrameTest','ProductNavigationEpochTest','RoomMusicControllerTest','WavValidatorTest',
+   'OriginalDriveClientTest','OriginalDrivePreviewTest','OriginalDriveRangeTest','OriginalDriveV2Test','ProductDriveWindowSessionTest','ProductDriveTransferProtocolTest','ReaderOwnerTest',
+  ].map(name=>['android-build/tests/'+name+'.java','org.brick.bookhaven.r13.'+name]).concat([['android-build/tests/ProductCbrPipeReaderTest.java','lab.bookhaven.cbr.ProductCbrPipeReaderTest']]);
+  const protocolTests=[
+   ['ProductUpdateProtocolTest.java','ProductUpdateProtocolTest'],
+   ['next-drive-catalog/ProductDriveCatalogProtocolTest.java','ProductDriveCatalogProtocolTest'],
+   ['next-room-music/ProductRoomMusicProtocolTest.java','ProductRoomMusicProtocolTest'],
+   ['next-room-music/RoomMusicObservationTest.java','RoomMusicObservationTest'],
+   ['next-speech/ProductSpeechProtocolTest.java','ProductSpeechProtocolTest'],
+   ['next-speech/ProductSpeechSessionTest.java','ProductSpeechSessionTest'],
+  ].map(([path,name])=>['labs/g17-product-update-cut/'+path,'org.brick.bookhaven.r13.'+name]);
+  const logicalTests=['LogicalRepositoryTest','CbrPackAuthorityTest','CbzPngAdmissionTest','CoreValidationParityTest','GenericZipVisitorTest','NativeCbzAdmissionTaskTest']
+   .map(name=>['labs/native-durable-media/logical/tests/'+name+'.java','lab.bookhaven.logical.'+name]);
+  const canonicalTests=[...orgTests,...protocolTests,...logicalTests];
+  run('Compile actual canonical Android source (pinned ECJ SDK35 + Maven)', 'java',['-jar',ecj,'-8','-proc:none','-classpath',toolchain.classpath,'-d',canonicalDir,...sources]);
+  run('Compile Android-linked JVM contracts against canonical classes', 'java',['-jar',ecj,'-8','-proc:none','-classpath',canonicalDir+delimiter+toolchain.classpath,'-d',canonicalDir,...[...orgTests,...protocolTests].map(([path])=>path)]);
+  run('Compile host logical contracts against canonical classes (JDK modules only)', 'java',['-jar',ecj,'-17','-proc:none','-classpath',canonicalDir,'-d',canonicalDir,...logicalTests.map(([path])=>path)]);
+  const fixture=join(nativeDir,'synthetic-cbz110.cbz');
+  const cbz=JSON.parse(run('Generate deterministic 110-page synthetic CBZ',process.execPath,['labs/rar-only-wasm/make-cbz-high-count-fixture.mjs',fixture],{capture:true}));
+  assert.equal(cbz.sha256,'a9e71689f1fc509a7d72d566a0fc0959872f75ac9dad3b60bb0ab9bca366fe8e');
+  assert.equal(cbz.size,73805267);assert.equal(cbz.pages,110);
+  for(const [,name] of canonicalTests){
+   const args=name.endsWith('.CbzPngAdmissionTest')||name.endsWith('.NativeCbzAdmissionTaskTest')?[fixture]:[];
+   run('Canonical JVM contract: '+name,'java',['-ea','-Djava.awt.headless=true','-Djava.io.tmpdir='+nativeDir,'-Xmx256m','-cp',canonicalDir+delimiter+toolchain.classpath,name,...args]);
+  }
+ }else{
+  const sdk='android-build/toolchain/android-35/android.jar';
+  if(existsSync(ecj)&&existsSync(sdk))throw Error('Use BOOKHAVEN_ANDROID_TOOLCHAIN with verified full SDK35/ECJ/Maven closure for canonical Android compile');
+  console.log('NOT_RUN: canonical Android compilation/tests; pinned Android toolchain not opted in');
+ }
 }finally{rmSync(nativeDir,{recursive:true,force:true});}
 console.log('NOT_RUN: physical Android, native update installation, private visual assets, real Drive, performance and penetration testing.');
-console.log('VERIFIED: local source gate, without deploy/release.');
+console.log('VERIFIED: completed local source checks; see explicit NOT_RUN scopes, without deploy/release.');

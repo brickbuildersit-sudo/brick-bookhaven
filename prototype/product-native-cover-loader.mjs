@@ -1,0 +1,69 @@
+import {renderPdfCovers} from './book-covers.mjs';
+
+const MAX_PENDING=32,MAX_CACHE=32,MAX_CACHE_BYTES=3*1024*1024,MAX_BLOB=8*1024*1024;
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const color=value=>typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value)?value:null;
+const blob=value=>value instanceof Blob&&value.size>0&&value.size<=MAX_BLOB&&['image/jpeg','image/png','image/webp'].includes(value.type);
+const assertCurrent=(repository,revision,signal)=>{if(signal?.aborted)throw signal.reason||Error('Cubierta cancelada.');if(repository.revision!==revision)throw Error('Cubierta obsoleta.');};
+
+function confirmedCover(book,rear){
+ const role=rear?'coverBack':'coverFront',kind=book[role+'Kind'];
+ if(!uuid.test(book[role]||''))return false;
+ if(rear)return ['assigned','pdf-back-cover'].includes(kind);
+ return !(kind==='pdf-page'&&!color(book.coverFrontColor)&&book.format==='pdf');
+}
+async function readPdfCover(repository,book,rear,signal,render){
+ if(book.format!=='pdf'||book.representation!=='ORIGINAL')return null;
+ const source=await repository.nativeRange(book);
+ try{
+  if(signal?.aborted)return null;
+  const rangeSource={length:source.size,fetch:(start,end,rangeSignal)=>source.read(start,end-start,{signal:rangeSignal})};
+  const [value]=await render(undefined,[rear],{signal,rangeSource,withMetadata:true});
+  return blob(value?.blob)?{blob:value.blob,color:color(value.color),manual:false,provenance:'native-pdf'}:null;
+ }finally{await source.close();}
+}
+async function readCover(repository,book,rear,signal,render){
+ if(confirmedCover(book,rear)){
+  const value=await repository.readCover(book,rear,{signal});
+  // Stored owner-bound cover is authoritative. Missing/corrupt is not a
+  // reason to probe IDB or replace the selected artwork with another image.
+  if(!blob(value))return null;
+  const role=rear?'coverBack':'coverFront';
+  return {blob:value,color:color(book[role+'Color']),manual:true,provenance:'native-assigned'};
+ }
+ return readPdfCover(repository,book,rear,signal,render);
+}
+
+function eligibleBook(book,signal){
+ return !!book&&!book.demo&&uuid.test(book.entryId||'')&&uuid.test(book.incarnation||'')&&uuid.test(book.source?.id||'')&&!signal?.aborted;
+}
+function coverIdentity(repository,book,rear){
+ const revision=repository.revision,role=rear?'coverBack':'coverFront';
+ if(!Number.isSafeInteger(revision)||revision<0)throw Error('Revisión de cubierta no confirmada.');
+ return {revision,key:JSON.stringify([revision,book.entryId,book.incarnation,book.source.id,book[role]??null,rear])};
+}
+/** Owned native cover presentation, bounded serialized range rendering. */
+export function createNativeCoverLoader(repository,{render=renderPdfCovers}={}){
+ if(repository?.nativeAuthority!==true)throw Error('Autoridad nativa de cubiertas requerida.');
+ let tail=Promise.resolve(),pending=0,bytes=0;
+ const cache=new Map();
+ function store(key,value){
+  if(!value||value.blob.size>MAX_CACHE_BYTES)return;
+  cache.set(key,value);bytes+=value.blob.size;
+  while(cache.size>MAX_CACHE||bytes>MAX_CACHE_BYTES){const [old,entry]=cache.entries().next().value;cache.delete(old);bytes-=entry.blob.size;}
+ }
+ return async (book,{rear=false,signal}={})=>{
+  if(!eligibleBook(book,signal))return null;
+  const {revision,key}=coverIdentity(repository,book,rear);
+  if(cache.has(key)){const value=cache.get(key);cache.delete(key);cache.set(key,value);return value;}
+  if(pending>=MAX_PENDING)return null;
+  pending++;
+  const run=tail.then(async()=>{
+   assertCurrent(repository,revision,signal);if(cache.has(key))return cache.get(key);
+   const value=await readCover(repository,book,rear,signal,render);assertCurrent(repository,revision,signal);
+   store(key,value);return value;
+  });
+  tail=run.catch(()=>{});
+  try{return await run;}finally{pending--;}
+ };
+}

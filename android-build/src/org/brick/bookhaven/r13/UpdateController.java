@@ -26,7 +26,7 @@ final class UpdateController {
     private volatile JSONObject snapshot=new JSONObject();
     private volatile boolean linked;
     private long checked;
-    private volatile int sessionId=-1;
+    private volatile int sessionId=-1;private AlertDialog linkPrompt;
     UpdateController(Activity a,Consumer<JSONObject> s){
         activity=a;sink=s;vault=new UpdateVault(a);file=new File(a.getCacheDir(),"bookhaven-update.apk");
         file.delete();action=a.getPackageName()+".UPDATE_RESULT."+java.util.UUID.randomUUID();
@@ -49,13 +49,23 @@ final class UpdateController {
         else emit("error","No se pudo verificar la actualización. Tu biblioteca permanece intacta. Puedes reintentar.",null);
     }
     void link(){activity.runOnUiThread(()->{
-        if(closed||busy)return;
-        EditText field=new EditText(activity);field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);field.setSingleLine(true);
-        new AlertDialog.Builder(activity).setTitle("Vincular actualizaciones").setMessage("Usa tu clave privada de BookHaven una sola vez. No guardaremos la contraseña.").setView(field).setNegativeButton("Cancelar",null).setPositiveButton("Vincular",(d,w)->{
-            char[] pass=field.getText().toString().toCharArray();field.setText("");busy=true;emit("checking","Vinculando acceso…",null);
-            worker.execute(()->{OriginalDriveClient login=new OriginalDriveClient();try{login.login(pass);vault.save(login.enrollUpdateToken());linked=true;}catch(Exception e){emit("unlinked","No se pudo vincular. Verifica tu clave o intenta más tarde.",null);return;}finally{java.util.Arrays.fill(pass,'\0');login.clear();busy=false;}check(true);});
-        }).show();
+        if(closed||busy||linkPrompt!=null)return;
+        EditText field=new EditText(activity);field.setSingleLine(true);
+        field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        field.setTransformationMethod(android.text.method.PasswordTransformationMethod.getInstance());
+        field.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(256)});
+        if(Build.VERSION.SDK_INT>=26)field.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        AlertDialog prompt=new AlertDialog.Builder(activity).setTitle("Vincular actualizaciones").setMessage("Usa tu clave privada de BookHaven una sola vez. No guardaremos la contraseña.").setView(field)
+          .setNegativeButton("Cancelar",(d,w)->field.getText().clear()).setPositiveButton("Vincular",(d,w)->submitLink(field)).create();
+        linkPrompt=prompt;prompt.setOnDismissListener(d->{field.getText().clear();if(linkPrompt==prompt)linkPrompt=null;});
+        prompt.show();if(prompt.getWindow()!=null)prompt.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
     });}
+    private void submitLink(EditText field){
+        android.text.Editable value=field.getText();char[] pass=new char[value.length()];value.getChars(0,value.length(),pass,0);value.clear();
+        if(closed||busy||pass.length<12||pass.length>256){java.util.Arrays.fill(pass,'\0');if(!closed)emit("unlinked","Introduce una clave de entre 12 y 256 caracteres.",null);return;}
+        busy=true;emit("checking","Vinculando acceso…",null);
+        worker.execute(()->{OriginalDriveClient login=new OriginalDriveClient();try{login.login(pass);if(closed)return;vault.save(login.enrollUpdateToken());linked=true;}catch(Exception e){emit("unlinked","No se pudo vincular. Verifica tu clave o intenta más tarde.",null);return;}finally{java.util.Arrays.fill(pass,'\0');login.clear();busy=false;}check(true);});
+    }
     void check(boolean manual){activity.runOnUiThread(()->{
         if(closed||busy||(!manual&&System.currentTimeMillis()-checked<6*3600000L))return;
         if("ready".equals(snapshot.optString("state"))||"installing".equals(snapshot.optString("state")))return;
@@ -153,5 +163,5 @@ final class UpdateController {
             }catch(Exception e){UpdateReturnActivity.clear(activity);if(sessionId>=0)try{pi.abandonSession(sessionId);}catch(Exception ignore){}sessionId=-1;busy=false;activity.runOnUiThread(()->{unregister();emit("ready","No se pudo instalar. Puedes reintentar.",release.bytes);});}
     }
     private void unregister(){UpdateCompletionBus.unregister(action);}
-    void close(){closed=true;cancelled=true;unregister();worker.shutdown();}
+    void close(){closed=true;cancelled=true;if(linkPrompt!=null){linkPrompt.dismiss();linkPrompt=null;}unregister();worker.shutdown();}
 }

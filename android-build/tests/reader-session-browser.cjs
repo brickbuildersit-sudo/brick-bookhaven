@@ -5,7 +5,7 @@ const {readFileSync}=require('node:fs'),{resolve}=require('node:path'),assert=re
 (async()=>{
  const browser=await chromium.launch({executablePath:await portable.executablePath(),args:portable.args});
  try{
-  const origin='https://reader-session-lab.invalid',page=await browser.newPage({viewport:{width:393,height:852},reducedMotion:'reduce'}),errors=[];
+  const origin='https://appassets.androidplatform.net',page=await browser.newPage({viewport:{width:393,height:852},reducedMotion:'reduce'}),errors=[];
   page.on('pageerror',e=>errors.push(String(e)));
   await page.route('**/*',r=>{
    const u=new URL(r.request().url());
@@ -14,23 +14,29 @@ const {readFileSync}=require('node:fs'),{resolve}=require('node:path'),assert=re
    if(!/^\/prototype\/(?:[a-z0-9-]+\/)*[a-z0-9-]+\.(?:css|mjs)$/.test(u.pathname))return r.abort();
    return r.fulfill({contentType:u.pathname.endsWith('.css')?'text/css':'text/javascript',body:readFileSync(resolve('.'+u.pathname))});
   });
-  await page.goto(origin);
+  await page.goto(origin+'/?updateNav=12345678-1234-abcd-1234-123456789abc');
   await page.evaluate(async()=>{
    const {mountReaderV2}=await import('/prototype/reader-v2.mjs'),{documentFromBlocks}=await import('/prototype/reader-document.mjs');
    const doc=documentFromBlocks([{kind:'heading',text:'Capítulo de prueba',sourcePage:7},{kind:'paragraph',text:'El bosque guarda silencio. Una luz ilumina el camino.',sourcePage:7},{kind:'note',text:'Nota de prueba.',sourcePage:7},{kind:'page-number',text:'7',sourcePage:7}],'pdf');
    doc.language='es';window.doc=doc;
    window.jobs=[];window.events=[];window.book={title:'QA fixed source',format:'pdf',entryId:'d2e60d82-26b7-4be2-8bd1-3857eeb594cc'};
-   window.BookhavenAndroid={availableVoices:()=>JSON.stringify([{name:'QA local',voiceURI:'qa-es',lang:'es-CL',localService:true}]),speechReady:()=>true,
-    speak(text,id,voice){jobs.push({text,id,voice});queueMicrotask(()=>dispatchEvent(new CustomEvent('bh-native-tts',{detail:{type:'start',id}})));},
-    cancel(){},silence(ms,id){queueMicrotask(()=>dispatchEvent(new CustomEvent('bh-native-tts',{detail:{type:'end',id}})));},mediaState(){},endMedia(){}};
+   const nav='12345678-1234-abcd-1234-123456789abc';let sequence=0;const admitted=new Map();
+   const channel={postMessage(raw){const r=JSON.parse(raw);queueMicrotask(()=>{if(r.op==='installVoice'){channel.onmessage({data:JSON.stringify({nav,id:r.id,ok:false,error:'READER_MEDIA_DENIED'})});return;}if(r.op==='exportWav'){channel.onmessage({data:JSON.stringify({nav,sequence:++sequence,owner:r.args[0],request:r.id,wavState:'error',message:'Error WAV nativo QA antes de ACK'})});setTimeout(()=>{channel.onmessage({data:JSON.stringify({nav,id:r.id,ok:true,value:null})});window.exportAck=true;},50);return;}const status={ready:true,voices:[{name:'qa-es',voiceURI:'qa-es',lang:'es-CL',localService:true}]};channel.onmessage({data:JSON.stringify({nav,id:r.id,ok:true,value:r.op==='status'?status:null})});if(r.op==='speak'){const decode=s=>new TextDecoder().decode(Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0)));jobs.push({text:decode(r.args[1]),id:r.id,voice:decode(r.args[2]),owner:r.args[0]});admitted.set(r.id,r.args[0]);emit('start',r.id,0);}if(r.op==='silence'){admitted.set(r.id,r.args[0]);emit('end',r.id,0);}});}};
+   function emit(type,id,offset){channel.onmessage({data:JSON.stringify({nav,sequence:++sequence,owner:admitted.get(id)||999,utterance:id,type,offset:offset||0})});}
+   window.BookhavenSecureReaderSpeech=channel;Object.defineProperty(window,'BookhavenAndroid',{get(){throw Error('legacy global accessed');}});
    window.mount=()=>mountReaderV2(document.getElementById('root'),book,doc,{audio:true,sourceMeta:{page:7,total:9,hasText:true},onAnchor:a=>events.push(a),onBoundary:(dir,opts)=>{events.push({dir,opts});return true;}});
    window.reader=mount();
    window.record=()=>JSON.parse(localStorage.getItem('bookhaven.reader.v2'))['entry:'+book.entryId];
-   window.tts=(type,id,offset)=>dispatchEvent(new CustomEvent('bh-native-tts',{detail:{type,id,offset}}));
+   window.tts=emit;
   });
   const reader=page.locator('.rv2');
   await reader.locator('.rv2-block').first().waitFor();
   assert.match(await reader.locator('.rv2-foot').innerText(),/7 \/ 9/);
+  await reader.getByRole('button',{name:'Ajustes de lectura'}).click();
+  await reader.getByRole('button',{name:'Exportar fragmento WAV'}).click();
+  await page.waitForFunction(()=>window.exportAck===true);assert.equal(await reader.locator('.rv2-status').innerText(),'Error WAV nativo QA antes de ACK');
+  await reader.getByRole('button',{name:'Instalar voces sin conexión'}).click();await page.waitForFunction(()=>document.querySelector('.rv2-status')?.textContent==='No se pudo abrir la configuración de voces de Android.');
+  await reader.getByRole('button',{name:'Ocultar panel'}).click();
   await reader.getByRole('button',{name:'Reproducir narración'}).click();
   await page.waitForFunction(()=>jobs.length===1 && document.querySelector('.rv2').dataset.audioInk==='true');
   const job=await page.evaluate(()=>jobs[0]);assert.equal(job.voice,'qa-es');

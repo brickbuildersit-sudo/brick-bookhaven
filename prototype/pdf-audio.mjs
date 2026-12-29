@@ -123,8 +123,8 @@ async function readPreparationMetadata(doc,opened,signal){
   const info=await readPdfMetadata(doc);
  return info;
 }
-async function runPreparation(openStore,key,file,{signal,onProgress=()=>{}}){
- validate(key);const store=await openStore(key,file);let opened,ocrSession,meta=null,timer;
+async function runPreparation(openStore,openSource,key,file,{signal,onProgress=()=>{}}){
+ validate(key);const store=await openStore(key,file,{signal});let opened,ocrSession,meta=null,timer;
  async function preparePages(doc){
   const cache=new Map();let lastStage='',lastPercent=-1;
   ocrSession=createPdfOcrSession({signal,onStage:s=>{const name=s.page+':'+s.stage,percent=Math.floor((s.progress||0)*10);if(name===lastStage&&percent===lastPercent)return;lastStage=name;lastPercent=percent;onProgress({...meta,processingPage:s.page,processingStage:s.stage,ocrProgress:s.progress||0});}});
@@ -143,7 +143,7 @@ async function runPreparation(openStore,key,file,{signal,onProgress=()=>{}}){
   }
  }
  try{
-  meta=(await store.getMeta())||null;cancelled(signal);opened=await openPdfBlob(file,{signal});
+  meta=(await store.getMeta())||null;cancelled(signal);opened=await openSource(file,{signal});
   timer=setTimeout(()=>opened.task.destroy().catch(()=>{}),BOOK_IMPORT_LIMITS.pdfTimeoutMs);
   const doc=await opened.task.promise;clearTimeout(timer);
   const info=await readPreparationMetadata(doc,opened,signal);
@@ -160,11 +160,11 @@ async function runPreparation(openStore,key,file,{signal,onProgress=()=>{}}){
  }finally{clearTimeout(timer);ocrSession?.close();try{await opened?.dispose();}finally{await store.close();}}
 }
 /** Each authority gets its own job registry; no cross-store job reuse. */
-export function createPdfPreparationRunner(openStore){
+export function createPdfPreparationRunner(openStore,openSource=openPdfBlob){
  const jobs=new Map();
  return (key,file,options={})=>{
   if(jobs.has(key))return jobs.get(key);
-  const job=runPreparation(openStore,key,file,options).finally(()=>jobs.delete(key));jobs.set(key,job);return job;
+  const job=runPreparation(openStore,openSource,key,file,options).finally(()=>jobs.delete(key));jobs.set(key,job);return job;
  };
 }
 export const preparePdfAudio=createPdfPreparationRunner(openBrowserPreparationStore);

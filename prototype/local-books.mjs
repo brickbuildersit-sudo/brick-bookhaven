@@ -517,7 +517,7 @@ function readEpubPackage(z){
     if(manifestMap.size!==nodes(manifest,'item').length)fail('EPUB_INVALID','Identificadores duplicados en el manifiesto EPUB.');
     const items=nodes(spine,'itemref').filter(n=>n.getAttribute('linear')!=='no');
     if(!items.length||items.length>limit.epubEntries)fail('EPUB_INVALID','El EPUB no contiene un orden de lectura válido.');
- return {rootPath,metaRoot,metadata,manifest,manifestMap,items};
+ return {rootPath,metaRoot,metadata,manifest,manifestMap,items,spine};
 }
 async function readEpubChapters(z,rootPath,manifestMap,items,{signal,onProgress}){
     const parts=[],semantic=[];let contentChars=0,semanticChars=0,chapters=0;
@@ -578,21 +578,68 @@ function epubResult(file,metadata,{parts,semantic,warnings,chapters},embeddedCov
  metadata.chapters=chapters;const content=parts.join('\n\n');
  return {title:metadata.title||fallbackTitle(file),content:boundedContent(content),format:'epub',structure:semantic.length?documentFromBlocks(semantic,'epub'):documentFromText(content,'epub'),metadata,warnings:[...new Set(warnings)],...(embeddedCover?{embeddedCover}:{})};
 }
-export async function readEpubRangeSource(source,file,{signal,onProgress}={}){
+async function openEpubRangePackage(source,signal,maxEntryBytes=5*1024*1024){
  if(!Number.isSafeInteger(source?.size)||source.size<22||source.size>120*1024*1024||typeof source.read!=='function')fail('EPUB_LIMIT','Origen EPUB fuera de límite.');
- try{
-  const {Inflate,strFromU8}=await import('./vendor/fflate/index.mjs');
-  const archive=await openZipRanges(source,{Inflate,decodeName:strFromU8,signal,maxEntries:limit.epubEntries,maxEntryBytes:5*1024*1024});
-  const z=await inflateEpubRangeMarkup(archive,signal),pkg=readEpubPackage(z);
-  const chapters=await readEpubChapters(z,pkg.rootPath,pkg.manifestMap,pkg.items,{signal,onProgress});
-  const cover=await readEpubRangeCover(archive,{...pkg,warnings:chapters.warnings},signal);
-  return epubResult(file,pkg.metadata,chapters,cover);
- }catch(error){
-  if(error instanceof BookImportError)throw error;
-  if(signal?.aborted)fail('CANCELLED','Importación cancelada.',error);
-  if(error?.code==='ZIP_PROTECTED')fail('PROTECTED','El EPUB contiene entradas protegidas/cifradas.',error);
-  fail('EPUB_INVALID','No se pudo abrir el EPUB. Comprueba que esté íntegro y no tenga DRM.',error);
+ const {Inflate,strFromU8}=await import('./vendor/fflate/index.mjs');
+ const archive=await openZipRanges(source,{Inflate,decodeName:strFromU8,signal,maxEntries:limit.epubEntries,maxEntryBytes});
+ const z=await inflateEpubRangeMarkup(archive,signal),pkg=readEpubPackage(z);
+ return {archive,z,pkg};
+}
+async function rangeEpubText(file,archive,z,pkg,signal,onProgress){
+ const chapters=await readEpubChapters(z,pkg.rootPath,pkg.manifestMap,pkg.items,{signal,onProgress});
+ const cover=await readEpubRangeCover(archive,{...pkg,warnings:chapters.warnings},signal);
+ return epubResult(file,pkg.metadata,chapters,cover);
+}
+function rethrowEpubRange(error,signal){
+ if(error instanceof BookImportError)throw error;
+ if(signal?.aborted)fail('CANCELLED','Importación cancelada.',error);
+ if(error?.code==='ZIP_PROTECTED')fail('PROTECTED','El EPUB contiene entradas protegidas/cifradas.',error);
+ fail('EPUB_INVALID','No se pudo abrir el EPUB. Comprueba que esté íntegro y no tenga DRM.',error);
+}
+export async function readEpubRangeSource(source,file,{signal,onProgress}={}){
+ try{const {archive,z,pkg}=await openEpubRangePackage(source,signal);return await rangeEpubText(file,archive,z,pkg,signal,onProgress);}catch(error){rethrowEpubRange(error,signal);}
+}
+const fixedImageType=/^image\/(?:jpeg|png|webp)$/;
+const fixedImageExt=/\.(?:jpe?g|png|webp)$/i;
+function isFixedPackage(pkg){return nodes(pkg.metaRoot,'meta').some(n=>n.getAttribute('property')==='rendition:layout'&&n.textContent.trim()==='pre-paginated');}
+function imageFromSpine(pkg,z,ref){
+ const item=pkg.manifestMap.get(ref.getAttribute('idref'));if(!item)fail('EPUB_INVALID','Página EPUB fuera del manifiesto.');
+ const path=resolveArchivePath(pkg.rootPath,item.getAttribute('href')),type=item.getAttribute('media-type')||'';
+ if(fixedImageType.test(type)&&fixedImageExt.test(path))return path;
+ if(!['application/xhtml+xml','text/html'].includes(type))fail('EPUB_INVALID','Página EPUB fija no compatible.');
+ const doc=parseXml(z[path],path),body=nodes(doc,'body')[0],images=nodes(doc,'img');
+ if(!body||images.length!==1||body.textContent.trim())fail('EPUB_INVALID','EPUB fijo complejo: requiere composición completa.');
+ const source=resolveArchivePath(path,images[0].getAttribute('src'));if(!fixedImageExt.test(source))fail('EPUB_INVALID','Imagen del EPUB no compatible.');return source;
+}
+function fixedPageEntries(archive,z,pkg){
+ const byName=new Map(archive.entries.map(entry=>[entry.name,entry]));let total=0;
+ if(pkg.items.length>1000)fail('EPUB_LIMIT','Demasiadas páginas gráficas.');
+ return pkg.items.map(ref=>{const path=imageFromSpine(pkg,z,ref),entry=byName.get(path);if(!entry||entry.expanded<1||entry.expanded>22*1024*1024)fail('EPUB_INVALID','Imagen EPUB incompleta.');total+=entry.expanded;if(total>400*1024*1024)fail('EPUB_LIMIT','EPUB gráfico demasiado grande.');return entry;});
+}
+async function indexFixedPages(archive,entries,decode,signal){
+ const pages=[];for(const entry of entries){cancelIfNeeded(signal);const page=await decode(entry.name,await archive.readEntry(entry,{signal}));pages.push(Object.freeze({name:page.name,width:page.width,height:page.height}));}return Object.freeze(pages);
+}
+function lazyFixedReader(source,archive,entries,pages,decode){
+ const owner=new AbortController();let queue=Promise.resolve();
+ async function load(index,signal){
+  if(!Number.isInteger(index)||!entries[index])fail('EPUB_INVALID','Página EPUB no válida.');
+  cancelIfNeeded(owner.signal);cancelIfNeeded(signal);const request=new AbortController(),abort=()=>request.abort();
+  owner.signal.addEventListener('abort',abort,{once:true});signal?.addEventListener('abort',abort,{once:true});
+  try{const page=await decode(entries[index].name,await archive.readEntry(entries[index],{signal:request.signal}));cancelIfNeeded(request.signal);const expected=pages[index];if(page.width!==expected.width||page.height!==expected.height)fail('EPUB_INVALID','Dimensiones de página EPUB cambiaron.');return page;}
+  finally{owner.signal.removeEventListener('abort',abort);signal?.removeEventListener('abort',abort);}
  }
+ return Object.freeze({pages,getPage(index,{signal}={}){const result=queue.then(()=>load(index,signal));queue=result.catch(()=>{});return result;},close(){owner.abort();return source.close();}});
+}
+/** Exact native range EPUB: reflow semantic content or spine-ordered fixed pages. */
+export async function inspectNativeEpub(source,book,{signal,metadataOnly=false}={}){
+ try{
+  const {archive,z,pkg}=await openEpubRangePackage(source,signal,22*1024*1024),file={name:book.title+'.epub'};
+  if(!isFixedPackage(pkg))return {kind:'text',record:await rangeEpubText(file,archive,z,pkg,signal)};
+  const entries=fixedPageEntries(archive,z,pkg),record={title:pkg.metadata.title||fallbackTitle(file),format:'epub',content:'',metadata:{...pkg.metadata,pages:entries.length,direction:pkg.spine.getAttribute('page-progression-direction')==='rtl'?'rtl':'ltr'}};
+  if(metadataOnly)return {kind:'graphic',record};
+  const {decodeComicPage}=await import('./comic-library.mjs'),pages=await indexFixedPages(archive,entries,decodeComicPage,signal);
+  return {kind:'graphic',record,reader:lazyFixedReader(source,archive,entries,pages,decodeComicPage)};
+ }catch(error){rethrowEpubRange(error,signal);}
 }
 async function epubRecord(bytes,file,{signal,onProgress}){
   verifyZip(bytes);

@@ -15,7 +15,7 @@ export function mountAccessibleReaderControls({host,onChange,onPrevious,onNext})
  const mode=doc.createElement('input'),modeLabel=doc.createElement('label'),caption=doc.createElement('span');
  mode.type='checkbox';mode.id='reader-accessible-mode-'+(++modeSerial);mode.className='reader-accessible-toggle';
  modeLabel.htmlFor=mode.id;modeLabel.className='reader-accessible-action reader-accessible-mode';
- caption.id=mode.id+'-label';caption.hidden=true;caption.textContent='Mantener controles de lectura visibles';
+ caption.id=mode.id+'-label';caption.hidden=true;
  mode.setAttribute('aria-labelledby',caption.id);
  modeLabel.append(mode,caption,actionIcon('person'));region.append(modeLabel);
  mode.addEventListener('change',()=>{
@@ -30,6 +30,9 @@ export function mountAccessibleReaderControls({host,onChange,onPrevious,onNext})
  }
  function paint(){
   host.dataset.accessibleControls=String(enabled);mode.checked=enabled;
+  // Explicit name suffix remains exposed on WebViews that omit the checked
+  // bit. Keep the genuine checkbox and do not claim this repairs native AX.
+  caption.textContent='Mantener controles de lectura visibles: '+(enabled?'activado':'desactivado');
   actions.forEach(x=>x.hidden=!enabled);
  }
  host.prepend(region);paint();

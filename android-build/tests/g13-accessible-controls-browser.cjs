@@ -5,7 +5,7 @@ const portable=require('@sparticuz/chromium').default;
 const {readFileSync,writeFileSync,mkdirSync}=require('node:fs'),{resolve}=require('node:path'),{execFileSync}=require('node:child_process');
 const {createHash}=require('node:crypto'),assert=require('node:assert/strict');
 const BASE='ec22822d068ec23dd6d4c836edbecc379b384910',PRIOR='7d28457e17d849a4f5a35079f126320a21738e89';
-const origin='https://g13-semantic.invalid',label='Mantener controles de lectura visibles';
+const origin='https://appassets.androidplatform.net',label='Mantener controles de lectura visibles';
 const hash=buf=>createHash('sha256').update(buf).digest('hex');
 const baseline=process.argv.includes('--baseline'),evidence=process.env.BH_G13_EVIDENCE;
 if(evidence)mkdirSync(evidence,{recursive:true});
@@ -17,6 +17,7 @@ const report={baseline:baseline?BASE:'NOT_RUN',scope:'actual Chromium DOM/AX and
   async function setup(viewport,arm='candidate'){
    const context=await browser.newContext({viewport,hasTouch:true,reducedMotion:'reduce'});
    const page=await context.newPage(),errors=[],external=[],revision=arm==='baseline'?BASE:arm==='prior'?PRIOR:null;
+   page.g13FixtureArm=arm;
    page.on('pageerror',e=>errors.push(String(e)));
    await page.route('**/*',async r=>{
     const u=new URL(r.request().url());if(u.origin!==origin){external.push(u.origin);return r.abort();}
@@ -29,23 +30,40 @@ const report={baseline:baseline?BASE:'NOT_RUN',scope:'actual Chromium DOM/AX and
     const file=u.pathname.slice(1),body=revision?execFileSync('git',['show',revision+':'+file]):readFileSync(resolve(file));
     return r.fulfill({contentType:file.endsWith('.css')?'text/css':'text/javascript',body});
    });
-   await page.goto(origin+'/prototype/index.html');await page.waitForFunction(()=>window.bookhavenUIQA?.ready);
+   await page.goto(origin+'/prototype/index.html?updateNav=12345678-1234-abcd-1234-123456789abc');await page.waitForFunction(()=>window.bookhavenUIQA?.ready);
    return {context,page,errors,external};
   }
   async function textFixture(page,size=19,english=false){
-   await page.evaluate(async ({size,english})=>{
+   await page.evaluate(async ({size,english,typed})=>{
     localStorage.setItem('bookhaven.reader.options.v2',JSON.stringify({size,motion:false,audioEnchanted:false}));
     const {mountReaderV2}=await import('/prototype/reader-v2.mjs'),{documentFromBlocks,documentFromText}=await import('/prototype/reader-document.mjs');
     const doc=english?documentFromText('G12 synthetic reading fixture\n\n'+'The original synthetic book has three short paragraphs. The library keeps the pages in order and the reader can change the display. This test passage contains only ordinary invented English text.\n\n'.repeat(5)):documentFromBlocks(Array.from({length:30},(_,i)=>({kind:i===0?'heading':'paragraph',text:'Párrafo '+i+'. El bosque guarda silencio. Una luz ilumina el camino.'})));
     doc.language=english?'en':'es';window.jobs=[];window.stops=0;
-    window.BookhavenAndroid={availableVoices:()=>JSON.stringify([{name:'QA local',voiceURI:'qa-es',lang:'es-CL',localService:true}]),speechReady:()=>true,
-     speak(text,id){jobs.push({text,id});queueMicrotask(()=>dispatchEvent(new CustomEvent('bh-native-tts',{detail:{type:'start',id}})));},
-     cancel(){window.stops++},silence(ms,id){queueMicrotask(()=>dispatchEvent(new CustomEvent('bh-native-tts',{detail:{type:'end',id}})));},mediaState(){},endMedia(){}};
+    if(typed){
+     // Use the same strict synthetic typed reader-channel contract as the
+     // actual R2 reader-session witness. No legacy bridge on the candidate.
+     const nav='12345678-1234-abcd-1234-123456789abc';let sequence=0;const admitted=new Map();
+     const decode=s=>new TextDecoder().decode(Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0)));
+     const status={ready:true,voices:[{name:'qa-es',voiceURI:'qa-es',lang:'es-CL',localService:true}]};
+     const channel={postMessage(raw){const r=JSON.parse(raw);if(r.nav!==nav||!Number.isSafeInteger(r.id)||!['status','speak','silence','cancel','mediaState','endMedia'].includes(r.op))throw Error('Unexpected typed fixture request');
+      queueMicrotask(()=>{channel.onmessage({data:JSON.stringify({nav,id:r.id,ok:true,value:r.op==='status'?status:null})});
+       if(r.op==='speak'){jobs.push({text:decode(r.args[1]),id:r.id,voice:decode(r.args[2]),owner:r.args[0]});admitted.set(r.id,r.args[0]);emit('start',r.id);}
+       if(r.op==='silence'){admitted.set(r.id,r.args[0]);emit('end',r.id);}
+       if(r.op==='cancel')window.stops++;
+      });}};
+     function emit(type,id){channel.onmessage({data:JSON.stringify({nav,sequence:++sequence,owner:admitted.get(id),utterance:id,type,offset:0})});}
+     window.BookhavenSecureReaderSpeech=channel;Object.defineProperty(window,'BookhavenAndroid',{get(){throw Error('legacy global accessed');}});
+    }else{
+     // Historical A/B arms only: their frozen pre-R2 reader used legacy mock.
+     window.BookhavenAndroid={availableVoices:()=>JSON.stringify([{name:'QA local',voiceURI:'qa-es',lang:'es-CL',localService:true}]),speechReady:()=>true,
+      speak(text,id){jobs.push({text,id});queueMicrotask(()=>dispatchEvent(new CustomEvent('bh-native-tts',{detail:{type:'start',id}})));},
+      cancel(){window.stops++},silence(ms,id){queueMicrotask(()=>dispatchEvent(new CustomEvent('bh-native-tts',{detail:{type:'end',id}})));},mediaState(){},endMedia(){}};
+    }
     const book={entryId:'a07d4fa7-0f9f-4fea-9236-b64178e1cabc',title:'QA lectura accesible',format:'txt'};
     const sheet=document.querySelector('#sheet');sheet.dataset.panel='reader-v2';document.querySelector('#sheetTitle').textContent='Audiolibro';sheet.hidden=false;document.querySelector('.room-scroll').inert=true;sheet.focus({preventScroll:true});
     window.mountText=()=>mountReaderV2(document.querySelector('#sheetBody'),book,doc,{audio:true,initialChrome:false});
     window.reader=window.mountText();
-   },{size,english});
+   },{size,english,typed:page.g13FixtureArm==='candidate'});
    await page.locator('.rv2-block').first().waitFor();if(!english)await page.waitForFunction(()=>reader.snapshot().next!==null);
    await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
   }
@@ -67,17 +85,20 @@ const report={baseline:baseline?BASE:'NOT_RUN',scope:'actual Chromium DOM/AX and
    finally{await cdp.detach();}
   }
   async function checkedAX(page,expected){
-   const nodes=await exactAX(page,label,'checkbox');
+   const name=label+': '+(expected?'activado':'desactivado'),opposite=label+': '+(expected?'desactivado':'activado');
+   const nodes=await exactAX(page,name,'checkbox');
    assert.equal(nodes.length,1,'Unique genuine checkbox AX role required');
-   const named=await exactAX(page,label,null);assert.equal(named.length,1,'Duplicate visible named AX node roles: '+named.map(n=>n.role?.value).join(','));
-   assert.equal((await exactAX(page,label,'button')).length,0,'Duplicate button role');
+   const named=await exactAX(page,name,null);assert.equal(named.length,1,'Duplicate visible named AX node roles: '+named.map(n=>n.role?.value).join(','));
+   assert.equal((await exactAX(page,name,'button')).length,0,'Duplicate button role');
+   assert.equal((await exactAX(page,opposite,null)).length,0,'Stale opposite state name');
+   assert.equal((await exactAX(page,label,null)).length,0,'State-free accessible name');
    const props=nodes[0].properties||[],checked=props.find(p=>p.name==='checked')?.value?.value;
    assert.equal(String(checked),String(expected),'Native HTML checked state not reflected in Chromium AX');
    assert.equal(props.some(p=>p.name==='pressed'),false,'aria-pressed substitute forbidden');
-   const mode=page.getByRole('checkbox',{name:label,exact:true});
+   const mode=page.getByRole('checkbox',{name,exact:true});
    assert.equal(await mode.isChecked(),expected);
    assert.ok(await mode.evaluate(b=>b.type==='checkbox'&&b.labels?.length===1&&!b.hasAttribute('aria-checked')&&!b.hasAttribute('aria-pressed')&&b.labels[0].htmlFor===b.id&&document.getElementById(b.getAttribute('aria-labelledby'))?.hidden===true),'Expected explicit native label/checked semantics');
-   return {role:'checkbox',checked:expected,namedNodes:named.length,nativeHTML:true,explicitLabel:true,hiddenReferencedCaption:true};
+   return {role:'checkbox',name,checked:expected,namedNodes:named.length,nativeHTML:true,explicitLabel:true,hiddenReferencedCaption:true};
   }
   async function semanticEnglish(page){
    const cdp=await page.context().newCDPSession(page);
@@ -110,7 +131,7 @@ const report={baseline:baseline?BASE:'NOT_RUN',scope:'actual Chromium DOM/AX and
    const {context,page,errors,external}=await setup(viewport);
    try{
     await textFixture(page,profile.size);
-    const mode=page.getByRole('checkbox',{name:label,exact:true}),host=page.locator('.rv2');
+    const host=page.locator('.rv2'),mode=host.locator('input.reader-accessible-toggle');
     assert.equal(await mode.count(),1);p.initial=await checkedAX(page,false);
     assert.equal(await host.getAttribute('data-chrome'),'false');
     assert.equal(await host.getAttribute('data-accessible-controls'),'false');
@@ -144,11 +165,15 @@ const report={baseline:baseline?BASE:'NOT_RUN',scope:'actual Chromium DOM/AX and
     assert.equal(await prev.isDisabled(),true);
     await host.getByRole('button',{name:'Reproducir narración'}).focus();await page.keyboard.press('Enter');
     await page.waitForFunction(()=>jobs.length>0);
+    const typedJob=await page.evaluate(()=>jobs[0]);
+    assert.equal(typedJob.voice,'qa-es');assert.ok(Number.isSafeInteger(typedJob.owner)&&typedJob.owner>0);
     assert.equal(await host.getAttribute('data-chrome'),'true');
     const pause=host.getByRole('button',{name:'Pausar narración'});
     assert.equal(await pause.count(),1);assert.equal((await exactAX(page,'Pausar narración')).length,1);
     assert.equal(await pause.evaluate(b=>b===document.activeElement),true);
+    const beforePause=await page.evaluate(()=>stops);
     await page.keyboard.press('Enter');await host.getByRole('button',{name:'Reproducir narración'}).waitFor();
+    await page.waitForFunction(before=>stops>before,beforePause);p.typedSpeechPause='PASS_SYNTHETIC_TYPED_OWNER';
     await page.evaluate(()=>{reader.destroy();window.reader=mountText();});
     await page.locator('.rv2-block').first().waitFor();assert.equal(await host.getAttribute('data-accessible-controls'),'true');assert.equal(await host.getAttribute('data-chrome'),'true');p.remounted=await checkedAX(page,true);
     // Exit explicit mode, regular touch center still toggles ordinary chrome.
@@ -158,7 +183,7 @@ const report={baseline:baseline?BASE:'NOT_RUN',scope:'actual Chromium DOM/AX and
     assert.equal(await host.getAttribute('data-chrome'),'false');
     await page.evaluate(()=>reader.destroy());
     await graphicFixture(page);
-    const gr=page.locator('.cr2'),gm=gr.getByRole('checkbox',{name:label,exact:true});
+    const gr=page.locator('.cr2'),gm=gr.locator('input.reader-accessible-toggle');
     assert.equal(await gr.getAttribute('data-accessible-controls'),'false');p.graphicInitial=await checkedAX(page,false);
     p.graphicNormalGeometry=await geometry(page,'.cr2',false);
     const visibleGraphic=await snapshot(page,profile.width+'-graphic-visible-candidate');p.graphicVisibleSha=hash(visibleGraphic);
