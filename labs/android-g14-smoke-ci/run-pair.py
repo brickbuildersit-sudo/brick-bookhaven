@@ -83,15 +83,18 @@ def start(pkg,ev,phase):
  return identity(pkg)
 def stop(pkg):
  old=identity(pkg);cmd('shell','am','force-stop',pkg);require(no_pid(pkg),'FORCE_STOP_UNVERIFIED');return old
-def preview(pkg,from_room):
- if from_room:action(pkg,'Biblioteca')
- # Inspect actual controls. The library's Moon reveals page-actions; if doors already
- # open, direct exact title is actionable. No clicking a guessed coordinate.
- rc,j=invoke(['node',str(T/'ui-action.mjs'),json.dumps(dict(adb=ADB,serial=SER,package=pkg,action='Abrir ficha de new PDF fixture'))],timeout=40)
- if rc==0:return j
- # This is a distinct navigation action, not a retry after admitted click.
- require(j.get('failureCode')=='VISIBLE_CONTROL_ABSENT','BOOK_PREVIEW_UNKNOWN')
- action(pkg,'Luna del librero');return action(pkg,'Abrir ficha de new PDF fixture')
+def preview(pkg,from_room,events):
+ # Source mountShelf automatically reselects initialId on reader return. Do
+ # not close already open doors or reselect the exact already-inspected book.
+ used=set()
+ decisions={'OPEN_LIBRARY':'Biblioteca','OPEN_MOON':'Luna del librero','OPEN_TITLE':'Abrir ficha de new PDF fixture','OPEN_SEARCH':'Buscar en la biblioteca','TYPE_SEARCH':'search-fixture'}
+ for i in range(6):
+  j=action(pkg,'navigation');state=j['decision'];events.append({'decision':state,'witness':j['witness']})
+  if i==0 and from_room:require(state=='OPEN_LIBRARY','EXPECTED_COLD_ROOM')
+  if state=='PREVIEW_READY':return
+  require(state in decisions and state not in used,'NAVIGATION_REFUSED_OR_REPEATED')
+  used.add(state);action(pkg,decisions[state])
+ raise RuntimeError('NAVIGATION_ACTION_BUDGET')
 def visual(pkg,arm,phase,n):
  require(foreground(pkg),'VISUAL_FOREGROUND')
  png=S.check_output([ADB,'-s',SER,'exec-out','screencap','-p'],timeout=20,stderr=S.PIPE);require(png[:8]==b'\x89PNG\r\n\x1a\n' and 0<len(png)<10_000_000 and foreground(pkg),'VISUAL_CAPTURE')
@@ -136,14 +139,14 @@ def main():
     paths=cmd('shell','pm','path',pkg).splitlines();require(len(paths)==1 and paths[0].startswith('package:') and paths[0].endswith('/base.apk'),'EXACT_INSTALLED_PATH')
     require(cmd('shell','sha256sum',paths[0].removeprefix('package:')).split()[0]==ev['apkSha256'],'INSTALLED_HASH_MISMATCH')
     scope(arm,'pre');ev['setupPid']=start(pkg,ev,'setup')
-    action(pkg,'Biblioteca');action(pkg,'Luna del librero');action(pkg,'Importar desde dispositivo')
+    require(action(pkg,'navigation')['decision']=='OPEN_LIBRARY','EXPECTED_SETUP_ROOM');action(pkg,'Biblioteca');require(action(pkg,'navigation')['decision']=='OPEN_MOON','EXPECTED_SETUP_CLOSED_SHELF');action(pkg,'Luna del librero');action(pkg,'Importar desde dispositivo')
     rc,j=invoke([sys.executable,str(T/'pick-file.py'),ADB,pkg,SER],timeout=90);ev['picker']=j;require(rc==0 and j.get('status')=='PICKER_RETURNED','SAF_PICKER_FAILED')
     ev['importReceipt']=action(pkg,'receipt',wait=50)
     # Cold starts from durable imported source; warm and transition use same PID.
     old=stop(pkg);ev['coldPid']=start(pkg,ev,'cold');require(old['pid']!=ev['coldPid']['pid'] and old['ticks']!=ev['coldPid']['ticks'],'COLD_IDENTITY_UNVERIFIED')
-    preview(pkg,True);timed(pkg,arm,'cold_open',1,'cold',ev)
+    ev['coldRoute']=[];preview(pkg,True,ev['coldRoute']);timed(pkg,arm,'cold_open',1,'cold',ev)
     require(identity(pkg)==ev['coldPid'],'COLD_PID_CHANGED')
-    action(pkg,'Cerrar PDF');preview(pkg,False);timed(pkg,arm,'warm_open',1,'warm',ev)
+    action(pkg,'Cerrar PDF');ev['warmRoute']=[];preview(pkg,False,ev['warmRoute']);timed(pkg,arm,'warm_open',1,'warm',ev)
     require(identity(pkg)==ev['coldPid'],'WARM_PID_CHANGED')
     timed(pkg,arm,'transition',2,'transition',ev);require(identity(pkg)==ev['coldPid'],'TRANSITION_PID_CHANGED')
     # Separate untimed PSS observation. No inference if exact renderer binding unknown.
@@ -152,7 +155,7 @@ def main():
     ev['providerPssAfter']=provider_state()
     # Preserve cold page2 and exact stored file; do not treat one observation as statistical result.
     old=stop(pkg);ev['persistencePid']=start(pkg,ev,'persistence');require(old['pid']!=ev['persistencePid']['pid'] and old['ticks']!=ev['persistencePid']['ticks'],'PERSISTENCE_PID_UNKNOWN')
-    ev['coldReceipt']=action(pkg,'receipt',wait=10);preview(pkg,True);action(pkg,'Leer');ev['coldPage2DOM']=action(pkg,'page2',wait=30)
+    ev['coldReceipt']=action(pkg,'receipt',wait=10);ev['persistenceRoute']=[];preview(pkg,True,ev['persistenceRoute']);action(pkg,'Leer');ev['coldPage2DOM']=action(pkg,'page2',wait=30)
     rc2,v=visual(pkg,arm,'cold-page2',2);ev['coldPage2Visual']=v;require(rc2==0,'PERSISTENCE_VISUAL_FAILED')
     scope(arm,'post');ev['status']='PASS_SUBTEST_ONLY' if rc==0 and m.get('combinedKiB',0)>0 else 'INCOMPLETE_PSS'
    except Exception as ex:

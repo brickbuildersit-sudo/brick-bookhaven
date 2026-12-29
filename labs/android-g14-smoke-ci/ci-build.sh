@@ -34,6 +34,8 @@ python "$R/test-stage.py"
 node --test "$R/test-receipt.mjs"
 python "$P/offline-oracle.py" --self-test
 python "$P/picker-shape.py"
+python "$P/test-picker-flow.py"
+node --test "$P/test-route-state.mjs"
 python "$P/test-scope.py"
 python "$P/test-provider-oracle.py"
 node --test "$P/test-bootstrap-diagnostics.mjs"
