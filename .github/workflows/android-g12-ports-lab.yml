@@ -1,0 +1,90 @@
+name: Android synthetic G12 native ports probe
+on:
+  push:
+    branches: ['refactor/r50.5-engineering']
+    paths:
+      - '.github/workflows/android-g12-ports-lab.yml'
+      - 'labs/android-g12-ports-ci/**'
+permissions:
+  contents: read
+concurrency:
+  group: bookhaven-synthetic-android-g12-ports
+  cancel-in-progress: false
+jobs:
+  g12-native-ports:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Checkout independent exact G12 source inputs
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: '1aeae42e98c32ba553eb07eb79b9f40631fec55f'
+          path: '.g12-source'
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21.0.13+9.0.LTS'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.12'
+      - name: Build only synthetic native ports
+        run: |
+          set -euo pipefail
+          R="$RUNNER_TEMP/bh-g12-port"
+          mkdir "$R" "$R/cache" "$R/sdk" "$RUNNER_TEMP/bh-g12-port-evidence"
+          curl --proto '=https' --proto-redir '=https' -fLsS --max-time 240 https://dl.google.com/android/repository/platform-35_r02.zip -o "$R/cache/platform-35_r02.zip"
+          curl --proto '=https' --proto-redir '=https' -fLsS --max-time 240 https://dl.google.com/android/repository/build-tools_r35.0.1_linux.zip -o "$R/cache/build-tools_r35.0.1_linux.zip"
+          curl --proto '=https' --proto-redir '=https' -fLsS --max-time 240 https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.40.0/ecj-3.40.0.jar -o "$R/cache/ecj-3.40.0.jar"
+          (cd "$R/cache"; printf '%s\n' '0988cacad01b38a18a47bac14a0695f246bc76c1b06c0eeb8eb0dc825ab0c8e0  platform-35_r02.zip' '5993499f3229a021b89f87088c57242aeefaa62316bf3d69da7de40bfd5350f1  build-tools_r35.0.1_linux.zip' '05cc22a24e7982970f63a405fc6c820bc80b806f27f3c5a6236fc475f8f7152b  ecj-3.40.0.jar' | sha256sum -c -)
+          unzip -q "$R/cache/platform-35_r02.zip" -d "$R/sdk"
+          unzip -q "$R/cache/build-tools_r35.0.1_linux.zip" -d "$R/sdk"
+          command -v ffmpeg
+          ffmpeg -version | head -1
+          test "$(git -C "$GITHUB_WORKSPACE/.g12-source" rev-parse HEAD)" = 1aeae42e98c32ba553eb07eb79b9f40631fec55f
+          REPO="$GITHUB_WORKSPACE/.g12-source" ECJ="$R/cache/ecj-3.40.0.jar" SDK="$R/sdk/android-35/android.jar" BT="$R/sdk/android-15" OUT="$R/build" bash labs/android-g12-ports-ci/build-probe.sh
+          python - "$R/build/G12-PortProbe.apk" <<'PY'
+          import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              names=set(z.namelist())
+              assert len(names)==len(z.namelist()) and z.testzip() is None
+              assert {n for n in names if n.startswith("assets/")}=={"assets/assets/music/herbs.ogg","assets/assets/music/snow-queen.ogg","assets/update/fixture-b.apk","assets/update/release.json"}
+          PY
+      - name: Enable KVM on disposable runner
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=20
+          for attempt in $(seq 1 10); do test -c /dev/kvm && break; sleep 1; done
+          test -c /dev/kvm
+          if ! { test -r /dev/kvm && test -w /dev/kvm; }; then sudo chmod 0666 /dev/kvm; fi
+          test -r /dev/kvm && test -w /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis_playstore
+          arch: x86_64
+          profile: pixel_6
+          avd-name: BookHavenLabCI35
+          cores: 2
+          ram-size: 4096M
+          heap-size: 512M
+          disk-size: 6G
+          disable-animations: false
+          disable-linux-hw-accel: false
+          emulator-boot-timeout: 600
+          pre-emulator-launch-script: bash labs/android-ui-ci/avd-profile.sh
+          emulator-options: -no-window -gpu swangle -feature -Vulkan -no-snapshot -no-boot-anim -camera-back none -camera-front none
+          script: python labs/android-g12-ports-ci/run-ci.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: synthetic-native-port-evidence
+          path: ${{ runner.temp }}/bh-g12-port-evidence/*.json
+          retention-days: 3
+          if-no-files-found: warn
