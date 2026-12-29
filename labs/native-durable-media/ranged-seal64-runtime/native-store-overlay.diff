@@ -1,0 +1,117 @@
+--- a/NativeChunkStore.java
++++ b/NativeChunkStore.java
+@@ -19,8 +19,8 @@
+     private final SQLiteDatabase db;private final ProductPdfLease owner;private final long quota;
+     interface Body<T>{T work()throws Exception;}
+     static final class Begin {final String token,receipt;Begin(String token,String receipt){this.token=token;this.receipt=receipt;}}
+-    static final class Head {final int epoch,done,text,chars,ocr,attempted,low,unknown;final long used;final String receipt;
+-        Head(Cursor c){epoch=c.getInt(6);done=c.getInt(7);used=c.getLong(8);text=c.getInt(9);chars=c.getInt(10);ocr=c.getInt(11);attempted=c.getInt(12);low=c.getInt(13);unknown=c.getInt(14);receipt=c.getString(15);}}
++    static final class Head {final int epoch,done,text,chars,ocr,attempted,low,unknown;final long used;final String receipt,language,detected;final boolean started;
++        Head(Cursor c){epoch=c.getInt(6);done=c.getInt(7);used=c.getLong(8);text=c.getInt(9);chars=c.getInt(10);ocr=c.getInt(11);attempted=c.getInt(12);low=c.getInt(13);unknown=c.getInt(14);receipt=c.getString(15);language=c.getString(16);detected=c.getString(17);started=c.getInt(18)==1;}}
+     static final class Stage{final String token,digest;final int epoch,page,next;final long total,received;
+         Stage(Cursor c){token=c.getString(0);epoch=c.getInt(1);page=c.getInt(2);total=c.getLong(3);digest=c.getString(4);received=c.getLong(5);next=c.getInt(6);}}
+     static final class Sealed {final int page;final long total;final String digest,receipt;
+@@ -49,10 +49,12 @@
+     }
+     private void schema()throws IOException{
+         String[] ddl={
+-            "CREATE TABLE IF NOT EXISTS logical_head(slot INTEGER PRIMARY KEY CHECK(slot=1),entry TEXT NOT NULL,inc TEXT NOT NULL,source TEXT NOT NULL,sha TEXT NOT NULL,bytes INTEGER NOT NULL,pages INTEGER NOT NULL,epoch INTEGER NOT NULL DEFAULT 1,done INTEGER NOT NULL DEFAULT 0,used INTEGER NOT NULL DEFAULT 0,text_pages INTEGER NOT NULL DEFAULT 0,chars INTEGER NOT NULL DEFAULT 0,ocr INTEGER NOT NULL DEFAULT 0,attempted INTEGER NOT NULL DEFAULT 0,low INTEGER NOT NULL DEFAULT 0,unknown INTEGER NOT NULL DEFAULT 0,receipt TEXT NOT NULL DEFAULT '')",
++            "CREATE TABLE IF NOT EXISTS logical_head(slot INTEGER PRIMARY KEY CHECK(slot=1),entry TEXT NOT NULL,inc TEXT NOT NULL,source TEXT NOT NULL,sha TEXT NOT NULL,bytes INTEGER NOT NULL,pages INTEGER NOT NULL,epoch INTEGER NOT NULL DEFAULT 1,done INTEGER NOT NULL DEFAULT 0,used INTEGER NOT NULL DEFAULT 0,text_pages INTEGER NOT NULL DEFAULT 0,chars INTEGER NOT NULL DEFAULT 0,ocr INTEGER NOT NULL DEFAULT 0,attempted INTEGER NOT NULL DEFAULT 0,low INTEGER NOT NULL DEFAULT 0,unknown INTEGER NOT NULL DEFAULT 0,receipt TEXT NOT NULL DEFAULT '',language TEXT NOT NULL DEFAULT '',detected TEXT NOT NULL DEFAULT '',started INTEGER NOT NULL DEFAULT 0 CHECK(started IN (0,1)))",
+             "CREATE TABLE IF NOT EXISTS logical_stage(slot INTEGER PRIMARY KEY CHECK(slot=1) REFERENCES logical_head(slot),token TEXT NOT NULL,epoch INTEGER NOT NULL,page INTEGER NOT NULL,total INTEGER NOT NULL,digest TEXT NOT NULL,received INTEGER NOT NULL DEFAULT 0,next INTEGER NOT NULL DEFAULT 0)",
+             "CREATE TABLE IF NOT EXISTS logical_chunks(idx INTEGER PRIMARY KEY,slot INTEGER NOT NULL CHECK(slot=1) REFERENCES logical_stage(slot) ON DELETE CASCADE,digest TEXT NOT NULL,data BLOB NOT NULL CHECK(length(data) BETWEEN 1 AND 11000))",
+-            "CREATE TABLE IF NOT EXISTS logical_pages(page INTEGER PRIMARY KEY,total INTEGER NOT NULL,digest TEXT NOT NULL,receipt TEXT NOT NULL,prior_receipt TEXT NOT NULL,extraction TEXT NOT NULL,confidence INTEGER,regions INTEGER NOT NULL,narrable INTEGER NOT NULL,chars INTEGER NOT NULL,blocks INTEGER NOT NULL,annotations INTEGER NOT NULL,language TEXT NOT NULL)",
++            "CREATE TABLE IF NOT EXISTS logical_pages(page INTEGER PRIMARY KEY,total INTEGER NOT NULL,digest TEXT NOT NULL,receipt TEXT NOT NULL,prior_receipt TEXT NOT NULL,extraction TEXT NOT NULL,confidence INTEGER,regions INTEGER NOT NULL,narrable INTEGER NOT NULL,chars INTEGER NOT NULL,blocks INTEGER NOT NULL,annotations INTEGER NOT NULL,language TEXT NOT NULL,detected TEXT NOT NULL)",
++            "CREATE INDEX IF NOT EXISTS logical_index_text ON logical_pages(narrable,page)",
++            "CREATE INDEX IF NOT EXISTS logical_index_ocr ON logical_pages(extraction,page)",
+             "CREATE TABLE IF NOT EXISTS logical_sealed_chunks(page INTEGER NOT NULL REFERENCES logical_pages(page),idx INTEGER NOT NULL,digest TEXT NOT NULL,data BLOB NOT NULL CHECK(length(data) BETWEEN 1 AND 11000),PRIMARY KEY(page,idx))",
+             "CREATE TRIGGER IF NOT EXISTS logical_page_sequence BEFORE INSERT ON logical_pages WHEN NEW.page!=(SELECT done+1 FROM logical_head WHERE slot=1) OR EXISTS(SELECT 1 FROM logical_pages WHERE page=NEW.page) BEGIN SELECT RAISE(ABORT,'logical page order'); END",
+             "CREATE TRIGGER IF NOT EXISTS logical_pages_immutable BEFORE UPDATE ON logical_pages BEGIN SELECT RAISE(ABORT,'immutable sealed page'); END",
+@@ -77,12 +79,24 @@
+     }
+     private Head head()throws IOException{
+         owner.admit();
+-        try(Cursor c=db.rawQuery("SELECT entry,inc,source,sha,bytes,pages,epoch,done,used,text_pages,chars,ocr,attempted,low,unknown,receipt FROM logical_head WHERE slot=1",null)){
++        try(Cursor c=db.rawQuery("SELECT entry,inc,source,sha,bytes,pages,epoch,done,used,text_pages,chars,ocr,attempted,low,unknown,receipt,language,detected,started FROM logical_head WHERE slot=1",null)){
+             if(!c.moveToFirst()||!owner.entry.toString().equals(c.getString(0))||!owner.incarnation.toString().equals(c.getString(1))||!owner.source.toString().equals(c.getString(2))||!owner.sha.equals(c.getString(3))||owner.bytes!=c.getInt(4)||owner.pages!=c.getInt(5))throw new IOException("Source owner mismatch");
+-            Head h=new Head(c);if(h.epoch<1||h.done<0||h.done>owner.pages||h.used<0||h.text<0||h.text>h.done||h.ocr>h.attempted||h.attempted>h.done||h.low+h.unknown>h.ocr)throw new IOException("Header counters");return h;
++            Head h=new Head(c);if(h.epoch<1||h.done<0||h.done>owner.pages||h.used<0||h.text<0||h.text>h.done||h.ocr>h.attempted||h.attempted>h.done||h.low+h.unknown>h.ocr||!validLanguage(h.language)||!validLanguage(h.detected)||!h.detected.isEmpty()&&!h.detected.equals(h.language)||!h.started&&h.done!=0)throw new IOException("Header counters");return h;
+         }
+     }
+     Head metadata()throws IOException{return tx(this::head);}
++    private static boolean validLanguage(String s){return s!=null&&s.length()<=35&&(s.isEmpty()||s.matches("(?i)[a-z]{2,3}(?:-[a-z0-9]{2,8}){0,3}"));}
++    Head start(int epoch,String language)throws IOException{
++        if(!validLanguage(language))throw new IOException("Language tag");
++        return tx(()->{Head h=current(epoch);if(!h.started){db.execSQL("UPDATE logical_head SET language=?,started=1 WHERE slot=1",new Object[]{language});}return head();});
++    }
++    List<Integer> index(int epoch,boolean ocr,int from,int limit)throws IOException{
++        if(from<1||from>owner.pages||limit<1||limit>128)throw new IOException("Index bound");
++        return tx(()->{Head h=current(epoch);List<Integer> result=new ArrayList<>();
++            try(Cursor c=db.rawQuery("SELECT page FROM logical_pages WHERE page>=? AND "+(ocr?"extraction='ocr'":"narrable=1")+" ORDER BY page LIMIT ?",new String[]{String.valueOf(from),String.valueOf(limit)})){
++                while(c.moveToNext()){int p=c.getInt(0);if(p>h.done)throw new IOException("Index beyond cursor");result.add(p);}
++            }return result;});
++    }
+     private Head current(int epoch)throws IOException{Head h=head();if(h.epoch!=epoch)throw new IOException("Stale epoch");return h;}
+     private Stage stage()throws IOException{
+         try(Cursor c=db.rawQuery("SELECT token,epoch,page,total,digest,received,next FROM logical_stage WHERE slot=1",null)){
+@@ -102,7 +116,7 @@
+         if(page<1||page>owner.pages||total<=0||!isSha(sha))throw new IOException("Begin shape");
+         return tx(()->{Head h=current(epoch);Sealed old=sealed(page);
+             if(old!=null){if(old.total!=total||!old.digest.equals(sha))throw new IOException("Conflicting replay");return new Begin(null,old.receipt);}
+-            if(page!=h.done+1)throw new IOException("Ordinal");
++            if(!h.started||page!=h.done+1)throw new IOException("Ordinal");
+             Stage existing=stage();if(existing!=null){if(existing.epoch!=epoch||existing.page!=page||existing.total!=total||!existing.digest.equals(sha))throw new IOException("Conflicting stage");return new Begin(existing.token,null);}
+             if(h.used>quota||total>quota-h.used)throw new IOException("Quota");String token=UUID.randomUUID().toString();
+             db.execSQL("INSERT INTO logical_stage(slot,token,epoch,page,total,digest) VALUES(1,?,?,?,?,?)",new Object[]{token,epoch,page,total,sha});return new Begin(token,null);
+@@ -144,22 +158,24 @@
+             if((bytes==null||at==bytes.length)&&!next())return -1;int n=Math.min(len,bytes.length-at);System.arraycopy(bytes,at,out,off,n);at+=n;return n;
+         }
+     }
+-    private String receipt(int page,long total,String digest,String prior)throws Exception{
++    private String receipt(int page,long total,String digest,String prior,String detected)throws Exception{
+         ByteArrayOutputStream b=new ByteArrayOutputStream();try(DataOutputStream d=new DataOutputStream(b)){
+-            for(String s:Arrays.asList("product-logical-page-seal-v1",owner.entry.toString(),owner.incarnation.toString(),owner.source.toString(),owner.sha,digest,prior)){byte[] bytes=s.getBytes(StandardCharsets.UTF_8);d.writeInt(bytes.length);d.write(bytes);}
++            for(String s:Arrays.asList("product-ranged-logical-seal-v1",owner.entry.toString(),owner.incarnation.toString(),owner.source.toString(),owner.sha,digest,prior,detected)){byte[] bytes=s.getBytes(StandardCharsets.UTF_8);d.writeInt(bytes.length);d.write(bytes);}
+             d.writeInt(owner.bytes);d.writeInt(owner.pages);d.writeInt(page);d.writeLong(total);
+         }return hash(b.toByteArray());
+     }
+-    Sealed seal(int epoch,String token)throws IOException{
++    Sealed seal(int epoch,String token,String detected)throws IOException{
++        if(!validLanguage(detected))throw new IOException("Detected language");
+         return tx(()->{Head h=current(epoch);Stage s=stage(epoch,token);
+             if(s.received!=s.total||s.page!=h.done+1||h.used>quota||s.total>quota-h.used)throw new IOException("Incomplete/quota seal");
+             StreamingPageValidator.Result parsed;
+             try(Chunks input=new Chunks(false,s.page,epoch,s.total,s.digest)){parsed=StreamingPageValidator.validate(input,s.page);if(!input.verified||input.index!=s.next)throw new IOException("Seal final integrity");}
+-            String newReceipt=receipt(s.page,s.total,s.digest,h.receipt);
+-            db.execSQL("INSERT INTO logical_pages VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",new Object[]{s.page,s.total,s.digest,newReceipt,h.receipt,parsed.extraction,parsed.confidence,parsed.regions,parsed.narrable?1:0,parsed.length,parsed.blocks,parsed.annotations,parsed.language});
++            if(!h.detected.isEmpty()&&!h.detected.equals(detected)||!detected.isEmpty()&&!detected.equals(parsed.language))throw new IOException("Detected language drift");
++            String newReceipt=receipt(s.page,s.total,s.digest,h.receipt,detected);
++            db.execSQL("INSERT INTO logical_pages VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",new Object[]{s.page,s.total,s.digest,newReceipt,h.receipt,parsed.extraction,parsed.confidence,parsed.regions,parsed.narrable?1:0,parsed.length,parsed.blocks,parsed.annotations,parsed.language,detected});
+             db.execSQL("INSERT INTO logical_sealed_chunks SELECT ?,idx,digest,data FROM logical_chunks",new Object[]{s.page});
+             int ocr="ocr".equals(parsed.extraction)?1:0;
+-            db.execSQL("UPDATE logical_head SET done=?,used=used+?,text_pages=text_pages+?,chars=chars+?,ocr=ocr+?,attempted=attempted+?,low=low+?,unknown=unknown+?,receipt=? WHERE slot=1",new Object[]{s.page,s.total,parsed.narrable?1:0,parsed.length,ocr,"native".equals(parsed.extraction)?0:1,ocr==1&&parsed.confidence!=null&&parsed.confidence<75?1:0,ocr==1&&parsed.confidence==null?1:0,newReceipt});
++            db.execSQL("UPDATE logical_head SET done=?,used=used+?,text_pages=text_pages+?,chars=chars+?,ocr=ocr+?,attempted=attempted+?,low=low+?,unknown=unknown+?,receipt=?,language=?,detected=? WHERE slot=1",new Object[]{s.page,s.total,parsed.narrable?1:0,parsed.length,ocr,"native".equals(parsed.extraction)?0:1,ocr==1&&parsed.confidence!=null&&parsed.confidence<75?1:0,ocr==1&&parsed.confidence==null?1:0,newReceipt,parsed.language,detected});
+             db.execSQL("DELETE FROM logical_stage WHERE slot=1");
+             return new Sealed(s.page,s.total,s.digest,newReceipt);
+         });
+@@ -169,11 +185,19 @@
+         return tx(()->{Head h=current(epoch);Sealed result=sealed(page);if(result==null||page>h.done)throw new IOException("Unsealed page");
+             StreamingPageValidator.Result parsed;
+             try(Chunks input=new Chunks(true,page,epoch,result.total,result.digest)){parsed=StreamingPageValidator.validate(input,page);if(!input.verified)throw new IOException("Read final integrity");}
+-            try(Cursor c=db.rawQuery("SELECT prior_receipt,extraction,confidence,regions,narrable,chars,blocks,annotations,language FROM logical_pages WHERE page=?",new String[]{String.valueOf(page)})){
+-                if(!c.moveToFirst()||!(page==1?c.getString(0).isEmpty():sealed(page-1)!=null&&sealed(page-1).receipt.equals(c.getString(0)))||!receipt(page,result.total,result.digest,c.getString(0)).equals(result.receipt)||!parsed.extraction.equals(c.getString(1))||!Objects.equals(parsed.confidence,c.isNull(2)?null:c.getInt(2))||parsed.regions!=c.getInt(3)||(parsed.narrable?1:0)!=c.getInt(4)||parsed.length!=c.getInt(5)||parsed.blocks!=c.getInt(6)||parsed.annotations!=c.getInt(7)||!parsed.language.equals(c.getString(8)))throw new IOException("Sealed projection");
++            try(Cursor c=db.rawQuery("SELECT prior_receipt,extraction,confidence,regions,narrable,chars,blocks,annotations,language,detected FROM logical_pages WHERE page=?",new String[]{String.valueOf(page)})){
++                if(!c.moveToFirst()||!(page==1?c.getString(0).isEmpty():sealed(page-1)!=null&&sealed(page-1).receipt.equals(c.getString(0)))||!receipt(page,result.total,result.digest,c.getString(0),c.getString(9)).equals(result.receipt)||!parsed.extraction.equals(c.getString(1))||!Objects.equals(parsed.confidence,c.isNull(2)?null:c.getInt(2))||parsed.regions!=c.getInt(3)||(parsed.narrable?1:0)!=c.getInt(4)||parsed.length!=c.getInt(5)||parsed.blocks!=c.getInt(6)||parsed.annotations!=c.getInt(7)||!parsed.language.equals(c.getString(8)))throw new IOException("Sealed projection");
+             }
+             if(page==h.done&&!h.receipt.equals(result.receipt))throw new IOException("Head receipt");return result;
+         });
++    }
++    byte[] readChunk(int epoch,int page,int index)throws IOException{
++        if(page<1||page>owner.pages||index<0)throw new IOException("Read chunk bounds");
++        return tx(()->{Head h=current(epoch);Sealed sealed=sealed(page);if(sealed==null||page>h.done||((long)index*CHUNK_BYTES)>=sealed.total)throw new IOException("Read chunk ordinal");
++            try(Cursor c=db.rawQuery("SELECT digest,data FROM logical_sealed_chunks WHERE page=? AND idx=?",new String[]{String.valueOf(page),String.valueOf(index)})){
++                if(!c.moveToFirst())throw new IOException("Missing sealed chunk");byte[] data=c.getBlob(1);
++                if(data.length!=Math.min(CHUNK_BYTES,sealed.total-(long)index*CHUNK_BYTES)||!hash(data).equals(c.getString(0)))throw new IOException("Sealed chunk integrity");return data;
++            }});
+     }
+     int nextIndex(int epoch,String token)throws IOException{return tx(()->stage(epoch,token).next);}
+     void cancel(int epoch,String token)throws IOException{tx(()->{stage(epoch,token);db.execSQL("DELETE FROM logical_stage WHERE slot=1");return null;});}
