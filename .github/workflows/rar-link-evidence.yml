@@ -1,0 +1,65 @@
+name: Public RAR linker evidence (one bounded lab)
+on:
+  push:
+    branches: ['refactor/r50.5-engineering']
+    paths: ['.github/workflows/rar-link-evidence.yml']
+permissions:
+  contents: read
+concurrency:
+  group: rar-link-evidence-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  evidence:
+    if: ${{ github.repository == 'brickbuildersit-sudo/brick-bookhaven' && toJSON(github.event.repository.private) == 'false' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Start bounded window
+        run: echo "RAR_LAB_STARTED_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Pinned public source and compiler, no cache or artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash labs/rar-only-wasm/parallel-build.sh --preflight
+          (( $(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}') >= 10485760 ))
+          mkdir "$RUNNER_TEMP/bh-link-input" "$RUNNER_TEMP/bh-link-audit" "$RUNNER_TEMP/bh-link-output"
+          curl --proto '=https' --proto-redir '=https' -fLsS --retry 1 --max-time 120 https://github.com/libarchive/libarchive/releases/download/v3.8.12/libarchive-3.8.12.tar.gz -o "$RUNNER_TEMP/bh-link-input/libarchive.tar.gz"
+          echo "6f7a14d9988277aa115ef9b6c83a4aaae8e0ff0aa5861ed1e743dbd81f4d7454  $RUNNER_TEMP/bh-link-input/libarchive.tar.gz" | sha256sum -c -
+          image=emscripten/emsdk@sha256:be96eff5810e42c632f3f8b795388a6b596e4fb21ec28b9e1fb1bc49bb3b1eef
+          timeout 240 docker pull --platform linux/amd64 "$image"
+          docker image inspect --format '{{json .RepoDigests}} {{.Architecture}}' "$image" | tee "$RUNNER_TEMP/bh-link-image.txt"
+          grep -F 'sha256:be96eff5810e42c632f3f8b795388a6b596e4fb21ec28b9e1fb1bc49bb3b1eef' "$RUNNER_TEMP/bh-link-image.txt"
+          grep -F 'amd64' "$RUNNER_TEMP/bh-link-image.txt"
+          python3 labs/rar-only-wasm/prepare-rar-link-evidence.py labs/rar-only-wasm/build-rar-only-wasm.sh "$RUNNER_TEMP/bh-link-audit/generated-builder.sh"
+          cp labs/rar-only-wasm/collect-rar-link.py "$RUNNER_TEMP/bh-link-audit/"
+          bash -n "$RUNNER_TEMP/bh-link-audit/generated-builder.sh"
+          sha256sum "$RUNNER_TEMP/bh-link-audit/"*
+      - name: One exact build, observational linker flags only
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash labs/rar-only-wasm/parallel-build.sh --preflight
+          (( $(date +%s)-RAR_LAB_STARTED_EPOCH <= 210 )) || { echo 'BLOCKED: insufficient remaining job time'; exit 2; }
+          image=emscripten/emsdk@sha256:be96eff5810e42c632f3f8b795388a6b596e4fb21ec28b9e1fb1bc49bb3b1eef
+          name=bh-rar-link-evidence-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}
+          if docker container inspect "$name" >/dev/null 2>&1; then echo "BLOCKED: container collision"; exit 2; fi
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          started=$(date +%s)
+          rc=0
+          timeout --kill-after=10s 600s docker run --rm --name "$name" --pull never --platform linux/amd64 \
+            --network none --cpus 2 --memory 4g --memory-swap 4g --cap-drop ALL \
+            --security-opt no-new-privileges --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "$RUNNER_TEMP/bh-link-input:/inputs:ro" -v "$RUNNER_TEMP/bh-link-audit:/audit:ro" -v "$RUNNER_TEMP/bh-link-output:/out" \
+            "$image" bash /audit/generated-builder.sh /inputs/libarchive.tar.gz /out/result \
+            > "$RUNNER_TEMP/bh-link-build.log" 2>&1 || rc=$?
+          echo "elapsed_seconds=$(($(date +%s)-started)) exit=$rc"
+          tail -n 35 "$RUNNER_TEMP/bh-link-build.log"
+          exit "$rc"
+      - name: Preserve bounded log-only evidence (no artifact or binary upload)
+        if: always()
+        shell: bash
+        run: |
+          python3 labs/rar-only-wasm/log-link-evidence.py "$RUNNER_TEMP/bh-link-output/result"
