@@ -1,0 +1,13 @@
+// Staged only in exact synthetic native worker reader diagnostic; finite
+// codes, no content, URI, tokens, IDs, titles, exception text or policy changes.
+const messages=new Map([
+ ['BRIDGE_TIMEOUT','BRIDGE_TIMEOUT'],['BRIDGE_BUSY','BRIDGE_BUSY'],['STORAGE_OPERATION_FAILED','STORAGE_FAILED'],['STORAGE_DENIED','STORAGE_DENIED'],['STORAGE_QUOTA','STORAGE_QUOTA'],
+ ['Unknown native comic','COMIC_OWNER_UNKNOWN'],['Large source owner','OWNER_STALE'],['Large stored proof','OPEN_PROOF_DENIED'],['Large range not active','RANGE_NOT_ACTIVE'],['Large range metadata mismatch','METADATA_MISMATCH'],
+ ['Comic index receipt','INDEX_RECEIPT_DENIED'],['Stored range size','RANGE_SIZE'],['Range bounds','RANGE_BOUNDS'],['Exact range missing','RANGE_HEADER'],['Native stream unavailable','RANGE_STREAM'],['Native range oversized or invalid','RANGE_BODY'],['Native range truncated','RANGE_TRUNCATED'],['Range close unconfirmed','CLOSE_UNCONFIRMED'],['Range cancellation unconfirmed','CANCEL_UNCONFIRMED'],['Stale native range retry','OPEN_STALE'],['Lectura cancelada.','ABORTED'],['Cancelled','ABORTED']
+]);
+const phases=new Set(['GET_COMIC','ROW_FOUND','ROW_MISSING','ROUTE_LARGE','ROUTE_OTHER','STORED_OPEN','ACCESS_BEGIN','MUTATION_ENTER','OWNER_MATCH','OPEN_SEND','OPEN_REPLY','OPEN_PROVED','INDEX_WRITE_BEGIN','INDEX_WRITE_OK','INDEX_WRITE_ERR','INDEX_READ_BEGIN','INDEX_HIT','INDEX_MISS','CACHE_BEGIN','CACHE_HIT','CACHE_REBUILD','INDEX_BUILD_BEGIN','INDEX_BUILD_END','INDEX_ERR','METADATA_OK','STORED_ERR','FIRST_GRANT_BEGIN','FIRST_GRANT_END','FIRST_FETCH_BEGIN','FIRST_HEADERS','FIRST_BODY_END','FIRST_RANGE_ERR','CLOSE_BEGIN','CLOSE_END','CLOSE_ERR','GRAPHIC_OPEN_BEGIN','GRAPHIC_OPEN_OK','GRAPHIC_RENDER_BEGIN','GRAPHIC_RENDER_OK','GRAPHIC_ERR']);
+const codes=new Set(['OK','OTHER','INVALID_INDEX','ZIP_PROTECTED','ABORTED',...messages.values()]);
+const ops=new Map([['libraryOpenSourceRange','OPEN'],['libraryComicIndexRead','INDEX_READ'],['libraryComicIndexWrite','INDEX_WRITE'],['libraryIssueSourceRange','RANGE'],['libraryCloseSourceRange','CLOSE'],['libraryCancelSourceRange','CANCEL']]);
+export function readerCode(e){if(e?.code==='INVALID_COMIC_INDEX')return 'INVALID_INDEX';if(e?.code==='ZIP_PROTECTED')return 'ZIP_PROTECTED';if(e?.name==='AbortError')return 'ABORTED';return messages.get(e?.message)||'OTHER';}
+export function readerMark(phase,code='OK'){if(phases.has(phase)&&codes.has(code))console.info('BH_CBZ_READER JS '+phase+' '+code+' '+Math.round(performance.now()));}
+export function readerWire(phase,op,code='OK'){const label=ops.get(op);if(label&&['SEND','ACK','DENIED','TIMEOUT'].includes(phase)&&codes.has(code))console.info('BH_CBZ_READER JS WIRE_'+phase+'_'+label+' '+code+' '+Math.round(performance.now()));}

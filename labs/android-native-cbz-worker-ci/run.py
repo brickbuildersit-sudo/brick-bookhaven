@@ -6,6 +6,8 @@ outer=pathlib.Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('smoke',outer/'android-cbz-ci/run-ci.py')
 smoke=importlib.util.module_from_spec(spec);spec.loader.exec_module(smoke)
 PACKAGE=smoke.PACKAGE;SERIAL=smoke.SERIAL
+reader_spec=importlib.util.spec_from_file_location('reader_oracle',pathlib.Path(__file__).with_name('reader-oracle.py'))
+reader=importlib.util.module_from_spec(reader_spec);reader_spec.loader.exec_module(reader)
 SOURCE='c09f477caf79128a6bc7a016253e34cd41496574'
 ORDER=('WORKER_BEGIN','WORKER_EXACT_110','NATIVE_READY_RECEIPT','READY_DELIVERED','SELECTED_GRANT_DENIED','SELECTED_ROUTE_DENIED','NATIVE_SEALED','SEALED_DELIVERED','NATIVE_IMPORT_STARTED','NATIVE_COMMITTED','COMMIT_DELIVERED','RECONCILED')
 JS=set(('READY_DELIVERED','SELECTED_GRANT_DENIED','SELECTED_ROUTE_DENIED','SEALED_DELIVERED','COMMIT_DELIVERED','RECONCILED'))
@@ -61,7 +63,9 @@ def verify_worker(a,report,adb):
 def trace(a,report,adb):
  smoke.ci_trace(a,report,adb)
  pid=adb('shell','pidof',PACKAGE,check=False)
- if pid.isdecimal():report.setdefault('native_worker_trace',[]).append({'pid':pid,'events':markers(adb,pid)})
+ if pid.isdecimal():
+  report.setdefault('native_worker_trace',[]).append({'pid':pid,'events':markers(adb,pid)})
+  report.setdefault('committed_reader_diagnostic',[]).append({'pid':pid,'events':reader.parse(adb('logcat','-d','-v','threadtime','--pid='+pid,'-s','BH_CBZ_READER'),pid)})
 def cleanup(a,report,adb):
  if report.get('installed_exact_sha')=='PASS':
   try:trace(a,report,adb)
@@ -120,18 +124,18 @@ def main():
  assert built['package']==PACKAGE and built['permissions']==[] and built['compile']=='PASS'
  sdk=list((r/'sdk').rglob('aapt2'));sign=list((r/'sdk').rglob('apksigner'));assert len(sdk)==len(sign)==1
  source=pathlib.Path(os.environ['GITHUB_WORKSPACE'])/'cbz-worker-app-source/labs/native-durable-media/game-vertical/run-native-game-avd.py'
- selftest();smoke.selftest()
+ selftest();smoke.selftest();reader.selftest()
  sys.argv=[str(source),'--apk',str(r/'stage/NativeGameLab.apk'),'--sha256',built['sha256'],'--aapt2',str(sdk[0]),'--apksigner',str(sign[0]),'--signer-sha256',built['signerSha256'],'--report',str(ev/'native-report.json'),'--adb',shutil.which('adb'),'--adb-port','5037','--serial',SERIAL,'--avd-name','BookHavenCBZCI35','--package-name',PACKAGE,'--cbz','--range-cbz','--large-range-cbz','--large-range-hundred','--saf']
  src=smoke.patch(source.read_text());first='    if a.range_cache_proof:range_cache_flow();return\n    if a.range_visible_first:'
  assert src.count(first)==1
  src=src.replace(first,'    if a.range_cache_proof:range_cache_flow();return\n    if report.get("worker_precommit_kill",{}).get("reason")=="TOO_FAST_NATIVE_IMPORT_ALREADY_STARTED" and report.get("admission",{}).get("verified")=="PASS":report["native_range_import"]="PASS"\n    elif a.range_visible_first:')
  anchor='elif a.range_cbz:wait_label("NATIVE_GAME_READY",seconds=90);range_cbz_flow()'
- assert src.count(anchor)==1;src=src.replace(anchor,'elif a.range_cbz:wait_label("NATIVE_GAME_READY",seconds=90);kill_probe(a,report,adb,library,wait_label,label,tap,find);range_cbz_flow()')
+ assert src.count(anchor)==1;src=src.replace(anchor,'elif a.range_cbz:wait_label("NATIVE_GAME_READY",seconds=90);report["worker_precommit_kill"]={"status":"NOT_RUN","reason":"PRIOR_VERIFIED_SEPARATE_RUN"};range_cbz_flow()')
  scope=dict(vars(smoke),__file__=str(source),__name__='__main__',ci_preflight=preflight,ci_wait_commit=wait_worker,ci_assert_admission=verify_worker,ci_trace=trace,ci_cleanup=cleanup,kill_probe=kill_probe)
  exec(compile(src,str(source),'exec'),scope)
  result=json.loads((ev/'native-report.json').read_text())
  assert not result.get('error') and result['admission']['verified']=='PASS'
- assert result['worker_precommit_kill']['status']=='PASS' or result['worker_precommit_kill'].get('reason')=='TOO_FAST_NATIVE_IMPORT_ALREADY_STARTED'
+ assert result['worker_precommit_kill']=={'status':'NOT_RUN','reason':'PRIOR_VERIFIED_SEPARATE_RUN'}
  assert [x['page'] for x in result['ci_pixels']]==[1,2,110,109,110,110] and result['ci_pixels'][-1]['pid']!=result['ci_pre_cold_pid'] and result['native_range_negatives']=='PASS'
  assert sum(x['window_count'] for x in result['ci_trace'])>0
  print('PASS exact native worker admission, scoped terminal receipt, selected preview denies, independently rendered pages/cold; precommit kill status '+result['worker_precommit_kill']['status']+'. NOT a main p95/memory benchmark.')

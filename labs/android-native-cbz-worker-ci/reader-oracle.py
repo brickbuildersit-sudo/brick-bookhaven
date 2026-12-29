@@ -1,0 +1,35 @@
+"""Sanitized isolated synthetic reader trace. Never persist raw logcat."""
+import re
+JS_PHASES=set('GET_COMIC ROW_FOUND ROW_MISSING ROUTE_LARGE ROUTE_OTHER STORED_OPEN ACCESS_BEGIN MUTATION_ENTER OWNER_MATCH OPEN_SEND OPEN_REPLY OPEN_PROVED INDEX_WRITE_BEGIN INDEX_WRITE_OK INDEX_WRITE_ERR INDEX_READ_BEGIN INDEX_HIT INDEX_MISS CACHE_BEGIN CACHE_HIT CACHE_REBUILD INDEX_BUILD_BEGIN INDEX_BUILD_END INDEX_ERR METADATA_OK STORED_ERR FIRST_GRANT_BEGIN FIRST_GRANT_END FIRST_FETCH_BEGIN FIRST_HEADERS FIRST_BODY_END FIRST_RANGE_ERR CLOSE_BEGIN CLOSE_END CLOSE_ERR GRAPHIC_OPEN_BEGIN GRAPHIC_OPEN_OK GRAPHIC_RENDER_BEGIN GRAPHIC_RENDER_OK GRAPHIC_ERR'.split())
+OPS='OPEN INDEX_READ INDEX_WRITE RANGE CLOSE CANCEL'.split()
+JS_PHASES|={f'WIRE_{phase}_{op}' for phase in ('SEND','ACK','DENIED','TIMEOUT') for op in OPS}
+NATIVE_PHASES=set('OWNER_MATCH VERIFY_SOURCE_BEGIN VERIFY_SOURCE_END SOURCE_OPENED RANGE_ROUTE_ERR'.split())|{f'{phase}_{op}' for phase in ('QUEUE','EXEC','ACK','OWNER_OK','OWNER_DENIED','ERROR') for op in OPS}
+JS_CODES=set('OK OTHER INVALID_INDEX ZIP_PROTECTED ABORTED BRIDGE_TIMEOUT BRIDGE_BUSY STORAGE_FAILED STORAGE_DENIED STORAGE_QUOTA COMIC_OWNER_UNKNOWN OWNER_STALE OPEN_PROOF_DENIED RANGE_NOT_ACTIVE METADATA_MISMATCH INDEX_RECEIPT_DENIED RANGE_SIZE RANGE_BOUNDS RANGE_HEADER RANGE_STREAM RANGE_BODY RANGE_TRUNCATED CLOSE_UNCONFIRMED CANCEL_UNCONFIRMED OPEN_STALE'.split())
+NATIVE_CODES=set('OK OTHER OWNER_DENIED SOURCE_UNAVAILABLE SOURCE_BUSY SOURCE_PROOF SOURCE_MEDIA AUTHORITY_UNAVAILABLE INDEX_DENIED RANGE_EXPIRED RANGE_DENIED RANGE_BODY CLOSE_FAILED'.split())
+STAMP=r'(\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3})'
+PREFIX=STAMP+r' +([1-9][0-9]{0,8}) +[0-9]+ I BH_CBZ_READER: '
+J=re.compile(PREFIX+r'BH_CBZ_READER JS ([A-Z_]+) ([A-Z_]+) ([0-9]{1,8})')
+N=re.compile(PREFIX+r'NATIVE ([A-Z_]+) ([A-Z_]+)')
+def parse(raw,pid):
+ assert isinstance(pid,str) and pid.isdecimal()
+ events=[]
+ for line in raw.splitlines():
+  j=J.fullmatch(line); n=N.fullmatch(line)
+  if j and j[2]==pid and j[3] in JS_PHASES and j[4] in JS_CODES:
+   events.append(dict(at=j[1],origin='JS',phase=j[3],code=j[4],elapsedMs=int(j[5])))
+  elif n and n[2]==pid and n[3] in NATIVE_PHASES and n[4] in NATIVE_CODES:
+   events.append(dict(at=n[1],origin='NATIVE',phase=n[3],code=n[4]))
+  if len(events)>4096:raise ValueError('Diagnostic trace event bound')
+ return events
+def selftest():
+ pref='12-29 18:00:00.000 123 124 I BH_CBZ_READER: '
+ samples=['BH_CBZ_READER JS GRAPHIC_OPEN_BEGIN OK 100','NATIVE QUEUE_OPEN OK','NATIVE ERROR_OPEN SOURCE_PROOF','BH_CBZ_READER JS WIRE_DENIED_OPEN STORAGE_FAILED 130']
+ bad=['BH_CBZ_READER JS GRAPHIC_ERR content://secret 40','BH_CBZ_READER JS GRAPHIC_ERR TOKEN 40','BH_CBZ_READER JS PRIVATE OTHER 41','BH_CBZ_READER JS GRAPHIC_ERR OTHER -1','BH_CBZ_READER JS GRAPHIC_ERR OTHER 100000000','NATIVE RANGE_ROUTE_ERR OTHER /secret','NATIVE PRIVATE OK','NATIVE ERROR_OPEN PASSWORD']
+ raw='\n'.join(pref+x for x in samples+bad)+'\n'+(pref+samples[0]).replace('123 124','999 124')
+ assert len(parse(raw,'123'))==4
+ assert not parse(raw,'456')
+ try:parse('\n'.join([pref+samples[0]]*4097),'123')
+ except ValueError:pass
+ else:raise AssertionError('Unbounded events')
+ print('PASS 4 finite receipts, 9 rejected foreign/malformed/private events, bounded count')
+if __name__=='__main__':selftest()

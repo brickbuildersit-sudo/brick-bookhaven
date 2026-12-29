@@ -44,6 +44,12 @@ java -Xmx512m -Djava.awt.headless=true -cp "$R/jvm" lab.bookhaven.logical.Native
 node "$LAB/stage-android.mjs" . "$R/vendor/pdfjs" "$R/stage"
 node "$LAB/stage-native-cbz-admission.mjs" . "$R/stage"
 test -f "$R/stage/synthetic-native-cbz-admission-enabled"
+for rel in labs/native-durable-media/game-vertical/{committed-reader-diagnostic.mjs,ReaderDiagnostic.java,stage-committed-reader-diagnostic.mjs}; do
+  test ! -e "$APP/$rel"
+  cp "$GITHUB_WORKSPACE/$rel" "$APP/$rel"
+done
+BOOKHAVEN_CBZ_READER_DIAGNOSTIC=1 node "$LAB/stage-committed-reader-diagnostic.mjs" . "$R/stage"
+test -f "$R/stage/synthetic-committed-reader-diagnostic-enabled"
 python "$LAB/build-android-portable.py" --checkout . --stage "$R/stage" --sdk "$R/sdk" --jdk "$JAVA_HOME" --deps "$R/maven" --package org.brick.bookhaven.nativegamelab31 --ecj "$R/cache/ecj-3.40.0.jar"
 cp "$R/stage/build-report.json" "$RUNNER_TEMP/bh-cbz-evidence/build-report.json"
 python - "$R/stage/NativeGameLab.apk" <<'PY'
