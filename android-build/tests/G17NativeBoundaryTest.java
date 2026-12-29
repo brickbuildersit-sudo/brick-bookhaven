@@ -14,6 +14,14 @@ public final class G17NativeBoundaryTest {
    for(String bad:new String[]{"/prototype/reader.html","/prototype/index.html/", "/__native_drive/token","/assets/other.js"})check(!WebAssetPolicy.isPageRoute(bad),"top-level route denied");
    for(String bad:new String[]{"/../book","/assets/../../book","/assets\\book","/assets/\0book"})check(!WebAssetPolicy.isSafePath(bad),"decoded traversal denied");
    for(String bad:new String[]{"bytes=0-1,3-4","bytes=5-4","bytes=10-15","bytes=-0","bytes=9999999999999999999-","bytes=-"})check(WebAssetPolicy.range(bad,10)==null,"local range denied");
+   for(String route:new String[]{"/__native_drive/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","/__native_drive_range/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/0/6"}){
+      check(WebAssetPolicy.exactNativeCapabilityUri(route,route,null,null),"exact native capability");
+      check(!WebAssetPolicy.exactNativeCapabilityUri(route,route.replace("aaa","%61aa"),null,null),"encoded token denied");
+      check(!WebAssetPolicy.exactNativeCapabilityUri(route,route,"",null),"empty query denied");
+      check(!WebAssetPolicy.exactNativeCapabilityUri(route,route,null,"alias"),"fragment denied");
+      check(!WebAssetPolicy.exactNativeCapabilityUri(route,route,null,""),"empty fragment denied");
+   }
+   check(WebAssetPolicy.exactNativeCapabilityUri("/assets/book cover.png","/assets/book%20cover.png",null,null),"existing encoded bundled asset behavior unchanged");
    String cookie="__Host-bookhaven=fixture; Path=/; Secure; HttpOnly; SameSite=Strict";
    check(OriginalDriveClient.validCookie(Arrays.asList(cookie)).equals("__Host-bookhaven=fixture"),"valid synthetic cookie");
    for(String bad:new String[]{cookie.replace("; Secure",""),cookie.replace("; HttpOnly",""),cookie.replace("SameSite=Strict","SameSite=None"),cookie+"; Domain=synthetic.invalid",cookie.replace("Path=/","Path=/other"),cookie.replace("fixture","fixture%0a")})reject(()->OriginalDriveClient.validCookie(Arrays.asList(bad)));

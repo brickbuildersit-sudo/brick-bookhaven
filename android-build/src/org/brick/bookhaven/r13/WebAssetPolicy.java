@@ -12,6 +12,12 @@ final class WebAssetPolicy {
     static boolean isSafePath(String path){
         return path!=null&&path.startsWith("/")&&!path.contains("\\")&&!path.contains("..")&&path.indexOf(0)<0;
     }
+    /** Only opaque native capability routes require an exact canonical URI.
+     * Bundled assets may retain their existing encoded-path handling. */
+    static boolean exactNativeCapabilityUri(String path,String encodedPath,String query,String fragment){
+        if(path==null||(!path.startsWith("/__native_drive/")&&!path.startsWith("/__native_drive_range/")))return true;
+        return path.equals(encodedPath)&&query==null&&fragment==null;
+    }
     static boolean isBundledAsset(String rel){
         return rel.startsWith("prototype/")||rel.startsWith("assets/")||rel.startsWith("motion-assets/")||rel.startsWith("flow-assets/")||rel.startsWith("flow-animations/");
     }

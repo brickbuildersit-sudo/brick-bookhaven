@@ -76,6 +76,7 @@ final class OfflineRequestRouter {
         if (path == null || path.equals("/") || path.equals("/prototype/")) path = "/prototype/index.html";
         // The native bridge is available only to bundled WebView navigation. Reject traversal.
         if (!WebAssetPolicy.isSafePath(path)) return error(403,"Forbidden");
+        if(!WebAssetPolicy.exactNativeCapabilityUri(path,uri.getEncodedPath(),uri.getEncodedQuery(),uri.getEncodedFragment()))return error(404,"Not Found");
         if(path.startsWith("/__native_drive_range/"))return driveRangeResponse(req,path);
         if(path.startsWith("/__native_drive/"))return driveFileResponse(req,path);
         String rel = path.substring(1);
