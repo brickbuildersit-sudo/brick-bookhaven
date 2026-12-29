@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.brick.bookhaven.g17updatecut">
+ <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
+ <application android:label="BookHaven synthetic secure updater" android:allowBackup="false" android:usesCleartextTraffic="false">
+  <activity android:name="org.brick.bookhaven.r13.UpdateProbeActivity" android:exported="true">
+   <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+  </activity>
+ </application>
+</manifest>
