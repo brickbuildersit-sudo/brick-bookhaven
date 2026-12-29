@@ -1,0 +1,694 @@
+{
+  "historicalAdvisories": [
+    {
+      "component": "leptonica (OCR)",
+      "historicalDisposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "id": "CVE-2026-137063",
+      "reason": "Selected c493a776e6bc6cfb1d8d15152a0b74f3d15b33fd; exact commit OSV query empty; actual raw OCR mode; no CVE exploit test",
+      "selectedDisposition": "REPLACED_WITH_EXACT_PATCHED_SOURCE",
+      "source": "https://osv.dev/vulnerability/CVE-2026-137063"
+    },
+    {
+      "component": "libpng (OCR)",
+      "historicalDisposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "id": "CVE-2025-64505",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2025-64505"
+    },
+    {
+      "component": "libpng (OCR)",
+      "historicalDisposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "id": "CVE-2025-64506",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2025-64506"
+    },
+    {
+      "component": "libpng (OCR)",
+      "historicalDisposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "id": "CVE-2025-64720",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2025-64720"
+    },
+    {
+      "component": "libpng (OCR)",
+      "historicalDisposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "id": "CVE-2025-65018",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2025-65018"
+    },
+    {
+      "component": "libpng (OCR)",
+      "historicalDisposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "id": "CVE-2025-66293",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2025-66293"
+    },
+    {
+      "component": "libpng (OCR)",
+      "historicalDisposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "id": "CVE-2026-22801",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2026-22801"
+    },
+    {
+      "component": "libpng (OCR)",
+      "historicalDisposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "id": "CVE-2026-25646",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2026-25646"
+    },
+    {
+      "component": "libpng (OCR)",
+      "historicalDisposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "id": "CVE-2026-33416",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2026-33416"
+    },
+    {
+      "component": "libpng (OCR)",
+      "historicalDisposition": "NATIVE_AARCH64_NEON_PATH_NOT_ESTABLISHED_IN_WASM",
+      "id": "CVE-2026-33636",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2026-33636"
+    },
+    {
+      "component": "libpng (OCR)",
+      "historicalDisposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "id": "CVE-2026-34757",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2026-34757"
+    },
+    {
+      "component": "libpng (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2026-3713",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2026-3713"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2022-1355",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2022-1355"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2022-2867",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2022-2867"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2022-2868",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2022-2868"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2022-2869",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2022-2869"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2022-2953",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2022-2953"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2022-3597",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2022-3597"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2022-3599",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2022-3599"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2022-3626",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2022-3626"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2022-3627",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2022-3627"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "id": "CVE-2022-3970",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2022-3970"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "id": "CVE-2022-40090",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2022-40090"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2022-48281",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2022-48281"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2023-0795",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2023-0795"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2023-0796",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2023-0796"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2023-0797",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2023-0797"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2023-0798",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2023-0798"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2023-0799",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2023-0799"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2023-0800",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2023-0800"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2023-0801",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2023-0801"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2023-0802",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2023-0802"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2023-0803",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2023-0803"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2023-0804",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2023-0804"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2023-1916",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2023-1916"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2023-26965",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2023-26965"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "id": "CVE-2023-2731",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2023-2731"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "id": "CVE-2023-2908",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2023-2908"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2023-3164",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2023-3164"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2023-3576",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2023-3576"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "id": "CVE-2023-3618",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2023-3618"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2023-40745",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2023-40745"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2023-41175",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2023-41175"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "id": "CVE-2023-52355",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2023-52355"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "id": "CVE-2023-52356",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2023-52356"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2024-13978",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2024-13978"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "id": "CVE-2025-61143",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2025-61143"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "id": "CVE-2025-61144",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2025-61144"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2025-61145",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2025-61145"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2025-8176",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2025-8176"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "id": "CVE-2025-9900",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2025-9900"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "id": "CVE-2026-4775",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2026-4775"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2026-52491",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2026-52491"
+    },
+    {
+      "component": "libtiff (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2026-52492",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2026-52492"
+    },
+    {
+      "component": "zlib (OCR)",
+      "historicalDisposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "id": "CVE-2022-37434",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2022-37434"
+    },
+    {
+      "component": "zlib (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2023-45853",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2023-45853"
+    },
+    {
+      "component": "zlib (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2026-22184",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2026-22184"
+    },
+    {
+      "component": "zlib (OCR)",
+      "historicalDisposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "id": "CVE-2026-27171",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2026-27171"
+    },
+    {
+      "component": "zlib (OCR)",
+      "historicalDisposition": "CLI_OR_OTHER_PRODUCT_PATH_NOT_OBSERVED; VERIFY_LINKAGE",
+      "id": "CVE-2026-3381",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2026-3381"
+    },
+    {
+      "component": "zlib (OCR)",
+      "historicalDisposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "id": "CVE-2026-85091",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2026-85091"
+    },
+    {
+      "component": "QuickJS",
+      "historicalDisposition": "OSS_FUZZ_SOURCE_MATCH; QUICKJS_APP_REACHABILITY_UNKNOWN",
+      "id": "OSV-2024-204",
+      "reason": "Actual selected stage and synthetic APK omit both binaries, retain notices; browser scripted PDF controlled no effects; no equivalent-code proof",
+      "selectedDisposition": "TWO_EXECUTABLE_ARTIFACTS_ABSENT",
+      "source": "https://osv.dev/vulnerability/OSV-2024-204"
+    },
+    {
+      "component": "QuickJS",
+      "historicalDisposition": "OSS_FUZZ_SOURCE_MATCH; QUICKJS_APP_REACHABILITY_UNKNOWN",
+      "id": "OSV-2024-207",
+      "reason": "Actual selected stage and synthetic APK omit both binaries, retain notices; browser scripted PDF controlled no effects; no equivalent-code proof",
+      "selectedDisposition": "TWO_EXECUTABLE_ARTIFACTS_ABSENT",
+      "source": "https://osv.dev/vulnerability/OSV-2024-207"
+    },
+    {
+      "component": "QuickJS",
+      "historicalDisposition": "OSS_FUZZ_SOURCE_MATCH; QUICKJS_APP_REACHABILITY_UNKNOWN",
+      "id": "OSV-2025-1018",
+      "reason": "Actual selected stage and synthetic APK omit both binaries, retain notices; browser scripted PDF controlled no effects; no equivalent-code proof",
+      "selectedDisposition": "TWO_EXECUTABLE_ARTIFACTS_ABSENT",
+      "source": "https://osv.dev/vulnerability/OSV-2025-1018"
+    },
+    {
+      "component": "QuickJS",
+      "historicalDisposition": "OSS_FUZZ_SOURCE_MATCH; QUICKJS_APP_REACHABILITY_UNKNOWN",
+      "id": "OSV-2025-1039",
+      "reason": "Actual selected stage and synthetic APK omit both binaries, retain notices; browser scripted PDF controlled no effects; no equivalent-code proof",
+      "selectedDisposition": "TWO_EXECUTABLE_ARTIFACTS_ABSENT",
+      "source": "https://osv.dev/vulnerability/OSV-2025-1039"
+    },
+    {
+      "component": "bzip2 (archive)",
+      "historicalDisposition": "AFFECTED_VERSION; APP_REACHABILITY_UNKNOWN",
+      "id": "CVE-2019-12900",
+      "reason": "Exact RAR-only build flags and actual map omit external zlib/bzip2; actual RAR4/5 browser proof; no whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAR_WORKER",
+      "source": "https://osv.dev/vulnerability/CVE-2019-12900"
+    },
+    {
+      "component": "libwebp (OCR)",
+      "historicalDisposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "id": "CVE-2023-4863",
+      "reason": "Exact raw OCR A/B link-map does not contain these external codec archives; old OCR paths absent physically, actual mode accepts bounded generated grayscale only; not whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAW_OCR",
+      "source": "https://osv.dev/vulnerability/CVE-2023-4863"
+    },
+    {
+      "component": "zlib (archive)",
+      "historicalDisposition": "AFFECTED_SOURCE_OR_DATABASE_MATCH; APP_REACHABILITY_UNKNOWN",
+      "id": "CVE-2026-85091",
+      "reason": "Exact RAR-only build flags and actual map omit external zlib/bzip2; actual RAR4/5 browser proof; no whole platform non-reachability",
+      "selectedDisposition": "OLD_LINKED_COMPONENT_ABSENT_FROM_SELECTED_RAR_WORKER",
+      "source": "https://osv.dev/vulnerability/CVE-2026-85091"
+    },
+    {
+      "component": "pdfjs-dist",
+      "historicalDisposition": "UPSTREAM_FIXED_VERSION_LATER; NO_APP_EXPLOIT_TEST",
+      "id": "GHSA-wgrm-67xf-hhpq",
+      "reason": "Exact PDF.js6.5.438, metadata OSV query empty and prior advisory review; actual scripted PDF control, not direct CVE exploitation",
+      "selectedDisposition": "UPSTREAM_FIXED_VERSION_LATER",
+      "source": "https://osv.dev/vulnerability/GHSA-wgrm-67xf-hhpq"
+    },
+    {
+      "component": "pdfjs-dist",
+      "historicalDisposition": "UPSTREAM_FIXED_VERSION_LATER; NO_APP_EXPLOIT_TEST",
+      "id": "GHSA-hq66-cqwq-w95j",
+      "reason": "Exact PDF.js6.5.438, metadata OSV query empty and prior advisory review; actual scripted PDF control, not direct CVE exploitation",
+      "selectedDisposition": "UPSTREAM_FIXED_VERSION_LATER",
+      "source": "https://osv.dev/vulnerability/GHSA-hq66-cqwq-w95j"
+    }
+  ],
+  "query": {
+    "queries": [
+      {
+        "package": {
+          "ecosystem": "npm",
+          "name": "pdfjs-dist"
+        },
+        "version": "6.5.438"
+      },
+      {
+        "package": {
+          "ecosystem": "npm",
+          "name": "fflate"
+        },
+        "version": "0.8.4"
+      },
+      {
+        "package": {
+          "ecosystem": "npm",
+          "name": "@tesseract.js-data/spa"
+        },
+        "version": "1.0.0"
+      },
+      {
+        "package": {
+          "ecosystem": "npm",
+          "name": "@tesseract.js-data/eng"
+        },
+        "version": "1.0.0"
+      },
+      {
+        "package": {
+          "ecosystem": "npm",
+          "name": "page-flip"
+        },
+        "version": "2.0.7"
+      },
+      {
+        "package": {
+          "ecosystem": "crates.io",
+          "name": "cfg-if"
+        },
+        "version": "1.0.4"
+      },
+      {
+        "package": {
+          "ecosystem": "crates.io",
+          "name": "once_cell"
+        },
+        "version": "1.21.4"
+      },
+      {
+        "package": {
+          "ecosystem": "crates.io",
+          "name": "qcms"
+        },
+        "version": "0.3.0"
+      },
+      {
+        "package": {
+          "ecosystem": "crates.io",
+          "name": "wasm-bindgen"
+        },
+        "version": "0.2.126"
+      },
+      {
+        "package": {
+          "ecosystem": "crates.io",
+          "name": "wasm-bindgen-shared"
+        },
+        "version": "0.2.126"
+      },
+      {
+        "package": {
+          "ecosystem": "crates.io",
+          "name": "dlmalloc"
+        },
+        "version": "0.2.13"
+      },
+      {
+        "package": {
+          "ecosystem": "crates.io",
+          "name": "compiler_builtins"
+        },
+        "version": "0.1.160"
+      },
+      {
+        "commit": "fd17c671c51d6f752f5497345b8cd789297042a6"
+      },
+      {
+        "commit": "c493a776e6bc6cfb1d8d15152a0b74f3d15b33fd"
+      },
+      {
+        "commit": "68acf70c1fb6e490e45bbd0c29590945c29a069d"
+      },
+      {
+        "commit": "8314119b067c0fc77834731168daaebd379fdb12"
+      },
+      {
+        "commit": "bb1f9f71e7b15afdd5937adf8cfe5807522b882f"
+      },
+      {
+        "commit": "2ae4ee72334782928210ba4050e3e77d9b2d35be"
+      },
+      {
+        "commit": "8bab26f4f68e0e26f0bb7960be334d5b520ea452"
+      },
+      {
+        "commit": "9eff02bc816c50ab0e3b70a3bd5b72a8dc2893a2"
+      }
+    ]
+  },
+  "response": {
+    "results": [
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {}
+    ]
+  },
+  "scope": "Exact selected browser vendor stage and compiled synthetic LAB54 only; historical register unchanged; no blanket security certification; OSV live database 29 Dec UTC, unqueried implicit runtime components remain",
+  "selectedStageSHA256": "39f9274b4c17b1c0ab1a74c8d4b5415b858f7d6dc356955a88fe0ba8017c7644"
+}

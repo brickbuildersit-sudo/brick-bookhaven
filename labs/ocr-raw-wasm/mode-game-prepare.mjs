@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 
 let [mode,vendorDir,candidateA,candidateB,report]=process.argv.slice(2);
-const combined=mode==='combined';if(combined)mode='profile';
+const physical=mode==='physical',selectedProfile=mode==='selected'||physical,combined=mode==='combined'||selectedProfile;if(combined)mode='profile';
 assert(['legacy','folio','profile'].includes(mode));
 const root=resolve('prototype'),vendor=resolve(vendorDir),origin='https://appassets.androidplatform.net';
 const sha=b=>createHash('sha256').update(b).digest('hex');
@@ -26,7 +26,7 @@ if(mode==='folio'){
 }
 if(mode==='profile'){
  const locked=JSON.parse(read(resolve('docs/OCR-DERIVED-PROFILE-LOCK.json')));
- if(combined){const selected=JSON.parse(read(resolve(candidateA,'PROFILE.json')));assert.equal(selected.scope,'HOLD, not APK/distribution');assert.equal(selected.qcms,'original retained; reproducible candidate bytes not local');for(const [name,expected] of Object.entries(selected.files)){const data=read(resolve(candidateA,name));assert.equal(data.length,expected.size);assert.equal(sha(data),expected.sha256);}}else assert.deepEqual(JSON.parse(read(resolve(candidateA,'OCR-DERIVED-PROFILE-LOCK.json'))),locked);
+ if(combined){const selected=JSON.parse(read(resolve(candidateA,'PROFILE.json')));assert.equal(selected.scope,'HOLD, not APK/distribution');assert.equal(selected.qcms,selectedProfile?'exact private A/B candidate':'original retained; reproducible candidate bytes not local');for(const [name,expected] of Object.entries(selected.files)){const data=read(resolve(candidateA,name));assert.equal(data.length,expected.size);assert.equal(sha(data),expected.sha256);}}else assert.deepEqual(JSON.parse(read(resolve(candidateA,'OCR-DERIVED-PROFILE-LOCK.json'))),locked);
  assert.equal(vendor,resolve(candidateA,'prototype/vendor'));
  const profileRoot=resolve(vendor,'ocr-raw');
  for(const [name,expected] of Object.entries(locked.files)){if(combined&&!name.startsWith('ocr-raw/'))continue;const data=read(resolve(vendor,name));assert.equal(data.length,expected.size);assert.equal(sha(data),expected.sha256);}
@@ -55,16 +55,16 @@ try{
   if(u.pathname==='/motion-assets/flow-manifest.json')return r.fulfill({contentType:'application/json',body:'{"schema":1,"clips":{}}'});
   if(u.pathname==='/assets/r24/asset-manifest.json')return r.fulfill({contentType:'application/json',body:JSON.stringify({schema:1,cabinet:{width:904,height:1482,carcass:'assets/cabinet/synthetic-carcass.png',doorLeft:{file:'assets/cabinet/synthetic-left.png',closedRect:[60,180,392,960],pivotInDoorNormalized:[0,.5],swingDeg:-105},doorRight:{file:'assets/cabinet/synthetic-right.png',closedRect:[452,180,392,960],pivotInDoorNormalized:[1,.5],swingDeg:105},shelfOpenings:[200,520,840].map(y=>({rect:[80,y,744,300],baseY:y+300}))}})});
   if(u.pathname.startsWith('/assets/')&&/\.(png|webp|svg)$/.test(u.pathname))return r.fulfill({contentType:'image/svg+xml',body:asset(u.pathname)});
-  if(mode!=='legacy'){
+  if(mode!=='legacy'&&!physical){
    if(u.pathname==='/lab-engine.mjs')return r.fulfill({contentType:'text/javascript',body:read(mode==='profile'?resolve(vendor,'ocr-raw/mode-engine.mjs'):resolve('labs/ocr-raw-wasm/mode-engine.mjs'))});
    if(u.pathname==='/raw.worker.js')return r.fulfill({contentType:'text/javascript',body:read(mode==='profile'?resolve(vendor,'ocr-raw/profile.worker.js'):resolve('labs/ocr-raw-wasm/raw.mode.worker.js'))});
    if(core[u.pathname.slice(1)])return r.fulfill({contentType:u.pathname.endsWith('.wasm')?'application/wasm':'text/javascript',body:core[u.pathname.slice(1)]});
    if(/^\/models\/(eng|spa)\.traineddata\.gz$/.test(u.pathname))return r.fulfill({contentType:'application/octet-stream',body:read(resolve(vendor,mode==='profile'?'ocr-raw':'ocr',u.pathname.slice(1)))});
   }
   if(!/^\/prototype\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_.-]+$/.test(u.pathname))return r.fulfill({status:404});
-  const name=u.pathname.slice('/prototype/'.length),f=name.startsWith('vendor/')?resolve(vendor,name.slice(7)):resolve(root,name);
+  const name=u.pathname.slice('/prototype/'.length),physicalFiles=['pdf-ocr.mjs','raw-ocr-selected-engine.mjs','raw-ocr-selected.worker.js'],f=name.startsWith('vendor/')?resolve(vendor,name.slice(7)):physical&&physicalFiles.includes(name)?resolve(candidateB,'assets/prototype',name):resolve(root,name);
   if(!existsSync(f))return r.fulfill({status:404});
-  const body=mode!=='legacy'&&name==='pdf-ocr.mjs'?stageOcr(read(f).toString().replace(/\r\n/g,'\n')):read(f);
+  const body=mode!=='legacy'&&!physical&&name==='pdf-ocr.mjs'?stageOcr(read(f).toString().replace(/\r\n/g,'\n')):read(f);
   return r.fulfill({contentType:contentType[extname(name)]||'application/octet-stream',body});
  });
  async function boot(){await page.goto(origin+'/prototype/index.html');await page.waitForFunction(()=>window.bookhavenQA?.ready&&window.bookhavenQA.snapshot().frames>1,{timeout:30000});}
