@@ -42,8 +42,6 @@ jobs:
           (cd "$R/cache"; printf '%s\n' '0988cacad01b38a18a47bac14a0695f246bc76c1b06c0eeb8eb0dc825ab0c8e0  platform-35_r02.zip' '5993499f3229a021b89f87088c57242aeefaa62316bf3d69da7de40bfd5350f1  build-tools_r35.0.1_linux.zip' '05cc22a24e7982970f63a405fc6c820bc80b806f27f3c5a6236fc475f8f7152b  ecj-3.40.0.jar' | sha256sum -c -)
           unzip -q "$R/cache/platform-35_r02.zip" -d "$R/sdk"
           unzip -q "$R/cache/build-tools_r35.0.1_linux.zip" -d "$R/sdk"
-          command -v ffmpeg
-          ffmpeg -version | head -1
           test "$(git -C "$GITHUB_WORKSPACE/.g12-source" rev-parse HEAD)" = 1aeae42e98c32ba553eb07eb79b9f40631fec55f
           REPO="$GITHUB_WORKSPACE/.g12-source" ECJ="$R/cache/ecj-3.40.0.jar" SDK="$R/sdk/android-35/android.jar" BT="$R/sdk/android-15" OUT="$R/build" bash labs/android-g12-ports-ci/build-probe.sh
           python - "$R/build/G12-PortProbe.apk" <<'PY'

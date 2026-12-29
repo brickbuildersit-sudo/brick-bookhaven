@@ -17,9 +17,9 @@ import pathlib,sys,hashlib,json
 p=pathlib.Path(sys.argv[1]);b=(p/'fixture-b.apk').read_bytes()
 (p/'release.json').write_text(json.dumps(dict(packageName='org.brick.bookhaven.g12portprobe',certificateSha256=sys.argv[2],versionCode=7002,versionName='0.1.1',minSdk=26,bytes=len(b),sha256=hashlib.sha256(b).hexdigest(),downloadPath='/__bookhaven/updates/v1/apk/7002',notes=['Synthetic archive verification only; do not install.'])))
 PY
-# Original nonmusical test tones; no copyrighted material, not ambience assets.
-ffmpeg -v error -f lavfi -i 'sine=frequency=440:sample_rate=22050:duration=4' -c:a libvorbis -q:a 3 "$OUT/assets/assets/music/herbs.ogg"
-ffmpeg -v error -f lavfi -i 'sine=frequency=660:sample_rate=22050:duration=4' -c:a libvorbis -q:a 3 "$OUT/assets/assets/music/snow-queen.ogg"
+# Exact original, nonmusical test tones from the successful local probe build.
+(cd "$HERE/fixtures"; sha256sum -c SHA256SUMS)
+cp "$HERE/fixtures/herbs.ogg" "$HERE/fixtures/snow-queen.ogg" "$OUT/assets/assets/music/"
 java -jar "$ECJ" -8 -proc:none -nowarn -classpath "$SDK" -d "$OUT/classes" "$OUT/staged/"*.java
 (cd "$OUT/classes";zip -qr "$OUT/probe.jar" .)
 "$BT/d8" --min-api 26 --lib "$SDK" --output "$OUT/dex" "$OUT/probe.jar"
