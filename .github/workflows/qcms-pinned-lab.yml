@@ -1,0 +1,53 @@
+name: Public qcms pinned candidate (bounded lab)
+on:
+  push:
+    branches: ['refactor/r50.5-engineering']
+    paths: ['.github/workflows/qcms-pinned-lab.yml']
+permissions:
+  contents: read
+concurrency:
+  group: qcms-pinned-lab-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  candidate:
+    if: ${{ github.repository == 'brickbuildersit-sudo/brick-bookhaven' && toJSON(github.event.repository.private) == 'false' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Prepare pinned toolchain and crates on fresh runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          (( $(df -Pk "$RUNNER_TEMP" | awk 'NR==2{print $4}') >= 5242880 ))
+          mkdir "$RUNNER_TEMP/qcms-lab"
+          timeout --kill-after=10s 360s bash labs/g18-qcms-source/setup-candidate-ci.sh "$RUNNER_TEMP/qcms-lab" "$PWD"
+      - name: Two clean offline locked builds and exact payload comparison
+        shell: bash
+        run: timeout --kill-after=10s 330s bash labs/g18-qcms-source/build-candidate-ci.sh "$RUNNER_TEMP/qcms-lab" "$PWD"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.24.0'
+      - name: Pinned public browser test dependencies and PDF.js baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --no-audit --no-fund
+          root="$RUNNER_TEMP/qcms-lab"; mkdir "$root/pdf"
+          curl --proto '=https' --proto-redir '=https' -fLsS --max-time 90 https://registry.npmjs.org/pdfjs-dist/-/pdfjs-dist-6.5.438.tgz -o "$root/pdf.tgz"
+          python3 - "$root/pdf.tgz" <<'PY'
+          import hashlib,base64,sys
+          from pathlib import Path
+          assert base64.b64encode(hashlib.sha512(Path(sys.argv[1]).read_bytes()).digest()).decode()=='vg8Pw1x+AFKy4AMDvhuWl5cOYV8d698UoEANoFFhc79hqXDnZQqnOXoxw3HG907WHOg1JYOvLhP756boddFxpA=='
+          PY
+          tar -xzf "$root/pdf.tgz" --strip-components=1 -C "$root/pdf" package/build/pdf.min.mjs package/build/pdf.worker.min.mjs package/wasm/qcms_bg.wasm package/iccs/CGATS001Compat-v2-micro.icc
+          mv "$root/pdf/build/pdf.min.mjs" "$root/pdf/build/pdf.worker.min.mjs" "$root/pdf/"
+      - name: Actual PDF.js ICC raster parity (not synthetic WASM invocation)
+        shell: bash
+        run: timeout --kill-after=5s 120s node labs/g18-qcms-source/icc-browser.cjs "$RUNNER_TEMP/qcms-lab/pdf" "$RUNNER_TEMP/qcms-lab/a/out/qcms_bg.wasm" "$RUNNER_TEMP/qcms-lab/icc-report.json"
+      - name: Bounded public map metadata in logs only
+        if: always()
+        shell: bash
+        run: python3 labs/g18-qcms-source/log-candidate-evidence.py "$RUNNER_TEMP/qcms-lab"

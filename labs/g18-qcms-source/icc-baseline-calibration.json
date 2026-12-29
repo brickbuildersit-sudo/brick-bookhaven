@@ -1,0 +1,463 @@
+{
+  "status": "PASS exact PDF ICC raster parity through actual worker; no network",
+  "abi": {
+    "imports": [
+      "./qcms_bg.js:__wbg___wbindgen_throw_344f42d3211c4765:function",
+      "./qcms_bg.js:__wbg_copy_result_0d15f3bf9d9012ae:function",
+      "./qcms_bg.js:__wbindgen_init_externref_table:function"
+    ],
+    "exports": [
+      "__abort_handler:global",
+      "__instance_terminated:global",
+      "__wbindgen_externrefs:table",
+      "__wbindgen_malloc:function",
+      "__wbindgen_start:function",
+      "lut_interp_linear16:function",
+      "lut_inverse_interp16:function",
+      "memory:memory",
+      "qcms_convert_array:function",
+      "qcms_convert_four:function",
+      "qcms_convert_one:function",
+      "qcms_convert_three:function",
+      "qcms_drop_transformer:function",
+      "qcms_enable_iccv4:function",
+      "qcms_profile_is_bogus:function",
+      "qcms_profile_precache_output_transform:function",
+      "qcms_transform_data_bgra_out_lut:function",
+      "qcms_transform_data_bgra_out_lut_precache:function",
+      "qcms_transform_data_rgb_out_lut:function",
+      "qcms_transform_data_rgb_out_lut_precache:function",
+      "qcms_transform_data_rgba_out_lut:function",
+      "qcms_transform_data_rgba_out_lut_precache:function",
+      "qcms_transform_release:function",
+      "qcms_transformer_from_memory:function",
+      "qcms_white_point_sRGB:function"
+    ]
+  },
+  "results": [
+    {
+      "mode": "original",
+      "wasmSHA256": "663d86126d5f5fcb1c61490f94353e2a8375660b8c5498ab3ebab5a34b08800e",
+      "wasmBytes": 96589,
+      "requests": [
+        "wasm/qcms_bg.wasm",
+        "wasm/qcms_bg.wasm",
+        "wasm/qcms_bg.wasm",
+        "wasm/qcms_bg.wasm",
+        "wasm/qcms_bg.wasm"
+      ],
+      "rows": [
+        {
+          "name": "CMYK ICC image and vector",
+          "pdfSha": "65f53042dfc186f69768b3bb069d02bd378360b529aeefd6241a9517ef524bd7",
+          "width": 256,
+          "height": 128,
+          "sha": "d038c9cf380de2a20cac2f87e033e28b18a974f68d653d5a1a96373c550b1411",
+          "samples": [
+            [
+              236,
+              31,
+              37,
+              255
+            ],
+            [
+              236,
+              31,
+              37,
+              255
+            ],
+            [
+              44,
+              49,
+              146,
+              255
+            ],
+            [
+              34,
+              31,
+              33,
+              255
+            ]
+          ]
+        },
+        {
+          "name": "invalid ICC profile",
+          "pdfSha": "bce098d633ed9d1b43c8b8a5d8743438a6348ce1de2624d102c04525fa15efb4",
+          "width": 256,
+          "height": 128,
+          "sha": "d038c9cf380de2a20cac2f87e033e28b18a974f68d653d5a1a96373c550b1411",
+          "samples": [
+            [
+              236,
+              31,
+              37,
+              255
+            ],
+            [
+              236,
+              31,
+              37,
+              255
+            ],
+            [
+              44,
+              49,
+              146,
+              255
+            ],
+            [
+              34,
+              31,
+              33,
+              255
+            ]
+          ]
+        },
+        {
+          "name": "Device CMYK control",
+          "pdfSha": "b7f3b2cdc1787c294204270508ef0fbe27dbed773d2f423a035935f96015d903",
+          "width": 256,
+          "height": 128,
+          "sha": "d038c9cf380de2a20cac2f87e033e28b18a974f68d653d5a1a96373c550b1411",
+          "samples": [
+            [
+              236,
+              31,
+              37,
+              255
+            ],
+            [
+              236,
+              31,
+              37,
+              255
+            ],
+            [
+              44,
+              49,
+              146,
+              255
+            ],
+            [
+              34,
+              31,
+              33,
+              255
+            ]
+          ]
+        },
+        {
+          "name": "linear RGB ICC",
+          "pdfSha": "94293cb460a069b120cddd17ebcdbf44972d96ce86b909b427f9b14cdb341368",
+          "width": 256,
+          "height": 128,
+          "sha": "6ffa6fb4fbb4505821f9163125240f3284176c1909076d7b8cb78035b9294b0c",
+          "samples": [
+            [
+              187,
+              187,
+              187,
+              255
+            ],
+            [
+              188,
+              188,
+              188,
+              255
+            ],
+            [
+              99,
+              188,
+              137,
+              255
+            ],
+            [
+              137,
+              99,
+              188,
+              255
+            ]
+          ]
+        },
+        {
+          "name": "invalid RGB ICC",
+          "pdfSha": "65430ce8131f5f3f82ca959fe0139856e13ae23bd0ecc4dc22b010208d5ed93c",
+          "width": 256,
+          "height": 128,
+          "sha": "f2913a851620613876a0e6143128faf35be1e96104b0f4af715e80cb971fe98d",
+          "samples": [
+            [
+              128,
+              128,
+              128,
+              255
+            ],
+            [
+              128,
+              128,
+              128,
+              255
+            ],
+            [
+              32,
+              128,
+              64,
+              255
+            ],
+            [
+              64,
+              32,
+              128,
+              255
+            ]
+          ]
+        },
+        {
+          "name": "Device RGB control",
+          "pdfSha": "b651ab81874f0b52799deb11d777782e822cb3c92e7159073f032f4415ca0781",
+          "width": 256,
+          "height": 128,
+          "sha": "f2913a851620613876a0e6143128faf35be1e96104b0f4af715e80cb971fe98d",
+          "samples": [
+            [
+              128,
+              128,
+              128,
+              255
+            ],
+            [
+              128,
+              128,
+              128,
+              255
+            ],
+            [
+              32,
+              128,
+              64,
+              255
+            ],
+            [
+              64,
+              32,
+              128,
+              255
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "mode": "candidate",
+      "wasmSHA256": "663d86126d5f5fcb1c61490f94353e2a8375660b8c5498ab3ebab5a34b08800e",
+      "wasmBytes": 96589,
+      "requests": [
+        "wasm/qcms_bg.wasm",
+        "wasm/qcms_bg.wasm",
+        "wasm/qcms_bg.wasm",
+        "wasm/qcms_bg.wasm",
+        "wasm/qcms_bg.wasm"
+      ],
+      "rows": [
+        {
+          "name": "CMYK ICC image and vector",
+          "pdfSha": "65f53042dfc186f69768b3bb069d02bd378360b529aeefd6241a9517ef524bd7",
+          "width": 256,
+          "height": 128,
+          "sha": "d038c9cf380de2a20cac2f87e033e28b18a974f68d653d5a1a96373c550b1411",
+          "samples": [
+            [
+              236,
+              31,
+              37,
+              255
+            ],
+            [
+              236,
+              31,
+              37,
+              255
+            ],
+            [
+              44,
+              49,
+              146,
+              255
+            ],
+            [
+              34,
+              31,
+              33,
+              255
+            ]
+          ]
+        },
+        {
+          "name": "invalid ICC profile",
+          "pdfSha": "bce098d633ed9d1b43c8b8a5d8743438a6348ce1de2624d102c04525fa15efb4",
+          "width": 256,
+          "height": 128,
+          "sha": "d038c9cf380de2a20cac2f87e033e28b18a974f68d653d5a1a96373c550b1411",
+          "samples": [
+            [
+              236,
+              31,
+              37,
+              255
+            ],
+            [
+              236,
+              31,
+              37,
+              255
+            ],
+            [
+              44,
+              49,
+              146,
+              255
+            ],
+            [
+              34,
+              31,
+              33,
+              255
+            ]
+          ]
+        },
+        {
+          "name": "Device CMYK control",
+          "pdfSha": "b7f3b2cdc1787c294204270508ef0fbe27dbed773d2f423a035935f96015d903",
+          "width": 256,
+          "height": 128,
+          "sha": "d038c9cf380de2a20cac2f87e033e28b18a974f68d653d5a1a96373c550b1411",
+          "samples": [
+            [
+              236,
+              31,
+              37,
+              255
+            ],
+            [
+              236,
+              31,
+              37,
+              255
+            ],
+            [
+              44,
+              49,
+              146,
+              255
+            ],
+            [
+              34,
+              31,
+              33,
+              255
+            ]
+          ]
+        },
+        {
+          "name": "linear RGB ICC",
+          "pdfSha": "94293cb460a069b120cddd17ebcdbf44972d96ce86b909b427f9b14cdb341368",
+          "width": 256,
+          "height": 128,
+          "sha": "6ffa6fb4fbb4505821f9163125240f3284176c1909076d7b8cb78035b9294b0c",
+          "samples": [
+            [
+              187,
+              187,
+              187,
+              255
+            ],
+            [
+              188,
+              188,
+              188,
+              255
+            ],
+            [
+              99,
+              188,
+              137,
+              255
+            ],
+            [
+              137,
+              99,
+              188,
+              255
+            ]
+          ]
+        },
+        {
+          "name": "invalid RGB ICC",
+          "pdfSha": "65430ce8131f5f3f82ca959fe0139856e13ae23bd0ecc4dc22b010208d5ed93c",
+          "width": 256,
+          "height": 128,
+          "sha": "f2913a851620613876a0e6143128faf35be1e96104b0f4af715e80cb971fe98d",
+          "samples": [
+            [
+              128,
+              128,
+              128,
+              255
+            ],
+            [
+              128,
+              128,
+              128,
+              255
+            ],
+            [
+              32,
+              128,
+              64,
+              255
+            ],
+            [
+              64,
+              32,
+              128,
+              255
+            ]
+          ]
+        },
+        {
+          "name": "Device RGB control",
+          "pdfSha": "b651ab81874f0b52799deb11d777782e822cb3c92e7159073f032f4415ca0781",
+          "width": 256,
+          "height": 128,
+          "sha": "f2913a851620613876a0e6143128faf35be1e96104b0f4af715e80cb971fe98d",
+          "samples": [
+            [
+              128,
+              128,
+              128,
+              255
+            ],
+            [
+              128,
+              128,
+              128,
+              255
+            ],
+            [
+              32,
+              128,
+              64,
+              255
+            ],
+            [
+              64,
+              32,
+              128,
+              255
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}
