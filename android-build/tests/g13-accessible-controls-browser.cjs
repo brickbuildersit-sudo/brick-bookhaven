@@ -4,7 +4,7 @@ const {chromium}=require('playwright');
 const portable=require('@sparticuz/chromium').default;
 const {readFileSync,writeFileSync,mkdirSync}=require('node:fs'),{resolve}=require('node:path'),{execFileSync}=require('node:child_process');
 const {createHash}=require('node:crypto'),assert=require('node:assert/strict');
-const BASE='ec22822d068ec23dd6d4c836edbecc379b384910';
+const BASE='ec22822d068ec23dd6d4c836edbecc379b384910',PRIOR='7d28457e17d849a4f5a35079f126320a21738e89';
 const origin='https://g13-semantic.invalid',label='Mantener controles de lectura visibles';
 const hash=buf=>createHash('sha256').update(buf).digest('hex');
 const baseline=process.argv.includes('--baseline'),evidence=process.env.BH_G13_EVIDENCE;
@@ -16,17 +16,17 @@ const report={baseline:baseline?BASE:'NOT_RUN',scope:'actual Chromium DOM/AX and
  try{
   async function setup(viewport,arm='candidate'){
    const context=await browser.newContext({viewport,hasTouch:true,reducedMotion:'reduce'});
-   const page=await context.newPage(),errors=[],external=[];
+   const page=await context.newPage(),errors=[],external=[],revision=arm==='baseline'?BASE:arm==='prior'?PRIOR:null;
    page.on('pageerror',e=>errors.push(String(e)));
    await page.route('**/*',async r=>{
     const u=new URL(r.request().url());if(u.origin!==origin){external.push(u.origin);return r.abort();}
     if(u.pathname==='/prototype/index.html'){
-     const index=arm==='baseline'?execFileSync('git',['show',BASE+':prototype/index.html'],{encoding:'utf8'}):readFileSync('prototype/index.html','utf8');
+     const index=revision?execFileSync('git',['show',revision+':prototype/index.html'],{encoding:'utf8'}):readFileSync('prototype/index.html','utf8');
      return r.fulfill({contentType:'text/html',body:index.replace('<script type="module" src="game.mjs"></script>','')});
     }
     if(u.pathname.startsWith('/assets/')||u.pathname.endsWith('.ttf'))return r.fulfill({status:404});
     if(!/^\/prototype\/(?:[a-z0-9-]+\/)*[a-z0-9-]+\.(?:css|mjs)$/.test(u.pathname))return r.abort();
-    const file=u.pathname.slice(1),body=arm==='baseline'?execFileSync('git',['show',BASE+':'+file]):readFileSync(resolve(file));
+    const file=u.pathname.slice(1),body=revision?execFileSync('git',['show',revision+':'+file]):readFileSync(resolve(file));
     return r.fulfill({contentType:file.endsWith('.css')?'text/css':'text/javascript',body});
    });
    await page.goto(origin+'/prototype/index.html');await page.waitForFunction(()=>window.bookhavenUIQA?.ready);
@@ -61,10 +61,23 @@ const report={baseline:baseline?BASE:'NOT_RUN',scope:'actual Chromium DOM/AX and
    });
    await page.waitForFunction(()=>document.querySelector('.cr2')?.dataset.rendering==='false');
   }
-  async function exactAX(page,name){
+  async function exactAX(page,name,role='button'){
    const cdp=await page.context().newCDPSession(page);
-   try{const {nodes}=await cdp.send('Accessibility.getFullAXTree');return nodes.filter(n=>!n.ignored&&n.role?.value==='button'&&n.name?.value===name);}
+   try{const {nodes}=await cdp.send('Accessibility.getFullAXTree');return nodes.filter(n=>!n.ignored&&(role===null||n.role?.value===role)&&n.name?.value===name);}
    finally{await cdp.detach();}
+  }
+  async function checkedAX(page,expected){
+   const nodes=await exactAX(page,label,'checkbox');
+   assert.equal(nodes.length,1,'Unique genuine checkbox AX role required');
+   const named=await exactAX(page,label,null);assert.equal(named.length,1,'Duplicate visible named AX node roles: '+named.map(n=>n.role?.value).join(','));
+   assert.equal((await exactAX(page,label,'button')).length,0,'Duplicate button role');
+   const props=nodes[0].properties||[],checked=props.find(p=>p.name==='checked')?.value?.value;
+   assert.equal(String(checked),String(expected),'Native HTML checked state not reflected in Chromium AX');
+   assert.equal(props.some(p=>p.name==='pressed'),false,'aria-pressed substitute forbidden');
+   const mode=page.getByRole('checkbox',{name:label,exact:true});
+   assert.equal(await mode.isChecked(),expected);
+   assert.ok(await mode.evaluate(b=>b.type==='checkbox'&&b.labels?.length===1&&!b.hasAttribute('aria-checked')&&!b.hasAttribute('aria-pressed')&&b.labels[0].htmlFor===b.id&&document.getElementById(b.getAttribute('aria-labelledby'))?.hidden===true),'Expected explicit native label/checked semantics');
+   return {role:'checkbox',checked:expected,namedNodes:named.length,nativeHTML:true,explicitLabel:true,hiddenReferencedCaption:true};
   }
   async function semanticEnglish(page){
    const cdp=await page.context().newCDPSession(page);
@@ -84,9 +97,9 @@ const report={baseline:baseline?BASE:'NOT_RUN',scope:'actual Chromium DOM/AX and
    const m=await page.locator(root).evaluate((r,mode)=>{
     const body=r.querySelector('.rv2-page,.cr2-body');
     const area=body.getBoundingClientRect();if(mode&&area.height<48)throw Error('Reader body below minimum usable height '+area.height);
-    const rows=[...r.querySelectorAll('button,input[type=range]')].filter(x=>!x.hidden&&getComputedStyle(x).visibility!=='hidden'&&x.getClientRects().length&&(!x.closest('.reader-accessible-controls')||mode));
+    const rows=[...r.querySelectorAll('button,input[type=range],input.reader-accessible-toggle')].filter(x=>!x.hidden&&getComputedStyle(x).visibility!=='hidden'&&x.getClientRects().length&&(!x.closest('.reader-accessible-controls')||mode));
     return rows.map(b=>{const q=b.getBoundingClientRect(),cx=q.left+q.width/2,cy=q.top+q.height/2,hit=document.elementFromPoint(cx,cy);
-     return {name:b.getAttribute('aria-label')||b.title||b.textContent,width:q.width,height:q.height,inside:q.left>=0&&q.top>=0&&q.right<=innerWidth&&q.bottom<=innerHeight,
+     return {name:b.getAttribute('aria-label')||b.title||b.labels?.[0]?.textContent||b.textContent,width:q.width,height:q.height,inside:q.left>=0&&q.top>=0&&q.right<=innerWidth&&q.bottom<=innerHeight,
       intersectsBody:Math.min(q.right,area.right)>Math.max(q.left,area.left)&&Math.min(q.bottom,area.bottom)>Math.max(q.top,area.top),hit:hit===b||b.contains(hit),disabled:b.disabled};});
    },mode);
    for(const r of m){assert.ok(r.width>=48&&r.height>=48,JSON.stringify(r));assert.ok(r.inside,JSON.stringify(r));if(!r.disabled)assert.ok(r.hit,JSON.stringify(r));if(mode)assert.ok(!r.intersectsBody,JSON.stringify(r));}
@@ -97,28 +110,28 @@ const report={baseline:baseline?BASE:'NOT_RUN',scope:'actual Chromium DOM/AX and
    const {context,page,errors,external}=await setup(viewport);
    try{
     await textFixture(page,profile.size);
-    const mode=page.getByRole('button',{name:label,exact:true}),host=page.locator('.rv2');
-    assert.equal(await mode.count(),1);assert.equal((await exactAX(page,label)).length,1);
+    const mode=page.getByRole('checkbox',{name:label,exact:true}),host=page.locator('.rv2');
+    assert.equal(await mode.count(),1);p.initial=await checkedAX(page,false);
     assert.equal(await host.getAttribute('data-chrome'),'false');
     assert.equal(await host.getAttribute('data-accessible-controls'),'false');
     assert.equal(await host.getByRole('button',{name:'Página siguiente',exact:true}).count(),0);
     const hidden=await mode.evaluate(b=>{const r=b.getBoundingClientRect();return {width:r.width,height:r.height,pointer:getComputedStyle(b).pointerEvents,ownsHit:b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)),color:getComputedStyle(b).color};});
     assert.ok(hidden.width>=48&&hidden.height>=48&&!hidden.ownsHit&&hidden.pointer==='none'&&hidden.color==='rgba(0, 0, 0, 0)',JSON.stringify(hidden));p.hidden=hidden;
     const image=await snapshot(page,profile.width+'-text-candidate');p.ordinaryTextSha=hash(image);
-    if(baseline){const old=await setup(viewport,'baseline');try{await textFixture(old.page,profile.size);assert.equal((await exactAX(old.page,label)).length,0);const oldImage=await snapshot(old.page,profile.width+'-text-baseline');p.baselineTextSha=hash(oldImage);p.ordinaryTextIdentical=image.equals(oldImage);assert.ok(p.ordinaryTextIdentical,'Normal hidden text pixels changed');}finally{await old.context.close();}}
+    if(baseline){const old=await setup(viewport,'baseline');try{await textFixture(old.page,profile.size);assert.equal((await exactAX(old.page,label)).length,0);assert.equal((await exactAX(old.page,label,'checkbox')).length,0);const oldImage=await snapshot(old.page,profile.width+'-text-baseline');p.baselineTextSha=hash(oldImage);p.ordinaryTextIdentical=image.equals(oldImage);assert.ok(p.ordinaryTextIdentical,'Normal hidden text pixels changed');}finally{await old.context.close();}}
     // Actual keyboard focus and activation; no focusable invisible touch trap.
     await page.bringToFront();
     assert.equal(await host.locator('.rv2-text').evaluate(b=>b===document.activeElement),true);
     p.focusTrail=[];
     for(let i=0;i<4;i++){
      await page.keyboard.press('Shift+Tab');
-     const focus=await page.evaluate(()=>({reader:!!document.activeElement.closest('.rv2'),name:document.activeElement.getAttribute('aria-label')||document.activeElement.tagName}));p.focusTrail.push(focus);
+     const focus=await page.evaluate(()=>({reader:!!document.activeElement.closest('.rv2'),name:document.activeElement.getAttribute('aria-label')||document.activeElement.labels?.[0]?.textContent||document.activeElement.tagName}));p.focusTrail.push(focus);
      assert.ok(focus.reader,'Focus escaped reader before reveal');
      if(await mode.evaluate(b=>b===document.activeElement))break;
     }
     assert.equal(await mode.evaluate(b=>b===document.activeElement),true);
-    await page.keyboard.press('Enter');assert.equal(await host.getAttribute('data-accessible-controls'),'true');
-    assert.equal(await host.getAttribute('data-chrome'),'true');assert.equal(await mode.getAttribute('aria-pressed'),'true');
+    await page.keyboard.press('Space');assert.equal(await host.getAttribute('data-accessible-controls'),'true');
+    assert.equal(await host.getAttribute('data-chrome'),'true');p.enabled=await checkedAX(page,true);
     assert.equal(await mode.evaluate(b=>b===document.activeElement),true);
     p.textGeometry=await geometry(page,'.rv2',true);
     const next=host.getByRole('button',{name:'Página siguiente',exact:true}),prev=host.getByRole('button',{name:'Página anterior',exact:true});
@@ -137,16 +150,16 @@ const report={baseline:baseline?BASE:'NOT_RUN',scope:'actual Chromium DOM/AX and
     assert.equal(await pause.evaluate(b=>b===document.activeElement),true);
     await page.keyboard.press('Enter');await host.getByRole('button',{name:'Reproducir narración'}).waitFor();
     await page.evaluate(()=>{reader.destroy();window.reader=mountText();});
-    await page.locator('.rv2-block').first().waitFor();assert.equal(await host.getAttribute('data-accessible-controls'),'true');assert.equal(await host.getAttribute('data-chrome'),'true');
+    await page.locator('.rv2-block').first().waitFor();assert.equal(await host.getAttribute('data-accessible-controls'),'true');assert.equal(await host.getAttribute('data-chrome'),'true');p.remounted=await checkedAX(page,true);
     // Exit explicit mode, regular touch center still toggles ordinary chrome.
-    await mode.focus();await page.keyboard.press('Enter');assert.equal(await mode.getAttribute('aria-pressed'),'false');
+    await mode.focus();await page.keyboard.press('Space');p.disabled=await checkedAX(page,false);
     const text=host.locator('.rv2-text'),b=await text.boundingBox();
     await page.touchscreen.tap(b.x+b.width*.5,b.y+b.height*.5);
     assert.equal(await host.getAttribute('data-chrome'),'false');
     await page.evaluate(()=>reader.destroy());
     await graphicFixture(page);
-    const gr=page.locator('.cr2'),gm=gr.getByRole('button',{name:label,exact:true});
-    assert.equal(await gr.getAttribute('data-accessible-controls'),'false');assert.equal((await exactAX(page,label)).length,1);
+    const gr=page.locator('.cr2'),gm=gr.getByRole('checkbox',{name:label,exact:true});
+    assert.equal(await gr.getAttribute('data-accessible-controls'),'false');p.graphicInitial=await checkedAX(page,false);
     p.graphicNormalGeometry=await geometry(page,'.cr2',false);
     const visibleGraphic=await snapshot(page,profile.width+'-graphic-visible-candidate');p.graphicVisibleSha=hash(visibleGraphic);
     let baselineHidden;
@@ -160,19 +173,27 @@ const report={baseline:baseline?BASE:'NOT_RUN',scope:'actual Chromium DOM/AX and
     }finally{await old.context.close();}}
     const body=gr.locator('.cr2-body'),g=await body.boundingBox();
     await page.touchscreen.tap(g.x+g.width/2,g.y+g.height/2);assert.equal(await gr.getAttribute('data-chrome'),'false');
-    assert.equal((await exactAX(page,label)).length,1);
+    await checkedAX(page,false);
     const hiddenGraphic=await snapshot(page,profile.width+'-graphic-hidden-candidate');p.graphicHiddenSha=hash(hiddenGraphic);
     if(baseline){p.baselineGraphicHiddenSha=hash(baselineHidden);p.graphicHiddenIdentical=hiddenGraphic.equals(baselineHidden);assert.ok(p.graphicHiddenIdentical,'Normal hidden graphic pixels changed');}
-    await gm.focus();await page.keyboard.press('Enter');assert.equal(await gr.getAttribute('data-chrome'),'true');
+    await gm.focus();await page.keyboard.press('Space');assert.equal(await gr.getAttribute('data-chrome'),'true');p.graphicEnabled=await checkedAX(page,true);
     p.graphicAccessGeometry=await geometry(page,'.cr2',true);
     assert.equal((await exactAX(page,'Página siguiente')).length,1);
     await gr.getByRole('button',{name:'Página siguiente',exact:true}).focus();await page.keyboard.press('Enter');
     await page.waitForFunction(()=>document.querySelector('.cr2-status')?.textContent==='Página 2 / 3'&&document.querySelector('.cr2')?.dataset.rendering==='false');
     await gr.getByRole('button',{name:'Página anterior',exact:true}).focus();await page.keyboard.press('Enter');
     await page.waitForFunction(()=>document.querySelector('.cr2-status')?.textContent==='Página 1 / 3'&&document.querySelector('.cr2')?.dataset.rendering==='false');
+    const modeRect=await gm.boundingBox();await page.touchscreen.tap(modeRect.x+modeRect.width/2,modeRect.y+modeRect.height/2);
+    assert.equal(await gr.getAttribute('data-accessible-controls'),'false');p.graphicDisabled=await checkedAX(page,false);
     await page.evaluate(()=>reader.destroy());assert.deepEqual(errors,[]);assert.deepEqual(external,[]);p.pass=true;
    }finally{await context.close();}
   }
+  if(baseline){const previous=await setup({width:393,height:852},'prior');try{
+   await textFixture(previous.page,19);const pressed=await exactAX(previous.page,label,'button');
+   assert.equal(pressed.length,1);assert.equal((await exactAX(previous.page,label,'checkbox')).length,0);
+   const props=pressed[0].properties||[];assert.equal(props.some(x=>x.name==='pressed'),true);assert.equal(props.some(x=>x.name==='checked'),false);
+   report.priorPressedOnly={revision:PRIOR,role:'button',pressedPropertyPresent:true,checkedPropertyPresent:false};
+  }finally{await previous.context.close();}}
   report.syntheticEnglish={};
   for(const arm of baseline?['baseline','candidate']:['candidate']){
    const lab=await setup({width:393,height:852},arm);try{await textFixture(lab.page,19,true);report.syntheticEnglish[arm]=await semanticEnglish(lab.page);assert.deepEqual(lab.errors,[]);}finally{await lab.context.close();}

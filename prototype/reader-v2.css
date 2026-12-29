@@ -211,3 +211,11 @@
 .rv2[data-accessible-controls="true"] .rv2-page,.rv2[data-accessible-controls="true"]:has(.rv2-bottom:not([hidden])) .rv2-page{padding-top:16px;padding-bottom:10px}
 .cr2 .cr2-bar input{min-width:48px;min-height:48px}
 .cr2 .cr2-bar{flex-wrap:wrap}
+
+/* Native checkbox owns the complete 48px hit/focus target; the associated
+   label supplies the accessible name and the original themed glyph. */
+.reader-accessible-mode{position:relative;cursor:pointer}
+.reader-accessible-mode .reader-accessible-toggle{appearance:none;position:absolute;left:-1px;top:-1px;width:48px;min-width:48px;height:48px;min-height:48px;margin:0;padding:0;border:0;background:transparent;color:inherit;cursor:pointer;pointer-events:none}
+.reader-accessible-mode:has(.reader-accessible-toggle:focus-visible){color:#f0d5a1;border-color:#ad8751;background:#21160f;outline:2px solid #f0c77a;outline-offset:1px;pointer-events:auto}
+.reader-accessible-mode:has(.reader-accessible-toggle:focus-visible) .reader-accessible-toggle,[data-accessible-controls="true"] .reader-accessible-mode .reader-accessible-toggle{pointer-events:auto}
+.reader-accessible-mode .reader-accessible-toggle:focus-visible{outline:none}

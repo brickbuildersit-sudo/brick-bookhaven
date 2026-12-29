@@ -23,7 +23,7 @@ by this document alone. Probe refuses non-user/non-emulator profile.
 2. Open exact LAB57 (existing G13 harness), actual hidden text reader, check
    no chrome labels. Run same instrumentation with `phase text`. Require
    unique MODE button, real accessibility focus and click, exact visible
-   close/audio/previous/next controls, 48dp geometry, focus retention, actual native checkable/checked pressed-state round-trip,
+   close/audio/previous/next controls, 48dp geometry, focus retention, actual native android.widget.CheckBox checkable/checked round-trip,
    and successful mode disable (text-only extra navigation disappears). Do not rely solely on instrumentation output
    accepted action; inspect state after disable and verify ordinary center
    touch hides chrome and opens again. Run both actual Android font profiles
@@ -62,10 +62,39 @@ Negative controls required before any PASS:
   missing focus/click action, action rejected, or actual chrome not shown:
   fail rather than skip or infer success. Run the same probe against the
   reviewed earlier baseline (no new mode) and retain MISSING_AX_LABEL.
-- Focus lost, absent pressed state or disabled nav not exposed: fail. This
+- Focus lost, absent checked state or disabled nav not exposed: fail. This
   is intentionally strict; adapt the product or document a platform-proven
   semantic mapping, never waive based on screenshots.
 - Unknown phase and unexpected foreground package: refuse. Restore original
   settings even after failure; no automated physical device fallback.
 
 No gate uplift without actual native proof; spoken TalkBack still NOT_RUN.
+
+Historical exact 7d28457e native run 52589461239: both portrait profiles
+located the mode label but failed `MODE_PRESSED_STATE_NOT_EXPOSED` before
+any AX focus/click. Source and build succeeded; stock control, wrong-window
+negative, settings restoration and own package cleanup passed. Retain this
+failure rather than reinterpret it. Artifact 18174106171 ZIP SHA256
+`47bde8ac32bdc83a9928371f830adce4b6dc856431ddb37d1ec291332d14ee04`,
+report SHA256 `e13770c23bb1acade904a35b76328dd0c8a01f6656b4ca5c3e1ac6815ec5bfbd`,
+6/6 screenshot hashes verified. No focus/click occurred. The correction uses a labelled native
+HTML checkbox, not a button with aria-pressed or a fabricated stateDescription.
+The stricter native oracle records the actual whitelisted Android role class,
+checkable state, target bounds and a bounded state-description token (diagnostic only) before requiring
+CheckBox and exact false/true/false, actual focus and click. It never accepts a
+different role, merely a textual state, or coordinates as fallback.
+See native HTML checkbox guidance:
+https://www.w3.org/WAI/ARIA/apg/patterns/switch/examples/switch-checkbox/
+https://developer.android.com/reference/android/view/accessibility/AccessibilityNodeInfo
+
+The first private checkbox browser implementation exposed a redundant
+clipped label as StaticText and InlineTextBox alongside the checkbox (three
+same-named AX nodes, strict failure). A hidden caption directly referenced
+by aria-labelledby preserves the actual accessible name and the HTML
+label-for click association while removing the duplicate nodes. This is
+the standard accessible-name computation for directly referenced hidden
+text, not a fabricated checked state. The hidden/unfocused 48px control
+does not intercept ordinary touches; the test verifies actual center
+hit-testing, genuine checkbox property/role/checked state, and unique
+same-name AX node across all roles, on text and graphic readers. See
+https://www.w3.org/TR/accname/ and https://www.w3.org/WAI/ARIA/apg/practices/names-and-descriptions/.

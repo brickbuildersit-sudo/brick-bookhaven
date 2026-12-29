@@ -9,6 +9,16 @@ class ProbeGuards(unittest.TestCase):
  def test_positive_mode(self):
   fields=[('phase','text'),('modeEnableBounds','10 20 100 120'),('modeEnableAction','ACCEPTED'),('modePressed','VERIFIED'),('modeReleased','VERIFIED'),('modeFocus','RETAINED'),('modeDisableAction','ACCEPTED'),('modeRoundTrip','PASS'),('result','PASS')]
   self.assertEqual(runner.parse_probe(outcome(fields,-1))['modeFocus'],'RETAINED')
+ def test_require_genuine_native_checkbox_and_three_states(self):
+  actual={'result':'PASS','modeRoundTrip':'PASS','modeRoleClass':'android.widget.CheckBox','modeCheckable':'CHECKABLE','modeInitialBounds':'10 20 100 120',
+          'modeFocus':'RETAINED','modeFocusBefore':'RETAINED','modeEnableAction':'ACCEPTED','modeDisableAction':'ACCEPTED',
+          'modeInitial':'VERIFIED','modePressed':'VERIFIED','modeReleased':'VERIFIED'}
+  self.assertTrue(runner.mode_actions_pass(actual))
+  for key,bad in [('modeRoleClass','android.widget.Button'),('modeCheckable','NOT_CHECKABLE'),('modeInitial',None),('modePressed',None),('modeReleased',None),('modeFocusBefore',None),('modeEnableAction',None),('modeInitialBounds',None)]:
+   self.assertFalse(runner.mode_actions_pass({**actual,key:bad}),key)
+ def test_role_diagnostic_whitelist(self):
+  self.assertEqual(runner.parse_probe(outcome([('result','FAIL'),('modeRoleClass','android.widget.Button'),('modeCheckable','NOT_CHECKABLE'),('modeNativeStateDescription','OTHER'),('reason','MODE_CHECKED_STATE_NOT_EXPOSED')],0))['modeRoleClass'],'android.widget.Button')
+  self.assertRaises(runner.base.EvidenceError,runner.parse_probe,outcome([('result','FAIL'),('modeRoleClass','private-value')],0))
  def test_negative_wrong_window(self):
   fields=[('phase','text'),('result','FAIL'),('reason','FOREGROUND_NOT_EXPECTED_PACKAGE')]
   self.assertEqual(runner.parse_probe(outcome(fields,0))['result'],'FAIL')

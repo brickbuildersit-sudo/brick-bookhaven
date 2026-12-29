@@ -7,7 +7,7 @@ PROBE='org.brick.bookhaven.g13semanticprobe'
 COMPONENT=PROBE+'/.SemanticProbe'
 MODE='Mantener controles de lectura visibles'
 # Output is fixed known fields only; never preserve uncontrolled instrumentation output.
-FIELDS={'phase','result','reason','stockControl','modeEnableBounds','modeEnableAction','modeDisableBounds','modeDisableAction','modeInitial','modePressed','modeReleased','modeFocus','modeFocusBefore','closeBounds','previousBounds','nextBounds','audioToggleBounds','spokenPlayback','modeRoundTrip'}
+FIELDS={'phase','result','reason','stockControl','modeEnableBounds','modeEnableAction','modeDisableBounds','modeDisableAction','modeInitial','modePressed','modeReleased','modeInitialBounds','modeRoleClass','modeCheckable','modeNativeStateDescription','modeFocus','modeFocusBefore','closeBounds','previousBounds','nextBounds','audioToggleBounds','spokenPlayback','modeRoundTrip'}
 def require(value,message):
  if not value:raise base.EvidenceError(message)
 def parse_probe(raw):
@@ -18,7 +18,10 @@ def parse_probe(raw):
   if not m:continue
   key,value=m.groups();require(key in FIELDS and key not in values,'Unapproved/duplicate probe result')
   # Sanitized exact labels, bounds, codes and known native status tokens only.
-  if key=='reason':require(re.fullmatch(r'[A-Z_]+(?: (?:Mantener controles de lectura visibles|Cerrar libro|Página anterior|Página siguiente|Audiolibro|modeEnable|modeDisable|close|previous|next|audioToggle))?',value) is not None,'Unapproved failure reason')
+  if key=='reason':require(re.fullmatch(r'[A-Z_]+(?: (?:Mantener controles de lectura visibles|Cerrar libro|Página anterior|Página siguiente|Audiolibro|modeEnable|modeDisable|modeInitial|close|previous|next|audioToggle))?',value) is not None,'Unapproved failure reason')
+  elif key=='modeRoleClass':require(value in {'android.widget.CheckBox','android.widget.Switch','android.widget.Button','android.widget.ToggleButton','android.view.View','OTHER'},'Unapproved role class')
+  elif key=='modeCheckable':require(value in {'CHECKABLE','NOT_CHECKABLE'},'Unapproved checkable state')
+  elif key=='modeNativeStateDescription':require(value in {'ABSENT','OTHER','ON','OFF','CHECKED','NOT_CHECKED','SELECTED','NOT_SELECTED'},'Unapproved state-description token')
   elif key.endswith('Bounds'):require(re.fullmatch(r'-?\d+ -?\d+ -?\d+ -?\d+',value) is not None,'Invalid probe bounds')
   else:require(value in {'stock','text','pdf','comic','PASS','FAIL','ACCEPTED','VERIFIED','RETAINED','NOT_RUN'},'Unapproved probe value')
   values[key]=value
@@ -27,6 +30,13 @@ def parse_probe(raw):
  if values['result']=='PASS':require(codes==['-1'],'Probe PASS code mismatch')
  else:require(codes!=['-1'],'Probe FAIL code mismatch')
  return values
+def mode_actions_pass(actual):
+ return (actual.get('result')=='PASS' and actual.get('modeRoundTrip')=='PASS'
+  and actual.get('modeRoleClass')=='android.widget.CheckBox' and actual.get('modeCheckable')=='CHECKABLE'
+  and bool(actual.get('modeInitialBounds'))
+  and actual.get('modeFocus')==actual.get('modeFocusBefore')=='RETAINED'
+  and actual.get('modeEnableAction')==actual.get('modeDisableAction')=='ACCEPTED'
+  and actual.get('modeInitial')==actual.get('modePressed')==actual.get('modeReleased')=='VERIFIED')
 def digest(path):
  return hashlib.sha256(path.read_bytes()).hexdigest()
 def apk_receipt(apk,report,pkg,aapt2,apksigner,revision=None):
@@ -97,7 +107,7 @@ class SemanticLab(base.Lab):
    require(self.has_no_chrome(self.wait(self.has_no_chrome,seconds=15)),'Reader not chrome-hidden')
    row['screens']['hidden']=self.screenshot(name+'-hidden')
    actual=self.instrument('text');row['nativeActions']=actual
-   require(actual.get('result')=='PASS' and actual.get('modeRoundTrip')=='PASS' and actual.get('modeFocus')==actual.get('modeFocusBefore')=='RETAINED' and actual.get('modeEnableAction')==actual.get('modeDisableAction')=='ACCEPTED' and actual.get('modeInitial')==actual.get('modePressed')==actual.get('modeReleased')=='VERIFIED','Native semantic action oracle failed')
+   require(mode_actions_pass(actual),'Native semantic action oracle failed')
    require(self.has_chrome(self.wait(self.has_chrome,seconds=12)),'Chrome not shown after explicit mode round trip')
    row['screens']['afterMode']=self.screenshot(name+'-afterMode')
    self.center_reader_tap(self.wait_label(base.READER))

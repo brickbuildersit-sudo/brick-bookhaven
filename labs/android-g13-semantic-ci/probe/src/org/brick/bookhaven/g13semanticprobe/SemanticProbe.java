@@ -13,6 +13,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Test-only, zero-permission, self-targeted instrumentation.
@@ -101,8 +102,8 @@ public final class SemanticProbe extends Instrumentation {
         Rect box=new Rect();n.getBoundsInScreen(box);
         float density=Resources.getSystem().getDisplayMetrics().density;
         require(density>0,"INVALID_DENSITY");
-        require(box.width()/density>=48&&box.height()/density>=48,"AX_TARGET_BELOW_48DP "+key);
         evidence.putString(key+"Bounds",box.flattenToString());
+        require(box.width()/density>=48&&box.height()/density>=48,"AX_TARGET_BELOW_48DP "+key);
     }
     private void click(String name,String key,boolean requireFocus){
         AccessibilityNodeInfo n=unique(name,true);
@@ -144,17 +145,42 @@ public final class SemanticProbe extends Instrumentation {
         }
         throw new IllegalStateException("STOCK_POSITIVE_CONTROL_FAILED");
     }
+    private static String stateToken(String state){
+        switch(state.toLowerCase(Locale.ROOT)){
+            case "": return "ABSENT";
+            case "on": case "activado": return "ON";
+            case "off": case "desactivado": return "OFF";
+            case "checked": case "marcado": return "CHECKED";
+            case "not checked": case "unchecked": case "no marcado": return "NOT_CHECKED";
+            case "selected": case "seleccionado": return "SELECTED";
+            case "not selected": case "no seleccionado": return "NOT_SELECTED";
+            default: return "OTHER";
+        }
+    }
+    private void modeDiagnostics(AccessibilityNodeInfo n){
+        String role=text(n.getClassName());
+        if(!role.matches("android\\.(widget\\.(CheckBox|Switch|Button|ToggleButton)|view\\.View)"))role="OTHER";
+        evidence.putString("modeRoleClass",role);
+        evidence.putString("modeCheckable",n.isCheckable()?"CHECKABLE":"NOT_CHECKABLE");
+        String state=Build.VERSION.SDK_INT>=30?text(n.getStateDescription()):"";
+        evidence.putString("modeNativeStateDescription",stateToken(state));
+        geometry(n,"modeInitial");
+    }
     private void modeState(boolean expected,String key){
         long end=SystemClock.elapsedRealtime()+5000;boolean checkable=false;
         while(SystemClock.elapsedRealtime()<end){
             AccessibilityNodeInfo n=unique(MODE,true);
             try{
+                if("modeInitial".equals(key))modeDiagnostics(n);
                 checkable|=n.isCheckable();
-                if(n.isCheckable()&&n.isChecked()==expected){evidence.putString(key,"VERIFIED");return;}
+                if(n.isCheckable()&&n.isChecked()==expected){
+                    require("android.widget.CheckBox".equals(text(n.getClassName())),"MODE_NATIVE_CHECKBOX_ROLE_MISMATCH");
+                    evidence.putString(key,"VERIFIED");return;
+                }
             }finally{n.recycle();}
             SystemClock.sleep(150);
         }
-        throw new IllegalStateException(checkable?"MODE_PRESSED_STATE_MISMATCH":"MODE_PRESSED_STATE_NOT_EXPOSED");
+        throw new IllegalStateException(checkable?"MODE_CHECKED_STATE_MISMATCH":"MODE_CHECKED_STATE_NOT_EXPOSED");
     }
     private void product(){
         require("text".equals(phase)||"pdf".equals(phase)||"comic".equals(phase),"INVALID_PHASE");
