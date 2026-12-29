@@ -2,6 +2,7 @@
 // Resolved route must be actual synthetic reader UI; does not import, seed or alter state programmatically.
 import {readFileSync} from 'node:fs';import {execFileSync} from 'node:child_process';import {createHash} from 'node:crypto';
 import {validateSpec} from './timing-oracle.mjs';
+import {exactAvdConsole} from './avd-console.mjs';
 const pkgSet=new Set(['org.brick.bookhaven.g14perfbase','org.brick.bookhaven.g14perfcandidate']);
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 function need(x,msg){if(!x)throw Error(msg)}
@@ -22,7 +23,7 @@ try{
  const expectedActions=arg.mode!=='transition'?['Leer']:arg.format==='pdf'?['Página anterior','Página siguiente']:['left','right'];need(expectedActions.includes(arg.action),'Exact action allowlist');
  adb=arg.adb;serial=arg.serial;
  const devices=execFileSync(adb,['devices'],{encoding:'utf8',timeout:10000}).trim().split('\n').slice(1).filter(x=>x.trim());need(devices.length===1&&devices[0].trim()===serial+'\tdevice','One exact device');
- need(command('emu','avd','name').split('\n')[0].trim()===arg.avd,'Wrong AVD');
+ need(exactAvdConsole(execFileSync(adb,['-s',serial,'emu','avd','name'],{encoding:'utf8',timeout:15000,stdio:['ignore','pipe','pipe']}),arg.avd),'Wrong AVD');
  need(['ro.kernel.qemu','ro.build.type','ro.debuggable','ro.build.version.sdk','sys.boot_completed'].map(x=>command('shell','getprop',x)).join('|')==='1|user|0|35|1','Exact API35 Play user profile');
  need(['airplane_mode_on','wifi_on','mobile_data'].map(x=>command('shell','settings','get','global',x)).join('|')==='1|0|0','Android radio guard');
  const other=[...pkgSet].find(x=>x!==arg.package);try{const foreign=command('shell','pidof',other);need(!foreign,'Other benchmark arm active');}catch(e){if(e?.status!==1)throw e;}

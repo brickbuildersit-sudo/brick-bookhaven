@@ -1,6 +1,7 @@
 // Private diagnostic PDF smoke only. Fixed controls, real trusted touch, read-only receipt.
 import {execFileSync} from'node:child_process';import{readFileSync}from'node:fs';
 import {finiteFailure,classifyTargets,wsShape,roomProbe} from './bootstrap-diagnostics.mjs';
+import {exactAvdConsole} from './avd-console.mjs';
 const arg=JSON.parse(process.argv[2]||'null'),pkgs=['org.brick.bookhaven.g14perfbase','org.brick.bookhaven.g14perfcandidate'];
 const allowed=['Biblioteca','Sala','Luna del librero','Importar desde dispositivo','Abrir ficha de new PDF fixture','Leer','Cerrar PDF','Cerrar'];
 let port,ws,pid,seq=0,phase='SCOPE';const pending=new Map(),diagnostic={};
@@ -15,7 +16,7 @@ try{
  phase='ADB_DEVICES';
  require(execFileSync(arg.adb,['devices'],{encoding:'utf8',timeout:10000}).trim().split('\n').slice(1).filter(x=>x.trim()).join('')===arg.serial+'\tdevice','ONE_AVD');
  phase='AVD_IDENTITY';
- require(adb('emu','avd','name').split('\n')[0]==='BookHavenG14PDFCI','AVD_SCOPE');
+ require(exactAvdConsole(execFileSync(arg.adb,['-s',arg.serial,'emu','avd','name'],{encoding:'utf8',timeout:15000,stdio:['ignore','pipe','pipe']}),'BookHavenG14PDFCI'),'AVD_SCOPE');
  phase='DEVICE_IDENTITY';
  require(['ro.kernel.qemu','ro.build.type','ro.debuggable','ro.build.version.sdk','sys.boot_completed'].map(k=>adb('shell','getprop',k)).join('|')==='1|user|0|35|1','DEVICE_SCOPE');
  phase='RADIO';
