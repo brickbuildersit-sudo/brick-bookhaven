@@ -70,7 +70,7 @@ def compose(apk,rows,notices,classes,unmapped,lockrows,owned,synthetic):
  bom=json.loads(apk[P+'SBOM.cdx.json']);vendor=bom['metadata']['component'];vendor['type']='library'
  root='bookhaven:selected-native-lab54';native='bookhaven:lab54-owned-dex'
  bom['components'].append(vendor);bom['metadata']['component']={'type':'application','name':'BookHaven selected synthetic native LAB54','bom-ref':root}
- bom['metadata']['properties']=[{'name':'bookhaven:scope','value':'actual synthetic APK DEX, resources and 303 selected vendor files; no Android runtime, OS provider/environment excluded'}]
+ bom['metadata']['properties']=[{'name':'bookhaven:scope','value':f'actual synthetic APK DEX, resources and {sum(k.startswith(P+"vendor/") for k in apk)} selected vendor files; no Android runtime, OS provider/environment excluded'}]
  bom['components'].append({'type':'file','name':'classes.dex (combined native code and dependencies)','bom-ref':native,'hashes':[{'alg':'SHA-256','content':m.sha(apk['classes.dex'])}]})
  refmap={':'.join(r['coordinate'].split(':')[:2]):r['ref'] for r in rows if r['artifact']['runtime']}
  deps={d['ref']:set(d['dependsOn']) for d in bom['dependencies']}

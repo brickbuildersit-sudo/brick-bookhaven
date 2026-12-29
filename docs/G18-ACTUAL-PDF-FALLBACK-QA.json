@@ -1,0 +1,255 @@
+{
+  "scope": "actual app openPdfBlob with configured JS fallback, selected vendor vs base; corrupted images rejection/render fallback compared, not CVE exploit certification",
+  "arms": [
+    {
+      "mode": "base",
+      "rows": [
+        {
+          "name": "bitmap-mmr.pdf",
+          "kind": "valid",
+          "sourceSHA": "32b70aeb63ca60f60c25c2d797b8f5af16043d66dce1bcb0b0f08a78acee95ed",
+          "outcome": {
+            "status": "rendered",
+            "width": 399,
+            "height": 400,
+            "sha": "dd784ab9602cb3313b767fa1f5277392ced154806cccd0dd59502258a95a7903",
+            "nonuniform": true
+          },
+          "codecRequests": [
+            "prototype/vendor/pdfjs/wasm/jbig2_nowasm_fallback.js"
+          ]
+        },
+        {
+          "name": "bitmap-mmr.pdf",
+          "kind": "corrupt-image-stream",
+          "sourceSHA": "58e6b87b7297924dc9ddafd55fb4116625f321e194cf3d230489e91b5df09b03",
+          "outcome": {
+            "status": "rendered",
+            "width": 399,
+            "height": 400,
+            "sha": "8b589a5a7b787def66875383cc0e7ce8a2d37a0478f83c5c682ee47252a994e5",
+            "nonuniform": false
+          },
+          "codecRequests": [
+            "prototype/vendor/pdfjs/wasm/jbig2_nowasm_fallback.js"
+          ]
+        },
+        {
+          "name": "bitmap-halftone-grid.pdf",
+          "kind": "valid",
+          "sourceSHA": "5ba3f0ca836c6df256415b2ddd61286b819f5b6a3f5598e146601839302c0158",
+          "outcome": {
+            "status": "rendered",
+            "width": 399,
+            "height": 400,
+            "sha": "dd784ab9602cb3313b767fa1f5277392ced154806cccd0dd59502258a95a7903",
+            "nonuniform": true
+          },
+          "codecRequests": [
+            "prototype/vendor/pdfjs/wasm/jbig2_nowasm_fallback.js"
+          ]
+        },
+        {
+          "name": "bitmap-halftone-grid.pdf",
+          "kind": "corrupt-image-stream",
+          "sourceSHA": "4d3e206c2ac1c37928fd774a33ecbd6ca35403eb315c217e57db3d486f8b8a92",
+          "outcome": {
+            "status": "rendered",
+            "width": 399,
+            "height": 400,
+            "sha": "8b589a5a7b787def66875383cc0e7ce8a2d37a0478f83c5c682ee47252a994e5",
+            "nonuniform": false
+          },
+          "codecRequests": [
+            "prototype/vendor/pdfjs/wasm/jbig2_nowasm_fallback.js"
+          ]
+        },
+        {
+          "name": "bitmap-symbol-context-reuse.pdf",
+          "kind": "valid",
+          "sourceSHA": "a6f05b48046b132054efe967c68ad5292b6835f78cce14bf2a613c9bce39b2c1",
+          "outcome": {
+            "status": "rendered",
+            "width": 399,
+            "height": 400,
+            "sha": "dd784ab9602cb3313b767fa1f5277392ced154806cccd0dd59502258a95a7903",
+            "nonuniform": true
+          },
+          "codecRequests": [
+            "prototype/vendor/pdfjs/wasm/jbig2_nowasm_fallback.js"
+          ]
+        },
+        {
+          "name": "bitmap-symbol-context-reuse.pdf",
+          "kind": "corrupt-image-stream",
+          "sourceSHA": "11dcd57f6649329f31022fe00cde4122eaff446d75da74b7514fa579fb8f80af",
+          "outcome": {
+            "status": "rendered",
+            "width": 399,
+            "height": 400,
+            "sha": "8b589a5a7b787def66875383cc0e7ce8a2d37a0478f83c5c682ee47252a994e5",
+            "nonuniform": false
+          },
+          "codecRequests": [
+            "prototype/vendor/pdfjs/wasm/jbig2_nowasm_fallback.js"
+          ]
+        },
+        {
+          "name": "jp2k-resetprob.pdf",
+          "kind": "valid",
+          "sourceSHA": "582da92f1cad4fa47639e5df5c29ebba6e4ae432ba5e9283297ee6e5e88d7efa",
+          "outcome": {
+            "status": "rendered",
+            "width": 30,
+            "height": 20,
+            "sha": "7c50c7e826bf91efa36c1a17c4bcc2ba9a8a1e95709796db062146072b0e5329",
+            "nonuniform": true
+          },
+          "codecRequests": [
+            "prototype/vendor/pdfjs/wasm/openjpeg_nowasm_fallback.js"
+          ]
+        },
+        {
+          "name": "jp2k-resetprob.pdf",
+          "kind": "corrupt-image-stream",
+          "sourceSHA": "c20389402f3f7f8576d64a3c394986a22847a7e6aed749548ee66c47ef15e551",
+          "outcome": {
+            "status": "rendered",
+            "width": 30,
+            "height": 20,
+            "sha": "50ee3bf5d25a296b862d3777de3c93fc2320aeb69def8015f4dc8379f047d65c",
+            "nonuniform": false
+          },
+          "codecRequests": []
+        }
+      ],
+      "external": [],
+      "errors": []
+    },
+    {
+      "mode": "selected",
+      "rows": [
+        {
+          "name": "bitmap-mmr.pdf",
+          "kind": "valid",
+          "sourceSHA": "32b70aeb63ca60f60c25c2d797b8f5af16043d66dce1bcb0b0f08a78acee95ed",
+          "outcome": {
+            "status": "rendered",
+            "width": 399,
+            "height": 400,
+            "sha": "dd784ab9602cb3313b767fa1f5277392ced154806cccd0dd59502258a95a7903",
+            "nonuniform": true
+          },
+          "codecRequests": [
+            "prototype/vendor/pdfjs/wasm/jbig2_nowasm_fallback.js"
+          ]
+        },
+        {
+          "name": "bitmap-mmr.pdf",
+          "kind": "corrupt-image-stream",
+          "sourceSHA": "58e6b87b7297924dc9ddafd55fb4116625f321e194cf3d230489e91b5df09b03",
+          "outcome": {
+            "status": "rendered",
+            "width": 399,
+            "height": 400,
+            "sha": "8b589a5a7b787def66875383cc0e7ce8a2d37a0478f83c5c682ee47252a994e5",
+            "nonuniform": false
+          },
+          "codecRequests": [
+            "prototype/vendor/pdfjs/wasm/jbig2_nowasm_fallback.js"
+          ]
+        },
+        {
+          "name": "bitmap-halftone-grid.pdf",
+          "kind": "valid",
+          "sourceSHA": "5ba3f0ca836c6df256415b2ddd61286b819f5b6a3f5598e146601839302c0158",
+          "outcome": {
+            "status": "rendered",
+            "width": 399,
+            "height": 400,
+            "sha": "dd784ab9602cb3313b767fa1f5277392ced154806cccd0dd59502258a95a7903",
+            "nonuniform": true
+          },
+          "codecRequests": [
+            "prototype/vendor/pdfjs/wasm/jbig2_nowasm_fallback.js"
+          ]
+        },
+        {
+          "name": "bitmap-halftone-grid.pdf",
+          "kind": "corrupt-image-stream",
+          "sourceSHA": "4d3e206c2ac1c37928fd774a33ecbd6ca35403eb315c217e57db3d486f8b8a92",
+          "outcome": {
+            "status": "rendered",
+            "width": 399,
+            "height": 400,
+            "sha": "8b589a5a7b787def66875383cc0e7ce8a2d37a0478f83c5c682ee47252a994e5",
+            "nonuniform": false
+          },
+          "codecRequests": [
+            "prototype/vendor/pdfjs/wasm/jbig2_nowasm_fallback.js"
+          ]
+        },
+        {
+          "name": "bitmap-symbol-context-reuse.pdf",
+          "kind": "valid",
+          "sourceSHA": "a6f05b48046b132054efe967c68ad5292b6835f78cce14bf2a613c9bce39b2c1",
+          "outcome": {
+            "status": "rendered",
+            "width": 399,
+            "height": 400,
+            "sha": "dd784ab9602cb3313b767fa1f5277392ced154806cccd0dd59502258a95a7903",
+            "nonuniform": true
+          },
+          "codecRequests": [
+            "prototype/vendor/pdfjs/wasm/jbig2_nowasm_fallback.js"
+          ]
+        },
+        {
+          "name": "bitmap-symbol-context-reuse.pdf",
+          "kind": "corrupt-image-stream",
+          "sourceSHA": "11dcd57f6649329f31022fe00cde4122eaff446d75da74b7514fa579fb8f80af",
+          "outcome": {
+            "status": "rendered",
+            "width": 399,
+            "height": 400,
+            "sha": "8b589a5a7b787def66875383cc0e7ce8a2d37a0478f83c5c682ee47252a994e5",
+            "nonuniform": false
+          },
+          "codecRequests": [
+            "prototype/vendor/pdfjs/wasm/jbig2_nowasm_fallback.js"
+          ]
+        },
+        {
+          "name": "jp2k-resetprob.pdf",
+          "kind": "valid",
+          "sourceSHA": "582da92f1cad4fa47639e5df5c29ebba6e4ae432ba5e9283297ee6e5e88d7efa",
+          "outcome": {
+            "status": "rendered",
+            "width": 30,
+            "height": 20,
+            "sha": "7c50c7e826bf91efa36c1a17c4bcc2ba9a8a1e95709796db062146072b0e5329",
+            "nonuniform": true
+          },
+          "codecRequests": [
+            "prototype/vendor/pdfjs/wasm/openjpeg_nowasm_fallback.js"
+          ]
+        },
+        {
+          "name": "jp2k-resetprob.pdf",
+          "kind": "corrupt-image-stream",
+          "sourceSHA": "c20389402f3f7f8576d64a3c394986a22847a7e6aed749548ee66c47ef15e551",
+          "outcome": {
+            "status": "rendered",
+            "width": 30,
+            "height": 20,
+            "sha": "50ee3bf5d25a296b862d3777de3c93fc2320aeb69def8015f4dc8379f047d65c",
+            "nonuniform": false
+          },
+          "codecRequests": []
+        }
+      ],
+      "external": [],
+      "errors": []
+    }
+  ]
+}
