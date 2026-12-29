@@ -87,6 +87,9 @@ try:
     path=adb('shell','pm','path',PKG);assert path.startswith('package:') and '\n' not in path
     assert adb('shell','sha256sum',path.removeprefix('package:')).split()[0]==build['sha256']
     report['installedSha']=build['sha256'];report['signerSha']=build['signerSha256']
+    frozen=json.loads((ROOT/'evidence/frozen-source-report.json').read_text())
+    assert frozen=={'frozenSourceRevision':'c09f477caf79128a6bc7a016253e34cd41496574','frozenSourceTree':'fbe982cdb0c743964fcaa2caf2b5c587b30469c0','inputManifestSha256':'2b4f1db5858689189485b3647bced92045fb0e0a78a81ce2f74e3ac5dfbfcedc','verifiedBlobs':27,'scope':'historical reviewed input blobs, current isolated lab logic'}
+    report['frozenSource']=frozen
     p=launch();first=p;wait('READY',p,120);verify_source(p);assert checkpoint(p)['done']==0;screen('ready')
     tap('Preparar y pausar pág. 1');pause=wait('PAUSED',p,240);assert pause['done']==1;screen('paused')
     p=stop(p);second=p;wait('READY',p,120);verify_source(p);cold=checkpoint(p);assert cold['done']==1 and cold['status']=='paused' and cold['first']==pause['first'] and cold['receipt']==pause['receipt'];screen('cold')

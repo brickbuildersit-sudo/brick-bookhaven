@@ -8,6 +8,16 @@ test "${GITHUB_REF:-}" = refs/heads/refactor/r50.5-engineering
 ROOT="$RUNNER_TEMP/bh-ranged-seal64-ci"
 mkdir "$ROOT" "$ROOT/evidence" "$ROOT/sdk"
 cd "$GITHUB_WORKSPACE"
+test "$(git rev-parse HEAD)" = "${GITHUB_SHA:?}"
+# Fetch only the exact historical reviewed object if shallow checkout lacks it.
+# Current lab source stays in checkout; no product branch/ref changes.
+PIN=c09f477caf79128a6bc7a016253e34cd41496574
+if ! git cat-file -e "$PIN^{commit}" 2>/dev/null; then
+  git -c protocol.file.allow=never fetch --no-tags --depth=1 https://github.com/brickbuildersit-sudo/brick-bookhaven.git "$PIN"
+fi
+LAB=labs/native-durable-media/ranged-seal64-runtime
+python3 "$LAB/freeze-inputs.py" . "$LAB" "$ROOT/frozen"
+cp "$ROOT/frozen/frozen-source-report.json" "$ROOT/evidence/frozen-source-report.json"
 bash tools/fetch-public-build-inputs.sh "$ROOT/cache"
 (cd "$ROOT/cache" && printf '%s\n' \
  '0988cacad01b38a18a47bac14a0695f246bc76c1b06c0eeb8eb0dc825ab0c8e0  platform-35_r02.zip' \
@@ -17,7 +27,6 @@ unzip -q "$ROOT/cache/platform-35_r02.zip" -d "$ROOT/sdk"
 unzip -q "$ROOT/cache/build-tools_r35.0.1_linux.zip" -d "$ROOT/sdk"
 python3 tools/restore-public-vendor.py --cache "$ROOT/cache" --out "$ROOT/vendor"
 python3 android-build/lab/g17-webkit/fetch-deps.py "$ROOT/maven"
-LAB=labs/native-durable-media/ranged-seal64-runtime
-python3 "$LAB/stage.py" . "$LAB" "$ROOT/vendor" "$ROOT/staged"
-python3 "$LAB/build.py" . "$ROOT/staged" "$ROOT" "$ROOT/out"
+python3 "$LAB/stage.py" "$ROOT/frozen" "$LAB" "$ROOT/vendor" "$ROOT/staged"
+python3 "$LAB/build.py" "$ROOT/frozen" "$ROOT/staged" "$ROOT" "$ROOT/out"
 cp "$ROOT/out/build-report.json" "$ROOT/evidence/build-report.json"
