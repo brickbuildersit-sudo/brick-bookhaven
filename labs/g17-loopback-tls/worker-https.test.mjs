@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import https from 'node:https';import http from 'node:http';import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
-import {tmpdir} from 'node:os';import {join} from 'node:path';import {execFileSync} from 'node:child_process';import {once} from 'node:events';
+import {tmpdir} from 'node:os';import {join} from 'node:path';import {execFileSync,spawn} from 'node:child_process';import {once} from 'node:events';
 import {createHash} from 'node:crypto';import {createProductionRouter} from '../../christmas/production-entry.mjs';
 import {serveDriveV2} from '../../backend/drive-v76-adapter.mjs';
 const F='application/vnd.google-apps.folder',M='application/vnd.android.package-archive',base='/__bookhaven',up=base+'/updates/v1';
@@ -12,9 +12,10 @@ const meta=(id,name,mimeType,parent,size=0)=>({id,name,mimeType,parents:parent?[
 const entries=new Map([meta('RoleA','Berna',F),meta('RoleB','Massiel',F),meta('AComic','A.cbz','application/zip','RoleA',book.length),meta('BComic','B.cbz','application/zip','RoleB',book.length)].map(m=>[m.id,m]));
 const sessions=new Map([['qa-a','preview'],['qa-b','gift']]);let clock=epoch,enabled=true,upstreamCalls=0,mediaCalls=0,providerMode='ok';
 const role=req=>sessions.get(req.headers.get('Cookie'))||null;
+const nativeCookie='__Host-bookhaven=fixture-native';let nativeRequests=0,nativeLogout=0,nativePhase=false,nativeMediaBefore=0,nativeFailure=null;const nativeStatuses=[],nativeModes=[];
 const config=(_,r)=>({folder:r==='preview'?'RoleA':'RoleB'}),authorize=async c=>'fixture-only-'+c.folder;
 function rangeReply(item,bytes,opts){
- mediaCalls++;const m=/^bytes=(\d+)-(\d+)$/.exec(opts.headers.Range);assert(m);const a=+m[1],b=+m[2],chunk=bytes.subarray(a,b+1);
+ mediaCalls++;if(nativePhase)nativeModes.push(providerMode);const m=/^bytes=(\d+)-(\d+)$/.exec(opts.headers.Range);assert(m);const a=+m[1],b=+m[2],chunk=bytes.subarray(a,b+1);
  if(providerMode==='redirect')return new Response(null,{status:302,headers:{Location:'https://never-contact.invalid'}});
  const h={'Content-Type':item.mimeType,'Content-Range':`bytes ${a}-${b}/${bytes.length}`,'Content-Length':String(chunk.length)};
  if(providerMode==='encoding')h['Content-Encoding']='gzip';if(providerMode==='length')h['Content-Length']=String(chunk.length+1);
@@ -34,16 +35,29 @@ async function fakeProvider(raw,opts){
  const f=entries.get(id);if(!f)return new Response(null,{status:404});return u.searchParams.has('alt')?rangeReply(f,book,opts):Response.json(f);
 }
 const router=createProductionRouter({requireLimiter:true,deniedArt:{deniedSceneUrl:'/christmas/assets/denied-scene.webp',hatRestUrl:'/christmas/assets/hat-rest.webp',hatMotionUrl:'/christmas/assets/hat-reaction.webm',hatMotionMp4Url:'/christmas/assets/hat-reaction.mp4'},available:()=>enabled,session:role,config,authorize,clock:()=>clock,release:epoch-1,fetcher:fakeProvider,handle:async(req,e,now,fetcher)=>{
+ if(nativePhase&&req.method==='POST'&&new URL(req.url).pathname===base+'/login'){
+  assert.equal(req.headers.get('Origin'),'https://brick-bookhaven.brick-ai-os.workers.dev');
+  assert.equal(req.headers.get('Cookie'),null);
+  const body=await req.text(),m=/^password=fixture-password-(ok|encoding|redirect|range|length|short|mime)$/.exec(body);
+  if(!m)return new Response(null,{status:404});providerMode=m[1];sessions.set(nativeCookie,'preview');
+  return new Response(null,{status:303,headers:{Location:'/', 'Set-Cookie':nativeCookie+'; Path=/; Secure; HttpOnly; SameSite=Strict'}});
+ }
+ if(nativePhase&&req.method==='POST'&&new URL(req.url).pathname===base+'/logout'&&req.headers.get('Cookie')===nativeCookie){
+  sessions.delete(nativeCookie);nativeLogout++;providerMode='ok';return new Response(null,{status:200});
+ }
  const current=enabled&&role(req);if(!current)return new Response(null,{status:404});
  return await serveDriveV2(req,e,now,current,{config,authorize,fetcher})||new Response(null,{status:404});
 }});
 function listener(origin){return async (req,res)=>{
  try{
   if(!req.url.startsWith('/')||req.url.startsWith('//')||req.headers.host!==new URL(origin()).host){res.writeHead(400).end();return;}
-  const url=new URL(req.url,origin());const r=await router(new Request(url,{method:req.method,headers:req.headers}),env);
+  const url=new URL(req.url,origin());const options={method:req.method,headers:req.headers};
+  if(req.method==='POST'){let size=0;const data=[];for await(const chunk of req){size+=chunk.length;if(size>4096){res.writeHead(413).end();return;}data.push(chunk);}options.body=Buffer.concat(data);}
+  if(nativePhase){nativeRequests++;assert.equal(req.headers.origin,'https://brick-bookhaven.brick-ai-os.workers.dev');assert.equal(req.headers['accept-encoding'],'identity');assert(url.pathname.startsWith(base+'/'));}
+  const r=await router(new Request(url,options),env);if(nativePhase)nativeStatuses.push(r.status);
   res.writeHead(r.status,Object.fromEntries(r.headers));if(req.method==='HEAD'||!r.body){res.end();return;}
   for await (const data of r.body){if(!res.write(data))await once(res,'drain');}res.end();
- }catch{if(!res.headersSent)res.writeHead(500);res.end();}
+ }catch(error){if(nativePhase)nativeFailure=error;if(!res.headersSent)res.writeHead(500);res.end();}
 };}
 async function listen(server){server.listen(0,'127.0.0.1');await once(server,'listening');return server.address().port;}
 function call(port,ca,path,headers={},method='GET',transport=https){return new Promise((resolve,reject)=>{
@@ -58,7 +72,7 @@ function status(r,want){statusChecks++;assert.equal(r.status,want);noSecret(r);r
 test('G17 actual loopback TLS Worker-router traffic (fixture auth/provider, not Cloudflare host)',async()=>{
  const tmp=mkdtempSync(join(tmpdir(),'bh-g17-tls-'));let secure,plain;
  try{
-  execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-sha256','-days','1','-nodes','-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost','-keyout',join(tmp,'key.pem'),'-out',join(tmp,'cert.pem')],{stdio:'ignore'});
+  execFileSync(process.env.BOOKHAVEN_OPENSSL||'openssl',['req','-x509','-newkey','rsa:2048','-sha256','-days','1','-nodes','-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost','-keyout',join(tmp,'key.pem'),'-out',join(tmp,'cert.pem')],{stdio:'ignore'});
   const ca=readFileSync(join(tmp,'cert.pem')),key=readFileSync(join(tmp,'key.pem'));let origin,plainOrigin;
   secure=https.createServer({key,cert:ca,minVersion:'TLSv1.2'},listener(()=>origin));const port=await listen(secure);origin=`https://localhost:${port}`;
   plain=http.createServer(listener(()=>plainOrigin));const hp=await listen(plain);plainOrigin=`http://localhost:${hp}`;
@@ -92,6 +106,13 @@ test('G17 actual loopback TLS Worker-router traffic (fixture auth/provider, not 
   for(const Range of ['bytes=-4','bytes=1-','bytes=0-1,4-5','bytes=999-1000'])status(await request(file,{...A,Range}),416);assert.equal(mediaCalls,n);
   for(const mode of ['redirect','encoding','range','length','short','mime']){providerMode=mode;status(await request(file,{...A,Range:'bytes=0-3'}),502);}
   providerMode='changed';status(await request(file,{...A,Range:'bytes=0-3'}),409);providerMode='ok';entries.get('AComic').version='7';entries.get('AComic').parents=['RoleB'];n=mediaCalls;status(await request(file,{...A,Range:'bytes=0-3'}),404);assert.equal(mediaCalls,n);entries.get('AComic').parents=['RoleA'];
+  if(process.env.BOOKHAVEN_NATIVE_WORKER_TLS_CLASSPATH){
+   nativePhase=true;nativeMediaBefore=mediaCalls;env.GIFT_LOGIN_LIMIT={limit:async()=>({success:true})};
+   const child=spawn(process.env.BOOKHAVEN_NATIVE_WORKER_TLS_JAVA||'java',['-Dsun.net.http.allowRestrictedHeaders=true','-cp',process.env.BOOKHAVEN_NATIVE_WORKER_TLS_CLASSPATH,'org.brick.bookhaven.r13.OriginalDriveWorkerTlsTest',String(port),join(tmp,'cert.pem'),brow.id,brow.modifiedTime],{stdio:['ignore','inherit','inherit']});
+   const timer=setTimeout(()=>child.kill(),60000);let code;try{[code]=await once(child,'exit');}finally{clearTimeout(timer);nativePhase=false;providerMode='ok';delete env.GIFT_LOGIN_LIMIT;entries.get('AComic').version='7';}
+   assert.equal(code,0,'native JVM loopback child');assert.equal(nativeLogout,7);assert.equal(sessions.has(nativeCookie),false);assert.equal(nativeFailure,null,'actual native listener failure');assert.equal(nativeRequests,37);assert.equal(mediaCalls-nativeMediaBefore,13);assert.deepEqual(nativeModes,['ok',...['encoding','redirect','range','length','short','mime'].flatMap(m=>[m,m])]);assert.equal(nativeStatuses.filter(s=>s===206).length,1);assert.equal(nativeStatuses.filter(s=>s===404).length,1);assert.equal(nativeStatuses.filter(s=>s===502).length,12);assert.equal(nativeStatuses.filter(s=>s===303).length,8);assert.equal(nativeStatuses.filter(s=>s===200).length,15);
+   console.log('PASS native JVM actual router socket requests='+nativeRequests+' logout='+nativeLogout+' provider media='+String(mediaCalls-nativeMediaBefore));
+  }
   sessions.delete('qa-a');n=upstreamCalls;status(await request(file,{...A,Range:'bytes=0-3'}),404);status(await request(base+'/v2/catalog',A),404);assert.equal(upstreamCalls,n);
   // Deliberate current design: a durable update bearer is not tied to the fixture session.
   status(await request(up+'/latest',auth),200);console.log('RESIDUAL: update bearer survives session logout until expiry/global rotation; no per-token revocation.');

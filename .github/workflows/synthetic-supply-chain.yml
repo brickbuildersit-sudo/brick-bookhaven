@@ -37,6 +37,15 @@ jobs:
           unzip -q platform-35_r02.zip -d "$RUNNER_TEMP/bh-media-sdk"
           cd "$GITHUB_WORKSPACE"
           ECJ_JAR="$RUNNER_TEMP/bh-public-cache/ecj-3.40.0.jar" ANDROID_JAR="$RUNNER_TEMP/bh-media-sdk/android-35/android.jar" bash labs/native-durable-media/run-lab.sh
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # same pinned action as source verification
+        with:
+          node-version: '24.24.0'
+      - name: Actual native JVM and Worker loopback TLS (synthetic only)
+        run: |
+          python labs/g17-loopback-tls/run-native-tls.py --jdk "$JAVA_HOME" --android-jar "$RUNNER_TEMP/bh-media-sdk/android-35/android.jar"
+          mkdir -p "$RUNNER_TEMP/bh-native-worker-tls"
+          javac -encoding UTF-8 -cp "$RUNNER_TEMP/bh-media-sdk/android-35/android.jar" -d "$RUNNER_TEMP/bh-native-worker-tls" android-build/src/org/brick/bookhaven/r13/OriginalDriveClient.java android-build/tests/OriginalDriveWorkerTlsTest.java
+          BOOKHAVEN_NATIVE_WORKER_TLS_JAVA="$JAVA_HOME/bin/java" BOOKHAVEN_NATIVE_WORKER_TLS_CLASSPATH="$RUNNER_TEMP/bh-native-worker-tls:$RUNNER_TEMP/bh-media-sdk/android-35/android.jar" node --test labs/g17-loopback-tls/worker-https.test.mjs
       - name: Reconstruct pinned public runtime and emit partial SBOM
         run: |
           python tools/restore-public-vendor.py --cache "$RUNNER_TEMP/bh-public-cache" --out "$RUNNER_TEMP/bh-public-vendor"
