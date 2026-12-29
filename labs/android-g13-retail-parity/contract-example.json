@@ -1,0 +1,24 @@
+{
+ "schema":1,
+ "mainRevision":"4d84849711d51963e719a6e50d749e483e4dec2f",
+ "candidateRevision":"424412b00872c869ade4630d0934766d8941c904",
+ "assetInventorySha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+ "fixtureSha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+ "device":{"kind":"example-only","webview":"record exact version","densityDpi":320},
+ "captureMode":"browser-stepped-png",
+ "maxTimingErrorMs":0.5,
+ "samples":{
+  "portrait-library-before-r1":{
+   "phase":"settled","actionId":"book-preview","targetMs":0,"viewport":[786,1704],
+   "state":{"door":"open","book":"shelf","menu":"closed"},"geometryLabels":{"moon":"Luna del librero"},
+   "compareROI":[0,0,786,1704],"maxChangedPixels":0,
+   "backdrop":{"group":"portrait-library-r1","roi":[10,100,12,400]}
+  },
+  "portrait-library-moving-r1":{
+   "phase":"moving","actionId":"book-preview","targetMs":250,"viewport":[786,1704],
+   "state":{"door":"open","book":"lifting","menu":"closed"},"geometryLabels":{"moon":"Luna del librero"},
+   "compareROI":[0,0,786,1704],"maxChangedPixels":0,
+   "backdrop":{"group":"portrait-library-r1","roi":[10,100,12,400]}
+  }
+ }
+}
