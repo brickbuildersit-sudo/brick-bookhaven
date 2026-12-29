@@ -1,0 +1,3 @@
+# Isolated Android CBZ CI
+
+Current test: one authorized fresh-admission retest of source `a1e216c3ba1b45b88c4775964c2f0a4d206ad9e2` after [source verification 52538562024](https://github.com/brickbuildersit-sudo/brick-bookhaven/actions/runs/52538562024) and [synthetic build 52538561960](https://github.com/brickbuildersit-sudo/brick-bookhaven/actions/runs/52538561960) SUCCESS. This documentation-only commit triggers the existing lane on identical application bytes, instrumentation, fixture, APK package, Android API, and timeouts. No retries, production release or score claims. Prior failures retained in `docs/G15-CBZ-CI-FRESH-ADMISSION-20261229.md`.
