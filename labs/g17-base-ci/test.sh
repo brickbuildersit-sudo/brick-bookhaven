@@ -3,7 +3,17 @@ set -euo pipefail
 : "${RUNNER_TEMP:?}" "${ANDROID_SERIAL:?}"
 W="$RUNNER_TEMP/bh-g17-base"
 case "$ANDROID_SERIAL" in emulator-[0-9]*) ;; *) exit 1;; esac
-adb -s "$ANDROID_SERIAL" emu avd name | grep -Fx BookHavenLabCI58
+# ADB emu console emits CRLF and a final OK; parse exact first line rather than grep.
+timeout 30 adb -s "$ANDROID_SERIAL" wait-for-device
+python - <<'PY'
+import os,subprocess
+d=['adb','-s',os.environ['ANDROID_SERIAL']]
+name=subprocess.check_output(d+['emu','avd','name'],text=True,timeout=10).splitlines()[0].strip()
+assert name=='BookHavenLabCI58',f'Unexpected isolated AVD {name!r}'
+props={p:subprocess.check_output(d+['shell','getprop',p],text=True,timeout=10).strip() for p in ('ro.kernel.qemu','ro.build.type','ro.debuggable','ro.build.version.sdk','sys.boot_completed')}
+assert list(props.values())==['1','user','0','35','1'],props
+print('PASS exact ephemeral API35 Play user AVD preflight')
+PY
 adb -s "$ANDROID_SERIAL" shell cmd connectivity airplane-mode enable
 adb -s "$ANDROID_SERIAL" shell svc wifi disable
 adb -s "$ANDROID_SERIAL" shell svc data disable
