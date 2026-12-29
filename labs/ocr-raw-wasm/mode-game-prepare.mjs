@@ -4,7 +4,8 @@ import {resolve,extname} from 'node:path';
 import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 
-const [mode,vendorDir,candidateA,candidateB,report]=process.argv.slice(2);
+let [mode,vendorDir,candidateA,candidateB,report]=process.argv.slice(2);
+const combined=mode==='combined';if(combined)mode='profile';
 assert(['legacy','folio','profile'].includes(mode));
 const root=resolve('prototype'),vendor=resolve(vendorDir),origin='https://appassets.androidplatform.net';
 const sha=b=>createHash('sha256').update(b).digest('hex');
@@ -25,10 +26,10 @@ if(mode==='folio'){
 }
 if(mode==='profile'){
  const locked=JSON.parse(read(resolve('docs/OCR-DERIVED-PROFILE-LOCK.json')));
- assert.deepEqual(JSON.parse(read(resolve(candidateA,'OCR-DERIVED-PROFILE-LOCK.json'))),locked);
+ if(combined){const selected=JSON.parse(read(resolve(candidateA,'PROFILE.json')));assert.equal(selected.scope,'HOLD, not APK/distribution');assert.equal(selected.qcms,'original retained; reproducible candidate bytes not local');for(const [name,expected] of Object.entries(selected.files)){const data=read(resolve(candidateA,name));assert.equal(data.length,expected.size);assert.equal(sha(data),expected.sha256);}}else assert.deepEqual(JSON.parse(read(resolve(candidateA,'OCR-DERIVED-PROFILE-LOCK.json'))),locked);
  assert.equal(vendor,resolve(candidateA,'prototype/vendor'));
  const profileRoot=resolve(vendor,'ocr-raw');
- for(const [name,expected] of Object.entries(locked.files)){const data=read(resolve(vendor,name));assert.equal(data.length,expected.size);assert.equal(sha(data),expected.sha256);}
+ for(const [name,expected] of Object.entries(locked.files)){if(combined&&!name.startsWith('ocr-raw/'))continue;const data=read(resolve(vendor,name));assert.equal(data.length,expected.size);assert.equal(sha(data),expected.sha256);}
  for(const n of coreNames)core[n]=read(resolve(profileRoot,n));
  assert(!existsSync(resolve(vendor,'ocr')),'Legacy OCR must not be staged');
 }
