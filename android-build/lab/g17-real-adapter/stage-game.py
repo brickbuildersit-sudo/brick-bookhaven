@@ -73,7 +73,7 @@ patch('original-catalog-r49.mjs',[
 ])
 # For Android only, mimic G16 browser fixture's synthetic image replies; no actual private files.
 if len(sys.argv)>3:
- p=pathlib.Path(sys.argv[3])/'OfflineRequestRouter.java';check(p,'3abcbe7d09a4b2b695809f441dc795ca8a149c15');s=p.read_text()
+ p=pathlib.Path(sys.argv[3])/'OfflineRequestRouter.java';check(p,'32b0e67f8e13d27fc571271adb7c9f975d832e96');s=p.read_text()
  a='String rel = path.substring(1);'
  b='''String rel = path.substring(1);
         if(rel.startsWith("assets/")&&rel.matches(".*\\\\.(png|webp|svg)")){

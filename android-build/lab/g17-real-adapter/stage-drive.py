@@ -49,23 +49,12 @@ s=raw.decode();s=cut(s,'    private static Response https(String method,String p
         throw new IOException("FIXTURE_NETWORK_DISABLED");
     }''')
 p.write_text(s)
-# Still check the generation on every read of the one-use temporary file after token consumption.
-p=native/'OfflineRequestRouter.java';s=p.read_text()
-a='''            InputStream stream=new FilterInputStream(new FileInputStream(file)){
-                @Override public void close()throws IOException{try{super.close();}finally{file.delete();}}
-            };'''
-b='''            InputStream stream=new FilterInputStream(new FileInputStream(file)){
-                private void check()throws IOException{if(isDestroyed.getAsBoolean()||generation.getAsInt()!=started){close();throw new IOException("SESSION_CHANGED");}}
-                @Override public int read()throws IOException{check();return super.read();}
-                @Override public int read(byte[] b,int off,int len)throws IOException{check();return super.read(b,off,len);}
-                @Override public long skip(long n)throws IOException{check();return super.skip(n);}
-                @Override public void close()throws IOException{try{super.close();}finally{file.delete();}}
-            };'''
-if s.count(a)!=1:raise SystemExit('Local token generation anchor')
-s=s.replace(a,b)
-a='File file=driveFiles.remove(path.substring("/__native_drive/".length()));'
-if s.count(a)!=1:raise SystemExit('One-use token anchor')
-s=s.replace(a,'final int started=generation.getAsInt();if(isDestroyed.getAsBoolean())return error(404,"Not Found");\n        '+a+'\n        if(file!=null&&(generation.getAsInt()!=started||isDestroyed.getAsBoolean())){file.delete();return error(404,"Not Found");}')
-p.write_text(s)
+# Product now owns the checked private stream and token lifetime. Do not inject
+# an older generation-only wrapper or allow a stage to restore it silently.
+router=(native/'OfflineRequestRouter.java').read_text()
+if router.count('grant.open(generation,isDestroyed)')!=1 or router.count('RevocableDriveStream.wrap(new ByteArrayInputStream(range.bytes),current,()->{})')!=1:
+ raise SystemExit('Revocable native stream anchors')
+grant=(native/'DriveReadGrant.java').read_bytes()
+if hashlib.sha1(b'blob '+str(len(grant)).encode()+b'\0'+grant).hexdigest()!='c85f5adb6a25b8adeee772b6f3449807f7225b6f':raise SystemExit('Revocable native stream source mismatch')
 # MainActivity exact source already checked by stage.py. Gate fixture permissions by exact package.
 patch('MainActivity.java',[('new UpdateBridge(()->trustedBridgeCall()?updates:null),false));','new UpdateBridge(()->trustedBridgeCall()?updates:null),"org.brick.bookhaven.labsecure6".equals(getPackageName())));')])

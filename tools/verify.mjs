@@ -130,11 +130,12 @@ try{
  const sdk='android-build/toolchain/android-35/android.jar';
  if(existsSync(ecj)&&existsSync(sdk)){
   const sources=walk('android-build/src').filter(file=>file.endsWith('.java'));
-  run('Compile Android bridge contracts (ECJ SDK35)', 'java',['-jar',ecj,'-8','-proc:none','-nowarn','-classpath',sdk,'-d',nativeDir,...sources,'android-build/tests/UpdateBridgeTest.java','android-build/tests/NativeReadingBridgeTest.java','android-build/tests/PreviewRangeTest.java','android-build/tests/G17NativeBoundaryTest.java']);
+  run('Compile Android bridge contracts (ECJ SDK35)', 'java',['-jar',ecj,'-8','-proc:none','-nowarn','-classpath',sdk,'-d',nativeDir,...sources,'android-build/tests/UpdateBridgeTest.java','android-build/tests/NativeReadingBridgeTest.java','android-build/tests/PreviewRangeTest.java','android-build/tests/G17NativeBoundaryTest.java','android-build/tests/DriveReadGrantTest.java']);
   run('Native update bridge denied-page API', 'java',['-ea','-cp',nativeDir+delimiter+sdk,'org.brick.bookhaven.r13.UpdateBridgeTest']);
   run('Native preview range budget', 'java',['-ea','-cp',nativeDir+delimiter+sdk,'org.brick.bookhaven.r13.PreviewRangeTest']);
   run('Native reading bridge denied-page API', 'java',['-ea','-cp',nativeDir+delimiter+sdk,'org.brick.bookhaven.r13.NativeReadingBridgeTest']);
   run('Native synthetic negative boundaries', 'java',['-ea','-cp',nativeDir+delimiter+sdk,'org.brick.bookhaven.r13.G17NativeBoundaryTest']);
+  run('Native Drive revocable stream lifetime','java',['-ea','-Xmx32m','-cp',nativeDir+delimiter+sdk,'org.brick.bookhaven.r13.DriveReadGrantTest']);
  }else console.log('NOT_RUN: update bridge native compilation, Android SDK35/ECJ not available');
 }finally{rmSync(nativeDir,{recursive:true,force:true});}
 console.log('NOT_RUN: physical Android, native update installation, private visual assets, real Drive, performance and penetration testing.');

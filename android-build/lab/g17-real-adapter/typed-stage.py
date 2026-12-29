@@ -45,7 +45,7 @@ def stage_speech():
 if len(sys.argv)==3 and sys.argv[2]=='--speech-only':
  stage_speech()
  raise SystemExit(0)
-p,s=read('NativeDriveController.java','4ee5942f511155eddff503f2b46d10da0b54dcb2')
+p,s=read('NativeDriveController.java','34cde952d3c53077683a31dbc63d8456998874e0')
 s=s.replace('java.util.function.Consumer<String> emit','java.util.function.BiConsumer<String,Object> emit')
 s=replace(s,'emit.accept("window.dispatchEvent(new CustomEvent(\'bh-original-library\',{detail:"+data.toString()+"}))");','emit.accept("bh-original-library",data);')
 if 'window.dispatchEvent' in s:raise SystemExit('Legacy Drive script remains')

@@ -38,7 +38,7 @@ final class NativeDriveController {
     void close(){destroyed=true;driveGeneration++;driveTitles=Collections.emptyMap();clearDriveV2();clearDriveFiles();driveExecutor.execute(originalDrive::clear);driveExecutor.shutdown();}
     private final OriginalDriveClient originalDrive=new OriginalDriveClient();
     private final ExecutorService driveExecutor=Executors.newSingleThreadExecutor();
-    private final Map<String,File> driveFiles=new ConcurrentHashMap<>();
+    private final Map<String,DriveReadGrant> driveFiles=new ConcurrentHashMap<>();
     private volatile Map<String,String> driveTitles=Collections.emptyMap();
     private volatile int driveGeneration;
     private static final class DriveV2Book {
@@ -79,7 +79,7 @@ final class NativeDriveController {
     private final Map<String,PreviewRange> driveRanges=new ConcurrentHashMap<>();
     private boolean driveBusy,drivePrompt,drivePreview;
     private void clearDriveFiles(){
-        for(File f:driveFiles.values())f.delete();driveFiles.clear();driveRanges.clear();
+        for(DriveReadGrant grant:driveFiles.values())grant.discard();driveFiles.clear();driveRanges.clear();
     }
     private void driveEvent(String state,String message,JSONObject fields){
         if(!trusted.getAsBoolean())return;
@@ -99,7 +99,7 @@ final class NativeDriveController {
         else if(code.equals("INVALID_PDF")||code.equals("UNEXPECTED_CONTENT"))message="La biblioteca no devolvió un archivo válido para el formato solicitado.";
         final String result=message;
         activity.runOnUiThread(()->{if(generation!=driveGeneration||destroyed)return;driveBusy=false;driveV2Operation=false;
-            if(code.equals("SESSION_REQUIRED")||code.startsWith("AUTH_")){driveTitles=Collections.emptyMap();clearDriveV2();}
+            if(code.equals("SESSION_REQUIRED")||code.startsWith("AUTH_")){driveGeneration++;driveTitles=Collections.emptyMap();clearDriveV2();clearDriveFiles();}
             driveEvent(code.equals("SESSION_REQUIRED")?"disconnected":"error",result,null);
         });
     }
@@ -290,8 +290,8 @@ final class NativeDriveController {
         private void publishImportedBook(int generation,File ready,DriveV2Book book,String id,String format,long size){
             if(generation!=driveGeneration||destroyed){ready.delete();return;}
             driveBusy=false;driveV2Operation=false;
-            String token=UUID.randomUUID().toString().replace("-","");driveFiles.put(token,ready);
-            handler.postDelayed(()->{File expired=driveFiles.remove(token);if(expired!=null)expired.delete();else ready.delete();},120000);
+            String token=UUID.randomUUID().toString().replace("-","");DriveReadGrant grant=new DriveReadGrant(ready,generation,120000);driveFiles.put(token,grant);
+            handler.postDelayed(()->{driveFiles.remove(token,grant);grant.discard();},120000);
             try{driveEvent("importReady","Archivo recibido. Importando copia local…",new JSONObject().put("id",id).put("title",book.title).put("format",format).put("size",size).put("url","/__native_drive/"+token));}
             catch(Exception e){driveFiles.remove(token);ready.delete();}
         }
@@ -349,8 +349,8 @@ final class NativeDriveController {
         private void publishFullPreview(int generation,String id,String title,File ready){
             if(generation!=driveGeneration||destroyed){ready.delete();return;}
             driveBusy=false;String token=UUID.randomUUID().toString().replace("-","");
-            driveFiles.put(token,ready);
-            handler.postDelayed(()->{File expired=driveFiles.remove(token);if(expired!=null)expired.delete();else ready.delete();},30000);
+            DriveReadGrant grant=new DriveReadGrant(ready,generation,30000);driveFiles.put(token,grant);
+            handler.postDelayed(()->{driveFiles.remove(token,grant);grant.discard();},30000);
             try{JSONObject fields=new JSONObject();fields.put("id",id);fields.put("title",title);fields.put("url","/__native_drive/"+token);driveEvent("previewReady","Vista previa temporal.",fields);}
             catch(Exception e){driveFiles.remove(token);ready.delete();}
         }
@@ -383,8 +383,8 @@ final class NativeDriveController {
                         activity.runOnUiThread(()->{
                             if(generation!=driveGeneration||destroyed){ready.delete();return;}
                             driveBusy=false;driveV2Operation=false;String token=UUID.randomUUID().toString().replace("-","");
-                            driveFiles.put(token,ready);
-                            handler.postDelayed(()->{File expired=driveFiles.remove(token);if(expired!=null)expired.delete();else ready.delete();},120000);
+                            DriveReadGrant grant=new DriveReadGrant(ready,generation,120000);driveFiles.put(token,grant);
+            handler.postDelayed(()->{driveFiles.remove(token,grant);grant.discard();},120000);
                             try{JSONObject fields=new JSONObject();fields.put("id",id);fields.put("title",title);fields.put("url","/__native_drive/"+token);driveEvent("importReady","PDF recibido. Importando la copia local…",fields);}
                             catch(Exception e){driveFiles.remove(token);ready.delete();}
                         });

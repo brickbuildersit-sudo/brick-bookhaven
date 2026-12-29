@@ -19,13 +19,13 @@ import java.util.function.BooleanSupplier;
 final class OfflineRequestRouter {
     private final AssetManager assets;
     private final String ORIGIN;
-    private final Map<String,File> driveFiles;
+    private final Map<String,DriveReadGrant> driveFiles;
     private final Map<String,PreviewRange> driveRanges;
     private final OriginalDriveClient originalDrive;
     private final IntSupplier generation;
     private final BooleanSupplier isDestroyed;
 
-    OfflineRequestRouter(AssetManager assets, String origin, Map<String,File> driveFiles,
+    OfflineRequestRouter(AssetManager assets, String origin, Map<String,DriveReadGrant> driveFiles,
         Map<String,PreviewRange> driveRanges, OriginalDriveClient originalDrive,
         IntSupplier generation, BooleanSupplier isDestroyed) {
         this.assets=assets;this.ORIGIN=origin;this.driveFiles=driveFiles;this.driveRanges=driveRanges;
@@ -35,36 +35,37 @@ final class OfflineRequestRouter {
     private WebResourceResponse driveFileResponse(WebResourceRequest req,String path){
         if(req.isForMainFrame()||!path.matches("/__native_drive/[a-f0-9]{32}")||req.getUrl().getQuery()!=null)return error(404,"Not Found");
         if(req.getRequestHeaders().keySet().stream().anyMatch(k->"range".equalsIgnoreCase(k)))return error(416,"Range Not Satisfiable");
-        File file=driveFiles.remove(path.substring("/__native_drive/".length()));
-        if(file==null)return error(404,"Not Found");
+        DriveReadGrant grant=driveFiles.remove(path.substring("/__native_drive/".length()));
+        if(grant==null)return error(404,"Not Found");
+        File file=grant.file;
         try{
+            InputStream stream=grant.open(generation,isDestroyed);
             Map<String,String> headers=new HashMap<>();
             headers.put("Cache-Control","no-store");headers.put("X-Content-Type-Options","nosniff");
-            headers.put("Content-Length",Long.toString(file.length()));
-            InputStream stream=new FilterInputStream(new FileInputStream(file)){
-                @Override public void close()throws IOException{try{super.close();}finally{file.delete();}}
-            };
+            headers.put("Content-Length",Long.toString(grant.size));
             String fileName=file.getName();int dot=fileName.lastIndexOf('.');
             String mime=OriginalDriveClient.mimeFor(dot<0?"":fileName.substring(dot+1));
             if(mime==null){stream.close();return error(404,"Not Found");}
             return new WebResourceResponse(mime,null,200,"OK",headers,stream);
-        }catch(IOException e){file.delete();return error(404,"Not Found");}
+        }catch(IOException e){grant.discard();return error(404,"Not Found");}
     }
     private WebResourceResponse driveRangeResponse(WebResourceRequest req,String path){
         if(req.isForMainFrame()||req.getUrl().getQuery()!=null||
             !path.matches("/__native_drive_range/[a-f0-9]{32}/[0-9]{1,10}/[0-9]{1,10}"))return error(404,"Not Found");
         String[] parts=path.split("/");
         PreviewRange entry=driveRanges.get(parts[2]);
-        if(entry==null||entry.generation!=generation.getAsInt()||isDestroyed.getAsBoolean())return error(404,"Not Found");
+        if(entry==null)return error(404,"Not Found");
+        BooleanSupplier current=()->entry.current(generation,isDestroyed)&&driveRanges.get(parts[2])==entry;
+        if(!current.getAsBoolean())return error(404,"Not Found");
         try{
             long start=Long.parseLong(parts[3]),end=Long.parseLong(parts[4]);
             if(start<0||end>entry.total||!entry.reserve(end-start))return error(416,"Range Not Satisfiable");
             OriginalDriveClient.RangePart range=originalDrive.pdfRange(entry.id,start,end,entry.total);
-            if(entry.generation!=generation.getAsInt()||isDestroyed.getAsBoolean())return error(404,"Cancelled");
+            if(!current.getAsBoolean())return error(404,"Cancelled");
             Map<String,String> headers=new HashMap<>();
             headers.put("Cache-Control","no-store");headers.put("X-Content-Type-Options","nosniff");
             headers.put("Content-Length",Integer.toString(range.bytes.length));
-            return new WebResourceResponse("application/octet-stream",null,200,"OK",headers,new ByteArrayInputStream(range.bytes));
+            return new WebResourceResponse("application/octet-stream",null,200,"OK",headers,RevocableDriveStream.wrap(new ByteArrayInputStream(range.bytes),current,()->{}));
         }catch(Exception ex){return error(502,"Range unavailable");}
     }
     WebResourceResponse respond(WebResourceRequest req) {
