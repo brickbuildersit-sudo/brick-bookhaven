@@ -60,7 +60,7 @@ def validate_target(serial,avd,cmd):
  check(setting("airplane_mode_on")=="1" and setting("wifi_on")=="0" and setting("mobile_data")=="0","AVD not offline")
 def main():
  p=argparse.ArgumentParser()
- for n in ("adb","serial","avd-name","aapt2","apk-dir","binary-sha256","frame-sha256","report-dir"):p.add_argument("--"+n,required=True)
+ for n in ("adb","serial","avd-name","aapt2","apk-dir","binary-sha256","frame-sha256","report-dir","source-root"):p.add_argument("--"+n,required=True)
  a=p.parse_args();dest=pathlib.Path(a.report_dir);dest.mkdir(parents=True,exist_ok=False);base=[a.adb,"-s",a.serial]
  report={"result":"FAIL","scope":"synthetic permissionless frame principal and Drive binary fixtures, no persistence/provider/production","observations":[],"packages":[]}
  def cmd(*args,binary=False,timeout=30):return subprocess.check_output([*base,*args],timeout=timeout,text=not binary,stderr=subprocess.STDOUT)
@@ -72,6 +72,14 @@ def main():
   except subprocess.CalledProcessError:return ""
  def codes(pid):
   return [m.group(1) for line in cmd("logcat","--pid="+pid,"-d","-s","BH_G17_WINDOW:I","*:S").splitlines() if (m:=re.search(r"BH_G17_WINDOW: ([A-Z_]+)$",line))]
+ def offline_check(label,setup=False):
+  path=dest/("offline-"+label+".json")
+  argv=[os.sys.executable,str(pathlib.Path(__file__).with_name("offline-lane.py")),"--source-root",a.source_root,"--adb",a.adb,"--serial",a.serial,"--avd",a.avd_name,"--report",str(path)]
+  if setup:argv.append("--setup")
+  try:result=subprocess.run(argv,capture_output=True,text=True,timeout=100)
+  except subprocess.TimeoutExpired:raise RuntimeError("STRICT_OFFLINE_"+label.upper()+"_TIMEOUT") from None
+  check(result.returncode==0,"STRICT_OFFLINE_"+label.upper()+"_FAILED")
+  check(json.loads(path.read_text()).get("status")=="PASS","STRICT_OFFLINE_RECEIPT_MISSING")
  def until(pid,terminal):
   for _ in range(180):
    c=codes(pid)
@@ -80,8 +88,10 @@ def main():
   return codes(pid)
  try:
   check(os.environ.get("GITHUB_ACTIONS")=="true" and os.environ.get("RUNNER_ENVIRONMENT")=="github-hosted","Disposable hosted CI required")
+  offline_check("setup",setup=True)
   validate_target(a.serial,a.avd_name,cmd)
   for arm,(pkg,activity,extra,modes,assets) in CONFIG.items():
+   offline_check("preinstall-"+arm)
    check(pkg not in cmd("shell","pm","list","packages",pkg),"Existing package refused")
    apk=pathlib.Path(a.apk_dir)/arm/"probe.apk";digest=getattr(a,arm+"_sha256")
    check(re.fullmatch("[a-f0-9]{64}",digest) and hashlib.sha256(apk.read_bytes()).hexdigest()==digest,"APK digest mismatch")
@@ -109,6 +119,7 @@ def main():
     (dest/(arm+"-"+mode+".png")).write_bytes(cmd("exec-out","screencap","-p",binary=True))
     check(not any("PROBE_FAIL" in x or "FEATURE_UNAVAILABLE" in x for x in c),"Fixture terminal failure")
     entry["outcome"]=validate_binary(mode,c) if arm=="binary" else validate_frame(mode,c)
+   offline_check("after-"+arm)
   report["result"]="PASS"
  except Exception as e:report["failure"]=str(e)[:250]
  finally:(dest/"report.json").write_text(json.dumps(report,indent=2)+"\n")
