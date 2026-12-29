@@ -64,7 +64,7 @@ def main():
   snapshot('unsupported' if forced else 'positive');check(required in c,'Exact terminal oracle missing')
   if forced:check(not any(s.startswith('ALLOW_') for s in c),'Unsupported native command')
   else:
-   for tag in ('G17_DRIVE_FRAME_ATTEMPTED','DENY_FRAME','G17_DRIVE_NESTED_PASS','G17_DRIVE_UNTYPED_EVENT_DENIED','G17_DRIVE_IMPORT_PASS','G17_DRIVE_LEGACY_CANCEL_IGNORED_PASS','G17_DRIVE_TYPED_CANCEL_PASS','G17_DRIVE_DISCONNECT_PASS','G17_DRIVE_MEMBERSHIP_DENY_PASS'):check(tag in c,'Missing '+tag)
+   for tag in ('G17_DRIVE_FRAME_ATTEMPTED','DENY_FRAME','G17_DRIVE_NESTED_PASS','G17_DRIVE_UNTYPED_EVENT_DENIED','G17_DRIVE_CONSTRAINTS_WIFI','G17_DRIVE_CONSTRAINTS_BYTES_AVAILABLE','G17_DRIVE_DOWNLOAD_ADMITTED','G17_DRIVE_IMPORT_PASS','G17_DRIVE_LEGACY_CANCEL_IGNORED_PASS','G17_DRIVE_TYPED_CANCEL_PASS','G17_DRIVE_DISCONNECT_PASS','G17_DRIVE_MEMBERSHIP_DENY_PASS'):check(tag in c,'Missing '+tag)
    check(c.count('DENY_PROTOCOL')>=3,'Stale/replay/duplicate denial missing');check(c.count('ALLOW_connect')==1,'Unauthorized duplicate connection')
  try:
   check(re.fullmatch('emulator-[0-9]+',a.serial),'Physical device refused');check(cmd('emu','avd','name').splitlines()[0].strip()==a.avd_name,'AVD mismatch');check(prop('ro.kernel.qemu')=='1' and prop('ro.debuggable')=='0' and prop('ro.build.type')=='user' and prop('ro.build.version.sdk')=='35','Not API35 user AVD');check(cmd('shell','settings','get','global','airplane_mode_on').strip()=='1' and cmd('shell','settings','get','global','wifi_on').strip()=='0','AVD not offline');check(PKG not in cmd('shell','pm','list','packages',PKG),'Existing package refused')

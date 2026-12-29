@@ -19,7 +19,7 @@ import pathlib,sys,hashlib
 p=pathlib.Path(sys.argv[1]);s=p.read_text();assert s.count('FIXTURE_HASH')==1;p.write_text(s.replace('FIXTURE_HASH',hashlib.sha256(pathlib.Path(sys.argv[2]).read_bytes()).hexdigest()))
 PYHASH
 N="$OUT/drive/src/org/brick/bookhaven/r13"
-cp "$HERE/fixture/DriveCatalogProbeActivity.java" "$N/"{SecureUpdateChannel,ProductUpdateProtocol,SecureDriveCatalogChannel,ProductDriveCatalogProtocol,DriveNativeEventSchema,NativeDriveController,OriginalDriveClient,OfflineRequestRouter,WebAssetPolicy,DriveReadGrant,PreviewRange}.java "$OUT/src/"
+cp "$HERE/fixture/DriveCatalogProbeActivity.java" "$HERE/fixture/FixtureBridgeTrust.java" "$N/"{SecureUpdateChannel,ProductUpdateProtocol,SecureDriveCatalogChannel,ProductDriveCatalogProtocol,DriveNativeEventSchema,NativeDriveController,OriginalDriveClient,OfflineRequestRouter,WebAssetPolicy,DriveReadGrant,PreviewRange}.java "$OUT/src/"
 echo "b738700329fe276ad2aa17310822d6f411a8fc3132847908b96d3ebbdf5c51cb  $SOURCE_ROOT/android-build/lab/g17-real-adapter/src/FixtureDriveTransport.java" | sha256sum -c -
 cp "$SOURCE_ROOT/android-build/lab/g17-real-adapter/src/FixtureDriveTransport.java" "$OUT/src/"
 # All production-provider socket paths disabled only in synthetic probe. Real native dialog/controller, fixture client transport.
@@ -59,8 +59,9 @@ CP="$ANDROID_JAR:$(find "$OUT/jars" "$OUT/deps" -name '*.jar' -printf '%p:')"
 java -jar "$ECJ_JAR" -8 -proc:none -nowarn -cp "$CP" -d "$OUT/classes" $(find "$OUT/src" "$OUT/gen" -name '*.java')
 (cd "$OUT/classes";zip -qr "$OUT/probe.jar" .)
 java -jar "$ECJ_JAR" -8 -proc:none -nowarn -cp "$CP" -d "$OUT/product-classes" $(find "$OUT/drive/src" -name '*.java')
-java -jar "$ECJ_JAR" -8 -proc:none -nowarn -cp "$OUT/classes" -d "$OUT/classes" "$HERE/ProductDriveCatalogProtocolTest.java"
+java -jar "$ECJ_JAR" -8 -proc:none -nowarn -cp "$OUT/classes" -d "$OUT/classes" "$HERE/ProductDriveCatalogProtocolTest.java" "$HERE/FixtureBridgeTrustTest.java"
 java -cp "$OUT/classes" org.brick.bookhaven.r13.ProductDriveCatalogProtocolTest
+java -cp "$OUT/classes" org.brick.bookhaven.r13.FixtureBridgeTrustTest
 node "$HERE/drive-catalog-event-schema.test.mjs"
 python - "$SOURCE_ROOT" "$OUT" <<'PY' > "$OUT/runtime.list"
 import json,sys
