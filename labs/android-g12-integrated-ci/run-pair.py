@@ -23,10 +23,19 @@ def require(x,msg):
  if not x:raise RuntimeError(msg)
 def adb(*args,timeout=40):return subprocess.check_output([a.adb,'-P',str(a.adb_port),'-s',a.serial,*args],text=True,stderr=subprocess.STDOUT,timeout=timeout).strip()
 def sha256(p):return hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()
-def marker():
+def observed():
  pid=adb('shell','pidof',pkg);require(re.fullmatch(r'\d+',pid),'Own PID missing')
  lines=adb('logcat','-d','-v','brief','--pid='+pid,'-s','BH_G12_FLOW:I','BH_G17_UPD:I','*:S').splitlines()
  return [m for l in lines if (m:=parse_marker(l)) is not None]
+def marker():return [v for v in observed() if not v.startswith(('surface=','frame=','touch=','pointer=','reader_fixture='))]
+def fresh_surface(expected,seconds=5):
+ require(foreground({pkg}),'Unexpected foreground')
+ old=len(observed());deadline=time.monotonic()+seconds
+ while time.monotonic()<deadline:
+  v=observed()[old:];surf=[x[8:] for x in v if x.startswith('surface=')]
+  if len(surf)>=2 and surf[-2:]==[expected,expected] and foreground({pkg}):return True
+  time.sleep(.25)
+ raise RuntimeError('Current DOM surface not verified: '+expected)
 def foreground(packages):
  # Read only exact resumed activity line; never publish other app identities.
  try:raw=adb('shell',"dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity'")
@@ -73,8 +82,7 @@ def find(labels,seconds=25,kind=None,packages=None,substring=False,scroll=False,
     if unique:return unique
    elif matches:return next(iter(matches.values()))
   except (ET.ParseError,subprocess.SubprocessError):pass
-  if scroll and foreground({pkg}) and any(n.get('package')==pkg for n in nodes):
-   w,h=viewport();adb('shell','input','swipe',str(w//2),str(int(h*.78)),str(w//2),str(int(h*.35)),'480')
+  if scroll:raise RuntimeError('Unverified sheet swipe forbidden')
   time.sleep(.3)
  raise RuntimeError('Visible target absent: '+str(labels or kind))
 def tap(item):
@@ -83,6 +91,42 @@ def tap(item):
  require(n.get('clickable')=='true' and n.get('enabled','true')=='true' and bounds(n,viewport())==b,'Action target not wholly visible/enabled/clickable')
  x,y,z,w=hit;adb('shell','input','tap',str((x+z)//2),str((y+w)//2))
 def click(label,**kw):tap(find(label,action=True,**kw))
+def webview_bounds():
+ require(foreground({pkg}),'WebView foreground changed')
+ adb('shell','uiautomator','dump',dump);tree=ET.fromstring(adb('shell','cat',dump));view=viewport()
+ values={b for n in tree.iter('node') if n.get('package')==pkg and n.get('class')=='android.webkit.WebView' and (b:=bounds(n,view))}
+ require(len(values)==1,'Unique exact WebView viewport unavailable');return next(iter(values))
+def guarded_click(label,surface,alias,seconds=8):
+ from strict_touch import approved_point,latest_pair
+ fresh_surface(surface)
+ # No scroll fallback: absence is a failed/NOT_RUN witness, not permission to blind tap.
+ item=find(label,action=True,seconds=seconds);n,b,hit=item;wv=webview_bounds()
+ pid=adb('shell','pidof',pkg);require(re.fullmatch(r'[1-9][0-9]*',pid),'Own PID missing')
+ old=len(observed());deadline=time.monotonic()+5
+ candidate=None
+ while time.monotonic()<deadline:
+  tail=observed()[old:];samples=latest_pair(tail,surface,alias)
+  surfaces=[v[8:] for v in tail if v.startswith('surface=')]
+  if surfaces and surfaces[-1]!=surface:raise RuntimeError('DOM panel changed before action')
+  if samples:
+   candidate=approved_point(*samples,surface,alias,wv,hit,viewport())
+   if candidate:break
+  time.sleep(.2)
+ require(candidate is not None,'No stable unobscured exact DOM/AX hit; refused tap')
+ current=find(label,action=True,seconds=3);require(current[1:]==item[1:],'AX target moved before actual action')
+ latest=observed()[old:];last_surface=[v[8:] for v in latest if v.startswith('surface=')]
+ last_samples=latest_pair(latest,surface,alias)
+ require(last_samples and last_surface[-1:]==[surface] and approved_point(*last_samples,surface,alias,wv,current[2],viewport())==candidate,'DOM witness changed before actual action')
+ require(foreground({pkg}) and adb('shell','pidof',pkg)==pid,'Foreground/PID changed')
+ before=len(observed());adb('shell','input','tap',*[str(c) for c in candidate])
+ deadline=time.monotonic()+4
+ while time.monotonic()<deadline:
+  actions=[v for v in observed()[before:] if v.startswith('pointer=')]
+  if actions:
+   require(actions==['pointer='+alias],'Actual pointer alias mismatch; no alternate action')
+   return
+  time.sleep(.2)
+ raise RuntimeError('Trusted actual pointer alias absent')
 def wait_mark(test,after=0,seconds=30):
  end=time.monotonic()+seconds
  while time.monotonic()<end:
@@ -132,22 +176,24 @@ def step(key,fn,critical=False):
 def verify_room(seconds=8):
  require(foreground({pkg}),'Unexpected foreground; refuse navigation')
  # All three room controls must be actionable, not just stale displayed text.
+ fresh_surface('room',seconds=max(5,seconds))
  for label in ('Sala','Biblioteca','Ajustes'):find(label,seconds=seconds,action=True)
 def room():
- try:verify_room(3);return
- except RuntimeError as ex:
-  if 'Ambiguous' in str(ex):raise
- for _ in range(3):
-  require(foreground({pkg}),'Unexpected foreground; refuse close')
-  closed=False
-  for label in ('Cerrar catálogo Drive','Cerrar libro','Cerrar'):
-   try:click(label,seconds=3);closed=True;break
-   except RuntimeError as ex:
-    if 'Ambiguous' in str(ex):raise
-  if not closed:break
-  try:verify_room(4);return
-  except RuntimeError:pass
- raise RuntimeError('Room not verified after explicit close')
+ # Never treat visible background/dock accessibility nodes as proof of the room.
+ try:verify_room(5);return
+ except RuntimeError:pass
+ require(foreground({pkg}),'Unexpected foreground; refuse close')
+ old=len(observed());deadline=time.monotonic()+6
+ while time.monotonic()<deadline:
+  v=[x[8:] for x in observed()[old:] if x.startswith('surface=')]
+  if len(v)>=2 and v[-1]==v[-2]:
+   current=v[-1]
+   if current=='room':verify_room(5);return
+   if current in ('settings','reader','library','updates'):
+    guarded_click('Cerrar',current,'close');verify_room(5);return
+   break
+  time.sleep(.25)
+ raise RuntimeError('Room not verified; no alternate navigation')
 def restart_room(reason):
  # Only exact current lab package and known own PID; preserve synthetic state.
  require(foreground({pkg}),'Unexpected foreground; refuse scoped restart')
@@ -172,16 +218,17 @@ def prepare_independent(label,previous_ok):
   report.setdefault('recovery',[]).append({'reason':label,'result':'FAIL: '+str(ex)[:120]})
   return False
 def open_library():
- room();before=len(marker());click('Biblioteca');wait_mark(lambda v:'panel=library'in v,before,15);click('Luna del librero')
+ room();before=len(marker());guarded_click('Biblioteca','room','library');wait_mark(lambda v:'panel=library'in v,before,15);click('Luna del librero')
 def open_settings(require_music=True):
- room();before=len(marker());click('Ajustes')
+ room();before=len(marker());guarded_click('Ajustes','room','settings')
  wait_mark(lambda v:'panel=settings'in v,before,12)
- if require_music:find('Música de fondo',seconds=12,scroll=True,action=True)
+ fresh_surface('settings')
+ if require_music:find('Música de fondo',seconds=12,action=True)
 def settings():
  open_settings()
- before=len(marker());click('Música de fondo',scroll=True)
+ before=len(marker());guarded_click('Música de fondo','settings','music')
  wait_mark(lambda v:'music_toggle=false'in v and 'gain=0.0'in v[v.index('music_toggle=false')+1:],before,12)
- before=len(marker());click('Música de fondo',scroll=True)
+ before=len(marker());guarded_click('Música de fondo','settings','music')
  wait_mark(lambda v:'music_toggle=true'in v and any(x.startswith('gain=') and float(x[5:])>.05 for x in v[v.index('music_toggle=true')+1:]),before,12)
  # Prior witnessed native nonclickable options; no blind click or keyboard guess.
  report['steps']['music_track']='NOT_RUN: prior native dropdown option had no admitted unique clickable ancestor'
@@ -221,7 +268,15 @@ def open_ficha(labels,query):
 def open_local():
  # Title inferred only from actual file name; accept exact visible generated title variations.
  open_ficha(['Abrir ficha de g12-integrated-synthetic','Abrir ficha de g12 integrated synthetic'],'g12-integrated-synthetic')
- click('Leer');find(['The original synthetic book'],substring=True,seconds=20)
+ click('Leer');fresh_surface('reader',seconds=15)
+ visual='NOT_RUN';old=len(observed());deadline=time.monotonic()+10
+ while time.monotonic()<deadline:
+  if 'reader_fixture=visible_exact_excerpt' in observed()[old:]:visual='PASS';break
+  time.sleep(.25)
+ report['steps']['local_read_visual']=visual
+ try:find(['The original synthetic book'],substring=True,seconds=20);report['steps']['local_read_ax']='PASS'
+ except RuntimeError:report['steps']['local_read_ax']='FAIL: exact AX phrase absent';raise
+ require(visual=='PASS','Exact synthetic rendered excerpt not verified')
 def speech():
  if not radio:return 'NOT_RUN: strict offline radio witness absent'
  start=len(marker());click('Audiolibro');click('Reproducir narración')
@@ -239,9 +294,16 @@ def speech():
  wait_mark(lambda v:low_index(v) is not None and any(x.startswith('gain=') and abs(float(x[5:])-.1683)<.007 for x in v[low_index(v)+1:]),start,15)
  return 'PASS: actual TTS start; native low gain while speech active and later reader gain restored; acoustic NOT_RUN'
 def drive():
- open_library();click('Importar desde Drive')
+ open_library();prompt_start=len(marker());click('Importar desde Drive')
  find('Conectar biblioteca original')
- tap(find([],kind='EditText',action=True));adb('shell','input','text','G12-synthetic-only');before=len(marker());click('Conectar')
+ wait_mark(lambda v:'drive_prompt=SHOWN'in v,prompt_start,8)
+ field=find([],kind='EditText',action=True);require(field[0].get('password')=='true','Expected exact password field');tap(field)
+ adb('shell','input','text','G12-synthetic-only')
+ # Re-read focused input and positive action after keyboard/layout change; no password text output.
+ find('Conectar biblioteca original',seconds=5);current=find([],kind='EditText',action=True,seconds=5)
+ require(current[0].get('password')=='true' and current[0].get('focused')=='true','Post-keyboard focused password field missing')
+ positive=find('Conectar',action=True,seconds=5);before=len(marker());tap(positive)
+ wait_mark(lambda v:'drive_prompt=POSITIVE'in v,before,8)
  wait_mark(lambda v:'drive_fixture=login_ok'in v and 'drive_event=connected'in v,before,20)
  wait_mark(lambda v:'drive_fixture=catalog_root'in v and 'drive_event=catalog'in v,before,30)
  click('Abrir colección G12 Coleccion sintetica')
@@ -252,7 +314,7 @@ def drive():
  open_ficha('Abrir ficha de G12 Comic sintetico','G12%sComic%ssintetico');click('Leer')
  find('Página 1 / 2');click('Página siguiente');find('Página 2 / 2')
 def update():
- open_settings(require_music=False);before=len(marker());click('Actualizaciones',scroll=True);wait_mark(lambda v:'update_ui=open'in v and 'panel=updates'in v,before,12);click('Vincular')
+ open_settings(require_music=False);before=len(marker());guarded_click('Actualizaciones','settings','updates');wait_mark(lambda v:'update_ui=open'in v and 'panel=updates'in v,before,12);click('Vincular')
  wait_mark(lambda v:'update_ui=link'in v and 'update_native=link'in v,before,12)
  find('Vincular actualizaciones')
  tap(find([],kind='EditText',action=True));adb('shell','input','text','G12-fixture-only');click('Vincular')

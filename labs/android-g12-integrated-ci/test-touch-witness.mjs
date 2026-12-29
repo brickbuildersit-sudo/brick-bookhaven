@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';import {point,surface,pointerAlias,readerWitness} from './touch-witness.mjs';
+const mk=(r,text='')=>({hidden:false,disabled:false,textContent:text,innerText:text,closest:()=>null,getClientRects:()=>[r],getBoundingClientRect:()=>r,contains(n){return this===n;}});
+const r=(left,top,right,bottom)=>({left,top,right,bottom,width:right-left,height:bottom-top});
+const sheet=mk(r(4,4,389,689)),title=mk(r(4,4,389,40),'Ajustes'),music=mk(r(130,430,170,470)),dock=mk(r(0,690,393,748)),reader=mk(r(20,90,373,650),'G12 synthetic reading fixture The original synthetic book has three short paragraphs. The library keeps the pages in order and the reader can change the display. This test passage contains only ordinary invented English text.');
+const map={'#sheet':[sheet],'#sheetTitle':[title],'#sheet input[aria-label="Música de fondo"]':[music],'.app > nav[aria-label="Menú principal"]':[dock],'#sheet .rv2-text':[reader]};let hit=music;
+const doc={querySelector:s=>map[s]?.[0],querySelectorAll:s=>map[s]||[],elementFromPoint:()=>hit};const win={visualViewport:{width:393,height:748,offsetLeft:0,offsetTop:0,scale:1},getComputedStyle:()=>({visibility:'visible',display:'block',opacity:'1'})};
+assert.equal(surface(doc),'settings');sheet.hidden=true;map['#decorEditor']=[mk(r(10,400,383,680))];assert.equal(surface(doc),'other');map['#decorEditor'][0].hidden=true;assert.equal(surface(doc),'room');sheet.hidden=false; assert.equal(point(doc,win,'music',1),'touch=settings music 393 748 150 450 690 1');
+hit=dock;assert.equal(point(doc,win,'music',2),null);hit=music;
+music.getBoundingClientRect=()=>r(130,680,170,700);assert.equal(point(doc,win,'music',2),null);music.getBoundingClientRect=()=>r(130,430,170,470);
+win.visualViewport.offsetTop=1;assert.equal(point(doc,win,'music',2),null);win.visualViewport.offsetTop=0;
+map['#sheet input[aria-label="Música de fondo"]']=[music,music];assert.equal(point(doc,win,'music',2),null);map['#sheet input[aria-label="Música de fondo"]']=[music];
+title.textContent='Lectura';assert.equal(point(doc,win,'music',2),null);assert.equal(await readerWitness(doc,win),true);reader.innerText='wrong';assert.equal(await readerWitness(doc,win),false);
+assert.equal(pointerAlias(doc,{isTrusted:false,target:music}),null);assert.equal(pointerAlias(doc,{isTrusted:true,target:music}),'music');
+console.log('11 isolated DOM witness checks PASS; fake geometry only, no native runtime');

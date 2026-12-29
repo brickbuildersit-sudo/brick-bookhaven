@@ -21,7 +21,9 @@ if arm=='base':
  edit(host,'chooser.onReceiveValue(picked);chooser=null;','SafEvidence.record(this,picked);chooser.onReceiveValue(picked);chooser=null;')
 else:
  f=j/'NativeDocumentPicker.java';edit(f,'callback.onReceiveValue(explicit.isEmpty()?null:explicit.toArray(new Uri[0]));','SafEvidence.record(activity,explicit.toArray(new Uri[0]));callback.onReceiveValue(explicit.isEmpty()?null:explicit.toArray(new Uri[0]));')
+shutil.copy2(here/'touch-witness.mjs',p/'touch-witness.mjs')
 f=p/'game.mjs'
+s=f.read_text();head=s.splitlines()[0];assert head.startswith('import ');edit(f,head,head+'\nimport {install as installG12Witness} from \'./touch-witness.mjs\';\ninstallG12Witness();')
 edit(f,"  return $('sheetBody');","  const evidencePanel=({'Ajustes':'settings','Biblioteca':'library','Lectura':'reader','Audiolibro':'reader','PDF original':'reader','Actualizaciones':'updates'})[title];if(evidencePanel)"+trace('"panel="+evidencePanel')+"\n  return $('sheetBody');")
 append_after(f,"panel.hidden=true;sheetInert();stopVoice();roomAudio.setScene({scene:'room',narrating:false});",trace('"panel=room"'))
 f=p/'sound-runtime.mjs';edit(f,'enabled.onchange=()=>roomAudio.setPrefs({musicEnabled:enabled.checked});','enabled.onchange=()=>{'+trace('"music_toggle="+enabled.checked')+'roomAudio.setPrefs({musicEnabled:enabled.checked});};')
@@ -40,7 +42,14 @@ edit(f,'open.onclick=()=>go(p);','open.onclick=()=>{'+trace('"drive_ui=folder_op
 f=host if arm=='base' else j/'NativeDriveController.java'
 guard='if(!trustedDrivePage())return;' if arm=='base' else 'if(!trusted.getAsBoolean())return;'
 append_after(f,'private void driveEvent(String state,String message,JSONObject fields){\n        '+guard,'\n        if(EvidencePolicy.drive(state))android.util.Log.i("BH_G12_FLOW","drive_event="+state);')
-f=j/'FixtureDriveTransport.java'
+append_after(f,'submitted[0]=true;','android.util.Log.i("BH_G12_FLOW","drive_prompt=POSITIVE");')
+append_after(f,'if(password.length<12||password.length>256){','android.util.Log.i("BH_G12_FLOW","drive_prompt=LENGTH_DENY");')
+append_after(f,'originalDrive.login(password);','android.util.Log.i("BH_G12_FLOW","drive_prompt=LOGIN_OK");')
+edit(f,'originalDrive.login(password);','android.util.Log.i("BH_G12_FLOW","drive_prompt=LOGIN_START");originalDrive.login(password);')
+edit(f,'catch(Exception e){originalDrive.clear();driveError(generation,e);}','catch(Exception e){android.util.Log.i("BH_G12_FLOW","drive_prompt=LOGIN_ERROR");originalDrive.clear();driveError(generation,e);}')
+append_after(f,'dialog.setOnDismissListener(d->{','android.util.Log.i("BH_G12_FLOW",submitted[0]?"drive_prompt=DISMISS_SUBMITTED":"drive_prompt=DISMISS_CANCELLED");')
+append_after(f,'dialog.show();if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);','android.util.Log.i("BH_G12_FLOW","drive_prompt=SHOWN");')
+f=j/'FixtureDriveTransport.java' 
 # Only finite fixture enum, not path, cookie, password, data, or range bounds.
 edit(f,'if(supplied!=null||body==null||!java.security.MessageDigest.isEqual(body,("password="+KEY).getBytes(StandardCharsets.UTF_8)))return forbidden();','if(supplied!=null||body==null||!java.security.MessageDigest.isEqual(body,("password="+KEY).getBytes(StandardCharsets.UTF_8))){android.util.Log.i("BH_G12_FLOW","drive_fixture=login_denied");return forbidden();}\n            android.util.Log.i("BH_G12_FLOW","drive_fixture=login_ok");')
 append_after(f,'String root="/__bookhaven/v2/catalog";','\n        if(root.equals(path))android.util.Log.i("BH_G12_FLOW","drive_fixture=catalog_root");else if((root+"?cursor="+CURSOR).equals(path))android.util.Log.i("BH_G12_FLOW","drive_fixture=catalog_cursor");else if((root+"?folder="+FOLDER).equals(path))android.util.Log.i("BH_G12_FLOW","drive_fixture=catalog_folder");')
@@ -48,5 +57,5 @@ append_after(f,'if(!bookId(id))return forbidden();','\n        android.util.Log.
 f=j/'UpdateController.java'
 for a,b in [('void link(){','link'),('void check(boolean manual){','check'),('void download(){','download'),('void cancel(){','cancel')]:append_after(f,a,'android.util.Log.i("BH_G12_FLOW","update_native='+b+'");')
 # Preserve frozen source manifest, add trace-only before/after SHA witness.
-(out/'DIAGNOSTIC-PINS.json').write_text(json.dumps({'scope':'observer-only staged synthetic pair, no capability changes','arm':arm,'source_revision':meta['revision'],'edits':edits,'new_files':{n:hashlib.sha256((j/n).read_bytes()).hexdigest() for n in ('EvidencePolicy.java','SafEvidence.java')}},indent=2,sort_keys=True))
+(out/'DIAGNOSTIC-PINS.json').write_text(json.dumps({'scope':'observer-only staged synthetic pair, no capability changes','arm':arm,'source_revision':meta['revision'],'edits':edits,'new_files':{**{n:hashlib.sha256((j/n).read_bytes()).hexdigest() for n in ('EvidencePolicy.java','SafEvidence.java')},'touch-witness.mjs':hashlib.sha256((p/'touch-witness.mjs').read_bytes()).hexdigest()}},indent=2,sort_keys=True))
 print('Observer-only stage '+arm+' '+str(sum(map(len,edits.values())))+' exact anchors PASS')

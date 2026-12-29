@@ -28,6 +28,8 @@ for n in fetch-deps.py dependencies.lock.json; do git show "3d0658b345136857f6a1
 python "$R/public-deps/fetch-deps.py" "$R/maven"
 export SDK="$R/sdk/android-35/android.jar" BT="$R/sdk/android-15" ECJ="$R/cache/ecj-3.40.0.jar" DEPS="$R/maven" LOCK="$R/public-deps/dependencies.lock.json" VENDOR="$R/vendor"
 python labs/android-g12-integrated-ci/test_flow_evidence.py
+python labs/android-g12-integrated-ci/test_strict_touch.py
+node labs/android-g12-integrated-ci/test-touch-witness.mjs
 mkdir "$R/evidence-policy-classes"
 java -jar "$ECJ" -8 -proc:none -d "$R/evidence-policy-classes" labs/android-g12-integrated-ci/{EvidencePolicy,EvidencePolicyTest}.java
 java -cp "$R/evidence-policy-classes" org.brick.bookhaven.r13.EvidencePolicyTest

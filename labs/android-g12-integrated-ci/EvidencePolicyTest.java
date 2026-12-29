@@ -41,6 +41,17 @@ public final class EvidencePolicyTest {
   no(EvidencePolicy.safeAuthority("0@com.android.providers.media.documents"));
   no(EvidencePolicy.safeAuthority("com.android.providers.media.documents.other"));
   no(EvidencePolicy.js(o+"library-screen.mjs","BH_G12_JS panel=settings"));
+  yes(EvidencePolicy.js(o+"touch-witness.mjs","BH_G12_JS surface=settings"));
+  yes(EvidencePolicy.js(o+"touch-witness.mjs","BH_G12_JS touch=settings music 393 748 150 450 690 1"));
+  yes(EvidencePolicy.js(o+"touch-witness.mjs","BH_G12_JS pointer=music"));
+  yes(EvidencePolicy.js(o+"touch-witness.mjs","BH_G12_JS frame=settings 2"));
+  no(EvidencePolicy.js(o+"touch-witness.mjs","BH_G12_JS frame=settings -2"));
+  yes(EvidencePolicy.js(o+"touch-witness.mjs","BH_G12_JS reader_fixture=visible_exact_excerpt"));
+  no(EvidencePolicy.js(o+"touch-witness.mjs?bad=1","BH_G12_JS surface=settings"));
+  no(EvidencePolicy.js(o+"game.mjs","BH_G12_JS pointer=music"));
+  no(EvidencePolicy.js(o+"touch-witness.mjs","BH_G12_JS touch=settings music -1 748 150 450 690 1"));
+  no(EvidencePolicy.js(o+"touch-witness.mjs","BH_G12_JS pointer=credential"));
+  no(EvidencePolicy.js(o+"touch-witness.mjs","BH_G12_JS reader_fixture=visible_exact_excerpt text=x"));
   System.out.println("G12 evidence policy "+ok+" positive "+neg+" negative PASS");
  }
 }

@@ -17,6 +17,11 @@ FIXED=(
  r'drive_event=(?:catalog|catalogLegacy|connected|connecting|disconnected|error|importReady|importing|previewError|previewReady|rangeReady)',
  r'drive_fixture=(?:login_denied|login_ok|catalog_root|catalog_cursor|catalog_folder|range_request)',
  r'drive_ui=(?:submit|folder_open)',
+ r'drive_prompt=(?:SHOWN|POSITIVE|LOGIN_START|LOGIN_OK|LOGIN_ERROR|LENGTH_DENY|DISMISS_SUBMITTED|DISMISS_CANCELLED)',
+ r'surface=(?:room|settings|reader|library|updates|other)',
+ r'frame=(?:room|settings|reader|library|updates|other) [0-9]{1,4}',
+ r'pointer=(?:settings|music|updates|room|library|close|other_dock|other)',
+ r'reader_fixture=visible_exact_excerpt',
 )
 def parse_marker(line):
  if not isinstance(line,str) or len(line)>240:return None
@@ -24,6 +29,8 @@ def parse_marker(line):
  if m:
   v=m.group(1)
   if any(re.fullmatch(q,v) for q in FIXED):return v
+  from strict_touch import parse_touch
+  if parse_touch(v):return v
   if re.fullmatch(r'gain=[0-9]{1,2}(?:\.[0-9]{1,16})?(?:[eE]-?[0-9]{1,2})?',v):
    n=float(v[5:])
    return v if math.isfinite(n) and 0<=n<=1 else None

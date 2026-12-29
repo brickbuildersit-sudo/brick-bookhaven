@@ -7,6 +7,7 @@ final class EvidencePolicy {
  static boolean js(String source,String raw){
   if(source==null||raw==null||raw.length()>100||!raw.startsWith("BH_G12_JS "))return false;
   String msg=raw.substring(10);
+  if(source.equals(ORIGIN+"touch-witness.mjs"))return msg.matches("surface=(room|settings|reader|library|updates|other)|frame=(room|settings|reader|library|updates|other) [0-9]{1,4}|touch=(room|settings|reader|library|updates|other) (settings|music|updates|room|library|close) [0-9]{1,4} [0-9]{1,4} [0-9]{1,4} [0-9]{1,4} [0-9]{1,4} [0-9]{1,4}|pointer=(settings|music|updates|room|library|close|other_dock|other)|reader_fixture=visible_exact_excerpt");
   if(source.equals(ORIGIN+"sound-runtime.mjs"))return msg.matches("music_toggle=(true|false)|music_track=(herbs|snow)");
   if(source.equals(ORIGIN+"game.mjs"))return msg.matches("panel=(settings|library|reader|updates|room)|local_files=[0-9]{1,2}")||RECEIPT.matcher(msg).matches();
   if(source.equals(ORIGIN+"library-screen.mjs"))return msg.matches("local_files=[0-9]{1,2}");

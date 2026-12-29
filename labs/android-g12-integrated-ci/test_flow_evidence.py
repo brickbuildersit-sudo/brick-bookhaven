@@ -48,3 +48,9 @@ assert parse_marker('I/BH_G12_FLOW(123): saf_authority=content://secret') is Non
 assert parse_marker('I/BH_G12_FLOW(123): panel=settings')=='panel=settings'
 assert parse_marker('I/BH_G12_FLOW(123): panel=private') is None
 print('PASS known system package exactness, no foreign PID restart, new PID validation, finite provider/panel observations')
+
+for v in ('surface=settings','touch=settings music 393 748 150 450 690 1','pointer=music','reader_fixture=visible_exact_excerpt','drive_prompt=LOGIN_START'):
+ assert parse_marker('I/BH_G12_FLOW(123): '+v)==v
+for v in ('surface=private','touch=settings music 9999 748 150 450 690 1','pointer=credential','reader_fixture=visible_exact_excerpt token=x','drive_prompt=secret'):
+ assert parse_marker('I/BH_G12_FLOW(123): '+v) is None
+print('PASS finite touch/surface/reader/Drive prompt markers, malformed denied')
