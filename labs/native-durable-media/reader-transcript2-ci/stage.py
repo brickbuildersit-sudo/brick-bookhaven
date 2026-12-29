@@ -42,5 +42,12 @@ found={p.relative_to(vendor/'ocr').as_posix():p for p in (vendor/'ocr').rglob('*
 assert want.keys()==found.keys()
 for k,f in found.items():assert not f.is_symlink() and f.stat().st_size==want[k]['size'] and sha(f)==want[k]['sha256']
 shutil.copytree(vendor/'ocr',stage/'assets/prototype/vendor/ocr')
+# Verify full prebuild staged public source/assets inventory, not just the overlay.
+inventory=[]
+for f in sorted(stage.rglob('*')):
+    assert not f.is_symlink()
+    if f.is_file():inventory.append((f.relative_to(stage).as_posix(),f.stat().st_size,sha(f)))
+stage_digest=hashlib.sha256(json.dumps(inventory,separators=(',',':'),ensure_ascii=True).encode()).hexdigest()
+assert len(inventory)>100
 # Exact source/report only, not media or APK.
-(work/'stage-report.json').write_text(json.dumps({'sourceRevision':rev,'sourceTree':lock['sourceTree'],'candidateRevision':run('git','-C',repo,'rev-parse','HEAD',capture_output=True,text=True).stdout.strip(),'stageOverlaySha256':sha(lab/'overlay.diff'),'stagedPaths':len(lock['files']),'ocrVendorFiles':len(want),'fixtureSha':sha(fixture),'status':'PASS'},indent=2)+'\n')
+(work/'stage-report.json').write_text(json.dumps({'sourceRevision':rev,'sourceTree':lock['sourceTree'],'candidateRevision':run('git','-C',repo,'rev-parse','HEAD',capture_output=True,text=True).stdout.strip(),'stageOverlaySha256':sha(lab/'overlay.diff'),'stageSha256':stage_digest,'stageFiles':len(inventory),'stagedPaths':len(lock['files']),'ocrVendorFiles':len(want),'fixtureSha':sha(fixture),'status':'PASS'},indent=2)+'\n')

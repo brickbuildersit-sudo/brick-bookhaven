@@ -19,11 +19,7 @@ def tran_audit(pid,name):
     values=[json.loads(l.split(name+" ",1)[1]) for l in lines if name+" " in l]
     assert len(values)==1,'Expected exactly one audit marker '+name
     return values[0]
-def tran_screen(name):
-    path=pathlib.Path(a.report).parent/(name+".png")
-    assert any(PACKAGE+'/' in line and ('mResumedActivity' in line or 'topResumedActivity' in line) for line in adb('shell','dumpsys','activity','activities').splitlines())
-    data=subprocess.run([a.adb,"-P",str(a.adb_port),"-s",a.serial,"exec-out","screencap","-p"],check=True,capture_output=True,timeout=30).stdout
-    assert data.startswith(b'\x89PNG\r\n\x1a\n');path.write_bytes(data)
+def tran_screen(name):return common_screen(name)
 def tran_original(page,total):
     wait_label(f"{page} / {total}",exact=False,seconds=90);wait_label("Página "+str(page),exact=True,seconds=90)
 def tran_page(page,total):
@@ -40,12 +36,12 @@ def tran_boot():
     return pid
 def actual_transcript2_flow():
     assert PACKAGE.endswith("65") and a.saf and a.transcript and not a.transcript_kill and not a.resume_transcript
-    first=tran_boot();tran_screen('room')
+    first=tran_boot();common_pass('BOOT_UI',{'audit':report['bootProofs'][-1],'screen':tran_screen('room')});common_begin('DIGITAL_READER')
     search("legacy PDF fixture");tran_original(2,2)
     tap(wait_label("Preparar audiolibro"));wait_label("Audiolibro preparado",seconds=90)
     assert len(tran_rows(first,'SEAL',LEGACY))==2,'Digital seal evidence'
     tap(wait_label("Audiolibro preparado"));tran_page(2,2);tran_screen("digital-prepared")
-    tap(wait_label("Ver página original del PDF"));tran_original(2,2);close_reader();report["digital"]="PASS"
+    tap(wait_label("Ver página original del PDF"));tran_original(2,2);close_reader();report["digital"]="PASS";common_pass('DIGITAL_READER',{'seals':list(tran_rows(first,'SEAL',LEGACY).values()),'page':2});common_begin('SAF_ORIGINAL')
     library();tap(wait_label("Elegir archivo QA"))
     system=("com.android.documentsui","com.google.android.documentsui")
     item=find(("new.pdf",),seconds=15,packages=system)
@@ -59,18 +55,19 @@ def actual_transcript2_flow():
     wait_label("3 libros descargados",seconds=90)
     assert "SELECTED_SYNTHETIC_new.pdf" in tran_logs(first,"BH_SAF")
     search("new");tran_original(1,18);tran_screen("original")
-    report["saf_original"]="PASS"
+    report["saf_original"]="PASS";common_pass('SAF_ORIGINAL',{'source':CORPUS,'page':1,'total':18});common_begin('HEADPHONES')
     tap(wait_label("Preparar audiolibro"));report["headphones_demand"]="PASS"
     deadline=time.monotonic()+240
     while time.monotonic()<deadline and not tran_rows(first,'SEAL'):
         assert tran_pid()==first
         time.sleep(.4)
     assert tran_rows(first,'SEAL'),'No complete OCR page before pause'
+    common_pass('HEADPHONES',{'pageSeal':list(tran_rows(first,'SEAL').values())});common_begin('PAUSE')
     tap(wait_label("Pausar preparación",seconds=25));wait_label("Continuar preparación del audiolibro",seconds=90)
     tran_original(1,18)
     paused=tran_rows(first,'SEAL');assert 1<=len(paused)<18 and set(paused)==set(range(1,len(paused)+1))
     tran_screen("paused")
-    report["pause"]="PASS";report["pausedSeals"]=list(paused.values())
+    report["pause"]="PASS";report["pausedSeals"]=list(paused.values());common_pass('PAUSE',{'seals':report['pausedSeals']});common_begin('RESUME')
     cold();second=tran_boot();assert second!=first
     cursor=tran_audit(second,"BH_TRANSCRIPT2_CURSOR")
     assert cursor=={'done':len(paused),'status':'paused','total':18}
@@ -85,7 +82,7 @@ def actual_transcript2_flow():
     tap(wait_label("Ver página original del PDF"));tran_original(1,18)
     tap(wait_label("Página siguiente"));tran_original(2,18)
     tap(wait_label("Audiolibro preparado"));tran_page(2,18);tran_screen("ocr-page2")
-    report["completed"]="PASS";report["seals"]=list(all_rows.values())
+    report["completed"]="PASS";report["seals"]=list(all_rows.values());common_pass('RESUME',{'seals':report['seals'],'page':2});common_begin('COLD')
     cold();third=tran_boot();assert third not in (first,second)
     cur=tran_audit(third,"BH_TRANSCRIPT2_CURSOR");assert cur=={'done':18,'status':'ready','total':18}
     audit=tran_audit(third,"BH_TRANSCRIPT2_COLD");assert len(audit['pages'])==18
@@ -94,4 +91,4 @@ def actual_transcript2_flow():
     cold_rows=tran_rows(third,'READ');assert all(cold_rows[n]==all_rows[n] for n in range(1,19))
     assert not tran_rows(third,'SEAL'),'Unexpected cold reseal'
     search("new");tran_original(2,18);tap(wait_label("Audiolibro preparado"));tran_page(2,18);tran_screen("cold-page2")
-    report["cold"]="PASS";report["coldReads"]=list(cold_rows.values())
+    report["cold"]="PASS";report["coldReads"]=list(cold_rows.values());common_pass('COLD',{'reads':report['coldReads'],'page':2,'checkpoint':common_device.checkpoint()})

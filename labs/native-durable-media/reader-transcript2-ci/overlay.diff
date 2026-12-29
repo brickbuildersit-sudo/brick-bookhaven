@@ -528,19 +528,19 @@ new file mode 100644
 +        arity(a,5);UUID id=uuid(a.get(0));SourceRangeSession.Owner owner=owner(a);
 +        require(!closed,"Closed transcript");
 +        if(active!=null){require(active.id.equals(id)&&active.owner.same(owner),"Transcript proof busy");return status(active);}
-+        Book book=authority.admit(owner);Ref ref=book.refs.get("source");require("pdf".equals(book.format)&&book.representation==Representation.ORIGINAL&&ref!=null&&"pdf".equals(ref.kind)&&ref.size<=67108864,"Exact original PDF");
++        android.util.Log.i("BH_TRANSCRIPT2_BOOT_NATIVE","PROOF_ADMIT");Book book=authority.admit(owner);Ref ref=book.refs.get("source");require("pdf".equals(book.format)&&book.representation==Representation.ORIGINAL&&ref!=null&&"pdf".equals(ref.kind)&&ref.size<=67108864,"Exact original PDF");
 +        Task t=new Task(id,owner,book,ref,authority.fingerprint(book));active=t;
 +        worker.execute(()->{
 +            CatalogPdfLease lease=null;SourceRangeSession ranges=null;
 +            try{
-+                lease=blobs.openTranscriptPdf(ref,owner,t.fingerprint,()->closed||t.status==Status.cancelled);
-+                require(authority.current(owner,book,ref),"Transcript owner changed");
++                android.util.Log.i("BH_TRANSCRIPT2_BOOT_NATIVE","PROOF_HASH");lease=blobs.openTranscriptPdf(ref,owner,t.fingerprint,()->closed||t.status==Status.cancelled);android.util.Log.i("BH_TRANSCRIPT2_BOOT_NATIVE","PROOF_COUNT_OK");
++                require(authority.current(owner,book,ref),"Transcript owner changed");android.util.Log.i("BH_TRANSCRIPT2_BOOT_NATIVE","PROOF_CURRENT");
 +                ranges=new SourceRangeSession(owner,lease,caller->authority.current(caller,book,ref),System::nanoTime,null);
 +                synchronized(TranscriptPort.this){
 +                    require(!closed&&active==t&&t.status==Status.pending,"Proof retired");
 +                    t.pdf=lease;t.ranges=ranges;t.status=Status.ready;android.util.Log.i("BH_TRANSCRIPT2","SOURCE "+lease.owner.sha+" pages="+lease.owner.pages+" bytes="+lease.owner.size);lease=null;ranges=null;
 +                }
-+            }catch(Exception failure){synchronized(TranscriptPort.this){if(active==t&&t.status==Status.pending)t.status=Status.failed;}}
++            }catch(Exception failure){android.util.Log.i("BH_TRANSCRIPT2_BOOT_NATIVE","PROOF_FAIL "+(failure instanceof IOException?"IO":failure instanceof RuntimeException?"RUNTIME":"OTHER"));synchronized(TranscriptPort.this){if(active==t&&t.status==Status.pending)t.status=Status.failed;}}
 +            finally{if(ranges!=null)try{ranges.close();}catch(IOException ignored){}else if(lease!=null)try{lease.close();}catch(IOException ignored){}}
 +        });return status(t);
 +    }
@@ -701,7 +701,7 @@ diff --git a/src/lab/bookhaven/logical/VerticalStoragePort.java b/src/lab/bookha
          this.cbrPreparer=preparer;require(!CBR_PACK||preparer!=null,"CBR pack preparation unavailable");
          this.source=source;this.selection=selection;this.picker=picker;this.phase=phase;session=new Session(nonce);navigation=UUID.fromString(nonce);
 -        vault=AndroidCatalog.open(root,true,LEGACY_DERIVED,CBR_PACK);store=NormalizedStateStore.open(root,p->{},LEGACY_DERIVED,CBR_PACK);if(DERIVED_TRANSCRIPT)store.enableTranscript();if(LARGE_SELECTED&&"cbz".equals(LargeComicProfile.KIND))store.enableComicIndex();blobs=new NativeBlobPort(root,vault,CBR_PACK?new CbrPackPolicy():LEGACY_DERIVED?new LegacyDerivedPolicy():new StrictDerivedPolicy(),p->{},()->revoked);
-+        vault=AndroidCatalog.open(root,true,LEGACY_DERIVED,CBR_PACK);store=NormalizedStateStore.open(root,p->{},LEGACY_DERIVED,CBR_PACK);if(DERIVED_TRANSCRIPT||DERIVED_TRANSCRIPT2)store.enableTranscript();if(DERIVED_TRANSCRIPT2)store.enableTranscript2(AndroidCatalog.availableSpace(root));if(LARGE_SELECTED&&"cbz".equals(LargeComicProfile.KIND))store.enableComicIndex();blobs=new NativeBlobPort(root,vault,CBR_PACK?new CbrPackPolicy():LEGACY_DERIVED?new LegacyDerivedPolicy():new StrictDerivedPolicy(),p->{},()->revoked,DERIVED_TRANSCRIPT2);
++        android.util.Log.i("BH_TRANSCRIPT2_BOOT_NATIVE","VAULT_OPEN");vault=AndroidCatalog.open(root,true,LEGACY_DERIVED,CBR_PACK);android.util.Log.i("BH_TRANSCRIPT2_BOOT_NATIVE","CATALOG_OPEN");store=NormalizedStateStore.open(root,p->{},LEGACY_DERIVED,CBR_PACK);if(DERIVED_TRANSCRIPT||DERIVED_TRANSCRIPT2)store.enableTranscript();if(DERIVED_TRANSCRIPT2){android.util.Log.i("BH_TRANSCRIPT2_BOOT_NATIVE","SCHEMA_START");store.enableTranscript2(AndroidCatalog.availableSpace(root));android.util.Log.i("BH_TRANSCRIPT2_BOOT_NATIVE","SCHEMA_OK");}if(LARGE_SELECTED&&"cbz".equals(LargeComicProfile.KIND))store.enableComicIndex();blobs=new NativeBlobPort(root,vault,CBR_PACK?new CbrPackPolicy():LEGACY_DERIVED?new LegacyDerivedPolicy():new StrictDerivedPolicy(),p->{},()->revoked,DERIVED_TRANSCRIPT2);
 +        transcript2=DERIVED_TRANSCRIPT2?new TranscriptPort(navigation,blobs,store.transcript2(),new TranscriptPort.Authority(){public Book admit(SourceRangeSession.Owner o)throws IOException{return admitSourceOwner(o);}public boolean current(SourceRangeSession.Owner o,Book b,Ref r)throws IOException{return sourceRangeCurrent(o,b,r);}public String fingerprint(Book b)throws IOException,JSONException{return projectedRecord(b).getString("contentHash");}}):null;
          authorityRoot=root;cbrPages=CBR_PACK?new CbrPageBridge(store,blobs,navigation,()->revoked):null;
          cbrPending=CBR_PACK?new CbrPendingStage(root):null;if(CBR_PACK){store.enableRemovals();vault.enableGc();store.enableRestores();}
@@ -898,7 +898,7 @@ diff --git a/src/org/brick/bookhaven/r13/GameStorageOwner.java b/src/org/brick/b
      private final ExecutorService queue=Executors.newSingleThreadExecutor();
      private final Path root;private final lab.bookhaven.logical.CbrPackPreparer cbrPreparer;
      private final AssetManager assets;private final VerticalStoragePort.Source source;private final SelectedSourceBroker picker;
-@@ -44,8 +44,21 @@
+@@ -44,19 +44,32 @@
              case "libraryMove":case "libraryRead":return n==4;
              case "libraryReaderDeltaProjection":return n==7;
              case "libraryReaderDelta":return n==7;
@@ -922,6 +922,20 @@ diff --git a/src/org/brick/bookhaven/r13/GameStorageOwner.java b/src/org/brick/b
              default:return false;
          }
      }
+     private void execute(String op,JSONArray args,Reply reply){
+         try{
+             if(closed)return;
+-            if(port==null)port=source==null?new VerticalStoragePort(root,assets,nonce,"actual-game"):new VerticalStoragePort(root,source,picker==null?null:picker::consume,picker,nonce,"actual-game",cbrPreparer);
++            if(port==null){android.util.Log.i("BH_TRANSCRIPT2_BOOT_NATIVE","PORT_INIT");port=source==null?new VerticalStoragePort(root,assets,nonce,"actual-game"):new VerticalStoragePort(root,source,picker==null?null:picker::consume,picker,nonce,"actual-game",cbrPreparer);android.util.Log.i("BH_TRANSCRIPT2_BOOT_NATIVE","PORT_READY");}
+             if(closed){port.revoke();return;}
+-            Object value=port.invoke(op,args);
++            android.util.Log.i("BH_TRANSCRIPT2_BOOT_NATIVE","INVOKE "+op);Object value=port.invoke(op,args);android.util.Log.i("BH_TRANSCRIPT2_BOOT_NATIVE","ACK "+op);
+             if(!closed)reply.done(true,value);
+-        }catch(Exception failure){if(!closed){android.util.Log.i("BH_NATIVE_GAME","STORAGE_FAILURE "+failure.getClass().getSimpleName());reply.done(false,storageFailure(failure));}}
++        }catch(Exception failure){if(!closed){android.util.Log.i("BH_NATIVE_GAME","STORAGE_FAILURE "+failure.getClass().getSimpleName());android.util.Log.i("BH_TRANSCRIPT2_BOOT_NATIVE","DENY "+op);reply.done(false,storageFailure(failure));}}
+     }
+     private static String storageFailure(Throwable failure){
+         for(int n=0;failure!=null&&n<8;failure=failure.getCause(),n++){
 diff --git a/src/org/brick/bookhaven/r13/SecureNativeChannel.java b/src/org/brick/bookhaven/r13/SecureNativeChannel.java
 --- a/src/org/brick/bookhaven/r13/SecureNativeChannel.java
 +++ b/src/org/brick/bookhaven/r13/SecureNativeChannel.java
@@ -936,15 +950,29 @@ diff --git a/src/org/brick/bookhaven/r13/SecureNativeChannel.java b/src/org/bric
 diff --git a/src/org/brick/bookhaven/r13/NativeGameLabActivity.java b/src/org/brick/bookhaven/r13/NativeGameLabActivity.java
 --- a/src/org/brick/bookhaven/r13/NativeGameLabActivity.java
 +++ b/src/org/brick/bookhaven/r13/NativeGameLabActivity.java
-@@ -45,6 +45,7 @@
-                 @Override public void onPageFinished(WebView v,String u){channel.finished(u);}
+@@ -41,10 +41,11 @@
+             web.setWebViewClient(new WebViewClient(){
+                 @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){return resource(r);}
+                 @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return r.isForMainFrame()&&!channel.url().equals(r.getUrl().toString());}
+-                @Override public void onPageStarted(WebView v,String u,Bitmap b){channel.started(u);}
+-                @Override public void onPageFinished(WebView v,String u){channel.finished(u);}
++                @Override public void onPageStarted(WebView v,String u,Bitmap b){channel.started(u);android.util.Log.i("BH_TRANSCRIPT2_BOOT_NATIVE","PAGE_STARTED");}
++                @Override public void onPageFinished(WebView v,String u){channel.finished(u);android.util.Log.i("BH_TRANSCRIPT2_BOOT_NATIVE","PAGE_FINISHED "+(channel.active()?"ACTIVE":"INACTIVE"));}
                  @Override public void onReceivedSslError(WebView v,SslErrorHandler h,SslError e){h.cancel();}
              });
-+            web.setWebChromeClient(new android.webkit.WebChromeClient(){@Override public boolean onConsoleMessage(android.webkit.ConsoleMessage m){String v=m.message();if(channel.active()&&v.length()<16000&&(v.startsWith("BH_TRANSCRIPT2_AUDIT ")||v.startsWith("BH_TRANSCRIPT2_CURSOR ")||v.startsWith("BH_TRANSCRIPT2_COLD ")))android.util.Log.i("BH_TRANSCRIPT2_UI",v);return true;}});
++            web.setWebChromeClient(new android.webkit.WebChromeClient(){@Override public boolean onConsoleMessage(android.webkit.ConsoleMessage m){String v=m.message();if(channel!=null&&channel.url().equals(web.getUrl())&&v.length()<16000&&(v.startsWith("BH_TRANSCRIPT2_AUDIT ")||v.startsWith("BH_TRANSCRIPT2_CURSOR ")||v.startsWith("BH_TRANSCRIPT2_COLD ")||v.matches("BH_TRANSCRIPT2_BOOT (START|SECURE|ACTIVATE|AUTHORITY|AUDIT|GAME_IMPORT|VISIBLE_FRAME|READY|FAIL_(?:START|SECURE|ACTIVATE|AUTHORITY|AUDIT|GAME_IMPORT|VISIBLE_FRAME|READY))")||v.matches("BH_TRANSCRIPT2_AUDIT_PHASE (START|OWNER_NEGATIVES|OPEN|PROOF|RANGE_NEGATIVES|RANGE_POSITIVE|REPLAY|CLOSE|COMPLETE)")))android.util.Log.i("BH_TRANSCRIPT2_UI",v);return true;}});
              if(!channel.install(false))throw new IOException("Secure transport unavailable");
              // Exact retail inset strategy: target35 enforces edge-to-edge; keep all controls tappable.
              if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
-@@ -64,8 +65,8 @@
+@@ -57,15 +58,15 @@
+                 }else container.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());
+                 return insets;
+             });
+-            frame.addView(web,new FrameLayout.LayoutParams(-1,-1));setContentView(frame);frame.requestApplyInsets();web.loadUrl(channel.url());
++            frame.addView(web,new FrameLayout.LayoutParams(-1,-1));setContentView(frame);frame.requestApplyInsets();android.util.Log.i("BH_TRANSCRIPT2_BOOT_NATIVE","LOAD");web.loadUrl(channel.url());
+         }catch(Exception e){if(channel!=null)channel.close();else if(port!=null)port.close();android.util.Log.e("BH_VERTICAL","FAIL native setup",e);TextView t=new TextView(this);t.setText("LAB failed closed");setContentView(t);}
+     }
+     private WebResourceResponse resource(WebResourceRequest r){
          Uri u=r.getUrl();String path=u.getPath();if(path==null||!path.equals(u.getEncodedPath()))return denied();
          if(!"GET".equals(r.getMethod())||!"https".equals(u.getScheme())||!"appassets.androidplatform.net".equals(u.getHost())||u.getUserInfo()!=null||(u.getPort()!=-1&&u.getPort()!=443))return denied();
          try{
@@ -1364,40 +1392,44 @@ diff --git a/assets/prototype/native-transcript2-audit.mjs b/assets/prototype/na
 new file mode 100644
 --- /dev/null
 +++ b/assets/prototype/native-transcript2-audit.mjs
-@@ -0,0 +1,48 @@
+@@ -0,0 +1,52 @@
 +// Stage-only exact synthetic authority proof; no exported test endpoint.
 +const ok=(v,m)=>{if(!v)throw Error(m)};
 +const SHA='fd6be46baa4fb552d27f1578aaaae5cffb571496a4da73c97b6e031a1a188296';
 +const delay=ms=>new Promise(r=>setTimeout(r,ms));
 +const hash=/^[a-f0-9]{64}$/;
 +export async function auditTranscript2(secure,authority){
++ const phase=name=>console.info('BH_TRANSCRIPT2_AUDIT_PHASE '+name);phase('START');
 + const snap=authority.snapshot(),row=snap.books.find(x=>x.record.format==='pdf'),txt=snap.books.find(x=>x.record.format==='txt');
 + ok(row&&txt&&snap.mode==='ACTIVE','Synthetic audit owners');
 + const b=row.record,request=crypto.randomUUID(),args=[request,snap.revision,b.entryId,b.incarnation,b.pdfKey];
 + const call=async(op,...a)=>{await delay(150);return secure.call(op,...a)};
 + async function deny(op,...a){try{await call(op,...a)}catch(e){ok(['STORAGE_OPERATION_FAILED','STORAGE_DENIED'].includes(e.message),'Unexpected denial status');return}throw Error('Unauthorized transcript operation');}
-+ let denied=0;
++ phase('OWNER_NEGATIVES');let denied=0;
 + for(const bad of [[request,snap.revision-1,...args.slice(2)],[request,snap.revision,txt.record.entryId,txt.record.incarnation,b.pdfKey],[request,snap.revision,b.entryId,crypto.randomUUID(),b.pdfKey],[request,snap.revision,b.entryId,b.incarnation,txt.record.textKey]]){
 +  await deny('libraryTranscript2Open',...bad);denied++;
 + }
-+ let ready=await call('libraryTranscript2Open',...args);
++ phase('OPEN');let ready=await call('libraryTranscript2Open',...args);
 + try {
 +  for(let i=0;ready.status==='pending'&&i<100;i++){await delay(250);ready=await call('libraryTranscript2Status',...args)}
-+  ok(ready.status==='ready'&&ready.handle===request&&ready.owner.sha===row.hash&&ready.owner.pages===2,'Exact native legacy source');
++  phase('PROOF');ok(ready.status==='ready'&&ready.handle===request&&ready.owner.sha===row.hash&&ready.owner.pages===2,'Exact native legacy source');
 +  await deny('libraryTranscript2Issue',request,ready.owner.size,1);denied++;
 +  await deny('libraryTranscript2Meta',crypto.randomUUID());denied++;
-+  for(const headers of [{Range:'bytes=0-7'},{Range:'bytes=0-7','X-BookHaven-Range':'bytes=0-7'},{'X-BookHaven-Range':'bytes=0-7,9-10'},{'X-BookHaven-Range':'bytes=1-8'},{}]){
-+   const grant=await call('libraryTranscript2Issue',request,0,8),url='/__native_transcript_range/'+grant.token;
++  phase('RANGE_NEGATIVES');
++  // Header denials never consume the sole pending grant. The last valid-syntax
++  // mismatched window must consume/deny it, allowing a separate fresh positive.
++  const grant=await call('libraryTranscript2Issue',request,0,8),url='/__native_transcript_range/'+grant.token;
++  for(const headers of [{Range:'bytes=0-7'},{Range:'bytes=0-7','X-BookHaven-Range':'bytes=0-7'},{'X-BookHaven-Range':'bytes=0-7,9-10'},{},{'X-BookHaven-Range':'bytes=1-8'}]){
 +   let response;try{response=await fetch(url,{headers,cache:'no-store'});}catch(error){ok('Range' in headers&&error instanceof TypeError,'Expected standard Range forbidden fetch');denied++;continue}
 +   ok(response.status===404&&(await response.arrayBuffer()).byteLength===0,'Expected local empty denial');denied++;
 +  }
 +  // A fresh grant proves the actual positive route, then same grant replay must fail.
-+  const next=await call('libraryTranscript2Issue',request,0,8),positive='/__native_transcript_range/'+next.token;
++  phase('RANGE_POSITIVE');const next=await call('libraryTranscript2Issue',request,0,8),positive='/__native_transcript_range/'+next.token;
 +  const resp=await fetch(positive,{headers:{'X-BookHaven-Range':'bytes=0-7'},cache:'no-store'});ok(resp.status===206&&resp.headers.get('Content-Range')==='bytes 0-7/'+ready.owner.size&&new TextDecoder().decode(await resp.arrayBuffer()).startsWith('%PDF-'),'Positive transcript range');
-+  const replay=await fetch(positive,{headers:{'X-BookHaven-Range':'bytes=0-7'},cache:'no-store'});ok(replay.status===404&&(await replay.arrayBuffer()).byteLength===0,'Range replay');denied++;
-+ }finally{ok(await call('libraryTranscript2Close',...args)===true,'Audit source close')}
++  phase('REPLAY');const replay=await fetch(positive,{headers:{'X-BookHaven-Range':'bytes=0-7'},cache:'no-store'});ok(replay.status===404&&(await replay.arrayBuffer()).byteLength===0,'Range replay');denied++;
++ }finally{phase('CLOSE');ok(await call('libraryTranscript2Close',...args)===true,'Audit source close')}
 + ok(JSON.stringify(authority.snapshot())===JSON.stringify(snap),'Unexpected projected mutation');
-+ console.info('BH_TRANSCRIPT2_AUDIT '+JSON.stringify({denied,legacySource:row.hash,positive:true}));
++ phase('COMPLETE');console.info('BH_TRANSCRIPT2_AUDIT '+JSON.stringify({denied,legacySource:row.hash,positive:true}));
 + const corpus=snap.books.find(x=>x.hash===SHA);
 + if(!corpus)return;
 + const key=corpus.record.pdfKey,meta=await authority.pdfPorts.getPreparation(key);
@@ -1416,11 +1448,23 @@ new file mode 100644
 diff --git a/assets/prototype/native-game-composition.mjs b/assets/prototype/native-game-composition.mjs
 --- a/assets/prototype/native-game-composition.mjs
 +++ b/assets/prototype/native-game-composition.mjs
-@@ -96,6 +96,7 @@
-  let secure;try{requireSecureHost(window);secure=createSecureNative(window.BookhavenSecureNative,new URL(location.href).searchParams.get('nav'),{timeout:5000,maxPending:8});}catch(error){notify(error);document.documentElement.dataset.nativeAuthority='blocked';throw error;}
+@@ -92,12 +92,14 @@
+  }});
+ }
+ export async function startNativeGame(){
++ let phase='START';const step=name=>{phase=name;console.info('BH_TRANSCRIPT2_BOOT '+name)};step(phase);
+  const main=document.querySelector('main');if(main)main.inert=true;
+- let secure;try{requireSecureHost(window);secure=createSecureNative(window.BookhavenSecureNative,new URL(location.href).searchParams.get('nav'),{timeout:5000,maxPending:8});}catch(error){notify(error);document.documentElement.dataset.nativeAuthority='blocked';throw error;}
++ let secure;try{step('SECURE');requireSecureHost(window);secure=createSecureNative(window.BookhavenSecureNative,new URL(location.href).searchParams.get('nav'),{timeout:5000,maxPending:8});}catch(error){notify(error);document.documentElement.dataset.nativeAuthority='blocked';throw error;}
   try{
-   await activate(secure,localStorage);authority=await createNativeGameAuthority({secure,storage:localStorage,notify,projectReaderDelta:true,writeState:state=>{const p=document.getElementById("native-authority-state");if(p){p.hidden=false;p.dataset.state=state;p.textContent=state==="pending"?"Guardando…":"Guardado";}}});
-+  await (await import('./native-transcript2-audit.mjs')).auditTranscript2(secure,authority);
+-  await activate(secure,localStorage);authority=await createNativeGameAuthority({secure,storage:localStorage,notify,projectReaderDelta:true,writeState:state=>{const p=document.getElementById("native-authority-state");if(p){p.hidden=false;p.dataset.state=state;p.textContent=state==="pending"?"Guardando…":"Guardado";}}});
++  step('ACTIVATE');await activate(secure,localStorage);step('AUTHORITY');authority=await createNativeGameAuthority({secure,storage:localStorage,notify,projectReaderDelta:true,writeState:state=>{const p=document.getElementById("native-authority-state");if(p){p.hidden=false;p.dataset.state=state;p.textContent=state==="pending"?"Guardando…":"Guardado";}}});
++  step('AUDIT');await (await import('./native-transcript2-audit.mjs')).auditTranscript2(secure,authority);step('GAME_IMPORT');
    window.addEventListener('pagehide',()=>authority?.close(),{once:true});
-   await import('./game.mjs');await import('./ui-effects.mjs');
-   await readyFrame();if(main)main.inert=false;const status=document.getElementById('native-authority-state');if(status){status.hidden=false;status.textContent='NATIVE_GAME_READY';}document.documentElement.dataset.nativeAuthority='ready';
+-  await import('./game.mjs');await import('./ui-effects.mjs');
+-  await readyFrame();if(main)main.inert=false;const status=document.getElementById('native-authority-state');if(status){status.hidden=false;status.textContent='NATIVE_GAME_READY';}document.documentElement.dataset.nativeAuthority='ready';
+- }catch(error){secure.close();notify(error);document.documentElement.dataset.nativeAuthority='blocked';throw error;}
++  await import('./game.mjs');await import('./ui-effects.mjs');step('VISIBLE_FRAME');
++  await readyFrame();if(main)main.inert=false;const status=document.getElementById('native-authority-state');if(status){status.hidden=false;status.textContent='NATIVE_GAME_READY';}document.documentElement.dataset.nativeAuthority='ready';step('READY');
++ }catch(error){console.info('BH_TRANSCRIPT2_BOOT FAIL_'+phase);secure.close();notify(error);document.documentElement.dataset.nativeAuthority='blocked';throw error;}
+ }
