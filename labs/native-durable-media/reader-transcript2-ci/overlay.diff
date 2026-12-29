@@ -1,0 +1,1426 @@
+diff --git a/src/lab/bookhaven/logical/CatalogTranscriptStore.java b/src/lab/bookhaven/logical/CatalogTranscriptStore.java
+new file mode 100644
+--- /dev/null
++++ b/src/lab/bookhaven/logical/CatalogTranscriptStore.java
+@@ -0,0 +1,271 @@
++package lab.bookhaven.logical;
++
++import android.database.Cursor;
++import android.database.sqlite.SQLiteDatabase;
++import java.io.*;
++import java.nio.charset.StandardCharsets;
++import java.security.*;
++import java.util.*;
++import lab.bookhaven.transcript.StreamingPageValidator;
++import org.json.*;
++
++/** Candidate derived transcript authority in the existing normalized catalog DB.
++ * No DB/file path, source count or owner supplied directly by JS. Caller creates
++ * Owner from native vault/PdfRenderer proof and provides the live catalog guard.
++ * This class borrows the catalog connection and never closes it.
++ */
++final class CatalogTranscriptStore {
++    static final int CHUNK=11000,MAX_WIRE=16384;
++    private static final String K="entry_id=? AND incarnation=? AND source_id=?";
++    private static final String[] NONE=new String[0];
++    private static final String P="lab_transcript2_";
++    private final SQLiteDatabase db;
++    private final Guard guard;
++    private final long quota;
++    interface Guard {void admit(Owner owner)throws IOException;}
++    interface Work<T>{T run()throws Exception;}
++    static final class Owner {
++        final long revision,size;final UUID entry,incarnation,source;final String sha;final int pages;
++        Owner(long revision,UUID entry,UUID incarnation,UUID source,String sha,long size,int pages)throws IOException{
++            if(revision<0||entry==null||incarnation==null||source==null||!isSha(sha)||size<8||size>67108864||pages<1||pages>StreamingPageValidator.MAX_PDF_PAGES)throw new IOException("Transcript source proof");
++            this.revision=revision;this.entry=entry;this.incarnation=incarnation;this.source=source;this.sha=sha;this.size=size;this.pages=pages;
++        }
++        String[] key(Object... suffix){String[] a=new String[3+suffix.length];a[0]=entry.toString();a[1]=incarnation.toString();a[2]=source.toString();for(int i=0;i<suffix.length;i++)a[3+i]=String.valueOf(suffix[i]);return a;}
++        Object[] values(Object... suffix){Object[] a=new Object[3+suffix.length];System.arraycopy(key(),0,a,0,3);System.arraycopy(suffix,0,a,3,suffix.length);return a;}
++    }
++    static final class Head {
++        final int epoch,done,text,ocr,attempted,low,unknown;final long used,chars;final String receipt,language,detected;
++        Head(Cursor c){epoch=c.getInt(3);done=c.getInt(4);used=c.getLong(5);text=c.getInt(6);chars=c.getLong(7);ocr=c.getInt(8);attempted=c.getInt(9);low=c.getInt(10);unknown=c.getInt(11);receipt=c.getString(12);language=c.getString(13);detected=c.getString(14);}
++    }
++    static final class Stage {
++        final String token,digest;final long revision,total,received;final int epoch,page,next;
++        Stage(Cursor c){token=c.getString(0);revision=c.getLong(1);epoch=c.getInt(2);page=c.getInt(3);total=c.getLong(4);digest=c.getString(5);received=c.getLong(6);next=c.getInt(7);}
++    }
++    static final class Seal {
++        final int page;final long total;final String digest,receipt,prior,kind,language,detected;final Integer confidence;
++        final int regions,narrable,length,blocks,annotations,text,ocr,attempted,low,unknown;final long chars,used;
++        Seal(int page,Cursor c){this.page=page;total=c.getLong(0);digest=c.getString(1);receipt=c.getString(2);prior=c.getString(3);kind=c.getString(4);confidence=c.isNull(5)?null:c.getInt(5);regions=c.getInt(6);narrable=c.getInt(7);length=c.getInt(8);blocks=c.getInt(9);annotations=c.getInt(10);language=c.getString(11);text=c.getInt(12);chars=c.getLong(13);ocr=c.getInt(14);attempted=c.getInt(15);low=c.getInt(16);unknown=c.getInt(17);used=c.getLong(18);detected=c.getString(19);}
++    }
++    static final class Begin {
++        final String token,receipt;final int next;
++        Begin(String token,String receipt,int next){this.token=token;this.receipt=receipt;this.next=next;}
++    }
++    static final String[] DDL={
++      "CREATE TABLE lab_transcript2_quota(singleton INTEGER PRIMARY KEY CHECK(singleton=1),used INTEGER NOT NULL CHECK(used>=0),reserved INTEGER NOT NULL CHECK(reserved>=0))",
++      "CREATE TABLE lab_transcript2_heads(entry_id TEXT NOT NULL REFERENCES entries(entry_id) ON DELETE RESTRICT,incarnation TEXT NOT NULL,source_id TEXT NOT NULL REFERENCES media(media_id) ON DELETE RESTRICT,source_hash TEXT NOT NULL CHECK(length(source_hash)=64),source_size INTEGER NOT NULL CHECK(source_size BETWEEN 8 AND 67108864),pages INTEGER NOT NULL CHECK(pages BETWEEN 1 AND 1200),epoch INTEGER NOT NULL DEFAULT 1 CHECK(epoch>=1),done INTEGER NOT NULL DEFAULT 0 CHECK(done BETWEEN 0 AND pages),used INTEGER NOT NULL DEFAULT 0 CHECK(used>=0),text_pages INTEGER NOT NULL DEFAULT 0 CHECK(text_pages BETWEEN 0 AND done),chars INTEGER NOT NULL DEFAULT 0 CHECK(chars>=0),ocr INTEGER NOT NULL DEFAULT 0 CHECK(ocr BETWEEN 0 AND done),attempted INTEGER NOT NULL DEFAULT 0 CHECK(attempted BETWEEN ocr AND done),low INTEGER NOT NULL DEFAULT 0 CHECK(low>=0),unknown INTEGER NOT NULL DEFAULT 0 CHECK(unknown>=0 AND low+unknown<=ocr),receipt TEXT NOT NULL DEFAULT '' CHECK(length(receipt) IN (0,64)),language TEXT NOT NULL DEFAULT '',detected TEXT NOT NULL DEFAULT '',PRIMARY KEY(entry_id,incarnation,source_id))",
++      "CREATE TABLE lab_transcript2_stage(entry_id TEXT NOT NULL,incarnation TEXT NOT NULL,source_id TEXT NOT NULL,token TEXT NOT NULL UNIQUE,revision INTEGER NOT NULL CHECK(revision>=0),epoch INTEGER NOT NULL CHECK(epoch>=1),page INTEGER NOT NULL CHECK(page BETWEEN 1 AND 1200),total INTEGER NOT NULL CHECK(total>0),digest TEXT NOT NULL CHECK(length(digest)=64),received INTEGER NOT NULL DEFAULT 0 CHECK(received BETWEEN 0 AND total),next INTEGER NOT NULL DEFAULT 0 CHECK(next>=0),PRIMARY KEY(entry_id,incarnation,source_id),FOREIGN KEY(entry_id,incarnation,source_id) REFERENCES lab_transcript2_heads ON DELETE RESTRICT)",
++      "CREATE TABLE lab_transcript2_chunks(entry_id TEXT NOT NULL,incarnation TEXT NOT NULL,source_id TEXT NOT NULL,idx INTEGER NOT NULL CHECK(idx>=0),digest TEXT NOT NULL CHECK(length(digest)=64),data BLOB NOT NULL CHECK(length(data) BETWEEN 1 AND 11000),PRIMARY KEY(entry_id,incarnation,source_id,idx),FOREIGN KEY(entry_id,incarnation,source_id) REFERENCES lab_transcript2_stage ON DELETE CASCADE)",
++      "CREATE TABLE lab_transcript2_pages(entry_id TEXT NOT NULL,incarnation TEXT NOT NULL,source_id TEXT NOT NULL,page INTEGER NOT NULL CHECK(page BETWEEN 1 AND 1200),total INTEGER NOT NULL CHECK(total>0),digest TEXT NOT NULL CHECK(length(digest)=64),receipt TEXT NOT NULL CHECK(length(receipt)=64),prior TEXT NOT NULL CHECK(length(prior) IN (0,64)),extraction TEXT NOT NULL CHECK(extraction IN ('native','ocr','empty')),confidence INTEGER CHECK(confidence BETWEEN 0 AND 100),regions INTEGER NOT NULL CHECK(regions BETWEEN 0 AND 2),narrable INTEGER NOT NULL CHECK(narrable IN (0,1)),chars INTEGER NOT NULL CHECK(chars>=0),blocks INTEGER NOT NULL CHECK(blocks>=0),annotations INTEGER NOT NULL CHECK(annotations BETWEEN 0 AND 100),language TEXT NOT NULL,text_total INTEGER NOT NULL CHECK(text_total BETWEEN 0 AND page),char_total INTEGER NOT NULL CHECK(char_total>=0),ocr_total INTEGER NOT NULL CHECK(ocr_total BETWEEN 0 AND page),attempted_total INTEGER NOT NULL CHECK(attempted_total BETWEEN ocr_total AND page),low_total INTEGER NOT NULL CHECK(low_total>=0),unknown_total INTEGER NOT NULL CHECK(unknown_total>=0 AND low_total+unknown_total<=ocr_total),used_total INTEGER NOT NULL CHECK(used_total>=total),detected TEXT NOT NULL,PRIMARY KEY(entry_id,incarnation,source_id,page),FOREIGN KEY(entry_id,incarnation,source_id) REFERENCES lab_transcript2_heads ON DELETE RESTRICT)",
++      "CREATE TABLE lab_transcript2_sealed(entry_id TEXT NOT NULL,incarnation TEXT NOT NULL,source_id TEXT NOT NULL,page INTEGER NOT NULL,idx INTEGER NOT NULL CHECK(idx>=0),digest TEXT NOT NULL CHECK(length(digest)=64),data BLOB NOT NULL CHECK(length(data) BETWEEN 1 AND 11000),PRIMARY KEY(entry_id,incarnation,source_id,page,idx),FOREIGN KEY(entry_id,incarnation,source_id,page) REFERENCES lab_transcript2_pages ON DELETE RESTRICT)",
++      "CREATE TABLE lab_transcript2_migration(entry_id TEXT NOT NULL,incarnation TEXT NOT NULL,source_id TEXT NOT NULL,page INTEGER NOT NULL,legacy_digest TEXT NOT NULL CHECK(length(legacy_digest)=64),receipt TEXT NOT NULL CHECK(length(receipt)=64),PRIMARY KEY(entry_id,incarnation,source_id,page),FOREIGN KEY(entry_id,incarnation,source_id,page) REFERENCES lab_transcript2_pages ON DELETE RESTRICT)",
++      "CREATE TRIGGER lab_transcript2_sequence BEFORE INSERT ON lab_transcript2_pages WHEN NEW.page!=(SELECT done+1 FROM lab_transcript2_heads WHERE entry_id=NEW.entry_id AND incarnation=NEW.incarnation AND source_id=NEW.source_id) BEGIN SELECT RAISE(ABORT,'transcript order'); END",
++      "CREATE TRIGGER lab_transcript2_pages_update BEFORE UPDATE ON lab_transcript2_pages BEGIN SELECT RAISE(ABORT,'sealed pages immutable'); END",
++      "CREATE TRIGGER lab_transcript2_pages_delete BEFORE DELETE ON lab_transcript2_pages BEGIN SELECT RAISE(ABORT,'sealed pages retained'); END",
++      "CREATE TRIGGER lab_transcript2_sealed_update BEFORE UPDATE ON lab_transcript2_sealed BEGIN SELECT RAISE(ABORT,'sealed chunks immutable'); END",
++      "CREATE TRIGGER lab_transcript2_sealed_delete BEFORE DELETE ON lab_transcript2_sealed BEGIN SELECT RAISE(ABORT,'sealed chunks retained'); END",
++      "CREATE TRIGGER lab_transcript2_migration_update BEFORE UPDATE ON lab_transcript2_migration BEGIN SELECT RAISE(ABORT,'migration immutable'); END",
++      "CREATE TRIGGER lab_transcript2_migration_delete BEFORE DELETE ON lab_transcript2_migration BEGIN SELECT RAISE(ABORT,'migration retained'); END"
++    };
++    CatalogTranscriptStore(SQLiteDatabase db,Guard guard,long quota)throws IOException{
++        if(db==null||guard==null||quota<1)throw new IOException("Explicit transcript reservation policy");
++        this.db=db;this.guard=guard;this.quota=quota;
++        db.beginTransaction();try{
++            List<String> expected;
++            try(SQLiteDatabase canon=SQLiteDatabase.create(null)){for(String ddl:DDL)canon.execSQL(ddl);expected=manifest(canon);}
++            List<String> old=manifest(db);
++            if(old.isEmpty()){for(String ddl:DDL)db.execSQL(ddl);db.execSQL("INSERT INTO "+P+"quota VALUES(1,0,0)");}
++            if(!expected.equals(manifest(db)))throw new IOException("Transcript schema mismatch");
++            long[] q=quota();if(q[0]!=sum("heads","used")||q[1]!=sum("stage","total"))throw new IOException("Transcript quota witness");
++            db.setTransactionSuccessful();
++        }catch(RuntimeException e){throw new IOException("Transcript schema",e);}finally{db.endTransaction();}
++    }
++    private static List<String> manifest(SQLiteDatabase db){
++        List<String> rows=new ArrayList<>();
++        try(Cursor c=db.rawQuery("SELECT type,name,sql FROM sqlite_master WHERE name GLOB 'lab_transcript2_*' ORDER BY type,name",NONE)){
++            while(c.moveToNext())rows.add(c.getString(0)+"\n"+c.getString(1)+"\n"+c.getString(2));
++        }return rows;
++    }
++    private long sum(String table,String column){try(Cursor c=db.rawQuery("SELECT COALESCE(sum("+column+"),0) FROM "+P+table,NONE)){if(!c.moveToFirst())throw new IllegalStateException("Missing quota witness");return c.getLong(0);}}
++    private long[] quota()throws IOException{try(Cursor c=db.rawQuery("SELECT used,reserved FROM "+P+"quota WHERE singleton=1",NONE)){if(!c.moveToFirst()||c.getLong(0)<0||c.getLong(1)<0)throw new IOException("Missing quota");return new long[]{c.getLong(0),c.getLong(1)};}}
++    private <T>T tx(Owner owner,Work<T> work)throws IOException{
++        db.beginTransaction();try{guard.admit(owner);T result=work.run();guard.admit(owner);db.setTransactionSuccessful();return result;}
++        catch(IOException e){throw e;}catch(Exception e){throw new IOException("Transcript transaction denied",e);}finally{db.endTransaction();}
++    }
++    private Head head(Owner o)throws IOException{
++        try(Cursor c=db.rawQuery("SELECT source_hash,source_size,pages,epoch,done,used,text_pages,chars,ocr,attempted,low,unknown,receipt,language,detected FROM "+P+"heads WHERE "+K,o.key())){
++            if(!c.moveToFirst())return null;if(!o.sha.equals(c.getString(0))||o.size!=c.getLong(1)||o.pages!=c.getInt(2))throw new IOException("Transcript proof mismatch");
++            Head h=new Head(c);if(!language(h.language)||!language(h.detected)||!h.detected.isEmpty()&&!h.detected.equals(h.language))throw new IOException("Transcript language witness");return h;
++        }
++    }
++    private Head current(Owner o,int epoch)throws IOException{Head h=head(o);if(h==null||h.epoch!=epoch)throw new IOException("Stale transcript epoch");return h;}
++    private boolean legacyExists(Owner o){
++        try(Cursor c=db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='lab_transcript_pages'",NONE)){if(!c.moveToFirst())return false;}
++        try(Cursor c=db.rawQuery("SELECT 1 FROM lab_transcript_pages WHERE "+K+" LIMIT 1",o.key())){return c.moveToFirst();}
++    }
++    Head open(Owner o,String language)throws IOException{
++        if(!language(language))throw new IOException("Language");
++        return tx(o,()->{Head h=head(o);if(h==null){
++            if(legacyExists(o))throw new IOException("Explicit transcript migration required");
++            db.execSQL("INSERT INTO "+P+"heads(entry_id,incarnation,source_id,source_hash,source_size,pages,language) VALUES(?,?,?,?,?,?,?)",o.values(o.sha,o.size,o.pages,language));
++            h=head(o);
++        }else if(!h.language.equals(language))throw new IOException("Transcript language mismatch");return h;});
++    }
++    Head metadata(Owner o)throws IOException{return tx(o,()->head(o));}
++    boolean hasIncomplete(Owner o,int epoch)throws IOException{return tx(o,()->{current(o,epoch);return stage(o)!=null;});}
++    boolean hasLegacy(Owner o)throws IOException{return tx(o,()->legacyExists(o));}
++    private Stage stage(Owner o)throws IOException{try(Cursor c=db.rawQuery("SELECT token,revision,epoch,page,total,digest,received,next FROM "+P+"stage WHERE "+K,o.key())){return c.moveToFirst()?new Stage(c):null;}}
++    private Stage stage(Owner o,int epoch,String token)throws IOException{current(o,epoch);Stage s=stage(o);if(s==null||s.revision!=o.revision||s.epoch!=epoch||!s.token.equals(token))throw new IOException("Stale transcript stage");return s;}
++    private Seal page(Owner o,int page)throws IOException{
++        try(Cursor c=db.rawQuery("SELECT total,digest,receipt,prior,extraction,confidence,regions,narrable,chars,blocks,annotations,language,text_total,char_total,ocr_total,attempted_total,low_total,unknown_total,used_total,detected FROM "+P+"pages WHERE "+K+" AND page=?",o.key(page))){return c.moveToFirst()?new Seal(page,c):null;}
++    }
++    static boolean isSha(String s){return s!=null&&s.matches("[a-f0-9]{64}");}
++    private static boolean language(String s){return s!=null&&(s.isEmpty()||s.matches("(?i)[a-z]{2,3}(?:-[a-z0-9]{2,8}){0,3}"))&&s.length()<=35;}
++    private static MessageDigest sha()throws IOException{try{return MessageDigest.getInstance("SHA-256");}catch(NoSuchAlgorithmException e){throw new IOException(e);}}
++    private static String hex(byte[] bytes){StringBuilder b=new StringBuilder();for(byte x:bytes)b.append(String.format(Locale.ROOT,"%02x",x&255));return b.toString();}
++    static String digest(byte[] bytes)throws IOException{return hex(sha().digest(bytes));}
++    private Begin beginLocked(Owner o,int epoch,int page,long total,String hash)throws Exception{
++        Head h=current(o,epoch);Seal old=page(o,page);
++        if(old!=null){if(old.total!=total||!old.digest.equals(hash))throw new IOException("Conflicting replay");readLocked(o,epoch,page);return new Begin(null,old.receipt,0);}
++        if(page!=h.done+1)throw new IOException("Transcript page order");
++        Stage prior=stage(o);if(prior!=null){if(prior.revision!=o.revision||prior.epoch!=epoch||prior.page!=page||prior.total!=total||!prior.digest.equals(hash))throw new IOException("Conflicting stage");return new Begin(prior.token,null,prior.next);}
++        long[] q=quota();if(q[0]>quota||q[1]>quota-q[0]||total>quota-q[0]-q[1])throw new IOException("Transcript quota");
++        String token=UUID.randomUUID().toString();
++        db.execSQL("INSERT INTO "+P+"stage(entry_id,incarnation,source_id,token,revision,epoch,page,total,digest) VALUES(?,?,?,?,?,?,?,?,?)",o.values(token,o.revision,epoch,page,total,hash));
++        db.execSQL("UPDATE "+P+"quota SET reserved=reserved+? WHERE singleton=1",new Object[]{total});return new Begin(token,null,0);
++    }
++    Begin begin(Owner o,int epoch,int page,long total,String hash)throws IOException{
++        if(page<1||page>o.pages||total<=0||!isSha(hash))throw new IOException("Transcript begin shape");
++        return tx(o,()->beginLocked(o,epoch,page,total,hash));
++    }
++    private int pushLocked(Owner o,int epoch,String token,int index,byte[] data,String hash)throws IOException{
++        Stage s=stage(o,epoch,token);
++        if(index<s.next){try(Cursor c=db.rawQuery("SELECT digest,data FROM "+P+"chunks WHERE "+K+" AND idx=?",o.key(index))){
++            if(!c.moveToFirst()||!hash.equals(c.getString(0))||!Arrays.equals(data,c.getBlob(1)))throw new IOException("Conflicting chunk replay");return s.next;}}
++        if(index!=s.next||data.length!=Math.min(CHUNK,s.total-s.received))throw new IOException("Canonical chunk order/length");
++        db.execSQL("INSERT INTO "+P+"chunks VALUES(?,?,?,?,?,?)",o.values(index,hash,data));
++        db.execSQL("UPDATE "+P+"stage SET next=next+1,received=received+? WHERE "+K,new Object[]{data.length,o.entry.toString(),o.incarnation.toString(),o.source.toString()});
++        return index+1;
++    }
++    int push(Owner o,int epoch,String token,int index,byte[] data,String hash)throws IOException{
++        if(token==null||token.length()!=36||index<0||data==null||data.length<1||data.length>CHUNK||!digest(data).equals(hash))throw new IOException("Transcript chunk shape");
++        return tx(o,()->pushLocked(o,epoch,token,index,data,hash));
++    }
++    private final class Chunks extends InputStream {
++        final Owner o;final boolean sealed;final int page,epoch;final long total;final String expected;final MessageDigest digest;
++        long seen;int index,at;byte[] data;boolean verified;
++        Chunks(Owner o,boolean sealed,int page,int epoch,long total,String expected)throws IOException{this.o=o;this.sealed=sealed;this.page=page;this.epoch=epoch;this.total=total;this.expected=expected;digest=sha();}
++        private boolean next()throws IOException{
++            guard.admit(o);current(o,epoch);
++            if(seen==total){if(!verified){if(!expected.equals(hex(digest.digest())))throw new IOException("Transcript full digest");verified=true;}return false;}
++            String sql="SELECT digest,data FROM "+P+(sealed?"sealed":"chunks")+" WHERE "+K+(sealed?" AND page=? AND idx=?":" AND idx=?");
++            try(Cursor c=db.rawQuery(sql,sealed?o.key(page,index):o.key(index))){
++                if(!c.moveToFirst())throw new IOException("Missing transcript chunk");data=c.getBlob(1);
++                if(data.length!=Math.min(CHUNK,total-seen)||!CatalogTranscriptStore.digest(data).equals(c.getString(0)))throw new IOException("Transcript chunk integrity");
++            }index++;at=0;digest.update(data);seen+=data.length;return true;
++        }
++        @Override public int read()throws IOException{byte[] b=new byte[1];return read(b,0,1)<0?-1:b[0]&255;}
++        @Override public int read(byte[] out,int off,int len)throws IOException{if(out==null||off<0||len<0||off>out.length-len)throw new IndexOutOfBoundsException();if(len==0)return 0;if((data==null||at==data.length)&&!next())return -1;int n=Math.min(len,data.length-at);System.arraycopy(data,at,out,off,n);at+=n;return n;}
++    }
++    private static String receipt(Owner o,int page,long total,String hash,String prior,long chars,long used,int text,int ocr,int attempted,int low,int unknown,String detected)throws IOException{
++        ByteArrayOutputStream bytes=new ByteArrayOutputStream();
++        try(DataOutputStream d=new DataOutputStream(bytes)){for(String s:Arrays.asList("catalog-transcript-seal-v2",o.entry.toString(),o.incarnation.toString(),o.source.toString(),o.sha,hash,prior,detected)){byte[] b=s.getBytes(StandardCharsets.UTF_8);d.writeInt(b.length);d.write(b);}d.writeLong(o.size);d.writeInt(o.pages);d.writeInt(page);d.writeLong(total);d.writeLong(chars);d.writeLong(used);d.writeInt(text);d.writeInt(ocr);d.writeInt(attempted);d.writeInt(low);d.writeInt(unknown);}
++        return digest(bytes.toByteArray());
++    }
++    private Seal sealLocked(Owner o,int epoch,String token,String detected)throws Exception{
++        Head h=current(o,epoch);Stage s=stage(o,epoch,token);
++        if(s.received!=s.total||s.page!=h.done+1)throw new IOException("Incomplete transcript");
++        long[] q=quota();if(q[0]>quota||q[1]>quota-q[0]||q[1]<s.total)throw new IOException("Transcript quota changed");
++        StreamingPageValidator.Result p;
++        try(Chunks in=new Chunks(o,false,s.page,epoch,s.total,s.digest)){p=StreamingPageValidator.validate(in,s.page);if(!in.verified||in.index!=s.next)throw new IOException("Seal integrity");}
++        int text=h.text+(p.narrable?1:0),ocr=h.ocr+("ocr".equals(p.extraction)?1:0),attempted=h.attempted+("native".equals(p.extraction)?0:1),low=h.low+("ocr".equals(p.extraction)&&p.confidence!=null&&p.confidence<75?1:0),unknown=h.unknown+("ocr".equals(p.extraction)&&p.confidence==null?1:0);
++        long chars=Math.addExact(h.chars,p.length),used=Math.addExact(h.used,s.total);
++        if(!h.detected.isEmpty()&&!h.detected.equals(detected)||!detected.isEmpty()&&!detected.equals(p.language))throw new IOException("Detected language drift");
++        String receipt=receipt(o,s.page,s.total,s.digest,h.receipt,chars,used,text,ocr,attempted,low,unknown,detected);
++        db.execSQL("INSERT INTO "+P+"pages VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",o.values(s.page,s.total,s.digest,receipt,h.receipt,p.extraction,p.confidence,p.regions,p.narrable?1:0,p.length,p.blocks,p.annotations,p.language,text,chars,ocr,attempted,low,unknown,used,detected));
++        db.execSQL("INSERT INTO "+P+"sealed SELECT entry_id,incarnation,source_id,?,idx,digest,data FROM "+P+"chunks WHERE "+K,new Object[]{s.page,o.entry.toString(),o.incarnation.toString(),o.source.toString()});
++        db.execSQL("UPDATE "+P+"heads SET done=?,used=?,text_pages=?,chars=?,ocr=?,attempted=?,low=?,unknown=?,receipt=?,language=?,detected=? WHERE "+K,new Object[]{s.page,used,text,chars,ocr,attempted,low,unknown,receipt,p.language,detected,o.entry.toString(),o.incarnation.toString(),o.source.toString()});
++        db.execSQL("UPDATE "+P+"quota SET used=used+?,reserved=reserved-? WHERE singleton=1",new Object[]{s.total,s.total});
++        db.execSQL("DELETE FROM "+P+"stage WHERE "+K,o.key());
++        return page(o,s.page);
++    }
++    Seal seal(Owner o,int epoch,String token,String detected)throws IOException{if(!language(detected))throw new IOException("Detected language");return tx(o,()->sealLocked(o,epoch,token,detected));}
++    private Seal readLocked(Owner o,int epoch,int number)throws IOException{
++        Head h=current(o,epoch);Seal s=page(o,number);if(s==null||number>h.done)throw new IOException("Unsealed transcript");
++        StreamingPageValidator.Result p;
++        try(Chunks in=new Chunks(o,true,number,epoch,s.total,s.digest)){p=StreamingPageValidator.validate(in,number);if(!in.verified)throw new IOException("Read integrity");}
++        Seal prev=number==1?null:page(o,number-1);if(number>1&&prev==null)throw new IOException("Missing prior witness");
++        int text=(prev==null?0:prev.text)+(p.narrable?1:0),ocr=(prev==null?0:prev.ocr)+("ocr".equals(p.extraction)?1:0),attempted=(prev==null?0:prev.attempted)+("native".equals(p.extraction)?0:1),low=(prev==null?0:prev.low)+("ocr".equals(p.extraction)&&p.confidence!=null&&p.confidence<75?1:0),unknown=(prev==null?0:prev.unknown)+("ocr".equals(p.extraction)&&p.confidence==null?1:0);
++        long chars=(prev==null?0:prev.chars)+p.length,used=(prev==null?0:prev.used)+s.total;String prior=prev==null?"":prev.receipt;
++        if(!s.prior.equals(prior)||!s.receipt.equals(receipt(o,number,s.total,s.digest,prior,chars,used,text,ocr,attempted,low,unknown,s.detected))||!p.extraction.equals(s.kind)||!Objects.equals(p.confidence,s.confidence)||p.regions!=s.regions||(p.narrable?1:0)!=s.narrable||p.length!=s.length||p.blocks!=s.blocks||p.annotations!=s.annotations||!p.language.equals(s.language)||s.text!=text||s.chars!=chars||s.ocr!=ocr||s.attempted!=attempted||s.low!=low||s.unknown!=unknown||s.used!=used)throw new IOException("Transcript witness mismatch");
++        if(number==h.done&&(!h.receipt.equals(s.receipt)||h.text!=text||h.chars!=chars||h.ocr!=ocr||h.attempted!=attempted||h.low!=low||h.unknown!=unknown||h.used!=used||!h.detected.equals(s.detected)||!h.language.equals(s.language)))throw new IOException("Transcript head witness");
++        return s;
++    }
++    Seal read(Owner o,int epoch,int page)throws IOException{if(page<1||page>o.pages)throw new IOException("Source page");return tx(o,()->readLocked(o,epoch,page));}
++    byte[] readChunk(Owner o,int epoch,int page,int idx,String receipt)throws IOException{
++        if(page<1||page>o.pages||idx<0||!isSha(receipt))throw new IOException("Read chunk shape");
++        return tx(o,()->{Head h=current(o,epoch);Seal s=page(o,page);
++            if(s==null||page>h.done||!receipt.equals(s.receipt)||(long)idx*CHUNK>=s.total)throw new IOException("Read chunk manifest");
++            try(Cursor c=db.rawQuery("SELECT digest,data FROM "+P+"sealed WHERE "+K+" AND page=? AND idx=?",o.key(page,idx))){
++                if(!c.moveToFirst())throw new IOException("Missing sealed chunk");byte[] data=c.getBlob(1);
++                if(data.length!=Math.min(CHUNK,s.total-(long)idx*CHUNK)||!digest(data).equals(c.getString(0)))throw new IOException("Read chunk integrity");return data;
++            }});
++    }
++    List<Integer> index(Owner o,int epoch,boolean ocr,int after,int limit)throws IOException{
++        if(after<0||after>o.pages||limit<1||limit>128)throw new IOException("Index bound");
++        return tx(o,()->{Head h=current(o,epoch);List<Integer> rows=new ArrayList<>();
++            try(Cursor c=db.rawQuery("SELECT page FROM "+P+"pages WHERE "+K+" AND page>? AND page<=? AND "+(ocr?"extraction='ocr'":"narrable=1")+" ORDER BY page LIMIT ?",o.key(after,h.done,limit))){while(c.moveToNext())rows.add(c.getInt(0));}return rows;});
++    }
++    private static JSONObject ordered(JSONObject source,String... keys)throws JSONException{
++        JSONObject result=new JSONObject();for(String key:keys)result.put(key,source.get(key));return result;
++    }
++    /** Historical two-page v1 is the only migration admitted. Preserve legacy rows.
++     * The old native validator and digest are checked before streaming v2 validation.
++     * Any malformed cursor, source proof, quota or parser failure rolls back all rows.
++     */
++    Head migrateLegacy(Owner o)throws IOException{
++        if(o.pages!=2||o.size>4L*1024*1024)throw new IOException("Legacy transcript profile");
++        return tx(o,()->{
++            if(!legacyExists(o))throw new IOException("No legacy transcript");
++            String language;
++            try(Cursor first=db.rawQuery("SELECT metadata FROM lab_transcript_pages WHERE "+K+" AND page=1",o.key())){
++                if(!first.moveToFirst())throw new IOException("Legacy first page missing");language=new JSONObject(first.getString(0)).getString("language");
++            }
++            if(!language(language))throw new IOException("Legacy language");
++            Head h=head(o);boolean replay=h!=null;
++            if(!replay)db.execSQL("INSERT INTO "+P+"heads(entry_id,incarnation,source_id,source_hash,source_size,pages,language) VALUES(?,?,?,?,?,?,?)",o.values(o.sha,o.size,o.pages,language));
++            h=head(o);if(stage(o)!=null)throw new IOException("Migration owner state");
++            JSONObject previous=null;int expected=1;
++            try(Cursor c=db.rawQuery("SELECT page,source_hash,document,metadata,digest FROM lab_transcript_pages WHERE "+K+" ORDER BY page",o.key())){
++                while(c.moveToNext()){
++                    int page=c.getInt(0);if(page!=expected||page>2||!o.sha.equals(c.getString(1)))throw new IOException("Legacy source page order");
++                    JSONObject original=new JSONObject(c.getString(2)),meta=new JSONObject(c.getString(3));String old=c.getString(4);
++                    if(!TranscriptPage.digest(original,meta).equals(old))throw new IOException("Legacy transcript digest");
++                    TranscriptPage.document(original,page);TranscriptPage.metadata(meta,original,page,o.size,previous);
++
++                    if(replay){
++                        Seal sealed=readLocked(o,h.epoch,page);
++                        try(Cursor m=db.rawQuery("SELECT legacy_digest,receipt FROM "+P+"migration WHERE "+K+" AND page=?",o.key(page))){if(!m.moveToFirst()||!old.equals(m.getString(0))||!sealed.receipt.equals(m.getString(1)))throw new IOException("Migration replay conflict");}
++                    }else{
++                        JSONObject copy=ordered(original,"version","format","sourcePage","language","extraction","ocrConfidence","ocrRegions","blocks","chapters","length");
++                        JSONArray blocks=new JSONArray(),chapters=new JSONArray();
++                        for(int i=0;i<original.getJSONArray("blocks").length();i++)blocks.put(ordered(original.getJSONArray("blocks").getJSONObject(i),"id","kind","text","sourcePage","chapter","offset","sourceRef"));
++                        for(int i=0;i<original.getJSONArray("chapters").length();i++)chapters.put(ordered(original.getJSONArray("chapters").getJSONObject(i),"id","title"));
++                        copy.put("blocks",blocks);copy.put("chapters",chapters);
++                        byte[] data=copy.toString().getBytes(StandardCharsets.UTF_8);Begin b=beginLocked(o,h.epoch,page,data.length,digest(data));
++                        if(b.token==null||b.next!=0)throw new IOException("Migration stage conflict");
++                        for(int at=0,index=0;at<data.length;at+=CHUNK,index++){byte[] chunk=Arrays.copyOfRange(data,at,Math.min(data.length,at+CHUNK));pushLocked(o,h.epoch,b.token,index,chunk,digest(chunk));}
++                        Seal sealed=sealLocked(o,h.epoch,b.token,meta.optString("detectedLanguage",""));
++                        db.execSQL("INSERT INTO "+P+"migration VALUES(?,?,?,?,?,?)",o.values(page,old,sealed.receipt));
++                    }
++                    expected++;previous=meta;
++                }
++            }
++            if(expected==1)throw new IOException("Legacy rows missing");
++            try(Cursor m=db.rawQuery("SELECT count(*) FROM "+P+"migration WHERE "+K,o.key())){if(!m.moveToFirst()||m.getInt(0)!=expected-1)throw new IOException("Migration cardinality mismatch");}
++            return head(o);
++        });
++    }
++    private void clearStage(Owner o,Stage s){if(s==null)return;db.execSQL("DELETE FROM "+P+"stage WHERE "+K,o.key());db.execSQL("UPDATE "+P+"quota SET reserved=reserved-? WHERE singleton=1",new Object[]{s.total});}
++    void cancel(Owner o,int epoch,String token)throws IOException{tx(o,()->{clearStage(o,stage(o,epoch,token));return null;});}
++    int resetIncomplete(Owner o,int epoch)throws IOException{return tx(o,()->{Head h=current(o,epoch);Stage old=stage(o);if(old==null)return h.epoch;if(old.epoch!=h.epoch||old.page!=h.done+1||old.revision>o.revision||h.epoch==Integer.MAX_VALUE)throw new IOException("Incomplete stage witness");if(h.done>0)readLocked(o,h.epoch,h.done);clearStage(o,old);db.execSQL("UPDATE "+P+"heads SET epoch=epoch+1 WHERE "+K+" AND epoch=?",o.values(h.epoch));return h.epoch+1;});}
++}
+diff --git a/src/lab/bookhaven/logical/NormalizedStateStore.java b/src/lab/bookhaven/logical/NormalizedStateStore.java
+--- a/src/lab/bookhaven/logical/NormalizedStateStore.java
++++ b/src/lab/bookhaven/logical/NormalizedStateStore.java
+@@ -111,6 +111,20 @@
+             db.setTransactionSuccessful();return new JSONObject().put("index",new JSONObject(payload)).put("digest",digest);
+         }finally{db.endTransaction();}
+     }
++    private CatalogTranscriptStore transcript2;
++    // Explicit opt-in lab profile. Borrow the existing catalog connection; no sidecar DB.
++    void enableTranscript2(long quota)throws IOException{
++        if(transcript2!=null)throw new IOException("Transcript v2 already enabled");
++        transcript2=new CatalogTranscriptStore(db,this::admitTranscript2,quota);
++    }
++    CatalogTranscriptStore transcript2()throws IOException{
++        if(transcript2==null)throw new IOException("Transcript v2 disabled");return transcript2;
++    }
++    // Called inside each transcript transaction, indexed exact owner admission; no catalog scan.
++    private void admitTranscript2(CatalogTranscriptStore.Owner o)throws IOException{
++        String sql="SELECT 1 FROM authority a JOIN entries e ON e.entry_id=? JOIN refs r ON r.entry_id=e.entry_id AND r.slot='source' JOIN media m ON m.media_id=r.media_id WHERE a.singleton=1 AND a.revision=? AND a.mode='ACTIVE' AND e.incarnation=? AND e.phase='LIVE' AND e.format='pdf' AND r.media_id=? AND m.sha256=? AND m.size=? AND m.kind='pdf' AND NOT EXISTS(SELECT 1 FROM entries WHERE phase='PENDING')";
++        try(Cursor c=db.rawQuery(sql,new String[]{o.entry.toString(),Long.toString(o.revision),o.incarnation.toString(),o.source.toString(),o.sha,Long.toString(o.size)})){if(!c.moveToFirst())throw new IOException("Stale transcript catalog owner");}
++    }
+     public void enableTranscript()throws IOException{
+         try{db.execSQL("CREATE TABLE IF NOT EXISTS lab_transcript_pages(entry_id TEXT NOT NULL,incarnation TEXT NOT NULL,source_id TEXT NOT NULL,source_hash TEXT NOT NULL,page INTEGER NOT NULL CHECK(page BETWEEN 1 AND 2),document TEXT NOT NULL,metadata TEXT NOT NULL,digest TEXT NOT NULL,PRIMARY KEY(entry_id,incarnation,source_id,page))");}catch(RuntimeException e){throw new IOException("Transcript schema",e);}
+     }
+@@ -130,7 +144,9 @@
+         }finally{db.endTransaction();}
+     }
+     public JSONObject transcriptCommit(long rev,UUID entry,UUID inc,UUID media,String hash,int page,JSONObject document,JSONObject metadata)throws IOException,JSONException{
+-        db.beginTransaction();try{Book b=transcriptOwner(rev,entry,inc,media,hash);TranscriptPage.document(document,page);JSONObject existing=transcriptRow(entry,inc,media,hash,page);
++        db.beginTransaction();try{Book b=transcriptOwner(rev,entry,inc,media,hash);
++            if(transcript2!=null)try(Cursor v2=db.rawQuery("SELECT 1 FROM lab_transcript2_heads WHERE entry_id=? AND incarnation=? AND source_id=?",new String[]{entry.toString(),inc.toString(),media.toString()})){if(v2.moveToFirst())throw new IOException("Legacy transcript is retained read-only");}
++            TranscriptPage.document(document,page);JSONObject existing=transcriptRow(entry,inc,media,hash,page);
+             String digest=TranscriptPage.digest(document,metadata);
+             if(existing!=null){if(!digest.equals(existing.getString("digest")))throw new IOException("Conflicting transcript replay");db.setTransactionSuccessful();return existing;}
+             JSONObject previous=page==1?null:transcriptRow(entry,inc,media,hash,page-1);if(page>1&&previous==null)throw new IOException("Missing prior page");
+diff --git a/src/lab/bookhaven/logical/CatalogPdfLease.java b/src/lab/bookhaven/logical/CatalogPdfLease.java
+new file mode 100644
+--- /dev/null
++++ b/src/lab/bookhaven/logical/CatalogPdfLease.java
+@@ -0,0 +1,82 @@
++package lab.bookhaven.logical;
++
++import android.graphics.pdf.PdfRenderer;
++import android.os.ParcelFileDescriptor;
++import android.system.Os;
++import android.system.OsConstants;
++import android.system.StructStat;
++import android.system.ErrnoException;
++import java.io.*;
++import java.nio.file.*;
++import java.util.function.BooleanSupplier;
++import lab.bookhaven.GenerationLease;
++
++/** Native-only PDF generation proof. The vault grants the path and generation lease,
++ * not JS. Hash and physical page count use the same read-only descriptor.
++ * Transcript range windows never materialize the complete source.
++ */
++final class CatalogPdfLease implements SourceRangeSession.WindowReader {
++    private static final int BUFFER=32768,MAX=67108864;
++    final CatalogTranscriptStore.Owner owner;
++    final SourceProof proof;
++    private final ParcelFileDescriptor fd;
++    private final GenerationLease generation;
++    private final StructStat witness;
++    private final BooleanSupplier revoked;
++    private boolean closed;
++    private Window active;
++    private CatalogPdfLease(ParcelFileDescriptor fd,GenerationLease generation,StructStat witness,SourceProof proof,CatalogTranscriptStore.Owner owner,BooleanSupplier revoked){
++        this.fd=fd;this.generation=generation;this.witness=witness;this.proof=proof;this.owner=owner;this.revoked=revoked;
++    }
++    static CatalogPdfLease prove(Path root,Path source,GenerationLease generation,SourceRangeSession.Owner identity,String expectedSha,long expectedSize,String fingerprint,BooleanSupplier revoked)throws IOException{
++        ParcelFileDescriptor fd=null;boolean transferred=false;
++        try{
++            File parent=root.toFile().getCanonicalFile(),file=source.toFile().getCanonicalFile();
++            if(expectedSize<8||expectedSize>MAX||!CatalogTranscriptStore.isSha(expectedSha)||!parent.equals(file.getParentFile())||!file.equals(source.toFile().getAbsoluteFile())||!Files.isRegularFile(source,LinkOption.NOFOLLOW_LINKS)||revoked.getAsBoolean())throw new IOException("PDF generation denied");
++            fd=ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY);
++            StructStat before=Os.fstat(fd.getFileDescriptor());
++            if(!OsConstants.S_ISREG(before.st_mode)||before.st_size!=expectedSize)throw new IOException("PDF source size");
++            SourceProof proof;
++            try(InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(ParcelFileDescriptor.dup(fd.getFileDescriptor()))){proof=SourceProof.read(in,expectedSize,revoked);}
++            if(proof.size!=expectedSize||!expectedSha.equals(proof.rawSha)||!fingerprint.equals(proof.fingerprint)||!same(before,Os.fstat(fd.getFileDescriptor())))throw new IOException("PDF generation identity");
++            Os.lseek(fd.getFileDescriptor(),0,OsConstants.SEEK_SET);
++            ParcelFileDescriptor renderFd=ParcelFileDescriptor.dup(fd.getFileDescriptor());PdfRenderer renderer;
++            try{renderer=new PdfRenderer(renderFd);}catch(IOException|RuntimeException e){renderFd.close();throw e;}
++            int pages;try(PdfRenderer owned=renderer){pages=owned.getPageCount();}
++            if(revoked.getAsBoolean()||!same(before,Os.fstat(fd.getFileDescriptor())))throw new IOException("PDF source retired");
++            CatalogTranscriptStore.Owner owner=new CatalogTranscriptStore.Owner(identity.revision,identity.entry,identity.incarnation,identity.media,proof.rawSha,proof.size,pages);
++            CatalogPdfLease result=new CatalogPdfLease(fd,generation,before,proof,owner,revoked);transferred=true;return result;
++        }catch(ErrnoException|SecurityException|IllegalArgumentException e){throw new IOException("PDF source proof denied",e);}
++        finally{if(!transferred){try{if(fd!=null)fd.close();}finally{generation.close();}}}
++    }
++    private static boolean same(StructStat a,StructStat b){return a.st_dev==b.st_dev&&a.st_ino==b.st_ino&&a.st_size==b.st_size&&a.st_mtime==b.st_mtime&&a.st_ctime==b.st_ctime;}
++    synchronized void admit()throws IOException{
++        if(closed||revoked.getAsBoolean())throw new IOException("PDF generation retired");
++        try{if(!same(witness,Os.fstat(fd.getFileDescriptor())))throw new IOException("PDF source changed");}catch(ErrnoException e){throw new IOException("PDF descriptor unavailable",e);}
++    }
++    @Override public long size(){return owner.size;}
++    @Override public synchronized InputStream range(long offset,int count)throws IOException{
++        admit();if(active!=null||offset<0||count<1||count>VerifiedRangeReader.MAX_RANGE||offset>owner.size-count)throw new IOException("PDF range denied");
++        active=new Window(offset,count);return active;
++    }
++    private final class Window extends InputStream{
++        long pos;int left;boolean ended;
++        Window(long offset,int count){pos=offset;left=count;}
++        @Override public int read()throws IOException{byte[] b=new byte[1];return read(b,0,1)<0?-1:b[0]&255;}
++        @Override public int read(byte[] b,int off,int len)throws IOException{
++            if(b==null||off<0||len<0||off>b.length-len)throw new IndexOutOfBoundsException();if(len==0)return 0;
++            synchronized(CatalogPdfLease.this){
++                if(left==0)return -1;
++                if(ended||active!=this)throw new IOException("PDF window retired");admit();
++                try{int n=Os.pread(fd.getFileDescriptor(),b,off,Math.min(left,Math.min(len,BUFFER)),pos);
++                    if(n<=0)throw new EOFException("PDF range incomplete");pos+=n;left-=n;if(left==0)close();return n;
++                }catch(ErrnoException e){close();throw new IOException("PDF range denied",e);}
++            }
++        }
++        @Override public long skip(long count)throws IOException{if(count<=0)return 0;throw new IOException("Already offset PDF range cannot skip");}
++        @Override public void close(){synchronized(CatalogPdfLease.this){if(!ended){ended=true;if(active==this)active=null;}}}
++    }
++    @Override public synchronized void close()throws IOException{
++        if(closed)return;closed=true;if(active!=null)active.close();try{fd.close();}finally{generation.close();}
++    }
++}
+diff --git a/src/lab/bookhaven/logical/NativeBlobPort.java b/src/lab/bookhaven/logical/NativeBlobPort.java
+--- a/src/lab/bookhaven/logical/NativeBlobPort.java
++++ b/src/lab/bookhaven/logical/NativeBlobPort.java
+@@ -111,6 +111,17 @@
+             return new VerifiedRangeReader(ch,lease,ref.sha,ref.size,cancelled);
+         });
+     }
++    /** Same generation vault authority; physical PDF proof and range lease are native-only. */
++    CatalogPdfLease openTranscriptPdf(Ref ref,SourceRangeSession.Owner owner,String fingerprint,java.util.function.BooleanSupplier taskCancelled)throws IOException{
++        supported(ref);if(!leaseProtection||!"pdf".equals(ref.kind)||!owner.media.equals(ref.id))throw new IOException("Transcript source profile");
++        return MediaLab.locked(root,()->{
++            MediaLab.Entry e=db.entry(ref.id);if(!exact(e,ref)||db.intentionallyCollected(e))throw new IOException("No exact transcript source");
++            Path media=root.resolve("media"),file=media.resolve(e.generation+".bin");
++            if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)||Files.size(file)!=ref.size)throw new IOException("Transcript source unavailable");
++            GenerationLease lease=GenerationLease.acquire(root,e.generation,true);
++            return CatalogPdfLease.prove(media,file,lease,owner,ref.sha,ref.size,fingerprint,()->cancelled.getAsBoolean()||taskCancelled.getAsBoolean());
++        });
++    }
+     /** Exact native pack generation; caller supplies immutable trusted source/index witness. */
+     CbrPackLease openCbrPack(Ref ref,CbrPack.Source source,String indexSha,java.util.function.BooleanSupplier current)throws IOException{
+         supported(ref);if(!leaseProtection||!ProfileLimits.CBR_PACK_KIND.equals(ref.kind))throw new IOException("Pack lease profile");
+diff --git a/src/lab/bookhaven/logical/SourceRangeSession.java b/src/lab/bookhaven/logical/SourceRangeSession.java
+--- a/src/lab/bookhaven/logical/SourceRangeSession.java
++++ b/src/lab/bookhaven/logical/SourceRangeSession.java
+@@ -9,6 +9,7 @@
+ final class SourceRangeSession implements AutoCloseable {
+     static final long TTL=30_000_000_000L;
+     interface Authority {boolean current(Owner owner)throws IOException;}
++    interface WindowReader extends AutoCloseable {long size();InputStream range(long offset,int count)throws IOException;void close()throws IOException;}
+     static final class Owner {
+         final UUID navigation,entry,incarnation,media;final long revision;
+         Owner(UUID navigation,UUID entry,UUID incarnation,UUID media,long revision){
+@@ -22,7 +23,7 @@
+         Grant(long offset,int length,long issued){token=UUID.randomUUID();this.offset=offset;this.length=length;this.issued=issued;}
+     }
+     private final Owner owner;
+-    private final VerifiedRangeReader reader;
++    private final WindowReader reader;
+     private final Authority authority;
+     private final LongSupplier clock;
+     static final class ReadMetrics {
+@@ -33,7 +34,8 @@
+     private boolean closed;
+     private Grant pending;
+     SourceRangeSession(Owner owner,VerifiedRangeReader reader,Authority authority,LongSupplier clock){this(owner,reader,authority,clock,null);}
+-    SourceRangeSession(Owner owner,VerifiedRangeReader reader,Authority authority,LongSupplier clock,java.util.function.Consumer<ReadMetrics> metrics){
++    SourceRangeSession(Owner owner,VerifiedRangeReader reader,Authority authority,LongSupplier clock,java.util.function.Consumer<ReadMetrics> metrics){this(owner,(WindowReader)reader,authority,clock,metrics);}
++    SourceRangeSession(Owner owner,WindowReader reader,Authority authority,LongSupplier clock,java.util.function.Consumer<ReadMetrics> metrics){
+         this.metrics=metrics;this.owner=Objects.requireNonNull(owner);this.reader=Objects.requireNonNull(reader);this.authority=Objects.requireNonNull(authority);this.clock=Objects.requireNonNull(clock);
+     }
+     private boolean expired(Grant grant){return clock.getAsLong()-grant.issued>=TTL;}
+@@ -44,7 +46,7 @@
+     synchronized Grant issue(Owner caller,long offset,int length)throws IOException{
+         check(caller);
+         if(pending!=null&&expired(pending))pending=null;
+-        if(pending!=null||offset<0||length<1||length>VerifiedRangeReader.MAX_RANGE||offset>reader.proof.size-length)throw new IOException("Range admission denied");
++        if(pending!=null||offset<0||length<1||length>VerifiedRangeReader.MAX_RANGE||offset>reader.size()-length)throw new IOException("Range admission denied");
+         pending=new Grant(offset,length,clock.getAsLong());return pending;
+     }
+     synchronized InputStream consume(Owner caller,UUID token,long offset,int length)throws IOException{
+diff --git a/src/lab/bookhaven/logical/VerifiedRangeReader.java b/src/lab/bookhaven/logical/VerifiedRangeReader.java
+--- a/src/lab/bookhaven/logical/VerifiedRangeReader.java
++++ b/src/lab/bookhaven/logical/VerifiedRangeReader.java
+@@ -7,7 +7,7 @@
+ import java.util.function.BooleanSupplier;
+ 
+ /** One verified immutable file generation, one active bounded range, no whole-file RAM copy. */
+-final class VerifiedRangeReader implements AutoCloseable {
++final class VerifiedRangeReader implements SourceRangeSession.WindowReader {
+     static final int MAX_RANGE=4*1024*1024;
+     final SourceProof proof;
+     private final FileChannel file;
+@@ -24,7 +24,8 @@
+         }catch(IOException|RuntimeException failure){try{close();}catch(IOException ignored){}throw failure;}
+     }
+     private void check()throws IOException{if(closed||revoked.getAsBoolean())throw new IOException("Read owner revoked");}
+-    synchronized InputStream range(long offset,int length)throws IOException{
++    @Override public long size(){return proof.size;}
++    @Override public synchronized InputStream range(long offset,int length)throws IOException{
+         check();if(file.size()!=proof.size||transferred||active!=null||offset<0||length<1||length>MAX_RANGE||offset>proof.size-length)throw new IOException("Read range denied");
+         active=new Window(offset,length);return active;
+     }
+diff --git a/src/lab/bookhaven/logical/TranscriptPort.java b/src/lab/bookhaven/logical/TranscriptPort.java
+new file mode 100644
+--- /dev/null
++++ b/src/lab/bookhaven/logical/TranscriptPort.java
+@@ -0,0 +1,158 @@
++package lab.bookhaven.logical;
++import android.util.Base64;
++import org.json.*;
++import java.io.*;
++import java.util.*;
++import java.util.concurrent.*;
++import static lab.bookhaven.logical.LogicalRepository.*;
++
++/** Typed transcript-only bridge adapter. No general local path, generic route,
++ * media upload or caller-chosen physical page count. Long proof is native async.
++ */
++final class TranscriptPort implements AutoCloseable {
++    static final String ROUTE="https://appassets.androidplatform.net/__native_transcript_range/";
++    interface Authority {
++        Book admit(SourceRangeSession.Owner owner)throws IOException;
++        boolean current(SourceRangeSession.Owner owner,Book book,Ref ref)throws IOException;
++        String fingerprint(Book book)throws IOException,JSONException;
++    }
++    private final UUID navigation;private final NativeBlobPort blobs;private final CatalogTranscriptStore store;private final Authority authority;
++    private final ExecutorService worker=Executors.newSingleThreadExecutor();
++    private volatile boolean closed;private Task active;
++    private enum Status {pending,ready,failed,cancelled}
++    private static final class Task {
++        final UUID id;final SourceRangeSession.Owner owner;final Book book;final Ref ref;final String fingerprint;
++        volatile Status status=Status.pending;volatile CatalogPdfLease pdf;volatile SourceRangeSession ranges;
++        ReadSession read;
++        Task(UUID id,SourceRangeSession.Owner owner,Book book,Ref ref,String fingerprint){this.id=id;this.owner=owner;this.book=book;this.ref=ref;this.fingerprint=fingerprint;}
++    }
++    private static final class ReadSession{
++        final UUID token=UUID.randomUUID();final int epoch,page;final long total;final String receipt;int next;
++        ReadSession(int epoch,CatalogTranscriptStore.Seal s){this.epoch=epoch;page=s.page;total=s.total;receipt=s.receipt;}
++    }
++    TranscriptPort(UUID navigation,NativeBlobPort blobs,CatalogTranscriptStore store,Authority authority){this.navigation=navigation;this.blobs=blobs;this.store=store;this.authority=authority;}
++    private static void require(boolean ok,String msg)throws IOException{if(!ok)throw new IOException(msg);}
++    private static void arity(JSONArray a,int n)throws IOException{require(a.length()==n,"Transcript arity");}
++    private static UUID uuid(Object v)throws IOException{try{require(v instanceof String,"UUID");UUID id=UUID.fromString((String)v);require(id.toString().equals(v),"Canonical UUID");return id;}catch(IllegalArgumentException e){throw new IOException("UUID",e);}}
++    private static long whole(Object v,long max)throws IOException{require(v instanceof Number,"Integer");long n=((Number)v).longValue();require(((Number)v).doubleValue()==n&&n>=0&&n<=max,"Integer bound");return n;}
++    private static String text(Object v,int max)throws IOException{require(v instanceof String&&((String)v).length()<=max,"String bound");return (String)v;}
++    private SourceRangeSession.Owner owner(JSONArray a)throws IOException,JSONException{
++        return new SourceRangeSession.Owner(navigation,uuid(a.get(2)),uuid(a.get(3)),uuid(a.get(4)),whole(a.get(1),9007199254740989L));
++    }
++    private synchronized JSONObject open(JSONArray a)throws IOException,JSONException{
++        arity(a,5);UUID id=uuid(a.get(0));SourceRangeSession.Owner owner=owner(a);
++        require(!closed,"Closed transcript");
++        if(active!=null){require(active.id.equals(id)&&active.owner.same(owner),"Transcript proof busy");return status(active);}
++        Book book=authority.admit(owner);Ref ref=book.refs.get("source");require("pdf".equals(book.format)&&book.representation==Representation.ORIGINAL&&ref!=null&&"pdf".equals(ref.kind)&&ref.size<=67108864,"Exact original PDF");
++        Task t=new Task(id,owner,book,ref,authority.fingerprint(book));active=t;
++        worker.execute(()->{
++            CatalogPdfLease lease=null;SourceRangeSession ranges=null;
++            try{
++                lease=blobs.openTranscriptPdf(ref,owner,t.fingerprint,()->closed||t.status==Status.cancelled);
++                require(authority.current(owner,book,ref),"Transcript owner changed");
++                ranges=new SourceRangeSession(owner,lease,caller->authority.current(caller,book,ref),System::nanoTime,null);
++                synchronized(TranscriptPort.this){
++                    require(!closed&&active==t&&t.status==Status.pending,"Proof retired");
++                    t.pdf=lease;t.ranges=ranges;t.status=Status.ready;android.util.Log.i("BH_TRANSCRIPT2","SOURCE "+lease.owner.sha+" pages="+lease.owner.pages+" bytes="+lease.owner.size);lease=null;ranges=null;
++                }
++            }catch(Exception failure){synchronized(TranscriptPort.this){if(active==t&&t.status==Status.pending)t.status=Status.failed;}}
++            finally{if(ranges!=null)try{ranges.close();}catch(IOException ignored){}else if(lease!=null)try{lease.close();}catch(IOException ignored){}}
++        });return status(t);
++    }
++    private JSONObject status(Task t)throws JSONException{
++        JSONObject out=new JSONObject().put("request",t.id.toString()).put("status",t.status.name());
++        if(t.status==Status.ready){
++            CatalogTranscriptStore.Owner o=t.pdf.owner;
++            out.put("handle",t.id.toString()).put("owner",new JSONObject().put("entry",o.entry.toString()).put("incarnation",o.incarnation.toString()).put("media",o.source.toString()).put("sha",o.sha).put("size",o.size).put("pages",o.pages).put("revision",o.revision));
++        }else if(t.status==Status.failed)out.put("error","PDF_PROOF_FAILED");
++        return out;
++    }
++    private synchronized JSONObject poll(JSONArray a)throws IOException,JSONException{
++        arity(a,5);require(active!=null&&active.id.equals(uuid(a.get(0)))&&active.owner.same(owner(a)),"Unknown transcript proof");
++        require(authority.current(active.owner,active.book,active.ref),"Transcript owner changed");return status(active);
++    }
++    private synchronized boolean closeTask(JSONArray a)throws IOException,JSONException{
++        arity(a,5);if(active==null)return true;
++        require(active.id.equals(uuid(a.get(0)))&&active.owner.same(owner(a)),"Close owner mismatch");retire();return true;
++    }
++    private void retire()throws IOException{
++        Task t=active;active=null;if(t==null)return;t.status=Status.cancelled;t.read=null;
++        if(t.ranges!=null)t.ranges.close();else if(t.pdf!=null)t.pdf.close();
++    }
++    private synchronized Task binding(Object token)throws IOException{
++        Task t=active;require(!closed&&t!=null&&t.status==Status.ready&&t.id.equals(uuid(token)),"Unknown transcript lease");
++        require(authority.current(t.owner,t.book,t.ref),"Transcript owner retired");t.pdf.admit();return t;
++    }
++    private JSONObject meta(Task t)throws IOException,JSONException{
++        CatalogTranscriptStore.Owner o=t.pdf.owner;CatalogTranscriptStore.Head h=store.metadata(o);
++        if(h==null)return new JSONObject().put("status",store.hasLegacy(o)?"legacy":"absent").put("total",o.pages).put("size",o.size);
++        return new JSONObject().put("schema",2).put("epoch",h.epoch).put("total",o.pages).put("size",o.size).put("done",h.done).put("textCount",h.text).put("emptyPages",h.done-h.text).put("charCount",h.chars).put("language",h.language).put("detectedLanguage",h.detected).put("status",h.done<o.pages?"paused":h.text>0?"ready":"no-text").put("ocrCount",h.ocr).put("ocrAttemptedPages",h.attempted).put("ocrLowConfidencePages",h.low).put("ocrUnknown",h.unknown).put("receipt",h.receipt).put("incomplete",store.hasIncomplete(o,h.epoch));
++    }
++    synchronized Object invoke(String op,JSONArray a)throws IOException,JSONException{
++        switch(op){
++            case "libraryTranscript2Open":return open(a);
++            case "libraryTranscript2Status":return poll(a);
++            case "libraryTranscript2Close":return closeTask(a);
++        }
++        require(a.length()>0,"Transcript handle");
++        Task t=binding(a.get(0));CatalogTranscriptStore.Owner o=t.pdf.owner;
++        switch(op){
++            case "libraryTranscript2Issue":{
++                arity(a,3);SourceRangeSession.Grant g=t.ranges.issue(t.owner,whole(a.get(1),o.size),(int)whole(a.get(2),VerifiedRangeReader.MAX_RANGE));
++                return new JSONObject().put("token",g.token.toString()).put("size",o.size);
++            }
++            case "libraryTranscript2Meta":arity(a,1);return meta(t);
++            case "libraryTranscript2Start":arity(a,2);store.open(o,text(a.get(1),35));return meta(t);
++            case "libraryTranscript2Migrate":arity(a,1);store.migrateLegacy(o);return meta(t);
++            case "libraryTranscript2Begin":{
++                arity(a,5);CatalogTranscriptStore.Begin b=store.begin(o,(int)whole(a.get(1),Integer.MAX_VALUE),(int)whole(a.get(2),o.pages),whole(a.get(3),9007199254740989L),text(a.get(4),64));
++                return new JSONObject().put("token",b.token==null?JSONObject.NULL:b.token).put("receipt",b.receipt==null?JSONObject.NULL:b.receipt).put("next",b.next);
++            }
++            case "libraryTranscript2Push":{
++                arity(a,6);String encoded=text(a.get(4),14668);byte[] data=Base64.decode(encoded,Base64.NO_WRAP);
++                require(Base64.encodeToString(data,Base64.NO_WRAP).equals(encoded),"Canonical base64");
++                return store.push(o,(int)whole(a.get(1),Integer.MAX_VALUE),uuid(a.get(2)).toString(),(int)whole(a.get(3),Integer.MAX_VALUE),data,text(a.get(5),64));
++            }
++            case "libraryTranscript2Seal":{
++                arity(a,4);CatalogTranscriptStore.Seal s=store.seal(o,(int)whole(a.get(1),Integer.MAX_VALUE),uuid(a.get(2)).toString(),text(a.get(3),35));
++                evidence("SEAL",o,s);return new JSONObject().put("page",s.page).put("bytes",s.total).put("digest",s.digest).put("receipt",s.receipt).put("meta",meta(t));
++            }
++            case "libraryTranscript2Read":{
++                arity(a,3);int epoch=(int)whole(a.get(1),Integer.MAX_VALUE);CatalogTranscriptStore.Seal s=store.read(o,epoch,(int)whole(a.get(2),o.pages));
++                evidence("READ",o,s);t.read=new ReadSession(epoch,s);
++                return new JSONObject().put("token",t.read.token.toString()).put("page",s.page).put("bytes",s.total).put("digest",s.digest).put("receipt",s.receipt);
++            }
++            case "libraryTranscript2ReadChunk":{
++                arity(a,3);ReadSession r=t.read;int index=(int)whole(a.get(2),Integer.MAX_VALUE);
++                require(r!=null&&r.token.equals(uuid(a.get(1)))&&(index==r.next||index==r.next-1),"Read session order");
++                byte[] data=store.readChunk(o,r.epoch,r.page,index,r.receipt);if(index==r.next)r.next++;
++                return Base64.encodeToString(data,Base64.NO_WRAP);
++            }
++            case "libraryTranscript2Index":{
++                arity(a,5);require(a.get(2) instanceof Boolean,"Index kind");
++                return new JSONArray(store.index(o,(int)whole(a.get(1),Integer.MAX_VALUE),(Boolean)a.get(2),(int)whole(a.get(3),o.pages),(int)whole(a.get(4),128)));
++            }
++            case "libraryTranscript2Cancel":arity(a,3);store.cancel(o,(int)whole(a.get(1),Integer.MAX_VALUE),uuid(a.get(2)).toString());return true;
++            case "libraryTranscript2Reset":arity(a,2);return store.resetIncomplete(o,(int)whole(a.get(1),Integer.MAX_VALUE));
++            default:throw new IOException("Transcript operation denied");
++        }
++    }
++    private static void evidence(String event,CatalogTranscriptStore.Owner o,CatalogTranscriptStore.Seal s){android.util.Log.i("BH_TRANSCRIPT2",event+" "+o.sha+" page="+s.page+" digest="+s.digest+" receipt="+s.receipt+" extraction="+s.kind+" confidence="+s.confidence+" regions="+s.regions+" annotations="+s.annotations);}
++    synchronized int physicalPages(Book book)throws IOException{
++        Task t=active;Ref ref=book.refs.get("source");
++        require(t!=null&&t.status==Status.ready&&!closed&&t.owner.entry.equals(book.id)&&t.owner.incarnation.equals(book.incarnation)&&ref!=null&&ref.id.equals(t.ref.id)&&ref.sha.equals(t.ref.sha)&&ref.size==t.ref.size,"PDF physical proof unavailable");
++        t.pdf.admit();return t.pdf.owner.pages;
++    }
++    synchronized RangeResponse range(String method,String url,boolean mainFrame,String header)throws IOException{
++        require(!closed&&!mainFrame&&"GET".equals(method)&&url!=null&&url.matches("https://appassets\\.androidplatform\\.net/__native_transcript_range/[a-f0-9-]{36}"),"Transcript route denied");
++        Task t=active;require(t!=null&&t.status==Status.ready,"No transcript lease");
++        require(authority.current(t.owner,t.book,t.ref),"Transcript owner revoked");
++        TranscriptRangeHeader r=TranscriptRangeHeader.parse(header,t.pdf.owner.size,VerifiedRangeReader.MAX_RANGE);
++        InputStream body=t.ranges.consume(t.owner,uuid(url.substring(url.lastIndexOf('/')+1)),r.start,r.count);
++        android.util.Log.i("BH_TRANSCRIPT2","RANGE "+t.ref.sha+" offset="+r.start+" bytes="+r.count);return new RangeResponse(t.ref,r.start,r.count,body);
++    }
++    @Override public void close()throws IOException{
++        synchronized(this){if(closed)return;closed=true;try{retire();}finally{worker.shutdownNow();}}
++        try{if(!worker.awaitTermination(10,TimeUnit.SECONDS))throw new IOException("Transcript proof still closing");}catch(InterruptedException e){Thread.currentThread().interrupt();throw new IOException("Transcript close interrupted",e);}
++    }
++}
+diff --git a/src/lab/bookhaven/logical/TranscriptRangeHeader.java b/src/lab/bookhaven/logical/TranscriptRangeHeader.java
+new file mode 100644
+--- /dev/null
++++ b/src/lab/bookhaven/logical/TranscriptRangeHeader.java
+@@ -0,0 +1,25 @@
++package lab.bookhaven.logical;
++import java.io.IOException;
++import java.util.Map;
++
++/** Transcript-only local request codec. Existing HTTP Range routes do not use it. */
++public final class TranscriptRangeHeader {
++    public final long start;public final int count;
++    private TranscriptRangeHeader(long start,int count){this.start=start;this.count=count;}
++    public static String select(Map<String,String> headers)throws IOException{
++        String selected=null;
++        for(Map.Entry<String,String> h:headers.entrySet()){
++            if("Range".equalsIgnoreCase(h.getKey()))throw new IOException("Standard range denied");
++            if("X-BookHaven-Range".equalsIgnoreCase(h.getKey())){
++                if(selected!=null||h.getValue()==null)throw new IOException("Duplicate range");selected=h.getValue();
++            }
++        }
++        if(selected==null)throw new IOException("Missing transcript range");return selected;
++    }
++    public static TranscriptRangeHeader parse(String input,long size,int window)throws IOException{
++        if(input==null||!input.matches("bytes=[0-9]{1,9}-[0-9]{1,9}"))throw new IOException("Range syntax");
++        String[] span=input.substring(6).split("-");long start=Long.parseLong(span[0]),end=Long.parseLong(span[1]),count=end-start+1;
++        if(start<0||end>=size||count<1||count>window)throw new IOException("Range bounds");
++        return new TranscriptRangeHeader(start,(int)count);
++    }
++}
+diff --git a/src/lab/bookhaven/logical/VerticalStoragePort.java b/src/lab/bookhaven/logical/VerticalStoragePort.java
+--- a/src/lab/bookhaven/logical/VerticalStoragePort.java
++++ b/src/lab/bookhaven/logical/VerticalStoragePort.java
+@@ -11,9 +11,10 @@
+ 
+ /** Explicit synthetic-only fixture source. Native storage is actual normalized repo+vault. */
+ public final class VerticalStoragePort implements AutoCloseable {
+-    private static final boolean DERIVED_COVER=false,DERIVED_TRANSCRIPT=true,LEGACY_DERIVED=false,NATIVE_SOURCE_RANGES=false,LARGE_SELECTED=false,CBR_PACK=false;
++    private static final boolean DERIVED_TRANSCRIPT2=true;
++    private static final boolean DERIVED_COVER=false,DERIVED_TRANSCRIPT=false,LEGACY_DERIVED=false,NATIVE_SOURCE_RANGES=false,LARGE_SELECTED=false,CBR_PACK=false;
+     private static final int LARGE_SIZE=LargeComicProfile.SIZE;
+-    private static final boolean READER_PROJECTION=true;
++    private static final boolean READER_PROJECTION=false;
+     private static final boolean RANGE_METRICS=false;
+     private static final String LARGE_HASH=LargeComicProfile.RAW_SHA,LARGE_FINGERPRINT=LargeComicProfile.FINGERPRINT;
+     private final CbrPackPreparer cbrPreparer;private final CbrPageBridge cbrPages;private final Path authorityRoot;private final CbrPendingStage cbrPending;private final CbrRemoval cbrRemoval;
+@@ -35,7 +36,7 @@
+     public interface Source { InputStream open(String name)throws IOException; }
+     public interface Selection { boolean consume(String name); }
+     private final Source source;private final Selection selection;private final SelectedSourceBroker picker;private long selectedRevision=-1; private final AndroidCatalog vault;private final NormalizedStateStore store;private final LogicalRepository repo;
+-    private final NativeBlobPort blobs;private final Session session;private final String phase;private final UUID navigation;
++    private final NativeBlobPort blobs;private final TranscriptPort transcript2;private final Session session;private final String phase;private final UUID navigation;
+     private final java.util.concurrent.atomic.AtomicReference<RangeBinding> rangeSource=new java.util.concurrent.atomic.AtomicReference<>();
+     private static final class RangeBinding{
+         final UUID handle=UUID.randomUUID();final SourceRangeSession source;final SourceRangeSession.Owner owner;final Ref ref;
+@@ -62,7 +63,8 @@
+     public VerticalStoragePort(Path root,Source source,Selection selection,SelectedSourceBroker picker,String nonce,String phase,CbrPackPreparer preparer)throws IOException{
+         this.cbrPreparer=preparer;require(!CBR_PACK||preparer!=null,"CBR pack preparation unavailable");
+         this.source=source;this.selection=selection;this.picker=picker;this.phase=phase;session=new Session(nonce);navigation=UUID.fromString(nonce);
+-        vault=AndroidCatalog.open(root,true,LEGACY_DERIVED,CBR_PACK);store=NormalizedStateStore.open(root,p->{},LEGACY_DERIVED,CBR_PACK);if(DERIVED_TRANSCRIPT)store.enableTranscript();if(LARGE_SELECTED&&"cbz".equals(LargeComicProfile.KIND))store.enableComicIndex();blobs=new NativeBlobPort(root,vault,CBR_PACK?new CbrPackPolicy():LEGACY_DERIVED?new LegacyDerivedPolicy():new StrictDerivedPolicy(),p->{},()->revoked);
++        vault=AndroidCatalog.open(root,true,LEGACY_DERIVED,CBR_PACK);store=NormalizedStateStore.open(root,p->{},LEGACY_DERIVED,CBR_PACK);if(DERIVED_TRANSCRIPT||DERIVED_TRANSCRIPT2)store.enableTranscript();if(DERIVED_TRANSCRIPT2)store.enableTranscript2(AndroidCatalog.availableSpace(root));if(LARGE_SELECTED&&"cbz".equals(LargeComicProfile.KIND))store.enableComicIndex();blobs=new NativeBlobPort(root,vault,CBR_PACK?new CbrPackPolicy():LEGACY_DERIVED?new LegacyDerivedPolicy():new StrictDerivedPolicy(),p->{},()->revoked,DERIVED_TRANSCRIPT2);
++        transcript2=DERIVED_TRANSCRIPT2?new TranscriptPort(navigation,blobs,store.transcript2(),new TranscriptPort.Authority(){public Book admit(SourceRangeSession.Owner o)throws IOException{return admitSourceOwner(o);}public boolean current(SourceRangeSession.Owner o,Book b,Ref r)throws IOException{return sourceRangeCurrent(o,b,r);}public String fingerprint(Book b)throws IOException,JSONException{return projectedRecord(b).getString("contentHash");}}):null;
+         authorityRoot=root;cbrPages=CBR_PACK?new CbrPageBridge(store,blobs,navigation,()->revoked):null;
+         cbrPending=CBR_PACK?new CbrPendingStage(root):null;if(CBR_PACK){store.enableRemovals();vault.enableGc();store.enableRestores();}
+         repo=new LogicalRepository(store,blobs,(token,operation,media)->{
+@@ -121,16 +123,17 @@
+         }
+         JSONObject result=new JSONObject().put("mode",s.mode.name()).put("revision",s.revision).put("digest",s.exportDigest==null?JSONObject.NULL:s.exportDigest).put("pending",s.pending.size()).put("books",rows).put("phase",phase);if(LEGACY_DERIVED&&s.mode==Mode.ACTIVE)result.put("activationReceipt",store.activationProof(s.revision));return result;
+     }
++    private static boolean ocrFixture(Fixture f){return DERIVED_TRANSCRIPT2&&"new.pdf".equals(f.name)&&f.size==423981&&"fd6be46baa4fb552d27f1578aaaae5cffb571496a4da73c97b6e031a1a188296".equals(f.hash);}
+     private static void strictMetadata(JSONObject record,Fixture f)throws IOException,JSONException{
+         keys(record,"title","format","metadata","warnings","contentHash","entryId","incarnation","identityVersion","pdfKey","textKey","comicKey","hasStructure","collectionPathOverride","legacyReaderIdentity","coverFront","coverFrontColor","coverFrontKind","coverFrontHash","coverFrontSize","coverFrontSourceHash","coverFrontSourcePage","sourceRepresentation","legacyDerivedHash");
+         require(whole(record.get("identityVersion"),1)==1,"Identity version");
+-        String expected=LARGE_SELECTED&&f.size==LARGE_SIZE?LargeComicProfile.TITLE:"cbr".equals(f.kind)?("small4.cbr".equals(f.name)?"QA RAR4":"QA RAR5"):"epub".equals(f.kind)?"QA EPUB reflow":f.name.substring(0,f.name.lastIndexOf('.'))+("pdf".equals(f.kind)?" PDF fixture":"");
++        String expected=ocrFixture(f)?"new":LARGE_SELECTED&&f.size==LARGE_SIZE?LargeComicProfile.TITLE:"cbr".equals(f.kind)?("small4.cbr".equals(f.name)?"QA RAR4":"QA RAR5"):"epub".equals(f.kind)?"QA EPUB reflow":f.name.substring(0,f.name.lastIndexOf('.'))+("pdf".equals(f.kind)?" PDF fixture":"");
+         require(expected.equals(text(record.get("title"),200)),"Fixture title mismatch");
+         JSONObject metadata=obj(record.get("metadata"));keys(metadata,"pages","title","author","language","chapters","direction","series","writer");
+         if("pdf".equals(f.kind)){
+             boolean large=LARGE_SELECTED&&f.size==LARGE_SIZE&&LargeComicProfile.KIND.equals(f.kind);
+-            int count=large?LargeComicProfile.PAGES:2;require(whole(metadata.get("pages"),count)==count&&(large?"":expected).equals(text(metadata.get("title"),200)),"PDF metadata mismatch");
+-            for(String name:new String[]{"author","language"})if(metadata.has(name))require(text(metadata.get(name),200).isEmpty(),"Unexpected synthetic metadata");
++            int count=ocrFixture(f)?18:large?LargeComicProfile.PAGES:2;require(whole(metadata.get("pages"),count)==count&&(large||ocrFixture(f)?"":expected).equals(text(metadata.get("title"),200)),"PDF metadata mismatch");
++            for(String name:new String[]{"author","language"})if(metadata.has(name))require(text(metadata.get(name),200).equals(ocrFixture(f)&&"author".equals(name)?"anonymous":""),"Unexpected synthetic metadata");
+         }else if("epub".equals(f.kind)){
+             require(metadata.length()==4&&expected.equals(text(metadata.get("title"),200))&&"BookHaven Lab".equals(text(metadata.get("author"),200))&&"es".equals(text(metadata.get("language"),36))&&whole(metadata.get("chapters"),2)==2,"Exact reflow EPUB metadata required");
+         }else if("cbz".equals(f.kind)){if(LARGE_SELECTED&&f.size==LARGE_SIZE)validateLargeMetadata(metadata);else require(metadata.length()==3&&whole(metadata.get("pages"),2)==2&&text(metadata.get("author"),200).isEmpty()&&"ltr".equals(text(metadata.get("direction"),8)),"Exact CBZ metadata required");}
+@@ -149,7 +152,7 @@
+     private Book book(JSONObject record,Fixture fixture,int page)throws IOException,JSONException {
+         if(strictGame())strictMetadata(record,fixture);
+         require(!record.has("sourceRepresentation")&&!record.has("legacyDerivedHash")||LEGACY_DERIVED&&"legacy-derived-v1".equals(record.optString("sourceRepresentation"))&&record.optString("legacyDerivedHash").matches("[0-9a-f]{64}"),"Representation profile mismatch");
+-        text(record.toString(),MAX_RECORD);require(fixture.kind.equals("pdf")?page>=1&&page<=(LARGE_SELECTED&&fixture.size==LARGE_SIZE?LargeComicProfile.PAGES:2):(fixture.kind.equals("cbz")||fixture.kind.equals("cbr"))?page==0:page<=1200,"Source page bound");
++        text(record.toString(),MAX_RECORD);require(fixture.kind.equals("pdf")?page>=1&&page<=(ocrFixture(fixture)?18:LARGE_SELECTED&&fixture.size==LARGE_SIZE?LargeComicProfile.PAGES:2):(fixture.kind.equals("cbz")||fixture.kind.equals("cbr"))?page==0:page<=1200,"Source page bound");
+         require((!record.has("content")||"".equals(record.opt("content")))&&(!record.has("structure")||record.isNull("structure"))&&!record.has("coverBack"),"Unsupported legacy refs");
+         UUID id=uuid(record.get("entryId")),inc=uuid(record.get("incarnation"));
+         String kind=text(record.get("format"),4);require(fixture.kind.equals(kind)&&fixture.fingerprint.equals(record.optString("contentHash")),"Source hash/kind mismatch");
+@@ -211,6 +214,7 @@
+         require(page>0,"Page required");return store.transcriptCommit(rev,entry,inc,media,hash,page,obj(a.get(6)),obj(a.get(7)));
+     }
+     private int graphicPageCount(Book b)throws IOException,JSONException{
++        if(DERIVED_TRANSCRIPT2&&"pdf".equals(b.format))return transcript2.physicalPages(b);
+         Ref source=b.refs.get("source");
+         if(!LARGE_SELECTED||!LargeComicProfile.KIND.equals(b.format)||source.size!=LARGE_SIZE)return 2;
+         require(b.representation==Representation.ORIGINAL&&LARGE_HASH.equals(source.sha)&&LargeComicProfile.KIND.equals(source.kind),"Large reader source identity");
+@@ -630,6 +634,7 @@
+     public synchronized Object invoke(String op,JSONArray a)throws IOException,JSONException {
+         require(!revoked,"Closed");
+         if(largeImport!=null){require("libraryPollLargeImport".equals(op),"Large import in progress");return pollLargeImport(a);}
++        if(DERIVED_TRANSCRIPT2&&op.startsWith("libraryTranscript2"))return transcript2.invoke(op,a);
+         switch(op){
+             case "librarySnapshot":arity(a,0);return snapshot();
+             case "libraryStartSelection":arity(a,0);require(picker!=null&&strictGame(),"Selection disabled");return picker.begin().toString();
+@@ -679,9 +684,9 @@
+         }
+     }
+     public RangeResponse range(String method,String url,boolean mainFrame,String header)throws IOException{
+-        require(!revoked,"Closed");if(CBR_PACK&&url!=null&&url.startsWith(CbrPageBridge.ROUTE))return cbrPages.range(method,url,mainFrame,header);if(url!=null&&url.startsWith("https://appassets.androidplatform.net/__native_selected_range/"))return largeSelectedRange(method,url,mainFrame,header);if(url!=null&&url.startsWith("https://appassets.androidplatform.net/__native_range/"))return readSourceRange(method,url,mainFrame,header);return url!=null&&url.startsWith("https://appassets.androidplatform.net/__native_selected/")?selectedRange(method,url,mainFrame,header):repo.respondRange(session,method,url,mainFrame,header);
+-    }
+-    public void revoke(){revoked=true;closeLargeSelection();largeWork.shutdownNow();session.revoke();legacyUpload.close();if(picker!=null)picker.close();try{closeSourceRange();}catch(IOException ignored){}if(cbrPages!=null)try{cbrPages.close();}catch(IOException ignored){}}
++        require(!revoked,"Closed");if(DERIVED_TRANSCRIPT2&&url!=null&&url.startsWith(TranscriptPort.ROUTE))return transcript2.range(method,url,mainFrame,header);if(CBR_PACK&&url!=null&&url.startsWith(CbrPageBridge.ROUTE))return cbrPages.range(method,url,mainFrame,header);if(url!=null&&url.startsWith("https://appassets.androidplatform.net/__native_selected_range/"))return largeSelectedRange(method,url,mainFrame,header);if(url!=null&&url.startsWith("https://appassets.androidplatform.net/__native_range/"))return readSourceRange(method,url,mainFrame,header);return url!=null&&url.startsWith("https://appassets.androidplatform.net/__native_selected/")?selectedRange(method,url,mainFrame,header):repo.respondRange(session,method,url,mainFrame,header);
++    }
++    public void revoke(){revoked=true;closeLargeSelection();largeWork.shutdownNow();session.revoke();legacyUpload.close();if(picker!=null)picker.close();try{closeSourceRange();}catch(IOException ignored){}if(transcript2!=null)try{transcript2.close();}catch(IOException ignored){}if(cbrPages!=null)try{cbrPages.close();}catch(IOException ignored){}}
+     @Override public void close()throws IOException{
+         revoke();
+         try{if(!largeWork.awaitTermination(10,java.util.concurrent.TimeUnit.SECONDS))throw new IOException("Large worker still closing");}
+diff --git a/src/lab/bookhaven/transcript/StreamingPageValidator.java b/src/lab/bookhaven/transcript/StreamingPageValidator.java
+new file mode 100644
+--- /dev/null
++++ b/src/lab/bookhaven/transcript/StreamingPageValidator.java
+@@ -0,0 +1,116 @@
++package lab.bookhaven.transcript;
++
++import java.io.*;
++import java.nio.charset.*;
++import java.security.*;
++import java.util.*;
++
++/** Strict streaming validation of exact product classifier JSON.
++ * No whole logical page or heading array in memory. Canonical property order is
++ * the observed JSON.stringify(classifySourcePage) profile, not generic JSON.
++ * Raw bytes remain in independently sealed chunk storage.
++ */
++public final class StreamingPageValidator {
++    public static final int MAX_PDF_PAGES=1200, MAX_NATIVE_CHARS=100000, MAX_WORDS=60000, MAX_ANNOTATIONS=100, MAX_ANNOTATION_CHARS=4000;
++    private final Reader reader;private int look=-2;
++    private int maxRetained,blocks,annotations,length,bodyChars,headingCount;
++    private String activeChapter;private boolean narrable;
++    private static final Set<String> KINDS=new HashSet<>(Arrays.asList("heading","paragraph","note","annotation","page-number","running-header","running-footer"));
++    private final MessageDigest headings,chapters;
++    public static final class Result {
++        public final int page,regions,blocks,annotations,length,maxRetainedChars;
++        public final String extraction,language;
++        public final Integer confidence;
++        public final boolean narrable;
++        Result(int page,int regions,int blocks,int annotations,int length,int maxRetainedChars,String extraction,String language,Integer confidence,boolean narrable){
++            this.page=page;this.regions=regions;this.blocks=blocks;this.annotations=annotations;this.length=length;this.maxRetainedChars=maxRetainedChars;this.extraction=extraction;this.language=language;this.confidence=confidence;this.narrable=narrable;
++        }
++    }
++    private StreamingPageValidator(InputStream bytes)throws IOException{
++        CharsetDecoder utf8=StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT);
++        reader=new BufferedReader(new InputStreamReader(bytes,utf8),8192);
++        try{headings=MessageDigest.getInstance("SHA-256");chapters=MessageDigest.getInstance("SHA-256");}catch(NoSuchAlgorithmException e){throw new IOException(e);}
++    }
++    private static void require(boolean b,String why)throws IOException{if(!b)throw new IOException(why);}
++    private int peek()throws IOException{if(look==-2)look=reader.read();return look;}
++    private int read()throws IOException{int c=peek();look=-2;return c;}
++    private void space()throws IOException{while(peek()==' '||peek()=='\t'||peek()=='\r'||peek()=='\n')read();}
++    private boolean take(int c)throws IOException{space();if(peek()!=c)return false;read();return true;}
++    private void want(int c)throws IOException{require(take(c),"JSON delimiter");}
++    private void literal(String word)throws IOException{space();for(int i=0;i<word.length();i++)require(read()==word.charAt(i),"JSON literal");}
++    private char unicode()throws IOException{
++        int n=0;for(int i=0;i<4;i++){int c=read(),d=c>='0'&&c<='9'?c-'0':c>='a'&&c<='f'?c-'a'+10:c>='A'&&c<='F'?c-'A'+10:-1;require(d>=0,"JSON unicode");n=(n<<4)|d;}return (char)n;
++    }
++    private int escaped()throws IOException{
++        switch(read()){
++            case '"':return '"';case '\\':return '\\';case '/':return '/';case 'b':return '\b';case 'f':return '\f';case 'n':return '\n';case 'r':return '\r';case 't':return '\t';case 'u':return unicode();default:throw new IOException("JSON escape");
++        }
++    }
++    /** null StringBuilder = validate and discard sourceRef without allocation. */
++    private String string(int max,boolean retain)throws IOException{
++        want('"');StringBuilder out=retain?new StringBuilder():null;int count=0;boolean high=false;
++        while(true){int c=read();require(c>=0,"JSON unterminated string");if(c=='"'){require(!high,"JSON surrogate");break;}
++            require(c>=32,"JSON control");if(c=='\\')c=escaped();char ch=(char)c;
++            if(high){require(Character.isLowSurrogate(ch),"JSON surrogate");high=false;}else if(Character.isHighSurrogate(ch))high=true;else require(!Character.isLowSurrogate(ch),"JSON surrogate");
++            if(out!=null){require(++count<=max,"Logical token bound");out.append(ch);}
++        }
++        if(out==null)return null;maxRetained=Math.max(maxRetained,count);return out.toString();
++    }
++    private String text(int max)throws IOException{return string(max,true);}
++    private String nullable(int max)throws IOException{space();if(peek()=='n'){literal("null");return null;}return text(max);}
++    private void sourceRef()throws IOException{space();if(peek()=='n')literal("null");else string(0,false);}
++    private int number()throws IOException{
++        space();int c=peek();require(c>='0'&&c<='9',"Noncanonical integer");
++        long n=0;if(c=='0'){read();require(peek()<'0'||peek()>'9',"Leading zero");return 0;}
++        while(peek()>='0'&&peek()<='9'){n=n*10+read()-'0';require(n<=Integer.MAX_VALUE,"Integer range");}
++        return (int)n;
++    }
++    private Integer nullableNumber()throws IOException{space();if(peek()=='n'){literal("null");return null;}return number();}
++    private void field(String name)throws IOException{require(name.equals(text(32)),"Duplicate, unknown or reordered field: "+name);want(':');}
++    private void next(String name)throws IOException{want(',');field(name);}
++    private void hashPair(MessageDigest hash,String id,String title)throws IOException{
++        for(String s:Arrays.asList(id,title)){byte[] data=s.getBytes(StandardCharsets.UTF_8);hash.update(new byte[]{(byte)(data.length>>>24),(byte)(data.length>>>16),(byte)(data.length>>>8),(byte)data.length});hash.update(data);}
++    }
++    private static boolean nonblank(String s){
++        for(int i=0;i<s.length();){int c=s.codePointAt(i);if(!Character.isWhitespace(c)&&!Character.isSpaceChar(c)&&c!=0xfeff)return true;i+=Character.charCount(c);}return false;
++    }
++    private int bodyBound(String extraction,int regions){return "native".equals(extraction)?MAX_NATIVE_CHARS+MAX_WORDS:(regions+1)*(MAX_NATIVE_CHARS+MAX_WORDS)+5*regions;}
++    private Result parse(int originalPage)throws IOException{
++        require(originalPage>=1&&originalPage<=MAX_PDF_PAGES,"Physical PDF page bound");
++        want('{');field("version");require(number()==1,"Version");
++        next("format");require("pdf".equals(text(3)),"Format");
++        next("sourcePage");require(number()==originalPage,"Physical page mismatch");
++        next("language");String language=text(35);require(language.isEmpty()||language.matches("(?i)[a-z]{2,3}(?:-[a-z0-9]{2,8}){0,3}"),"Language");
++        next("extraction");String extraction=text(6);require(Arrays.asList("native","ocr","empty").contains(extraction),"Extraction");
++        next("ocrConfidence");Integer confidence=nullableNumber();require(confidence==null||confidence<=100,"Confidence");
++        next("ocrRegions");int regions=number();require(regions<=2&&("native".equals(extraction)?confidence==null&&regions==0:"ocr".equals(extraction)?regions>=1:confidence==null),"Region profile");
++        int bodyBound=bodyBound(extraction,regions),blockBound=("native".equals(extraction)?1:regions+1)*MAX_WORDS+regions+MAX_ANNOTATIONS;
++        next("blocks");want('[');
++        if(!take(']')){
++            do{
++                require(blocks<blockBound,"Derived block bound");want('{');field("id");String id=text(32);require(id.equals("p"+originalPage+"-b"+blocks),"Block identity");
++                next("kind");String kind=text(20);require(KINDS.contains(kind),"Block kind");
++                next("text");String value=text("annotation".equals(kind)?MAX_ANNOTATION_CHARS:bodyBound);require(nonblank(value),"Blank block");
++                if("annotation".equals(kind)){require(++annotations<=MAX_ANNOTATIONS,"Annotation count");}
++                else{bodyChars=Math.addExact(bodyChars,value.length());require(bodyChars<=bodyBound,"Derived body bound");}
++                next("sourcePage");require(number()==originalPage,"Block page");
++                next("chapter");String chapter=nullable(32);
++                if("heading".equals(kind)){activeChapter=id;headingCount++;hashPair(headings,id,value);}
++                require(Objects.equals(activeChapter,chapter),"Chapter anchor");
++                next("offset");require(number()==length,"UTF16 offset");length=Math.addExact(length,value.length()+2);
++                next("sourceRef");sourceRef();want('}');
++                narrable|="heading".equals(kind)||"paragraph".equals(kind)||"note".equals(kind);blocks++;
++            }while(take(','));want(']');
++        }
++        next("chapters");want('[');int count=0;
++        if(!take(']')){
++            do{require(++count<=headingCount,"Chapter count");want('{');field("id");String id=text(32);next("title");String title=text(bodyBound);want('}');hashPair(chapters,id,title);}while(take(','));want(']');
++        }
++        require(count==headingCount&&MessageDigest.isEqual(headings.digest(),chapters.digest()),"Chapter witness mismatch");
++        next("length");require(number()==length,"Logical page length");want('}');space();require(peek()==-1,"Trailing JSON");
++        return new Result(originalPage,regions,blocks,annotations,length,maxRetained,extraction,language,confidence,narrable);
++    }
++    public static Result validate(InputStream input,int physicalPage)throws IOException{
++        require(input!=null,"Page stream required");return new StreamingPageValidator(input).parse(physicalPage);
++    }
++}
+diff --git a/src/org/brick/bookhaven/r13/GameStorageOwner.java b/src/org/brick/bookhaven/r13/GameStorageOwner.java
+--- a/src/org/brick/bookhaven/r13/GameStorageOwner.java
++++ b/src/org/brick/bookhaven/r13/GameStorageOwner.java
+@@ -18,7 +18,7 @@
+ /** One document, one owner, one background queue. No arbitrary or legacy bridge. */
+ final class GameStorageOwner {
+     interface Reply {void done(boolean success,Object value);}
+-    private static final Set<String> OPS=new HashSet<>(Arrays.asList("librarySnapshot","libraryFixture","libraryReleaseFixture","libraryShadow","libraryActivate","libraryImport","libraryResumeImport","libraryPendingImport","libraryStartSelection","libraryPollSelection","libraryCancelSelection","libraryReaderDeltaProjection","libraryReaderDelta","libraryMove","libraryRead","libraryTranscriptRead","libraryTranscriptCommit","libraryLegacyBegin","libraryLegacyChunk","libraryLegacyFinish"));
++    private static final Set<String> OPS=new HashSet<>(Arrays.asList("librarySnapshot","libraryFixture","libraryReleaseFixture","libraryShadow","libraryActivate","libraryImport","libraryResumeImport","libraryPendingImport","libraryStartSelection","libraryPollSelection","libraryCancelSelection","libraryReaderDeltaProjection","libraryReaderDelta","libraryMove","libraryRead","libraryTranscript2Open","libraryTranscript2Status","libraryTranscript2Close","libraryTranscript2Issue","libraryTranscript2Meta","libraryTranscript2Start","libraryTranscript2Migrate","libraryTranscript2Begin","libraryTranscript2Push","libraryTranscript2Seal","libraryTranscript2Read","libraryTranscript2ReadChunk","libraryTranscript2Index","libraryTranscript2Cancel","libraryTranscript2Reset","libraryLegacyBegin","libraryLegacyChunk","libraryLegacyFinish"));
+     private final ExecutorService queue=Executors.newSingleThreadExecutor();
+     private final Path root;private final lab.bookhaven.logical.CbrPackPreparer cbrPreparer;
+     private final AssetManager assets;private final VerticalStoragePort.Source source;private final SelectedSourceBroker picker;
+@@ -44,8 +44,21 @@
+             case "libraryMove":case "libraryRead":return n==4;
+             case "libraryReaderDeltaProjection":return n==7;
+             case "libraryReaderDelta":return n==7;
+-            case "libraryTranscriptRead":return n==6;
+-            case "libraryTranscriptCommit":return n==8;
++            case "libraryTranscript2Open":return n==5;
++            case "libraryTranscript2Status":return n==5;
++            case "libraryTranscript2Close":return n==5;
++            case "libraryTranscript2Issue":return n==3;
++            case "libraryTranscript2Meta":return n==1;
++            case "libraryTranscript2Start":return n==2;
++            case "libraryTranscript2Migrate":return n==1;
++            case "libraryTranscript2Begin":return n==5;
++            case "libraryTranscript2Push":return n==6;
++            case "libraryTranscript2Seal":return n==4;
++            case "libraryTranscript2Read":return n==3;
++            case "libraryTranscript2ReadChunk":return n==3;
++            case "libraryTranscript2Index":return n==5;
++            case "libraryTranscript2Cancel":return n==3;
++            case "libraryTranscript2Reset":return n==2;
+             default:return false;
+         }
+     }
+diff --git a/src/org/brick/bookhaven/r13/SecureNativeChannel.java b/src/org/brick/bookhaven/r13/SecureNativeChannel.java
+--- a/src/org/brick/bookhaven/r13/SecureNativeChannel.java
++++ b/src/org/brick/bookhaven/r13/SecureNativeChannel.java
+@@ -60,6 +60,7 @@
+             StrictJson.check(raw);JSONObject request=new JSONObject(raw);
+             Object idValue=request.opt("id"),token=request.opt("nav"),op=request.opt("op"),args=request.opt("args");
+             if(request.length()!=4||!(idValue instanceof Number)||!(token instanceof String)||!(op instanceof String)||!(args instanceof JSONArray)){log("DENY_SCHEMA");return;}
++            if(((String)op).startsWith("libraryTranscript2")&&raw.getBytes(StandardCharsets.UTF_8).length>16384){log("DENY_SIZE");return;}
+             long id=((Number)idValue).longValue();
+             if(((Number)idValue).doubleValue()!=id||id<=lastId||id>9007199254740991L||!nonce.equals(token)){log("DENY_GENERATION_OR_REPLAY");return;}
+             lastId=id;eventProxy=reply;
+diff --git a/src/org/brick/bookhaven/r13/NativeGameLabActivity.java b/src/org/brick/bookhaven/r13/NativeGameLabActivity.java
+--- a/src/org/brick/bookhaven/r13/NativeGameLabActivity.java
++++ b/src/org/brick/bookhaven/r13/NativeGameLabActivity.java
+@@ -45,6 +45,7 @@
+                 @Override public void onPageFinished(WebView v,String u){channel.finished(u);}
+                 @Override public void onReceivedSslError(WebView v,SslErrorHandler h,SslError e){h.cancel();}
+             });
++            web.setWebChromeClient(new android.webkit.WebChromeClient(){@Override public boolean onConsoleMessage(android.webkit.ConsoleMessage m){String v=m.message();if(channel.active()&&v.length()<16000&&(v.startsWith("BH_TRANSCRIPT2_AUDIT ")||v.startsWith("BH_TRANSCRIPT2_CURSOR ")||v.startsWith("BH_TRANSCRIPT2_COLD ")))android.util.Log.i("BH_TRANSCRIPT2_UI",v);return true;}});
+             if(!channel.install(false))throw new IOException("Secure transport unavailable");
+             // Exact retail inset strategy: target35 enforces edge-to-edge; keep all controls tappable.
+             if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
+@@ -64,8 +65,8 @@
+         Uri u=r.getUrl();String path=u.getPath();if(path==null||!path.equals(u.getEncodedPath()))return denied();
+         if(!"GET".equals(r.getMethod())||!"https".equals(u.getScheme())||!"appassets.androidplatform.net".equals(u.getHost())||u.getUserInfo()!=null||(u.getPort()!=-1&&u.getPort()!=443))return denied();
+         try{
+-            if(path.startsWith("/__native_book/")||path.startsWith("/__native_selected/")){
+-                String range=null;for(Map.Entry<String,String> header:r.getRequestHeaders().entrySet())if("Range".equalsIgnoreCase(header.getKey())){if(range!=null||header.getValue()==null)return denied();range=header.getValue();}
++            if(path.startsWith("/__native_book/")||path.startsWith("/__native_selected/")||path.startsWith("/__native_transcript_range/")){
++                String range=null;if(path.startsWith("/__native_transcript_range/"))range=lab.bookhaven.logical.TranscriptRangeHeader.select(r.getRequestHeaders());else for(Map.Entry<String,String> header:r.getRequestHeaders().entrySet())if("Range".equalsIgnoreCase(header.getKey())){if(range!=null||header.getValue()==null)return denied();range=header.getValue();}
+                 GameStorageOwner.LeasedRange lease=port.range(r.getMethod(),u.toString(),r.isForMainFrame(),range);RangeResponse res=lease.response;
+                 return new WebResourceResponse(res.mime,null,res.status,"Partial Content",res.headers,lease.body);
+             }
+@@ -74,7 +75,7 @@
+             if(r.isForMainFrame()&&!channel.url().equals(u.toString()))return denied();
+             String mime=path.endsWith(".html")?"text/html":path.endsWith(".mjs")||path.endsWith(".js")?"application/javascript":path.endsWith(".pdf")?"application/pdf":path.endsWith(".txt")?"text/plain":path.endsWith(".css")?"text/css":path.endsWith(".wasm")?"application/wasm":path.endsWith(".json")?"application/json":path.endsWith(".svg")?"image/svg+xml":"application/octet-stream";
+             Map<String,String> headers=new HashMap<>();headers.put("Cache-Control","no-store");headers.put("X-Content-Type-Options","nosniff");
+-            headers.put("Content-Security-Policy","default-src 'none'; script-src 'self'; worker-src 'self' blob:; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; frame-src none; object-src none; base-uri none; form-action none");
++            headers.put("Content-Security-Policy","default-src 'none'; script-src 'self'"+(path.equals("/prototype/vendor/ocr/worker.min.js")?" 'wasm-unsafe-eval'":"")+"; worker-src 'self' blob:; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; frame-src none; object-src none; base-uri none; form-action none");
+ 
+             if(path.startsWith("/assets/")&&(path.endsWith(".png")||path.endsWith(".webp")||path.endsWith(".svg")))return placeholder(path,headers);
+             return new WebResourceResponse(mime,mime.startsWith("text/")||mime.equals("application/javascript")?"UTF-8":null,200,"OK",headers,getAssets().open(path.substring(1)));
+diff --git a/assets/prototype/game-native-authority.mjs b/assets/prototype/game-native-authority.mjs
+--- a/assets/prototype/game-native-authority.mjs
++++ b/assets/prototype/game-native-authority.mjs
+@@ -1,3 +1,4 @@
++import {createNativeTranscriptPort} from './native-transcript-port.mjs';
+ import {LARGE_PROFILE} from './native-large-profile.mjs';
+ import {openNativeCbrPages} from './native-cbr-pages.mjs';
+ // Explicit staged-game LAB authority. Web/retail never imports this module.
+@@ -17,7 +18,7 @@
+ import {serialStorageTransport,readGrantWithRetry,openSourceRangeWithRetry,closeSourceRangeRecover,cancelSourceRange,readExactNativeRange} from './serial-storage-transport.mjs';
+ const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+ const HASH=/^[0-9a-f]{64}$/;
+-const MAX=4*1024*1024,DERIVED_COVER=false,DERIVED_TRANSCRIPT=true,LEGACY_DERIVED=false,NATIVE_SOURCE_RANGES=false,LARGE_SELECTED=false,CBR_PACK=false;
++const MAX=4*1024*1024,DERIVED_COVER=false,DERIVED_TRANSCRIPT=false,LEGACY_DERIVED=false,NATIVE_SOURCE_RANGES=false,LARGE_SELECTED=false,CBR_PACK=false;
+ const {size:LARGE_SIZE,rawSha:LARGE_RAW,fingerprint:LARGE_FINGERPRINT}=LARGE_PROFILE;
+ const isLarge=row=>LARGE_SELECTED&&row?.record?.format===LARGE_PROFILE.kind&&row.size===LARGE_SIZE&&row.hash===LARGE_RAW&&row.record.contentHash===LARGE_FINGERPRINT;
+ const COVER_HASH='933678b10b7964e1771ef4ba9964846c8ac3ee07485b1865784935ce32c53c6a',COVER_SIZE=57153;
+@@ -154,6 +155,10 @@
+  }
+  function failClosed(error){blocked=error;notify(error);}
+  const runMutation=action=>coordinator.run(token=>{verifyOpen();return action(token);});
++ const transcript2=createNativeTranscriptPort({secure,fetcher,coordinate:runMutation,resolveOwner:key=>{
++   verifyOpen();const row=snapshot.books.find(r=>r.record.pdfKey===key&&r.record.format==='pdf');require(row,'Unknown native transcript owner');
++   return {entry:row.record.entryId,incarnation:row.record.incarnation,media:key,sha:row.hash,size:row.size,revision:snapshot.revision};
++ }});
+  function storePreferences(state){
+   const b=state.books[state.bookIndex];settings={...settingsProjection(state),selectedEntryId:b?.entryId||null};
+   try{storage.setItem(SETTINGS,JSON.stringify(settings));}catch(error){notify(new Error('No se pudo guardar la preferencia local.',{cause:error}));}
+@@ -435,12 +440,12 @@
+   });
+   return openNativeCbrPages({secure,access,rangeBytes,expected:{pages:LARGE_PROFILE.pages,indexSha:LARGE_PROFILE.indexSha},signal:options.signal});
+  }
+- function getNativePdf(key){const row=snapshot.books.find(r=>r.record.pdfKey===key);require(row,'Missing native PDF');return isLarge(row)?storedPdfSource(row):loadFile(row.record);}
++ function getNativePdf(key){return transcript2.descriptor(key);}
+  async function openNativePdf(file){
+   if(file instanceof Blob)return openPdfBlob(file);
+-  try{const opened=await openPdfRangeSource(file);return {...opened,dispose:async()=>{try{await opened.dispose();}finally{await file.close();}}};}
++  try{const opened=await openPdfRangeSource(file);return {...opened,dispose:async()=>{const stopped=opened.dispose(),retired=file.close();try{await stopped;}finally{await retired;}}};}
+   catch(error){await file.close();throw error;}
+  }
+- const pdfPorts={getPdf:getNativePdf,openPdf:openNativePdf,getComic:async (key,options)=>{const row=snapshot.books.find(r=>r.record.comicKey===key);require(['cbz','cbr'].includes(row?.record.format),'Unknown native comic');if(row.record.sourceRepresentation==='legacy-derived-v1')return (await loadLegacy(row.record)).pages;if(isLarge(row))return CBR_PACK&&row.record.format==='cbr'?openStoredCbr(row,options):openStoredLarge(row,options);if(NATIVE_SOURCE_RANGES&&row.record.format==='cbz')return decodeRangeComic(row);const {pages,record}=await decodeComic(await loadFile(row.record));require(pages.length===2&&same(record.metadata,row.record.metadata),'Native comic metadata mismatch');return pages;},getPreparation:DERIVED_TRANSCRIPT?transcriptMetadata:async()=>null,prepare:DERIVED_TRANSCRIPT?nativePreparation:async()=>fail('LAB preparation disabled')};
+- return {initial:projection(snapshot,settings),getCover,pickSyntheticFile,damaged:false,get recoveryRequired(){return blocked?.message||null;},hydrateBook:hydrator.hydrate,runMutation,persist,persistProjection:getState=>runMutation(token=>persist(getState(),token)),blockWrites:failClosed,stageImport:planImportCommit,stageRemoval:CBR_PACK?stageCbrRemoval:()=>fail('LAB removal disabled'),collectRemoved:CBR_PACK?collectCbr:async()=>false,prepareCover:()=>fail('LAB cover assignment disabled'),createImporter,readerStorage,pdfPorts,preparedPorts,loadFile,close:()=>{closed=true;secure.close?.();},snapshot:()=>copy(snapshot)};
+-}
++ const pdfPorts={getPdf:getNativePdf,openPdf:openNativePdf,getComic:async (key,options)=>{const row=snapshot.books.find(r=>r.record.comicKey===key);require(['cbz','cbr'].includes(row?.record.format),'Unknown native comic');if(row.record.sourceRepresentation==='legacy-derived-v1')return (await loadLegacy(row.record)).pages;if(isLarge(row))return CBR_PACK&&row.record.format==='cbr'?openStoredCbr(row,options):openStoredLarge(row,options);if(NATIVE_SOURCE_RANGES&&row.record.format==='cbz')return decodeRangeComic(row);const {pages,record}=await decodeComic(await loadFile(row.record));require(pages.length===2&&same(record.metadata,row.record.metadata),'Native comic metadata mismatch');return pages;},getPreparation:transcript2.getPreparation,prepare:transcript2.prepare};
++ return {initial:projection(snapshot,settings),getCover,pickSyntheticFile,damaged:false,get recoveryRequired(){return blocked?.message||null;},hydrateBook:hydrator.hydrate,runMutation,persist,persistProjection:getState=>runMutation(token=>persist(getState(),token)),blockWrites:failClosed,stageImport:planImportCommit,stageRemoval:CBR_PACK?stageCbrRemoval:()=>fail('LAB removal disabled'),collectRemoved:CBR_PACK?collectCbr:async()=>false,prepareCover:()=>fail('LAB cover assignment disabled'),createImporter,readerStorage,pdfPorts,preparedPorts:transcript2.preparedPorts,loadFile,close:()=>{void transcript2.close().finally(()=>{closed=true;secure.close?.();});},snapshot:()=>copy(snapshot)};
++}
+diff --git a/assets/prototype/graphic-document-session.mjs b/assets/prototype/graphic-document-session.mjs
+--- a/assets/prototype/graphic-document-session.mjs
++++ b/assets/prototype/graphic-document-session.mjs
+@@ -6,12 +6,25 @@
+ /** @typedef {{width:number,height:number,name?:string}} ComicPageMetadata */
+ /** @typedef {{pages:ReadonlyArray<ComicPageMetadata>,getPage:(index:number,options?:{signal?:AbortSignal})=>Promise<ComicPage>,close:()=>void}} LazyComic */
+ /** @typedef {Record<string,unknown>} Preparation */
+-/** @typedef {{size:number,read:(offset:number,length:number,options?:{signal?:AbortSignal})=>Promise<Uint8Array>,close:()=>Promise<void>,preparationSupported:false}} PdfRangeSource */
++/** @typedef {{size:number,read:(offset:number,length:number,options?:{signal?:AbortSignal})=>Promise<Uint8Array>,close:()=>Promise<void>,preparationSupported:boolean}} PdfRangeSource */
+ /** @typedef {Blob|PdfRangeSource} PdfSource */
+ /** @typedef {{getComic:(key:string)=>Promise<ComicPage[]|LazyComic|null>,getPdf:(key:string)=>Promise<PdfSource|null>,openPdf:(file:PdfSource)=>Promise<PdfHandle>,getPreparation:(key:string)=>Promise<Preparation|null>,prepare:(key:string,file:PdfSource,options:{signal:AbortSignal,onProgress:(value:Preparation)=>void})=>Promise<Preparation>}} SourcePorts */
+ /** @typedef {{onState?:(meta:Preparation|null)=>void,onLock?:(locked:boolean)=>void,onResult?:(meta:Preparation)=>void,onError?:(error:unknown)=>void,onReopen?:()=>void|Promise<void>,onReopenError?:(error:unknown)=>void}} SourceHooks */
+-/** @param {PdfSource|null} file @returns {file is Blob} */
+-function isPreparable(file){return file!==null&&!("preparationSupported" in file);}
++/** A range descriptor is a capability, not a Blob; each phase acquires a new lease. */
++function isRange(file){return !!file&&typeof file.read==='function'&&typeof file.close==='function'&&Number.isSafeInteger(file.size)&&file.size>0&&typeof file.preparationSupported==='boolean';}
++const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
++const HASH=/^[a-f0-9]{64}$/;
++function rangeOwner(file){
++ const o=file?.owner;
++ if(!o||!['entry','incarnation','media'].every(k=>typeof o[k]==='string'&&UUID.test(o[k]))||typeof o.sha!=='string'||!HASH.test(o.sha)||o.size!==file.size||!Number.isSafeInteger(o.pages)||o.pages<1||o.pages>1200||o.size>64*1024*1024||!Number.isSafeInteger(o.revision)||o.revision<0)return null;
++ return o;
++}
++function sameOwner(first,fresh){
++ const a=rangeOwner(first),b=rangeOwner(fresh);
++ return !!a&&!!b&&['entry','incarnation','media','sha','size','pages'].every(k=>a[k]===b[k])&&b.revision>=a.revision;
++}
++function isPreparable(file){return file instanceof Blob||(isRange(file)&&file.preparationSupported===true&&!!rangeOwner(file));}
++async function closeRange(file){if(isRange(file))await file.close();}
+ /** @param {{comicKey?:string,pdfKey?:string,ports:SourcePorts,hooks?:SourceHooks}} options */
+ export function createGraphicDocumentSession({comicKey,pdfKey,ports,hooks={}}){
+  /** @type {ReadonlyArray<ComicPageMetadata>} */ let pages=[];
+@@ -37,12 +50,14 @@
+  }
+  async function openVisual(){
+   if(dead||!file)return;
+-  const handle=await ports.openPdf(file);
++  const source=file;
++  let handle;try{handle=await ports.openPdf(source);}catch(error){await closeRange(source);throw error;}
+   if(dead){await handle.dispose();return;}
+   opened=handle;
+   try{
+    const value=await handle.task.promise;
+    if(dead||opened!==handle)return;
++   const owner=rangeOwner(source);if(owner&&value.numPages!==owner.pages)throw Error('Physical PDF page count mismatch');
+    doc=value;total=value.numPages;
+   }catch(error){if(opened===handle)await release();throw error;}
+  }
+@@ -63,7 +78,7 @@
+   try{
+    if(comicKey){if(!await openComic(comicKey))return false;}
+    else if(pdfKey){
+-    const result=await ports.getPdf(pdfKey);if(dead)return false;
++    const result=await ports.getPdf(pdfKey);if(dead){await closeRange(result);return false;}
+     if(!result)throw Error('Missing PDF');file=result;
+     await openVisual();if(dead)return false;
+     update(await readPreparation());
+@@ -76,7 +91,15 @@
+  async function reopenAfterPreparation(){
+    if(!dead){
+     preparing=false;reopening=true;update(meta);
+-    try{await openVisual();if(!dead)await hooks.onReopen?.();}
++    try{
++     if(isRange(file)){
++      const fresh=await ports.getPdf(pdfKey);
++      if(dead){await closeRange(fresh);return;}
++      if(!isRange(fresh)||fresh===file||!sameOwner(file,fresh)){await closeRange(fresh);throw Error('Fresh PDF owner changed');}
++      file=fresh;
++     }
++     await openVisual();if(!dead)await hooks.onReopen?.();
++    }
+     catch(error){if(!dead)hooks.onReopenError?.(error);}
+     finally{reopening=false;if(!dead){update(meta);hooks.onLock?.(false);}}
+    }
+@@ -84,20 +107,26 @@
+  async function prepare(){
+   if(dead||opening||preparing||reopening||!isPreparable(file)||!pdfKey)return false;
+   preparing=true;controller=new AbortController();hooks.onLock?.(true);update(meta);
+-  const job=controller,signal=job.signal;
++  const job=controller,signal=job.signal;let preparationSource=null,leaseFailure=false;
+   try{
+    // Do not retain two rendering workers during transcription.
+-   await release();if(dead)return false;
+-   const result=await ports.prepare(pdfKey,file,{signal,onProgress:value=>{if(!dead&&preparing&&controller===job&&!signal.aborted)update(value);}});
++   try{await release();}catch(error){if(isRange(file))leaseFailure=true;throw error;}if(dead)return false;
++   preparationSource=isRange(file)?await ports.getPdf(pdfKey):file;
++   if(dead||signal.aborted)return false;
++   if(!isPreparable(preparationSource)||isRange(file)!==isRange(preparationSource)||isRange(file)&&(preparationSource===file||!sameOwner(file,preparationSource)))throw Error('Preparation owner changed');
++   const result=await ports.prepare(pdfKey,preparationSource,{signal,onProgress:value=>{if(!dead&&preparing&&controller===job&&!signal.aborted)update(value);}});
+    if(dead)return false;
++   if(isRange(preparationSource)&&(result?.total!==rangeOwner(preparationSource).pages||!Number.isSafeInteger(result.done)||result.done<0||result.done>result.total))throw Error('Preparation physical page cursor mismatch');
+    preparing=false;update(result);hooks.onResult?.(result);
+   }catch(error){
+-   if(!dead){preparing=false;const saved=await readPreparation();if(!dead){update(saved);hooks.onError?.(error);}}
++   if(!dead){preparing=false;const saved=await readPreparation();if(!dead){update(saved);hooks.onError?.(error);if(leaseFailure)hooks.onLock?.(false);}}
+   }finally{
+    controller=null;
+-   await reopenAfterPreparation();
++   // Native range close must be idempotent; never reopen with a retired lease.
++   try{await closeRange(preparationSource);}catch(error){leaseFailure=true;if(!dead)hooks.onReopenError?.(error);preparing=false;reopening=false;if(!dead)hooks.onLock?.(false);}
++   if(!leaseFailure){if(isRange(preparationSource)&&sameOwner(file,preparationSource))file=preparationSource;await reopenAfterPreparation();}
+   }
+-  return !dead;
++  return !dead&&!leaseFailure;
+  }
+  /** @param {number} index @param {{signal?:AbortSignal}} options */
+  async function getPage(index,options={}){if(dead||options.signal?.aborted)throw Error("Lectura cancelada.");return lazy?lazy.getPage(index,options):legacy[index];}
+diff --git a/assets/prototype/pdf-prepared-reader.mjs b/assets/prototype/pdf-prepared-reader.mjs
+--- a/assets/prototype/pdf-prepared-reader.mjs
++++ b/assets/prototype/pdf-prepared-reader.mjs
+@@ -21,5 +21,5 @@
+   },onError:(error,number)=>{load.textContent=error.message||'No se pudo abrir el texto preparado.';const back=document.createElement('button');back.textContent='Volver al PDF original';back.onclick=()=>onOriginal(number);wrap.append(back);}
+  });
+  source.show(source.page,{audio});
+- return {destroy(){source.destroy();reader?.destroy();wrap.remove();},snapshot(){return {page:source.page,...reader?.snapshot()};}};
++ return {destroy(){source.destroy();reader?.destroy();void preparedPagePorts.close?.(book.pdfKey)?.catch(()=>{});wrap.remove();},snapshot(){return {page:source.page,...reader?.snapshot()};}};
+ }
+\ No newline at end of file
+diff --git a/assets/prototype/pdf-audio.mjs b/assets/prototype/pdf-audio.mjs
+--- a/assets/prototype/pdf-audio.mjs
++++ b/assets/prototype/pdf-audio.mjs
+@@ -123,8 +123,8 @@
+   const info=await readPdfMetadata(doc);
+  return info;
+ }
+-async function runPreparation(openStore,key,file,{signal,onProgress=()=>{}}){
+- validate(key);const store=await openStore(key,file);let opened,ocrSession,meta=null,timer;
++async function runPreparation(openStore,openSource,key,file,{signal,onProgress=()=>{}}){
++ validate(key);const store=await openStore(key,file,{signal});let opened,ocrSession,meta=null,timer;
+  async function preparePages(doc){
+   const cache=new Map();let lastStage='',lastPercent=-1;
+   ocrSession=createPdfOcrSession({signal,onStage:s=>{const name=s.page+':'+s.stage,percent=Math.floor((s.progress||0)*10);if(name===lastStage&&percent===lastPercent)return;lastStage=name;lastPercent=percent;onProgress({...meta,processingPage:s.page,processingStage:s.stage,ocrProgress:s.progress||0});}});
+@@ -143,7 +143,7 @@
+   }
+  }
+  try{
+-  meta=(await store.getMeta())||null;cancelled(signal);opened=await openPdfBlob(file,{signal});
++  meta=(await store.getMeta())||null;cancelled(signal);opened=await openSource(file,{signal});
+   timer=setTimeout(()=>opened.task.destroy().catch(()=>{}),BOOK_IMPORT_LIMITS.pdfTimeoutMs);
+   const doc=await opened.task.promise;clearTimeout(timer);
+   const info=await readPreparationMetadata(doc,opened,signal);
+@@ -160,11 +160,11 @@
+  }finally{clearTimeout(timer);ocrSession?.close();try{await opened?.dispose();}finally{await store.close();}}
+ }
+ /** Each authority gets its own job registry; no cross-store job reuse. */
+-export function createPdfPreparationRunner(openStore){
++export function createPdfPreparationRunner(openStore,openSource=openPdfBlob){
+  const jobs=new Map();
+  return (key,file,options={})=>{
+   if(jobs.has(key))return jobs.get(key);
+-  const job=runPreparation(openStore,key,file,options).finally(()=>jobs.delete(key));jobs.set(key,job);return job;
++  const job=runPreparation(openStore,openSource,key,file,options).finally(()=>jobs.delete(key));jobs.set(key,job);return job;
+  };
+ }
+ export const preparePdfAudio=createPdfPreparationRunner(openBrowserPreparationStore);
+diff --git a/assets/prototype/native-transcript-port.mjs b/assets/prototype/native-transcript-port.mjs
+new file mode 100644
+--- /dev/null
++++ b/assets/prototype/native-transcript-port.mjs
+@@ -0,0 +1,190 @@
++// Private staged native transcript adapter; no browser IDB fallback or whole source Blob.
++import {BOOK_IMPORT_LIMITS,openPdfRangeSource} from './local-books.mjs';
++import {createPdfPreparationRunner} from './pdf-audio.mjs';
++import {searchDocument} from './reader-document.mjs';
++import {readExactNativeRange} from './serial-storage-transport.mjs';
++const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
++const HASH=/^[a-f0-9]{64}$/;
++const MAX=64*1024*1024,WINDOW=4*1024*1024,CHUNK=11000;
++const require=(ok,m)=>{if(!ok)throw Error(m)};
++const int=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
++const pause=ms=>new Promise(r=>setTimeout(r,ms));
++const check=signal=>{if(signal?.aborted)throw signal.reason||Error('Cancelled')};
++const bytes=s=>new TextEncoder().encode(s);
++const digest=async b=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',b))].map(x=>x.toString(16).padStart(2,'0')).join('');
++function base64(b){let out='';for(const x of b)out+=String.fromCharCode(x);return btoa(out)}
++function unbase64(s){const raw=atob(s),b=new Uint8Array(raw.length);for(let i=0;i<b.length;i++)b[i]=raw.charCodeAt(i);return b;}
++const sameSource=(a,b)=>a&&b&&['entry','incarnation','media','sha','size'].every(k=>a[k]===b[k]);
++const sameOwner=(a,b)=>sameSource(a,b)&&a.revision===b.revision;
++const args=(request,o)=>[request,o.revision,o.entry,o.incarnation,o.media];
++function validOwner(o){return o&&['entry','incarnation','media'].every(k=>UUID.test(o[k]))&&HASH.test(o.sha)&&int(o.size,8,MAX)&&int(o.revision,0,Number.MAX_SAFE_INTEGER);}
++export function createNativeTranscriptPort({secure,resolveOwner,coordinate,fetcher=fetch}){
++ let active=null,acquiring=false,closing=Promise.resolve(),closed=false,lastWire=0;
++ // Keep below existing raw-port token bucket without changing its global policy.
++ async function call(op,...a){
++  const elapsed=performance.now()-lastWire;if(elapsed<150)await pause(150-elapsed);
++  require(bytes(JSON.stringify({id:Number.MAX_SAFE_INTEGER,nav:'00000000-0000-4000-8000-000000000000',op,args:a})).length<=16384,'Transcript wire bound');
++  lastWire=performance.now();return secure.call(op,...a);
++ }
++ function exactOwner(key){const o=resolveOwner(key);require(validOwner(o),'Native transcript owner');return o;}
++ async function cleanup(fixed){
++  try{let result;try{result=await call('libraryTranscript2Close',...fixed)}catch(e){if(e.message!=='BRIDGE_TIMEOUT')throw e;result=await call('libraryTranscript2Close',...fixed)}require(result===true,'Transcript close uncertain');}
++  catch(e){closed=true;secure.close?.();throw e;}
++ }
++ async function lease(key,expected,signal){
++  require(!closed,'Transcript port closed');check(signal);
++  const request=crypto.randomUUID(),fixed=args(request,expected);let ready=false;
++  const started=performance.now();
++  try{
++   let result;
++   // Retry only the same idempotent native proof operation, never another owner/task.
++   try{result=await call('libraryTranscript2Open',...fixed)}catch(e){if(e.message!=='BRIDGE_TIMEOUT')throw e;check(signal);require(sameOwner(expected,exactOwner(key)),'Owner changed');result=await call('libraryTranscript2Open',...fixed)}
++   for(;;){
++    check(signal);require(sameOwner(expected,exactOwner(key)),'Owner changed');
++    require(result?.request===request,'Transcript proof task mismatch');
++    if(result.status==='ready'){
++     require(result.handle===request&&sameOwner(result.owner,expected)&&int(result.owner.pages,1,BOOK_IMPORT_LIMITS.pdfPages),'Native physical count proof');
++     ready=true;return {fixed,handle:request,owner:Object.freeze({...result.owner})};
++    }
++    require(result.status==='pending','Native PDF proof failed');
++    require(performance.now()-started<BOOK_IMPORT_LIMITS.pdfTimeoutMs,'PDF proof expired');await pause(250);
++    try{result=await call('libraryTranscript2Status',...fixed)}catch(e){if(e.message!=='BRIDGE_TIMEOUT')throw e;continue}
++   }
++  }finally{if(!ready)await cleanup(fixed)}
++ }
++ // This descriptor owns the native task for one visual/preparation/prepared phase.
++ // Only visual read may refresh after a reader-position CAS; preparation/commit
++ // holds the same catalog revision and fails closed on any concurrent source mutation.
++ async function descriptor(key,{signal}={}){
++  await closing;require(!active&&!acquiring&&!closed,'Transcript lease already active');acquiring=true;
++  let bound;try{bound=await coordinate(()=>lease(key,exactOwner(key),signal));}finally{acquiring=false;}let retired=false,locked=false,closePromise=null;
++  const own=bound.owner;
++  async function fresh(signal){
++   require(!retired&&!closed,'Transcript descriptor retired');check(signal);
++   const now=exactOwner(key);require(sameSource(own,now),'Transcript source changed');
++   if(!sameOwner(bound.owner,now)){require(!locked,'Preparation revision changed');await cleanup(bound.fixed);bound=await lease(key,now,signal);require(bound.owner.pages===own.pages,'Physical page proof changed');}
++   return bound;
++  }
++  const object={
++   size:own.size,preparationSupported:true,get owner(){return bound.owner;},
++   lockPreparation(){require(!retired,'Retired preparation source');locked=true;},
++   async transact(action,signal){return coordinate(async()=>action(await fresh(signal)))},
++   read(offset,count,{signal}={}){
++    require(int(offset,0,own.size)&&int(count,1,WINDOW)&&offset+count<=own.size,'Transcript range bound');
++    return object.transact(async b=>{
++     const grant=await call('libraryTranscript2Issue',b.handle,offset,count);
++     check(signal);require(UUID.test(grant?.token)&&grant.size===own.size,'Native transcript range grant');
++     const response=await fetcher('/__native_transcript_range/'+grant.token,{headers:{'X-BookHaven-Range':`bytes=${offset}-${offset+count-1}`},cache:'no-store',signal});
++     require(response.status===206&&response.headers.get('Content-Range')===`bytes ${offset}-${offset+count-1}/${own.size}`,'Transcript window response');
++     return readExactNativeRange(response,count,signal);
++    },signal);
++   },
++   close(){
++    if(retired)return closePromise||Promise.resolve();
++    retired=true;if(active===object)active=null;
++    closePromise=closing=coordinate(()=>cleanup(bound.fixed));return closePromise;
++   }
++  };
++  Object.freeze(object);active=object;return object;
++ }
++ async function index(b,meta,ocr){
++  const out=[];let after=0;
++  while(after<meta.done){
++   const part=await call('libraryTranscript2Index',b.handle,meta.epoch,ocr,after,128);require(Array.isArray(part)&&part.length<=128,'Transcript index shape');
++   if(!part.length)break;
++   for(const page of part){require(int(page,after+1,meta.done),'Transcript index ordinal');out.push(page);after=page}
++   if(part.length<128)break;
++  }
++  require(out.length===(ocr?meta.ocrCount:meta.textCount),'Transcript index witness');return out;
++ }
++ function compact(meta,owner){
++  require(meta&&meta.total===owner.pages&&meta.size===owner.size,'Native transcript meta source');
++  if(['absent','legacy'].includes(meta.status))return null;
++  require(int(meta.done,0,owner.pages)&&int(meta.epoch,1,2147483647)&&int(meta.textCount,0,meta.done)&&int(meta.ocrCount,0,meta.done)&&int(meta.charCount,0,Number.MAX_SAFE_INTEGER)&&(meta.done===0?meta.receipt==='':HASH.test(meta.receipt)),'Native transcript meta cursor');
++  return meta;
++ }
++ async function productMeta(b,m){
++  if(!compact(m,b.owner))return null;
++  const textPages=await index(b,m,false),ocrPages=await index(b,m,true);
++  const {epoch,textCount,ocrCount,ocrUnknown,receipt,incomplete,...rest}=m;return {...rest,textPages,ocrPages,error:''};
++ }
++ function exactCommit(meta,expected,b){
++  require(compact(meta,b.owner)&&meta.done===expected.done&&meta.total===expected.total&&meta.size===expected.size&&meta.textCount===expected.textPages.length&&meta.ocrCount===expected.ocrPages.length,'Native transcript cursor mismatch');
++  for(const k of ['emptyPages','charCount','language','ocrAttemptedPages','ocrLowConfidencePages'])require(meta[k]===expected[k],'Native transcript projection mismatch '+k);
++  require(meta.detectedLanguage===(expected.detectedLanguage||''),'Native detected language mismatch');
++  if(expected.done===expected.total)require(meta.status===expected.status,'Native transcript final status');
++ }
++ async function readPage(b,epoch,page,signal){
++  const m=await call('libraryTranscript2Read',b.handle,epoch,page);
++  require(m?.page===page&&UUID.test(m.token)&&HASH.test(m.digest)&&HASH.test(m.receipt)&&int(m.bytes,1,MAX),'Native sealed page manifest');
++  // At most one logical source page, not an entire book. Source PDF is always ranged.
++  const out=new Uint8Array(m.bytes);let at=0;
++  for(let n=0;at<out.length;n++){
++   check(signal);const data=unbase64(await call('libraryTranscript2ReadChunk',b.handle,m.token,n));require(data.length===Math.min(CHUNK,out.length-at),'Native sealed chunk size');out.set(data,at);at+=data.length;
++  }
++  require(await digest(out)===m.digest,'Native sealed page hash');
++  const doc=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(out));require(doc.sourcePage===page,'Native physical page mismatch');return {doc,digest:m.digest,receipt:m.receipt};
++ }
++ const preparation=createPdfPreparationRunner(async(key,file,{signal}={})=>{
++  require(file&&file===active&&file.preparationSupported===true,'Native preparation requires exact active lease');file.lockPreparation();let meta;
++  return {
++   async getMeta(){return file.transact(async b=>{
++    meta=await call('libraryTranscript2Meta',b.handle);if(meta.status==='legacy'){
++     // Explicit native migration only on user-triggered Prepare, never on import.
++     meta=await call('libraryTranscript2Migrate',b.handle);
++    }
++    if(compact(meta,b.owner)&&meta.incomplete===true){
++     // User demand starts a new incomplete stage generation; sealed cursor/receipt and
++     // immutable source remain intact. Do not reauthorize a stale pre-restart token.
++     const old=meta;
++     try{await call('libraryTranscript2Reset',b.handle,old.epoch);}catch(e){if(e.message!=='BRIDGE_TIMEOUT')throw e;}
++     meta=await call('libraryTranscript2Meta',b.handle);
++     require(compact(meta,b.owner)&&meta.epoch===old.epoch+1&&meta.incomplete===false&&meta.done===old.done&&meta.receipt===old.receipt,'Native incomplete stage reset unconfirmed');
++    }
++    return productMeta(b,meta);
++   },signal)},
++   async writeMeta(next){await file.transact(async b=>{
++    if(!meta||meta.status==='absent')meta=await call('libraryTranscript2Start',b.handle,next.language||'');
++    require(compact(meta,b.owner)&&meta.done===next.done,'Native transcript cursor');
++   },signal)},
++   async commitPage(page,doc,next){await file.transact(async b=>{
++    require(meta&&page===meta.done+1&&doc.sourcePage===page,'Native transcript sequence');
++    const raw=bytes(JSON.stringify(doc)),hash=await digest(raw),epoch=meta.epoch;
++    const beginArgs=[b.handle,epoch,page,raw.length,hash];
++    let begin;try{begin=await call('libraryTranscript2Begin',...beginArgs)}catch(e){if(e.message!=='BRIDGE_TIMEOUT')throw e;begin=await call('libraryTranscript2Begin',...beginArgs)}
++    if(begin.receipt){require(HASH.test(begin.receipt),'Native replay receipt')}
++    else{
++     require(UUID.test(begin.token)&&int(begin.next,0,Math.ceil(raw.length/CHUNK)),'Native stage');
++     for(let i=begin.next,at=i*CHUNK;at<raw.length;i++,at+=CHUNK){
++      check(signal);const part=raw.subarray(at,Math.min(raw.length,at+CHUNK)),a=[b.handle,epoch,begin.token,i,base64(part),await digest(part)];
++      let ack;try{ack=await call('libraryTranscript2Push',...a)}catch(e){if(e.message!=='BRIDGE_TIMEOUT')throw e;ack=await call('libraryTranscript2Push',...a)}
++      require(ack===i+1,'Native chunk receipt');
++     }
++     check(signal);let sealed;try{sealed=await call('libraryTranscript2Seal',b.handle,epoch,begin.token,next.detectedLanguage||'')}
++     catch(e){if(e.message!=='BRIDGE_TIMEOUT')throw e;const recovery=await call('libraryTranscript2Begin',...beginArgs);require(HASH.test(recovery.receipt),'Seal unconfirmed; staged resume required');sealed={page,bytes:raw.length,digest:hash,receipt:recovery.receipt,meta:await call('libraryTranscript2Meta',b.handle)}}
++     require(sealed.page===page&&sealed.bytes===raw.length&&sealed.digest===hash&&HASH.test(sealed.receipt)&&sealed.meta.receipt===sealed.receipt,'Native seal receipt');
++    }
++    meta=await call('libraryTranscript2Meta',b.handle);exactCommit(meta,next,b);
++    const stored=await readPage(b,epoch,page);require(stored.digest===hash&&stored.receipt===meta.receipt,'Native sealed readback');
++   },signal)},
++   async close(){/* session owns the descriptor and closes on preparation exit */}
++  };
++ },(file,{signal}={})=>openPdfRangeSource(file,{signal}));
++ async function getPreparation(key){
++  if(active&&sameSource(active.owner,exactOwner(key)))return active.transact(async b=>productMeta(b,await call('libraryTranscript2Meta',b.handle)));
++  const file=await descriptor(key);try{return await file.transact(async b=>productMeta(b,await call('libraryTranscript2Meta',b.handle)))}finally{await file.close();}
++ }
++ let prepared=null,preparedOpening=null,preparedKey=null,preparedGeneration=0;
++ async function preparedFile(key){
++  if(prepared||preparedOpening){require(key===preparedKey,'Prepared transcript owner changed');if(prepared){require(sameSource(prepared.owner,exactOwner(key)),'Prepared transcript owner changed');return prepared;}return preparedOpening;}
++  const generation=preparedGeneration;preparedKey=key;
++  preparedOpening=(async()=>{const f=await descriptor(key);if(generation!==preparedGeneration){await f.close();throw Error('Prepared transcript retired');}prepared=f;return f;})();
++  try{return await preparedOpening;}finally{if(generation===preparedGeneration)preparedOpening=null;}
++ }
++ const preparedPorts={
++  async getPage(key,page){const file=await preparedFile(key);return file.transact(async b=>{const m=compact(await call('libraryTranscript2Meta',b.handle),b.owner);require(m&&int(page,1,m.done),'Prepared page unavailable');return (await readPage(b,m.epoch,page)).doc})},
++  async search(key,meta,query,{signal}={}){const results=[];for(const n of meta.textPages){check(signal);results.push(...searchDocument(await preparedPorts.getPage(key,n),query));if(results.length>=100)break;}return results.slice(0,100);},
++  async close(){preparedGeneration++;const file=prepared,pending=preparedOpening;prepared=null;preparedOpening=null;preparedKey=null;if(file)await file.close();if(pending)await pending.catch(()=>{});}
++ };
++ return {descriptor,getPreparation,prepare:(key,file,options)=>preparation(key,file,options),preparedPorts,async close(){await preparedPorts.close();if(active)await active.close();closed=true;}};
++}
+diff --git a/assets/prototype/native-transcript2-audit.mjs b/assets/prototype/native-transcript2-audit.mjs
+new file mode 100644
+--- /dev/null
++++ b/assets/prototype/native-transcript2-audit.mjs
+@@ -0,0 +1,48 @@
++// Stage-only exact synthetic authority proof; no exported test endpoint.
++const ok=(v,m)=>{if(!v)throw Error(m)};
++const SHA='fd6be46baa4fb552d27f1578aaaae5cffb571496a4da73c97b6e031a1a188296';
++const delay=ms=>new Promise(r=>setTimeout(r,ms));
++const hash=/^[a-f0-9]{64}$/;
++export async function auditTranscript2(secure,authority){
++ const snap=authority.snapshot(),row=snap.books.find(x=>x.record.format==='pdf'),txt=snap.books.find(x=>x.record.format==='txt');
++ ok(row&&txt&&snap.mode==='ACTIVE','Synthetic audit owners');
++ const b=row.record,request=crypto.randomUUID(),args=[request,snap.revision,b.entryId,b.incarnation,b.pdfKey];
++ const call=async(op,...a)=>{await delay(150);return secure.call(op,...a)};
++ async function deny(op,...a){try{await call(op,...a)}catch(e){ok(['STORAGE_OPERATION_FAILED','STORAGE_DENIED'].includes(e.message),'Unexpected denial status');return}throw Error('Unauthorized transcript operation');}
++ let denied=0;
++ for(const bad of [[request,snap.revision-1,...args.slice(2)],[request,snap.revision,txt.record.entryId,txt.record.incarnation,b.pdfKey],[request,snap.revision,b.entryId,crypto.randomUUID(),b.pdfKey],[request,snap.revision,b.entryId,b.incarnation,txt.record.textKey]]){
++  await deny('libraryTranscript2Open',...bad);denied++;
++ }
++ let ready=await call('libraryTranscript2Open',...args);
++ try {
++  for(let i=0;ready.status==='pending'&&i<100;i++){await delay(250);ready=await call('libraryTranscript2Status',...args)}
++  ok(ready.status==='ready'&&ready.handle===request&&ready.owner.sha===row.hash&&ready.owner.pages===2,'Exact native legacy source');
++  await deny('libraryTranscript2Issue',request,ready.owner.size,1);denied++;
++  await deny('libraryTranscript2Meta',crypto.randomUUID());denied++;
++  for(const headers of [{Range:'bytes=0-7'},{Range:'bytes=0-7','X-BookHaven-Range':'bytes=0-7'},{'X-BookHaven-Range':'bytes=0-7,9-10'},{'X-BookHaven-Range':'bytes=1-8'},{}]){
++   const grant=await call('libraryTranscript2Issue',request,0,8),url='/__native_transcript_range/'+grant.token;
++   let response;try{response=await fetch(url,{headers,cache:'no-store'});}catch(error){ok('Range' in headers&&error instanceof TypeError,'Expected standard Range forbidden fetch');denied++;continue}
++   ok(response.status===404&&(await response.arrayBuffer()).byteLength===0,'Expected local empty denial');denied++;
++  }
++  // A fresh grant proves the actual positive route, then same grant replay must fail.
++  const next=await call('libraryTranscript2Issue',request,0,8),positive='/__native_transcript_range/'+next.token;
++  const resp=await fetch(positive,{headers:{'X-BookHaven-Range':'bytes=0-7'},cache:'no-store'});ok(resp.status===206&&resp.headers.get('Content-Range')==='bytes 0-7/'+ready.owner.size&&new TextDecoder().decode(await resp.arrayBuffer()).startsWith('%PDF-'),'Positive transcript range');
++  const replay=await fetch(positive,{headers:{'X-BookHaven-Range':'bytes=0-7'},cache:'no-store'});ok(replay.status===404&&(await replay.arrayBuffer()).byteLength===0,'Range replay');denied++;
++ }finally{ok(await call('libraryTranscript2Close',...args)===true,'Audit source close')}
++ ok(JSON.stringify(authority.snapshot())===JSON.stringify(snap),'Unexpected projected mutation');
++ console.info('BH_TRANSCRIPT2_AUDIT '+JSON.stringify({denied,legacySource:row.hash,positive:true}));
++ const corpus=snap.books.find(x=>x.hash===SHA);
++ if(!corpus)return;
++ const key=corpus.record.pdfKey,meta=await authority.pdfPorts.getPreparation(key);
++ console.info('BH_TRANSCRIPT2_CURSOR '+JSON.stringify({done:meta?.done??0,status:meta?.status??'absent',total:18}));
++ if(meta?.status!=='ready')return;
++ const pages=[];
++ try{
++  for(let i=1;i<=meta.total;i++){
++   const doc=await authority.preparedPorts.getPage(key,i);const value=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(doc)));
++   const digest=[...new Uint8Array(value)].map(x=>x.toString(16).padStart(2,'0')).join('');
++   ok(doc.sourcePage===i&&hash.test(digest)&&doc.extraction===(i<17?'ocr':i===17?'empty':'native'),'Exact cold extraction map');pages.push({page:i,digest,kind:doc.extraction,regions:doc.ocrRegions});
++  }
++ }finally{await authority.preparedPorts.close();}
++ ok(pages.length===18,'Complete corpus');console.info('BH_TRANSCRIPT2_COLD '+JSON.stringify({pages}));
++}
+diff --git a/assets/prototype/native-game-composition.mjs b/assets/prototype/native-game-composition.mjs
+--- a/assets/prototype/native-game-composition.mjs
++++ b/assets/prototype/native-game-composition.mjs
+@@ -96,6 +96,7 @@
+  let secure;try{requireSecureHost(window);secure=createSecureNative(window.BookhavenSecureNative,new URL(location.href).searchParams.get('nav'),{timeout:5000,maxPending:8});}catch(error){notify(error);document.documentElement.dataset.nativeAuthority='blocked';throw error;}
+  try{
+   await activate(secure,localStorage);authority=await createNativeGameAuthority({secure,storage:localStorage,notify,projectReaderDelta:true,writeState:state=>{const p=document.getElementById("native-authority-state");if(p){p.hidden=false;p.dataset.state=state;p.textContent=state==="pending"?"Guardando…":"Guardado";}}});
++  await (await import('./native-transcript2-audit.mjs')).auditTranscript2(secure,authority);
+   window.addEventListener('pagehide',()=>authority?.close(),{once:true});
+   await import('./game.mjs');await import('./ui-effects.mjs');
+   await readyFrame();if(main)main.inert=false;const status=document.getElementById('native-authority-state');if(status){status.hidden=false;status.textContent='NATIVE_GAME_READY';}document.documentElement.dataset.nativeAuthority='ready';

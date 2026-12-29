@@ -1,0 +1,66 @@
+name: Android integrated native reader typed OCR laboratory
+on:
+  push:
+    branches: ['refactor/r50.5-engineering']
+    paths:
+      - '.github/workflows/android-reader-transcript2-lab.yml'
+      - 'labs/native-durable-media/reader-transcript2-ci/**'
+permissions:
+  contents: read
+concurrency:
+  group: g15-reader-transcript2-isolated
+  cancel-in-progress: false
+jobs:
+  native-reader-ocr:
+    if: github.ref == 'refs/heads/refactor/r50.5-engineering'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21.0.13+9.0.LTS'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.12'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.24.0'
+      - name: Exact source, host guards and permissionless actual game APK
+        run: bash labs/native-durable-media/reader-transcript2-ci/ci-build.sh
+      - name: Enable KVM only on disposable Linux runner
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=20
+          test -c /dev/kvm
+          if ! { test -r /dev/kvm && test -w /dev/kvm; }; then sudo chmod 0666 /dev/kvm; fi
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis_playstore
+          arch: x86_64
+          profile: pixel_6
+          avd-name: BookHavenReaderTranscript2CI35
+          cores: 2
+          ram-size: 4096M
+          heap-size: 512M
+          disk-size: 6G
+          disable-animations: false
+          disable-linux-hw-accel: false
+          emulator-boot-timeout: 600
+          pre-emulator-launch-script: bash labs/native-durable-media/reader-transcript2-ci/avd-profile.sh
+          emulator-options: -no-window -gpu swangle -feature -Vulkan -noaudio -no-snapshot -no-boot-anim -camera-back none -camera-front none
+          script: bash labs/native-durable-media/reader-transcript2-ci/ci-run.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: synthetic-integrated-reader-ocr-evidence
+          path: ${{ runner.temp }}/g15-reader-transcript2/evidence/
+          retention-days: 3
+          if-no-files-found: warn

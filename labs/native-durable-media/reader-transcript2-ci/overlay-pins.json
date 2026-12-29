@@ -1,0 +1,86 @@
+{
+  "sourceRevision": "324ba803a19015c5e2b627b9d7881860e3672c29",
+  "sourceTree": "c76cf9f2feb3c517480482b2b785e3e15b898e4a",
+  "files": {
+    "src/lab/bookhaven/logical/CatalogTranscriptStore.java": {
+      "pre": null,
+      "post": "a0ffedc69e21882a1d169fc6b2a152939b49a1e4cfab9d42e2637f2a3643ed8b"
+    },
+    "src/lab/bookhaven/logical/NormalizedStateStore.java": {
+      "pre": "501d7368d5f8ec477f30de419ce3d0938b1f30bdeb1969349c919572a0c69488",
+      "post": "aeebc8ecb66b87d08378aa196da80b5cfa5b0e546dff3b3fdfe6210773aa8d8f"
+    },
+    "src/lab/bookhaven/logical/CatalogPdfLease.java": {
+      "pre": null,
+      "post": "708a58bb99385356641d3e6a2256b8e71f0c48761ec991a5818856da8a450a62"
+    },
+    "src/lab/bookhaven/logical/NativeBlobPort.java": {
+      "pre": "6512f510640c892a23cf03babb8c8cefed793565335be4c0c5caa13e7b30c43c",
+      "post": "87488b72053ca5faf6b1dd2748d01e5fdbab15c5f0ddbc13c7451d699e5ff54c"
+    },
+    "src/lab/bookhaven/logical/SourceRangeSession.java": {
+      "pre": "451afc86fd66e004f591cee5192837c44466e3c06d9bba353141fef6d43b9ece",
+      "post": "8c0c2e949f0817affa8f77cd5b50c46ea9ca7f3c39451ea40c090e8f1d38b5b3"
+    },
+    "src/lab/bookhaven/logical/VerifiedRangeReader.java": {
+      "pre": "3cf8a23eea3d732218fb655e799935795d6f958b9ce3fcb523fde04c31f61d38",
+      "post": "aef21c246829bc44ce8ce70ecdca96a5114a9842603025180ed50ab08504a664"
+    },
+    "src/lab/bookhaven/logical/TranscriptPort.java": {
+      "pre": null,
+      "post": "36bc536bd31b7430b3b0ed828a4f6229d525649b81ba5b4279a4d6c01db02be7"
+    },
+    "src/lab/bookhaven/logical/TranscriptRangeHeader.java": {
+      "pre": null,
+      "post": "c5b60fc004d6ac52b864c9d26d8e07ffa42b33bf6574d68378fbf91c8b94cf76"
+    },
+    "src/lab/bookhaven/logical/VerticalStoragePort.java": {
+      "pre": "7b4b7f07c82c2d7cf5b6b88cc67b88610f989a7a01ae977e4db984be54600f41",
+      "post": "f1c9e695ab7ed23fe442214ed8923836fbe2279d4c6e0ee2852ce8a5a765ed01"
+    },
+    "src/lab/bookhaven/transcript/StreamingPageValidator.java": {
+      "pre": null,
+      "post": "e9c1b56bdf95e69bde85b531eba8796c14861b1870cb0f491bf47c02e766a7d8"
+    },
+    "src/org/brick/bookhaven/r13/GameStorageOwner.java": {
+      "pre": "eb32dee091ddabe964c519d35fe1db82f71886364e79854a649a601b3c477766",
+      "post": "96838d18475821ff35b197ecb13fc06ccc4e78058e552eda91f8504eb823d7fa"
+    },
+    "src/org/brick/bookhaven/r13/SecureNativeChannel.java": {
+      "pre": "cce01f2e5918f424704f39e171aaa2cd63b05abd823c1d6534a27922d4e0b9dc",
+      "post": "d0ed261ab0fe05423cbd43c368627e6d9ac45a9894aa7e3496d32ef546ad0ea7"
+    },
+    "src/org/brick/bookhaven/r13/NativeGameLabActivity.java": {
+      "pre": "f829db3749a0ceb9c5597f46e94bbca97a3aead4ce36c86c5a43632823c18ec4",
+      "post": "97ec31ec59080dd5f1493b9bda1609ede13a3866325f6312d3e6da924d7565a6"
+    },
+    "assets/prototype/game-native-authority.mjs": {
+      "pre": "f79e32269bed4a4d80e3872f8237baf894b24a5dcf80721ffc7ebc2487012a1e",
+      "post": "5b3fda7d38a55c0978659283db12eb9b10740514b83de1dc7f7050027cbfd3b7"
+    },
+    "assets/prototype/graphic-document-session.mjs": {
+      "pre": "2edd51dd9fbea9bcd357beb399e68fe2c69798840bdd242213e1316d1d502890",
+      "post": "0e5b03f32d07f3fb623c7e9b0cae92efc24c14fdaabc7b9c51b0426849d8a69f"
+    },
+    "assets/prototype/pdf-prepared-reader.mjs": {
+      "pre": "c772015523baa067e63fdb9749754cb8feaf18863cb6ed46175ee045aaa9883b",
+      "post": "8e35517e66c6cb05ef20df6bceb4c474bd1ba494075f852a49483bda1387fb40"
+    },
+    "assets/prototype/pdf-audio.mjs": {
+      "pre": "90000669ebea680a4ca2b118214c0a1b77967e53465e5fdfcf36b903efede5ec",
+      "post": "e4961ff4d363e463875fa6676f6dd87f03f1d7de36a9101a4adca7cb84b5d3ee"
+    },
+    "assets/prototype/native-transcript-port.mjs": {
+      "pre": null,
+      "post": "9db6e1fc2821c39002a1d9643d35483680506e44549c08d02c885a2dd4456c7a"
+    },
+    "assets/prototype/native-transcript2-audit.mjs": {
+      "pre": null,
+      "post": "70b0bb15ee73c8b9e39fab6f92ce76d955a6269ea1f373bfb08991014b10e8a3"
+    },
+    "assets/prototype/native-game-composition.mjs": {
+      "pre": "6b2a5417a25cdde0b7d2be2f7326041a75246836ec7aaad4aedc20c243991308",
+      "post": "c8a6185ad264b8857d0e134a303cb6c1eb48605a00ed0ff3ea83b1a0395071e8"
+    }
+  }
+}
