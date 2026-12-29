@@ -6,7 +6,7 @@ m=importlib.util.module_from_spec(s);s.loader.exec_module(m)
 def once(text,old,new):
  m.req(text.count(old)==1,'exact source anchor '+old[:80]);return text.replace(old,new)
 def compose(selected,rar,stage):
- sv=m.tree(selected);m.req(len(sv)==319 and m.sha(m.enc(m.inventory(sv)))=='39f9274b4c17b1c0ab1a74c8d4b5415b858f7d6dc356955a88fe0ba8017c7644','selected profile exact')
+ sv=m.tree(selected);m.req(m.sha(m.enc(m.inventory(sv)))=={319:'39f9274b4c17b1c0ab1a74c8d4b5415b858f7d6dc356955a88fe0ba8017c7644',324:'38c776eb4de36f3dcbcf4a9f2f06e2dbb6bcc069ec1983726999ba72f21cbb2d'}.get(len(sv)),'selected profile exact')
  p=stage/'assets/prototype';v=p/'vendor';m.req(p.is_dir() and (stage/'src').is_dir() and not (stage/'AndroidManifest.xml').exists(),'fresh synthetic stage')
  files={k.removeprefix('prototype/vendor/'):b for k,b in sv.items() if k.startswith('prototype/vendor/')}
  existing=m.tree(v);m.req(all(files.get(k)==b for k,b in existing.items()),'existing staged vendor differs')

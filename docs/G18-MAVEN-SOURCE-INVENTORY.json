@@ -1,0 +1,221 @@
+[
+  {
+    "bytes": 266530,
+    "coordinate": "androidx.webkit:webkit:1.15.0",
+    "distinctHeaderLines": [
+      "* Copyright (C) 2018 The Android Open Source Project",
+      "* Copyright 2018 The Android Open Source Project",
+      "* Copyright 2019 The Android Open Source Project",
+      "* Copyright 2020 The Android Open Source Project",
+      "* Copyright 2022 The Android Open Source Project",
+      "* Copyright 2023 The Android Open Source Project",
+      "* Copyright 2024 The Android Open Source Project",
+      "* Copyright 2025 The Android Open Source Project",
+      "* Licensed under the Apache License, Version 2.0 (the \"License\");",
+      "// Copyright 2018 The Chromium Authors",
+      "// Copyright 2019 The Chromium Authors",
+      "// Copyright 2020 The Chromium Authors",
+      "// Copyright 2022 The Chromium Authors",
+      "// Copyright 2023 The Chromium Authors",
+      "// Copyright 2024 The Chromium Authors",
+      "// Copyright 2025 The Chromium Authors"
+    ],
+    "noticeFiles": {
+      "META-INF/androidx/webkit/webkit/LICENSE.txt": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0"
+    },
+    "sha256": "640f548630d3e755c28cd767d1b9b97f1b45fb18e91b34b10b8ca723a3a689c3",
+    "source": "EXACT_PUBLISHED_COORDINATE_SOURCE_JAR",
+    "sourceFileCount": 160,
+    "sourceHeaderRows": 270,
+    "url": "https://dl.google.com/dl/android/maven2/androidx/webkit/webkit/1.15.0/webkit-1.15.0-sources.jar"
+  },
+  {
+    "bytes": 5545,
+    "coordinate": "androidx.annotation:annotation-experimental:1.3.0",
+    "distinctHeaderLines": [
+      "* Copyright 2019 The Android Open Source Project",
+      "* Copyright 2020 The Android Open Source Project",
+      "* Licensed under the Apache License, Version 2.0 (the \"License\");"
+    ],
+    "noticeFiles": {},
+    "sha256": "90ea2761129cfe76516171e6b26f7c016178b97828ddc85cdfdd5f6e83e40d35",
+    "source": "EXACT_PUBLISHED_COORDINATE_SOURCE_JAR",
+    "sourceFileCount": 4,
+    "sourceHeaderRows": 8,
+    "url": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-experimental/1.3.0/annotation-experimental-1.3.0-sources.jar"
+  },
+  {
+    "bytes": 589949,
+    "coordinate": "androidx.core:core:1.1.0",
+    "distinctHeaderLines": [
+      "* Copyright (C) 2009 The Android Open Source Project",
+      "* Copyright (C) 2011 The Android Open Source Project",
+      "* Copyright (C) 2012 The Android Open Source Project",
+      "* Copyright (C) 2013 The Android Open Source Project",
+      "* Copyright (C) 2014 The Android Open Source Project",
+      "* Copyright (C) 2015 The Android Open Source Project",
+      "* Copyright (C) 2016 The Android Open Source Project",
+      "* Copyright (C) 2017 The Android Open Source Project",
+      "* Copyright (C) 2018 The Android Open Source Project",
+      "* Copyright 2015 The Android Open Source Project",
+      "* Copyright 2017 The Android Open Source Project",
+      "* Copyright 2018 The Android Open Source Project",
+      "* Copyright 2019 The Android Open Source Project",
+      "* Licensed under the Apache License, Version 2.0 (the \"License\");"
+    ],
+    "noticeFiles": {},
+    "sha256": "9677b5fe2d1b444a68af62212e99075a8cc39045f1d4821b35c83d13c8aaf04e",
+    "source": "EXACT_PUBLISHED_COORDINATE_SOURCE_JAR",
+    "sourceFileCount": 199,
+    "sourceHeaderRows": 396,
+    "url": "https://dl.google.com/dl/android/maven2/androidx/core/core/1.1.0/core-1.1.0-sources.jar"
+  },
+  {
+    "bytes": 67324,
+    "coordinate": "androidx.annotation:annotation-jvm:1.8.1",
+    "distinctHeaderLines": [
+      "* Copyright (C) 2013 The Android Open Source Project",
+      "* Copyright (C) 2014 The Android Open Source Project",
+      "* Copyright (C) 2015 The Android Open Source Project",
+      "* Copyright (C) 2016 The Android Open Source Project",
+      "* Copyright (C) 2017 The Android Open Source Project",
+      "* Copyright (C) 2020 The Android Open Source Project",
+      "* Copyright (C) 2021 The Android Open Source Project",
+      "* Copyright (C) 2022 The Android Open Source Project",
+      "* Copyright 2018 The Android Open Source Project",
+      "* Copyright 2019 The Android Open Source Project",
+      "* Copyright 2021 The Android Open Source Project",
+      "* Copyright 2023 The Android Open Source Project",
+      "* Copyright 2024 The Android Open Source Project",
+      "* Licensed under the Apache License, Version 2.0 (the \"License\");"
+    ],
+    "noticeFiles": {},
+    "sha256": "5add69d7bb907ade52823bf4b15730a1a32cfce6657bfbe7eb865b00107a6369",
+    "source": "EXACT_PUBLISHED_COORDINATE_SOURCE_JAR",
+    "sourceFileCount": 70,
+    "sourceHeaderRows": 140,
+    "url": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-jvm/1.8.1/annotation-jvm-1.8.1-sources.jar"
+  },
+  {
+    "bytes": 11996,
+    "coordinate": "org.jspecify:jspecify:1.0.0",
+    "distinctHeaderLines": [
+      "* Copyright 2018-2020 The JSpecify Authors.",
+      "* Copyright 2022 The JSpecify Authors.",
+      "* Licensed under the Apache License, Version 2.0 (the \"License\");"
+    ],
+    "noticeFiles": {},
+    "sha256": "adf0898191d55937fb3192ba971826f4f294292c4a960740f3c27310e7b70296",
+    "source": "EXACT_PUBLISHED_COORDINATE_SOURCE_JAR",
+    "sourceFileCount": 5,
+    "sourceHeaderRows": 10,
+    "url": "https://repo.maven.apache.org/maven2/org/jspecify/jspecify/1.0.0/jspecify-1.0.0-sources.jar"
+  },
+  {
+    "bytes": 6702,
+    "coordinate": "androidx.lifecycle:lifecycle-runtime:2.0.0",
+    "distinctHeaderLines": [
+      "* Copyright (C) 2017 The Android Open Source Project",
+      "* Licensed under the Apache License, Version 2.0 (the \"License\");"
+    ],
+    "noticeFiles": {},
+    "sha256": "472d99cf093b3b65d24a5707138ce51b160eb81a0ed59095ca8c8e0883ab1524",
+    "source": "EXACT_PUBLISHED_COORDINATE_SOURCE_JAR",
+    "sourceFileCount": 3,
+    "sourceHeaderRows": 6,
+    "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-runtime/2.0.0/lifecycle-runtime-2.0.0-sources.jar"
+  },
+  {
+    "bytes": 16726,
+    "coordinate": "androidx.lifecycle:lifecycle-common:2.0.0",
+    "distinctHeaderLines": [
+      "* Copyright (C) 2017 The Android Open Source Project",
+      "* Licensed under the Apache License, Version 2.0 (the \"License\");"
+    ],
+    "noticeFiles": {},
+    "sha256": "8e85da54078b60444cffe7c581e1efd82942eb519db682046f26ff7d7b868065",
+    "source": "EXACT_PUBLISHED_COORDINATE_SOURCE_JAR",
+    "sourceFileCount": 14,
+    "sourceHeaderRows": 28,
+    "url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-common/2.0.0/lifecycle-common-2.0.0-sources.jar"
+  },
+  {
+    "bytes": 21164,
+    "coordinate": "androidx.versionedparcelable:versionedparcelable:1.1.0",
+    "distinctHeaderLines": [
+      "* Copyright 2018 The Android Open Source Project",
+      "* Licensed under the Apache License, Version 2.0 (the \"License\");"
+    ],
+    "noticeFiles": {},
+    "sha256": "135016af471acf4cd9583d36ceb779710c6b46812ccaaef7c526d5d60eae6b0b",
+    "source": "EXACT_PUBLISHED_COORDINATE_SOURCE_JAR",
+    "sourceFileCount": 10,
+    "sourceHeaderRows": 20,
+    "url": "https://dl.google.com/dl/android/maven2/androidx/versionedparcelable/versionedparcelable/1.1.0/versionedparcelable-1.1.0-sources.jar"
+  },
+  {
+    "bytes": 33973,
+    "coordinate": "androidx.collection:collection:1.0.0",
+    "distinctHeaderLines": [
+      "* Copyright 2018 The Android Open Source Project",
+      "* Licensed under the Apache License, Version 2.0 (the \"License\");"
+    ],
+    "noticeFiles": {},
+    "sha256": "3dcefe7a84308582986dda5e2cf66fd3bd279f076e3a58c377e6ed66d5233b9d",
+    "source": "EXACT_PUBLISHED_COORDINATE_SOURCE_JAR",
+    "sourceFileCount": 10,
+    "sourceHeaderRows": 20,
+    "url": "https://dl.google.com/dl/android/maven2/androidx/collection/collection/1.0.0/collection-1.0.0-sources.jar"
+  },
+  {
+    "bytes": 5549,
+    "coordinate": "androidx.arch.core:core-common:2.0.0",
+    "distinctHeaderLines": [
+      "* Copyright 2018 The Android Open Source Project",
+      "* Licensed under the Apache License, Version 2.0 (the \"License\");"
+    ],
+    "noticeFiles": {},
+    "sha256": "0321dc07683a12b333040592c90fa023aca04d0df42af740798c0f745c788c73",
+    "source": "EXACT_PUBLISHED_COORDINATE_SOURCE_JAR",
+    "sourceFileCount": 3,
+    "sourceHeaderRows": 6,
+    "url": "https://dl.google.com/dl/android/maven2/androidx/arch/core/core-common/2.0.0/core-common-2.0.0-sources.jar"
+  },
+  {
+    "bytes": 220619,
+    "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:1.7.10",
+    "distinctHeaderLines": [
+      "* Copyright 2010-2015 JetBrains s.r.o.",
+      "* Copyright 2010-2016 JetBrains s.r.o.",
+      "* Copyright 2010-2018 JetBrains s.r.o. and Kotlin Programming Language contributors.",
+      "* Copyright 2010-2019 JetBrains s.r.o. and Kotlin Programming Language contributors.",
+      "* Copyright 2010-2020 JetBrains s.r.o. and Kotlin Programming Language contributors.",
+      "* Copyright 2010-2021 JetBrains s.r.o. and Kotlin Programming Language contributors.",
+      "* Copyright 2010-2022 JetBrains s.r.o. and Kotlin Programming Language contributors.",
+      "* Licensed under the Apache License, Version 2.0 (the \"License\");"
+    ],
+    "noticeFiles": {},
+    "sha256": "2176274ecf922fffdd9a7eeec18f5e3a69f7ed53dadb5add3c9a706560ac9d7f",
+    "source": "EXACT_PUBLISHED_COORDINATE_SOURCE_JAR",
+    "sourceFileCount": 177,
+    "sourceHeaderRows": 196,
+    "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/1.7.10/kotlin-stdlib-1.7.10-sources.jar"
+  },
+  {
+    "bytes": 17566,
+    "coordinate": "org.jetbrains:annotations:13.0",
+    "distinctHeaderLines": [
+      "* Copyright 2000-2009 JetBrains s.r.o.",
+      "* Copyright 2000-2012 JetBrains s.r.o.",
+      "* Copyright 2000-2013 JetBrains s.r.o.",
+      "* Copyright 2006 Sascha Weinreuter",
+      "* Licensed under the Apache License, Version 2.0 (the \"License\");"
+    ],
+    "noticeFiles": {},
+    "sha256": "42a5e144b8e81d50d6913d1007b695e62e614705268d8cf9f13dbdc478c2c68e",
+    "source": "EXACT_PUBLISHED_COORDINATE_SOURCE_JAR",
+    "sourceFileCount": 16,
+    "sourceHeaderRows": 32,
+    "url": "https://repo.maven.apache.org/maven2/org/jetbrains/annotations/13.0/annotations-13.0-sources.jar"
+  }
+]

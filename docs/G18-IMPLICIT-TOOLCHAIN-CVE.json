@@ -1,0 +1,54 @@
+{
+  "newAdvisory": {
+    "disposition": "NOT_APPLICABLE_TO_SELECTED_TARGET",
+    "id": "CVE-2024-31852",
+    "ocrWasmSHA256": "bacbdd8b9b3b0fd0f63ba519587702291f9da9a4fd6440874d2ae861d9a2a354",
+    "reason": "official fix changes LLVM ARM target backend only; preserved exact selected OCR code is WebAssembly target and final APK no native lib members; no inference about other builds",
+    "source": [
+      "https://github.com/llvm/llvm-project/issues/80287",
+      "https://github.com/llvmbot/llvm-project/commit/0e16af8e4cf3a66ad5d078d52744ae2776f9c4b2"
+    ]
+  },
+  "query": {
+    "queries": [
+      {
+        "commit": "ce75e06884093bcefb86a6b8fd56a5d62a4cc245"
+      },
+      {
+        "commit": "ff6d537b14d737719d6377789784d04ff9565f65"
+      },
+      {
+        "commit": "004bf170c6cbaa049601bcf92f86a9459aec2dc2"
+      },
+      {
+        "commit": "ee738ac1f838a090cac74ba8981e2104b6c02d44"
+      }
+    ]
+  },
+  "release": {
+    "actualBuildLogLLVM": "17.0.0git",
+    "binaryenDeclared": "ee738ac1f838a090cac74ba8981e2104b6c02d44",
+    "depsSHA256": "c3d8acf6ee24021fa48ff4be2acde431beaf6a6d6ba3a669e11a53505ae844a3",
+    "emSdkVersion": "3.1.38",
+    "emscriptenActual": "9eff02bc816c50ab0e3b70a3bd5b72a8dc2893a2",
+    "llvmDeclared": "004bf170c6cbaa049601bcf92f86a9459aec2dc2",
+    "releaseId": "03ecb526947f6a3702a0d083083799fe410d3893",
+    "source": "https://chromium.googlesource.com/emscripten-releases/+/03ecb526947f6a3702a0d083083799fe410d3893/DEPS"
+  },
+  "response": {
+    "results": [
+      {},
+      {},
+      {
+        "vulns": [
+          {
+            "id": "CVE-2024-31852",
+            "modified": "2026-12-08T08:25:47.413636Z"
+          }
+        ]
+      },
+      {}
+    ]
+  },
+  "scope": "public exact RAR source commits and OCR official emsdk release declaration; OCR target wasm, ARM backend not selected; not whole platform CVE clearance"
+}
