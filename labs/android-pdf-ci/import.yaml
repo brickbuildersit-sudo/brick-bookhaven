@@ -1,0 +1,16 @@
+appId: org.brick.bookhaven.nativegamelab57
+---
+- tapOn: Elegir archivo QA
+- extendedWaitUntil:
+    visible: '.*new.pdf.*|.*Show roots.*|.*Abrir desde.*'
+    timeout: 30000
+- runFlow:
+    when:
+      notVisible: '.*new.pdf.*'
+    commands:
+      - tapOn: 'Show roots|Abrir desde'
+      - tapOn: BookHaven QA Synthetic
+- tapOn: new.pdf
+- extendedWaitUntil:
+    visible: 3 libros descargados
+    timeout: 60000

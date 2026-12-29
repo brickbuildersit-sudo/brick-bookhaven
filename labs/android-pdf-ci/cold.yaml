@@ -1,0 +1,13 @@
+appId: org.brick.bookhaven.nativegamelab57
+---
+- runFlow: boot.yaml
+- extendedWaitUntil:
+    visible: 3 libros descargados
+    timeout: 60000
+- runFlow: search.yaml
+- extendedWaitUntil:
+    visible: '.*2 / 2.*'
+    timeout: 60000
+- extendedWaitUntil:
+    visible: Página 2
+    timeout: 30000

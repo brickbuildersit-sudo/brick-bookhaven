@@ -1,0 +1,4 @@
+appId: org.brick.bookhaven.nativegamelab57
+---
+- tapOn: Mis marcadores
+- assertVisible: '.*new synthetic page 2.*'

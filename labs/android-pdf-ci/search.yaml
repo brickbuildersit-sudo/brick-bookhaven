@@ -1,0 +1,14 @@
+appId: org.brick.bookhaven.nativegamelab57
+---
+- tapOn: Buscar en la biblioteca
+- tapOn: Buscar un libro
+- inputText: new PDF fixture
+- hideKeyboard
+- tapOn:
+    text: Abrir librero por los tiradores
+    optional: true
+- extendedWaitUntil:
+    visible: Abrir ficha de new PDF fixture
+    timeout: 30000
+- tapOn: Abrir ficha de new PDF fixture
+- tapOn: Leer

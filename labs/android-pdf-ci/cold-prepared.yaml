@@ -1,0 +1,12 @@
+appId: org.brick.bookhaven.nativegamelab57
+---
+- extendedWaitUntil:
+    visible: Audiolibro preparado
+    timeout: 35000
+- tapOn: Audiolibro preparado
+- extendedWaitUntil:
+    visible: Texto completo de la página 2
+    timeout: 35000
+- extendedWaitUntil:
+    visible: 'Pág. 2 / 2 \(original\)'
+    timeout: 35000

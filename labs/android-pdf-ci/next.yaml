@@ -1,0 +1,9 @@
+appId: org.brick.bookhaven.nativegamelab57
+---
+- tapOn: Página siguiente
+- extendedWaitUntil:
+    visible: '.*2 / 2.*'
+    timeout: 60000
+- extendedWaitUntil:
+    visible: Página 2
+    timeout: 30000

@@ -1,0 +1,9 @@
+appId: org.brick.bookhaven.nativegamelab57
+---
+- runFlow: search.yaml
+- extendedWaitUntil:
+    visible: '.*1 / 2.*'
+    timeout: 60000
+- extendedWaitUntil:
+    visible: Página 1
+    timeout: 30000
