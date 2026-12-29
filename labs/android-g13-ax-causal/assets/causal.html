@@ -1,0 +1,21 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7efe1;color:#321d12;font:16px sans-serif}
+.fixture{min-height:68px;margin:4px 8px;padding:8px;position:relative;border-bottom:1px solid #b99e75}
+.styled,.hidden-ref{appearance:none;width:48px;height:48px;margin:0;border:1px solid #ad8751;border-radius:9px;background:#ead5a9;vertical-align:middle}
+.styled:checked,.hidden-ref:checked{background:#94643c}
+</style><style>/* EXACT_THEME_CSS */</style></head><body>
+<div class="fixture"><input id="styled" class="styled" type="checkbox"><label for="styled">QA Web styled checkbox</label></div>
+<div class="fixture"><input id="hidden-ref" class="hidden-ref" type="checkbox" aria-labelledby="hidden-caption"><label for="hidden-ref"><span id="hidden-caption" hidden>QA Web hidden label checkbox</span><span aria-hidden="true">Theme label test</span></label></div>
+<div class="fixture" id="full-host" data-accessible-controls="false"><span aria-hidden="true">Focus-only exact theme</span>
+ <div class="reader-accessible-controls" role="group" aria-label="QA theme controls">
+  <label class="reader-accessible-action reader-accessible-mode" for="full">
+   <input id="full" class="reader-accessible-toggle" type="checkbox" aria-labelledby="full-caption">
+   <span id="full-caption" hidden>QA Web full theme checkbox</span>
+   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm-8 18v-2a7 7 0 0 1 7-6h2a7 7 0 0 1 7 6v2z"/></svg>
+  </label>
+ </div>
+</div>
+<div class="fixture"><button id="negative" type="button">QA Web noncheckable button</button></div>
+<script>document.getElementById('full').addEventListener('change',e=>{document.getElementById('full-host').dataset.accessibleControls=String(e.target.checked);});</script>
+</body></html>

@@ -1,0 +1,72 @@
+name: Android isolated AX control diagnostic - G13
+on:
+  workflow_dispatch:
+  push:
+    branches: ['refactor/r50.5-engineering']
+    paths:
+      - '.github/workflows/android-g13-ax-causal.yml'
+      - 'labs/android-g13-ax-causal/**'
+permissions:
+  contents: read
+concurrency:
+  group: bookhaven-synthetic-android-g13-causal
+  cancel-in-progress: false
+jobs:
+  causal-controls:
+    if: github.ref == 'refs/heads/refactor/r50.5-engineering'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21.0.13+9.0.LTS'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.12'
+      - name: Causal oracle negative controls
+        run: PYTHONDONTWRITEBYTECODE=1 python labs/android-g13-ax-causal/test-causal.py -v
+      - name: Build standalone zero-permission control APK
+        run: bash labs/android-g13-ax-causal/prepare-ci.sh
+      - name: Enable KVM on disposable Linux runner
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=20
+          for attempt in $(seq 1 10); do
+            test -c /dev/kvm && break
+            sleep 1
+          done
+          test -c /dev/kvm
+          if ! { test -r /dev/kvm && test -w /dev/kvm; }; then sudo chmod 0666 /dev/kvm; fi
+          test -r /dev/kvm && test -w /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis_playstore
+          arch: x86_64
+          profile: pixel_6
+          avd-name: BookHavenLabCI35
+          cores: 2
+          ram-size: 4096M
+          heap-size: 512M
+          disk-size: 6G
+          disable-animations: false
+          disable-linux-hw-accel: false
+          emulator-boot-timeout: 600
+          pre-emulator-launch-script: bash labs/android-ui-ci/avd-profile.sh
+          emulator-options: -no-window -gpu swangle -feature -Vulkan -noaudio -no-snapshot -no-boot-anim -camera-back none -camera-front none
+          script: bash labs/android-g13-ax-causal/run-ci.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: synthetic-g13-ax-causal-evidence
+          path: |
+            ${{ runner.temp }}/bh-g13-causal-evidence/report.json
+            ${{ runner.temp }}/bh-g13-causal/build/build-report.json
+          retention-days: 3
+          if-no-files-found: warn
