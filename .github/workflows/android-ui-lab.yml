@@ -40,7 +40,19 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=20
+          for attempt in $(seq 1 10); do
+            test -c /dev/kvm && break
+            sleep 1
+          done
+          if ! test -c /dev/kvm; then echo 'KVM device absent on this runner'; exit 1; fi
+          ls -l /dev/kvm
+          if ! { test -r /dev/kvm && test -w /dev/kvm; }; then
+            # Same permissions as the official ephemeral-runner udev recommendation.
+            sudo chmod 0666 /dev/kvm
+          fi
           test -r /dev/kvm && test -w /dev/kvm
+          ls -l /dev/kvm
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0, resolved tag
         with:
           api-level: 35
