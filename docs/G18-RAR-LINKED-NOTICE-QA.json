@@ -1,0 +1,252 @@
+{
+  "linked-stage-about-report.json": {
+    "rawSha256": "70e71e5c90be4a4ed981161ac66fefb05755b36aeaa269e3d41ffada69bafb06",
+    "report": {
+      "bytes": 344686,
+      "errors": [],
+      "external": [],
+      "sha256": "9df890f5549178d222a080f0a0b5212cf5abcd6995533fd3ea06457c010b865f",
+      "status": "PASS actual About entry and exact offline notice payload"
+    }
+  },
+  "linked-stage-cbr-game-report.json": {
+    "rawSha256": "81de92ab25b676a5000263c31640030900d1267ae8306f13f098f8fa4cf86b72",
+    "report": {
+      "errors": [],
+      "external": [],
+      "mode": "candidate",
+      "results": [
+        {
+          "archiveSha": "ea39ef567139853449f2f9723beff8be452b04f0c9ed1e786e4753c9b3fc2a26",
+          "comicKey": "15fbc81b-2a02-49af-bf2c-3d45ba9db5d5",
+          "contentHash": "ea39ef567139853449f2f9723beff8be452b04f0c9ed1e786e4753c9b3fc2a26",
+          "coverHash": "08c99441d44d490863c36216fb23bea0722d83f6acbb87f06ca36381a4f1ba45",
+          "elapsedMs": 2150,
+          "entryId": "b5e49e2c-368f-49d4-8e07-5291c53893e5",
+          "format": 4,
+          "heapAfter": {
+            "total": 11124736,
+            "used": 5582560
+          },
+          "heapBefore": {
+            "total": 10338304,
+            "used": 5673860
+          },
+          "incarnation": "233ad901-e7cd-4eb6-9c96-34dfbd674ea0",
+          "pages": [
+            {
+              "hash": "37eed28940b433845816a745f20a0145b5c98790c756412040a4a542059896cd",
+              "height": 150,
+              "name": "pages/1.png",
+              "width": 100
+            },
+            {
+              "hash": "209b2260737cdcae9ec5d2eceab778fce55c13c4892261d08416064286c44fbc",
+              "height": 150,
+              "name": "pages/2.png",
+              "width": 100
+            }
+          ],
+          "reader": [
+            [
+              30,
+              100,
+              200,
+              255
+            ],
+            [
+              20,
+              60,
+              30,
+              255
+            ]
+          ],
+          "size": 850,
+          "title": "QA RAR4"
+        },
+        {
+          "archiveSha": "e27b86896cd781b2a045565b9f4ba03d9d77463171d967a9067277b974d5120d",
+          "comicKey": "7b8eac3f-09fb-4db1-874d-69117838e8b1",
+          "contentHash": "e27b86896cd781b2a045565b9f4ba03d9d77463171d967a9067277b974d5120d",
+          "coverHash": "6691fa3b6673fea03c0128b1f1faf49e418ad36f1687a87a939825ac6e4f072f",
+          "elapsedMs": 339,
+          "entryId": "b540b0b8-590e-4185-a8a4-7cfa123fb6e5",
+          "format": 5,
+          "heapAfter": {
+            "total": 11386880,
+            "used": 6967716
+          },
+          "heapBefore": {
+            "total": 11124736,
+            "used": 5582560
+          },
+          "incarnation": "24583b00-2c21-4ad6-a8c9-2b7bf313ebcc",
+          "pages": [
+            {
+              "hash": "a0b464ac6188175acc7841b89f0df413408d5728df869becda812dfe5af9c9e8",
+              "height": 150,
+              "name": "pages/1.png",
+              "width": 100
+            },
+            {
+              "hash": "ca706b820666084fafc3329eb7271c912f435d02789a2b4dfb86317498eb5521",
+              "height": 150,
+              "name": "pages/2.png",
+              "width": 100
+            }
+          ],
+          "reader": [
+            [
+              100,
+              40,
+              10,
+              255
+            ],
+            [
+              70,
+              90,
+              20,
+              255
+            ]
+          ],
+          "size": 816,
+          "title": "QA RAR5"
+        },
+        {
+          "archiveSha": "08b0ab66e6a0205ec5dfa03f722809e06ff2adf73ec2a86ebe528480143da922",
+          "comicKey": "60993334-09f4-478c-afd5-15a3e910513d",
+          "contentHash": "sha256-chunks-v1:71304204:b5f4a567012f1a72fffdd0d900de288b51aeabc044dcacd36468c98fedfe272d",
+          "coverHash": "452569f0c3a633372e01a1e6a494184bd20f0ca816f898526ac196f35366db31",
+          "elapsedMs": 1926,
+          "entryId": "75530b55-59e2-4dd4-9bd5-1b4ad627f750",
+          "format": 4,
+          "heapAfter": {
+            "total": 14270464,
+            "used": 6076024
+          },
+          "heapBefore": {
+            "total": 11386880,
+            "used": 6967716
+          },
+          "incarnation": "354e4065-2264-44e1-a3ce-6dd88a51f4ad",
+          "pages": [
+            {
+              "hash": "0213a5efac920503fdf169243a2b60993513f7fb707fee740d71689c49e63af9",
+              "height": 150,
+              "name": "pages/1.png",
+              "width": 100
+            },
+            {
+              "hash": "8b466f9aaa9b6b827ea77b6bcd5a066b651f5bbae33037040a77970bbf41f5cd",
+              "height": 150,
+              "name": "pages/2.png",
+              "width": 100
+            }
+          ],
+          "reader": [
+            [
+              201,
+              35,
+              80,
+              255
+            ],
+            [
+              90,
+              100,
+              80,
+              255
+            ]
+          ],
+          "size": 71304204,
+          "title": "QA same title"
+        },
+        {
+          "archiveSha": "a47bca476d62f51cacf0ee6e237f93899f20e6c2cdc97ae71226a9eb2d6e3b5f",
+          "comicKey": "8d2fd7f3-52ae-4421-a8e3-f28f70bea880",
+          "contentHash": "sha256-chunks-v1:71304145:2040ebb93565d5e0295a2d13bbe484cfe5fcabeb5cf189b426f20419e4c7b61a",
+          "coverHash": "ad37a960daea1a74e76bd00325cb3fdc40ed617df97d67cedd81d3c5ccc633e3",
+          "elapsedMs": 1842,
+          "entryId": "61a38101-13de-4433-a80c-58a4123822b5",
+          "format": 5,
+          "heapAfter": {
+            "total": 14794752,
+            "used": 5133064
+          },
+          "heapBefore": {
+            "total": 14270464,
+            "used": 6076024
+          },
+          "incarnation": "ed25a395-d00d-4e33-9c4b-8fc5b3227867",
+          "pages": [
+            {
+              "hash": "6562156ffc53fe73617b593f937fd238919a6dc49d22b7aab63309f2ed4d3834",
+              "height": 150,
+              "name": "pages/1.png",
+              "width": 100
+            },
+            {
+              "hash": "ba4e35529e67d984cb407d0621ea286f82df0130a41bee9a0e29d5e30654d4ba",
+              "height": 150,
+              "name": "pages/2.png",
+              "width": 100
+            }
+          ],
+          "reader": [
+            [
+              25,
+              111,
+              210,
+              255
+            ]
+          ],
+          "size": 71304145,
+          "title": "QA same title"
+        },
+        {
+          "hostile": "traversal",
+          "parserError": "Ruta o tama\u00f1o RAR inv\u00e1lido.",
+          "shelfUnchanged": true
+        },
+        {
+          "hostile": "duplicate",
+          "parserError": "Ruta o tama\u00f1o RAR inv\u00e1lido.",
+          "shelfUnchanged": true
+        }
+      ],
+      "status": "PASS",
+      "wasmBytes": 659753,
+      "wasmSha256": "efda416e35a3238698188806879ea22fb9978d28bdd5d712804a34abb8272ab8"
+    }
+  },
+  "linked-stage-rar-worker-report.json": {
+    "rawSha256": "731c0e4e44e8e84d9358ba0579978a5600100dd244dac22acb6c42d05332aba3",
+    "report": {
+      "direct": [
+        {
+          "error": "Firma RAR inv\u00e1lida.",
+          "name": "fake-magic"
+        },
+        {
+          "error": "Firma RAR inv\u00e1lida.",
+          "name": "wrapped"
+        },
+        {
+          "error": "Solicitud RAR inv\u00e1lida.",
+          "name": "unknown-mode"
+        },
+        {
+          "error": "Entrada RAR inv\u00e1lida.",
+          "name": "path"
+        }
+      ],
+      "errors": [],
+      "external": [],
+      "legacyCalibration": false,
+      "negative": 11,
+      "positive": 7,
+      "status": "PASS",
+      "version": "bsdtar 3.8.12 - libarchive 3.8.12 libb2/bundled ",
+      "wasmBytes": 659753
+    }
+  }
+}
