@@ -100,6 +100,13 @@ def ci_verify_page(a,report,box,page,adb):
 def ci_trace(a,report,adb):
     pid=adb("shell","pidof",PACKAGE,check=False)
     if not pid.isdecimal():return
+    # Only allowlisted synthetic phase names, known operations and elapsed timestamp.
+    trace=adb("logcat","-d","-v","threadtime","--pid="+pid,"-s","BH_CBZ_SAF","BH_SAF")
+    events=[]
+    for row in trace.splitlines():
+        match=re.fullmatch(r"(\d\d-\d\d \d\d:\d\d:\d\d\.\d+)\s+\d+\s+\d+\s+[ID] (BH_CBZ_SAF|BH_SAF)\s*:\s*([A-Za-z0-9_ -]{1,160})",row)
+        if match:events.append(dict(timestamp=match[1],tag=match[2],phase=match[3]))
+    report.setdefault("saf_diagnostic",[]).append(dict(pid=pid,events=events))
     logs=adb("logcat","-d","--pid="+pid,"-s","BH_NATIVE_RANGE")
     windows=[(int(x),int(y)) for x,y in re.findall(r"OPEN_WINDOW (\d+) (\d+)\s*$",logs,re.M)]
     assert all(0<=x<SIZE and 0<y<=4*1024*1024 and x+y<=SIZE for x,y in windows),"Out-of-bounds range trace"

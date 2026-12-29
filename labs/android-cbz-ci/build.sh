@@ -25,6 +25,7 @@ import json,sys
 assert json.load(open(sys.argv[1]))==dict(size=73805267,sha256="a9e71689f1fc509a7d72d566a0fc0959872f75ac9dad3b60bb0ab9bca366fe8e",pages=110,width=1600,height=2400,directoryDigest="58ab1c00cc70a39c7938f06f89c627f9e45171b92a3a442056c09d329cfeb9a7")
 PYC
 node "$LAB/stage-android.mjs" . "$R/vendor/pdfjs" "$R/stage"
+node labs/android-cbz-ci/trace-saf-stage.mjs "$R/stage"
 python "$LAB/build-android-portable.py" --checkout . --stage "$R/stage" --sdk "$R/sdk" --jdk "$JAVA_HOME" --deps "$R/maven" --package org.brick.bookhaven.nativegamelab31 --ecj "$R/cache/ecj-3.40.0.jar"
 cp "$R/stage/build-report.json" "$RUNNER_TEMP/bh-cbz-evidence/build-report.json"
 python - "$R/stage/NativeGameLab.apk" <<'PY'
