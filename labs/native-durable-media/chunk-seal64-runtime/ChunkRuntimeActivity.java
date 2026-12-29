@@ -7,6 +7,11 @@ import android.util.Base64;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.security.*;
+import java.lang.ref.WeakReference;
+import java.nio.file.*;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.*;
 
 /** Actual Android synthetic range + logical page fixture; classified data generated
@@ -16,15 +21,32 @@ public final class ChunkRuntimeActivity extends Activity {
     static final String PKG="org.brick.bookhaven.chunkseal64lab",TAG="BH_CHUNK_SEAL";
     private static final String[] NAMES={"dense.json","many.json","spread.json","empty.json"};
     private TextView view;private int checks;
+    private static final AtomicBoolean WORKER=new AtomicBoolean();
+    private static final Object SOURCE_LOCK=new Object();
+    private static volatile WeakReference<ChunkRuntimeActivity> current=new WeakReference<>(null);
+    private static volatile String lastStatus="64 MiB PDF and logical page laboratory";
     interface Attempt{void run()throws Exception;}
     @Override public void onCreate(Bundle state){
-        super.onCreate(state);view=new TextView(this);view.setText("64 MiB PDF and logical page laboratory");setContentView(view);
+        super.onCreate(state);view=new TextView(this);view.setText(lastStatus);setContentView(view);
+        current=new WeakReference<>(this);
         if(!PKG.equals(getPackageName())){mark("CHUNK_FAIL package");return;}
+        if(!WORKER.compareAndSet(false,true)){android.util.Log.i(TAG,"FIXTURE_WORKER_REUSED");return;}
+        android.util.Log.i(TAG,"FIXTURE_WORKER_PRIMARY");
         new Thread(()->{try{run();}catch(Throwable failure){android.util.Log.e(TAG,"FAIL",failure);mark("CHUNK_FAIL "+failure.getClass().getSimpleName());}},"chunk-fixture").start();
     }
-    private void mark(String s){android.util.Log.i(TAG,s);runOnUiThread(()->view.setText(s));}
+    private void mark(String s){
+        lastStatus=s;android.util.Log.i(TAG,s);
+        ChunkRuntimeActivity a=current.get();
+        if(a!=null)a.runOnUiThread(()->{ChunkRuntimeActivity latest=current.get();if(latest!=null)latest.view.setText(lastStatus);});
+    }
     private void check(boolean ok,String msg)throws IOException{if(!ok)throw new IOException(msg);checks++;android.util.Log.i(TAG,"PASS "+msg);}
     private void deny(Attempt attempt)throws Exception{try{attempt.run();}catch(IOException expected){checks++;return;}throw new IOException("Unexpected admission");}
+    private void denyReason(Attempt attempt,String reason)throws Exception{
+        try{attempt.run();}catch(IOException expected){
+            for(Throwable t=expected;t!=null;t=t.getCause())if(reason.equals(t.getMessage())){checks++;android.util.Log.i(TAG,"DENY "+reason);return;}
+            throw new IOException("Unexpected denial category: "+reason,expected);
+        }throw new IOException("Unexpected admission");
+    }
     private UUID id(String s){return UUID.nameUUIDFromBytes((PKG+":"+s).getBytes(StandardCharsets.UTF_8));}
     private String sha(byte[] b)throws Exception{return ProductPdfLease.hex(MessageDigest.getInstance("SHA-256").digest(b));}
     private String hash(InputStream input)throws Exception{
@@ -33,20 +55,90 @@ public final class ChunkRuntimeActivity extends Activity {
         return ProductPdfLease.hex(digest.digest());
     }
     private File root()throws IOException{File f=new File(getNoBackupFilesDir().getCanonicalFile(),"chunk-seal64-only");if(!f.isDirectory()&&!f.mkdir())throw new IOException("Private fixture root");return f.getCanonicalFile();}
-    private File pdf(File root)throws Exception{
-        File file=new File(root,"boundary.pdf");
-        if(!file.exists()){
-            File stage=new File(root,"boundary.stage");if(stage.exists())throw new IOException("Unresolved source fixture stage");
-            try(FileOutputStream out=new FileOutputStream(stage)){
-                out.write(Base64.decode(Fixture64.PREFIX,Base64.NO_WRAP));byte[] buf=new byte[32768];Arrays.fill(buf,(byte)' ');
-                int left=Fixture64.FILLER;while(left>0){int n=Math.min(left,buf.length);out.write(buf,0,n);left-=n;}
-                out.write(Base64.decode(Fixture64.SUFFIX,Base64.NO_WRAP));out.getFD().sync();
-            }
-            if(stage.length()!=Fixture64.TOTAL)throw new IOException("Exact source bytes");
-            try(InputStream input=new FileInputStream(stage)){if(!Fixture64.SHA.equals(hash(input)))throw new IOException("Fixture SHA");}
-            if(!stage.renameTo(file))throw new IOException("Fixture publication");
+    private boolean exactFile(File root,File file)throws IOException{
+        return file.getCanonicalFile().equals(file.getAbsoluteFile())&&root.equals(file.getCanonicalFile().getParentFile())&&Files.isRegularFile(file.toPath(),LinkOption.NOFOLLOW_LINKS);
+    }
+    private boolean exactFixture(File file)throws Exception{
+        if(file.length()!=Fixture64.TOTAL)return false;
+        try(InputStream input=new FileInputStream(file)){return Fixture64.SHA.equals(hash(input));}
+    }
+    /** Only accepts exact known synthetic staging path under supplied private test root. */
+    private boolean recoverStage(File root,File file,File stage)throws Exception{
+        if(!file.equals(new File(root,"boundary.pdf"))||!stage.equals(new File(root,"boundary.stage")))throw new IOException("Unexpected stage identity");
+        if(Files.exists(file.toPath(),LinkOption.NOFOLLOW_LINKS))throw new IOException("Published source conflict");
+        if(!Files.exists(stage.toPath(),LinkOption.NOFOLLOW_LINKS))return false;
+        if(!exactFile(root,stage))throw new IOException("Invalid synthetic stage path");
+        if(exactFixture(stage)){
+            if(Files.exists(file.toPath(),LinkOption.NOFOLLOW_LINKS)||!stage.renameTo(file))throw new IOException("Completed stage publication");
+            android.util.Log.i(TAG,"FIXTURE_STAGE_RECOVERED_COMPLETE");return true;
         }
-        return file;
+        // Exact regular uncommitted synthetic copy only. No generic cleanup.
+        if(!stage.delete())throw new IOException("Incomplete synthetic stage cleanup");
+        android.util.Log.i(TAG,"FIXTURE_STAGE_RECOVERED_INCOMPLETE");return false;
+    }
+    private void write(FileChannel out,byte[] b,int n)throws IOException{
+        ByteBuffer buffer=ByteBuffer.wrap(b,0,n);
+        while(buffer.hasRemaining()){
+            if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Synthetic source staging cancelled");
+            if(out.write(buffer)<=0)throw new IOException("Synthetic source write stalled");
+        }
+    }
+    private File pdf(File root)throws Exception{
+        synchronized(SOURCE_LOCK){
+            File file=new File(root,"boundary.pdf"),stage=new File(root,"boundary.stage");
+            if(Files.exists(file.toPath(),LinkOption.NOFOLLOW_LINKS)){
+                if(!exactFile(root,file)||Files.exists(stage.toPath(),LinkOption.NOFOLLOW_LINKS))throw new IOException("Published fixture identity/stage conflict");
+                return file; // existing published bytes never modified; actual lease re-verifies.
+            }
+            if(recoverStage(root,file,stage))return file;
+            byte[] prefix=Base64.decode(Fixture64.PREFIX,Base64.NO_WRAP),suffix=Base64.decode(Fixture64.SUFFIX,Base64.NO_WRAP);
+            if(Fixture64.FILLER<0||(long)prefix.length+Fixture64.FILLER+suffix.length!=Fixture64.TOTAL||!Fixture64.SHA.matches("[a-f0-9]{64}"))throw new IOException("Encoded synthetic source manifest");
+            try(FileChannel out=FileChannel.open(stage.toPath(),StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE,LinkOption.NOFOLLOW_LINKS)){
+                write(out,prefix,prefix.length);byte[] buf=new byte[32768];Arrays.fill(buf,(byte)' ');
+                int left=Fixture64.FILLER;while(left>0){int n=Math.min(left,buf.length);write(out,buf,n);left-=n;}
+                write(out,suffix,suffix.length);out.force(true);
+            }
+            // A newly generated stage is published through the same verified recovery path.
+            if(!exactFile(root,stage)||!recoverStage(root,file,stage))throw new IOException("Exact synthetic fixture verification");
+            android.util.Log.i(TAG,"FIXTURE_SOURCE_PUBLISHED");return file;
+        }
+    }
+    private void testRecovery(File root)throws Exception{
+        synchronized(SOURCE_LOCK){
+            File tests=new File(root,"synthetic-stage-tests");
+            if(!tests.isDirectory()&&!tests.mkdir())throw new IOException("Synthetic test root");
+            tests=tests.getCanonicalFile();if(!tests.getParentFile().equals(root))throw new IOException("Stage test path");
+            File file=new File(tests,"boundary.pdf"),stage=new File(tests,"boundary.stage"),sentinel=new File(tests,"sentinel");
+            if(Files.exists(file.toPath(),LinkOption.NOFOLLOW_LINKS)||Files.exists(stage.toPath(),LinkOption.NOFOLLOW_LINKS))throw new IOException("Test fixture not fresh");
+            try(FileChannel out=FileChannel.open(stage.toPath(),StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE,LinkOption.NOFOLLOW_LINKS)){
+                write(out,new byte[]{1,2,3},3);
+                Thread.currentThread().interrupt();
+                try{denyReason(()->write(out,new byte[]{4},1),"Synthetic source staging cancelled");}
+                finally{Thread.interrupted();}
+            }
+            check(!recoverStage(tests,file,stage)&&!stage.exists()&&!file.exists(),"cancelled synthetic stage recovered without publication");
+            try(RandomAccessFile out=new RandomAccessFile(stage,"rw")){out.setLength(Fixture64.TOTAL);out.getFD().sync();}
+            check(!recoverStage(tests,file,stage)&&!stage.exists()&&!file.exists(),"equal-size corrupt synthetic stage denied and recovered");
+            try(FileOutputStream out=new FileOutputStream(sentinel)){out.write(new byte[]{7,8,9});out.getFD().sync();}
+            Files.createSymbolicLink(stage.toPath(),sentinel.toPath());
+            final File fixtureTests=tests;
+            deny(()->recoverStage(fixtureTests,file,stage));
+            check(Files.isSymbolicLink(stage.toPath())&&sentinel.length()==3&&Arrays.equals(Files.readAllBytes(sentinel.toPath()),new byte[]{7,8,9}),"symlink stage denied; sentinel retained byte-exact");
+            Files.delete(stage.toPath()); // exact test-created symlink only, never target.
+            try(FileOutputStream out=new FileOutputStream(file)){out.write(new byte[]{4,5,6});out.getFD().sync();}
+            try(FileOutputStream out=new FileOutputStream(stage)){out.write(new byte[]{1,2,3});out.getFD().sync();}
+            deny(()->recoverStage(fixtureTests,file,stage));
+            check(file.length()==3&&stage.length()==3&&Arrays.equals(Files.readAllBytes(file.toPath()),new byte[]{4,5,6})&&Arrays.equals(Files.readAllBytes(stage.toPath()),new byte[]{1,2,3}),"published source conflict leaves both test bytes untouched");
+            File marker=new File(tests,"complete");byte[] proof="synthetic-stage-tests-v1".getBytes(StandardCharsets.US_ASCII);
+            try(FileChannel out=FileChannel.open(marker.toPath(),StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE,LinkOption.NOFOLLOW_LINKS)){write(out,proof,proof.length);out.force(true);}
+        }
+    }
+    private void completedRecoveryTests(File root)throws Exception{
+        File tests=new File(root,"synthetic-stage-tests");byte[] expected="synthetic-stage-tests-v1".getBytes(StandardCharsets.US_ASCII);
+        if(!Files.exists(tests.toPath(),LinkOption.NOFOLLOW_LINKS))testRecovery(root);
+        File marker=new File(tests,"complete");
+        if(!tests.getCanonicalFile().equals(tests.getAbsoluteFile())||!exactFile(tests,marker)||marker.length()!=expected.length||!Arrays.equals(expected,Files.readAllBytes(marker.toPath())))throw new IOException("Unresolved recovery test state");
+        android.util.Log.i(TAG,"STAGE_RECOVERY_TESTS_COMPLETE");
     }
     private ProductPdfLease proof(File root,File pdf,int bytes,String hash)throws Exception{
         return ProductPdfLease.prove(root,pdf,id("entry"),id("incarnation"),id("source"),bytes,hash);
@@ -87,7 +179,9 @@ public final class ChunkRuntimeActivity extends Activity {
         return r.receipt;
     }
     private void run()throws Exception{
-        File root=root(),pdf=pdf(root);
+        File root=root();
+        completedRecoveryTests(root);
+        File pdf=pdf(root);
         Doc[] docs=new Doc[NAMES.length];long quota=100;for(int i=0;i<NAMES.length;i++){docs[i]=doc(NAMES[i]);quota+=docs[i].bytes;}
         check(docs[0].bytes==912144&&docs[1].bytes==62864&&docs[2].bytes==779&&docs[3].bytes==153,"exact product classifier logical page fixtures");
         deny(()->{try(ProductPdfLease ignored=proof(root,pdf,Fixture64.TOTAL+1,Fixture64.SHA)){}});
@@ -102,9 +196,9 @@ public final class ChunkRuntimeActivity extends Activity {
                     NativeChunkStore.Begin begin=store.begin(epoch,1,docs[0].bytes,docs[0].sha);
                     int next=store.nextIndex(epoch,begin.token);
                     if(next==0){
-                        deny(()->{try(ProductPdfLease wrong=proof(root,pdf,Fixture64.TOTAL,String.join("",Collections.nCopies(64,"0")))){}});
+                        denyReason(()->{try(ProductPdfLease wrong=proof(root,pdf,Fixture64.TOTAL,String.join("",Collections.nCopies(64,"0")))){}},"Source digest");
                         try(ProductPdfLease wrong=ProductPdfLease.prove(root,pdf,id("other"),id("incarnation"),id("source"),Fixture64.TOTAL,Fixture64.SHA)){
-                            deny(()->{try(NativeChunkStore ignored=NativeChunkStore.open(db,wrong,docs[0].bytes)){}});
+                            denyReason(()->{try(NativeChunkStore ignored=NativeChunkStore.open(db,wrong,docs[0].bytes)){}},"Source owner mismatch");
                         }
                         deny(()->store.read(epoch,1));deny(()->store.seal(epoch,begin.token));
                         parts(docs[0],(i,b)->{if(i<2){check(store.push(epoch,begin.token,i,b,sha(b))==i+1,"durable partial chunk "+i);
@@ -125,7 +219,7 @@ public final class ChunkRuntimeActivity extends Activity {
                 head=store.metadata();
                 if(head.done==1){
                     int old=head.epoch;NativeChunkStore.Begin wrong=store.begin(old,2,docs[2].bytes,docs[2].sha);
-                    parts(docs[2],(i,b)->store.push(old,wrong.token,i,b,sha(b)));deny(()->store.seal(old,wrong.token));check(store.metadata().done==1,"wrong physical page rollback");
+                    parts(docs[2],(i,b)->store.push(old,wrong.token,i,b,sha(b)));denyReason(()->store.seal(old,wrong.token),"Physical page mismatch");check(store.metadata().done==1,"wrong physical page rollback");
                     int fresh=store.revoke(old);deny(()->store.seal(old,wrong.token));deny(()->store.cancel(old,wrong.token));
                     NativeChunkStore.Sealed two=fill(store,fresh,2,docs[1]);check(two.receipt.equals(record(store,fresh,2,docs[1])),"500 blocks sealed");
                     for(int page=3;page<=4;page++){NativeChunkStore.Sealed r=fill(store,fresh,page,docs[page-1]);check(r.receipt.equals(record(store,fresh,page,docs[page-1])),"exact final page "+page);}

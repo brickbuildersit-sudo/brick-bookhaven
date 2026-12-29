@@ -104,6 +104,9 @@ def main():
         third,logs=await_marker(DONE)
         if third in (first,second):raise RuntimeError('Final cold process not witnessed')
         result['third']={'pid':third,'log':logs,'visible':visible(DONE)};save()
+        for phase in ('first','second','third'):
+            log=result[phase]['log']
+            if log.count('FIXTURE_WORKER_PRIMARY')!=1 or 'STAGE_RECOVERY_TESTS_COMPLETE' not in log:raise RuntimeError('Worker/recovery evidence missing')
         rx=r'SEALED page=(\d+) bytes=(\d+) digest=([a-f0-9]{64}) receipt=([a-f0-9]{64})'
         original=re.findall(rx,result['second']['log']);cold=re.findall(rx,result['third']['log'])
         if [r[0] for r in original]!=['1','2','3','4'] or original!=cold:raise RuntimeError('Final cold receipt/digest mismatch')
