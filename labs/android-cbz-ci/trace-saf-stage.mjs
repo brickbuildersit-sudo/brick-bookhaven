@@ -93,3 +93,12 @@ change(join(logical,'SelectedRangeSession.java'),[
  ['@Override public int read()throws IOException{try{authorize();return super.read();}catch(IOException failure){close();throw failure;}}','@Override public int read()throws IOException{try{authorize();int n=super.read();if(n>=0)diagnosticBytes++;else android.util.Log.i("BH_CBZ_PHASE","NATIVE_WINDOW_EOF "+offset+" "+length+" "+diagnosticBytes);return n;}catch(IOException failure){android.util.Log.i("BH_CBZ_PHASE","NATIVE_WINDOW_ERROR "+offset+" "+length+" "+diagnosticBytes);close();throw failure;}}'],
  ['@Override public int read(byte[] bytes,int off,int len)throws IOException{try{authorize();return super.read(bytes,off,len);}catch(IOException failure){close();throw failure;}}','@Override public int read(byte[] bytes,int off,int len)throws IOException{try{authorize();int n=super.read(bytes,off,len);if(n>0)diagnosticBytes+=n;else if(n<0)android.util.Log.i("BH_CBZ_PHASE","NATIVE_WINDOW_EOF "+offset+" "+length+" "+diagnosticBytes);return n;}catch(IOException failure){android.util.Log.i("BH_CBZ_PHASE","NATIVE_WINDOW_ERROR "+offset+" "+length+" "+diagnosticBytes);close();throw failure;}}\n            @Override public void close()throws IOException{try{super.close();}finally{if(!diagnosticClosed){diagnosticClosed=true;android.util.Log.i("BH_CBZ_PHASE","NATIVE_WINDOW_CLOSE "+offset+" "+length+" "+diagnosticBytes);}}}']
 ]);
+// Exact commit result emitted only from already validated operation owner and
+// post-commit reconciliation. No operation ID, hashes or record text logged.
+change(join(proto,'game-native-authority.mjs'),[
+ ["if(status.status==='COMMITTED')return status.snapshot;","if(status.status==='COMMITTED'){safTrace('import-committed');return status.snapshot;}"],
+ ['if(staged.index)await saveComicIndex(findRow(snapshot,b),staged.index);','if(staged.index)await saveComicIndex(findRow(snapshot,b),staged.index);if(selections.has(staged.file)&&LARGE_PROFILE.kind===\'cbz\')safTrace(\'import-reconciled\');']
+]);
+change(join(logical,'VerticalStoragePort.java'),[
+ ['largeImport=null;return new JSONObject().put("status","COMMITTED").put("opId",job.operation.toString()).put("snapshot",result);','largeImport=null;android.util.Log.i("BH_CBZ_SAF","NATIVE_IMPORT_COMMITTED");return new JSONObject().put("status","COMMITTED").put("opId",job.operation.toString()).put("snapshot",result);']
+]);

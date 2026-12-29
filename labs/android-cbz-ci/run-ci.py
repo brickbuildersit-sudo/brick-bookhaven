@@ -6,6 +6,8 @@ import hashlib,json,os,pathlib,re,shutil,struct,subprocess,sys,time,zlib,runpy
 _picker=runpy.run_path(str(pathlib.Path(__file__).with_name("picker-oracle.py")))
 ci_pick_exact=_picker["pick"]
 _phase=runpy.run_path(str(pathlib.Path(__file__).with_name("phase-oracle.py")))
+_commit=runpy.run_path(str(pathlib.Path(__file__).with_name("commit-oracle.py")))
+ci_wait_commit=_commit["wait"]
 
 PACKAGE="org.brick.bookhaven.nativegamelab31"
 SERIAL="emulator-5554"
@@ -133,6 +135,7 @@ def ci_assert_admission(a,report,adb):
     process=adb("shell","pidof",PACKAGE);assert process.isdecimal()
     raw=adb("logcat","-d","--pid="+process,"-s","BH_CBZ_SAF")
     assert report.get("saf_picker_oracle",{}).get("status")=="SELECTED_EXACT","No actual SAF receipt"
+    assert report.get("commit_oracle",{}).get("verified")=="PASS" and _commit["classify"](raw)["status"]=="CONFIRMED","No exact reconciled COMMITTED receipt"
     phases=[len(re.findall(r"BH_CBZ_SAF:\s*"+x+r"\s*$",raw,re.M)) for x in ("PREP_BEGIN","HASH_PROOF_DONE","READY_RANGE")]
     assert phases==[1,1,1],"Exact native preparation receipt missing"
     report["saf_picker_oracle"]["nativePreparation"]="PASS"
@@ -197,7 +200,7 @@ def patch(src):
         ('assert "Success" in adb("install",a.apk);installed=True','assert "Success" in adb("install",a.apk);installed=True;ci_verify_installed(a,report,adb)'),
         ('    wait_label("Página "+str(n),exact=True)','    box=wait_label("Página "+str(n),exact=True);ci_verify_page(a,report,box,n,adb)'),
         ('        assert item,"Synthetic CBZ provider document not visible";tap(item)','        assert item,"Synthetic CBZ provider document not visible";ci_pick_exact(a,report,adb)'),
-        ('        if a.large_range_cbz:wait_label("Abrir ficha de "+large_profile["title"],seconds=240)','        if a.large_range_cbz:wait_label("3 libros descargados",seconds=240);ci_assert_admission(a,report,adb)'),
+        ('        if a.large_range_cbz:wait_label("Abrir ficha de "+large_profile["title"],seconds=240)','        if a.large_range_cbz:ci_wait_commit(a,report,adb,label);ci_assert_admission(a,report,adb)'),
         ('    if not label(chooser,seconds=2):\n        room=label("Interactuar con Librero",seconds=3)\n        if room:tap(room);tap(wait_label("Abrir biblioteca"))\n        else:tap(wait_label("Biblioteca"))\n    wait_label(chooser)', '    if not label(chooser,seconds=2):\n        room=label("Interactuar con Librero",seconds=3)\n        if room:tap(room);ci_room_library(chooser,label,tap)\n        else:tap(wait_label("Biblioteca"))\n    wait_label(chooser)'),
         ('def cold():\n    adb("shell","am","force-stop",PACKAGE)','def cold():\n    ci_trace(a,report,adb);report["ci_pre_cold_pid"]=adb("shell","pidof",PACKAGE)\n    adb("shell","am","force-stop",PACKAGE)'),
         ('    if installed:report["cleanup"]=', '    ci_cleanup(a,report,adb)\n    if installed:report["cleanup"]=')
@@ -217,7 +220,7 @@ def main():
     aapt=list((r/"sdk").rglob("aapt2"));sign=list((r/"sdk").rglob("apksigner"))
     assert len(aapt)==len(sign)==1
     original=pathlib.Path(os.environ["GITHUB_WORKSPACE"])/"cbz-app-source/labs/native-durable-media/game-vertical/run-native-game-avd.py"
-    selftest();_phase["selftest"]()
+    selftest();_phase["selftest"]();_commit["selftest"]()
     sys.argv=[str(original),"--apk",str(r/"stage/NativeGameLab.apk"),"--sha256",report["sha256"],"--aapt2",str(aapt[0]),"--apksigner",str(sign[0]),"--signer-sha256",report["signerSha256"],"--report",str(ev/"native-report.json"),"--adb",shutil.which("adb"),"--adb-port","5037","--serial",SERIAL,"--avd-name","BookHavenCBZCI35","--package-name",PACKAGE,"--cbz","--range-cbz","--large-range-cbz","--large-range-hundred","--saf"]
     scope=dict(globals(),__file__=str(original),__name__="__main__")
     exec(compile(patch(original.read_text()),str(original),"exec"),scope)

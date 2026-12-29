@@ -68,7 +68,7 @@ for ix,kind in enumerate(('A','B','B','A'),1):
    item=scope['find'](('new.cbz',),seconds=15,packages=packages)
   assert item,'Synthetic provider item absent'
   start=time.monotonic();smoke.ci_pick_exact(scope['a'],scope['report'],scope['adb'])
-  try:scope['wait_label']('3 libros descargados',seconds=240)
+  try:smoke.ci_wait_commit(scope['a'],scope['report'],scope['adb'],scope['label'])
   except RuntimeError:row['censoredAtMs']=round((time.monotonic()-start)*1000);raise
   row['userVisibleImportMs']=round((time.monotonic()-start)*1000);t=trace(process);row['trace']=t
   assert t['nativePreparation']==[1,1,1] and scope['report']['saf_picker_oracle']['status']=='SELECTED_EXACT'
