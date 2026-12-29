@@ -59,7 +59,7 @@ for artifact in lock['artifacts']:
 manifest=(lab/'AndroidManifest.xml').read_text(encoding='utf8')
 assert manifest.count('package="org.brick.bookhaven.nativegamelab"')==1
 if (stage/'synthetic-foreground-speech-enabled').exists():
- assert a.package==('org.brick.bookhaven.nativegamelab47' if (stage/'synthetic-composed-host-negative-enabled').exists() else 'org.brick.bookhaven.nativegamelab45' if (stage/'synthetic-library-raster-enabled').exists() else 'org.brick.bookhaven.nativegamelab43' if (stage/'synthetic-shelf-timing-enabled').exists() else 'org.brick.bookhaven.nativegamelab42' if (stage/'synthetic-pdf-preview-prefetch-enabled').exists() else 'org.brick.bookhaven.nativegamelab41' if (stage/'synthetic-pdf-visual-gate-enabled').exists() else 'org.brick.bookhaven.nativegamelab40' if (stage/'synthetic-pdf-occlusion-enabled').exists() else 'org.brick.bookhaven.nativegamelab39' if (stage/'synthetic-pdf-warm-wire-enabled').exists() else 'org.brick.bookhaven.nativegamelab38' if (stage/'synthetic-pdf-warm-diagnostic-enabled').exists() else 'org.brick.bookhaven.nativegamelab37' if (stage/'synthetic-update-status-enabled').exists() else 'org.brick.bookhaven.nativegamelab36' if (stage/'synthetic-composed-capabilities-enabled').exists() else 'org.brick.bookhaven.nativegamelab35'),'Dedicated foreground speech profile'
+ assert a.package==('org.brick.bookhaven.nativegamelab55' if (stage/'synthetic-loopback-tls-enabled').exists() else 'org.brick.bookhaven.nativegamelab47' if (stage/'synthetic-composed-host-negative-enabled').exists() else 'org.brick.bookhaven.nativegamelab45' if (stage/'synthetic-library-raster-enabled').exists() else 'org.brick.bookhaven.nativegamelab43' if (stage/'synthetic-shelf-timing-enabled').exists() else 'org.brick.bookhaven.nativegamelab42' if (stage/'synthetic-pdf-preview-prefetch-enabled').exists() else 'org.brick.bookhaven.nativegamelab41' if (stage/'synthetic-pdf-visual-gate-enabled').exists() else 'org.brick.bookhaven.nativegamelab40' if (stage/'synthetic-pdf-occlusion-enabled').exists() else 'org.brick.bookhaven.nativegamelab39' if (stage/'synthetic-pdf-warm-wire-enabled').exists() else 'org.brick.bookhaven.nativegamelab38' if (stage/'synthetic-pdf-warm-diagnostic-enabled').exists() else 'org.brick.bookhaven.nativegamelab37' if (stage/'synthetic-update-status-enabled').exists() else 'org.brick.bookhaven.nativegamelab36' if (stage/'synthetic-composed-capabilities-enabled').exists() else 'org.brick.bookhaven.nativegamelab35'),'Dedicated foreground speech profile'
  assert manifest.count('<application')==1
  manifest=manifest.replace('<application','<queries><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent></queries>\n <application')
 if (stage/'synthetic-saf-enabled').exists():
@@ -76,6 +76,9 @@ if (stage/'synthetic-combined-writers-enabled').exists():
 if (stage/'synthetic-cbr-pack-enabled').exists():
  assert a.package==(('org.brick.bookhaven.nativegamelab52' if (stage/'synthetic-library-raster-enabled').exists() else 'org.brick.bookhaven.nativegamelab50') if (stage/'synthetic-cbr-phase-enabled').exists() else 'org.brick.bookhaven.nativegamelab34') and manifest.count('</application>')==1
  manifest=manifest.replace('</application>','<service android:name="lab.bookhaven.cbr.CbrService" android:exported="false" android:isolatedProcess="true"/>\n </application>')
+if (stage/'synthetic-loopback-tls-enabled').exists():
+ assert a.package=='org.brick.bookhaven.nativegamelab55' and (stage/'selected-vendor-static.json').is_file()
+ manifest=manifest.replace('<application','<uses-permission android:name="android.permission.INTERNET"/><application',1)
 (stage/'AndroidManifest.xml').write_text(manifest.replace('package="org.brick.bookhaven.nativegamelab"','package="'+a.package+'"'),encoding='utf8')
 activity=stage/'src/org/brick/bookhaven/r13/NativeGameLabActivity.java'
 text=activity.read_text(encoding='utf8');anchor='PACKAGE="org.brick.bookhaven.nativegamelab"'
@@ -100,7 +103,7 @@ apk=stage/'NativeGameLab.apk';run(build('apksigner'),'sign','--ks',key,'--ks-pas
 sig=run(build('apksigner'),'verify','--verbose','--print-certs',apk,capture=True).decode(errors='replace')
 assert 'Verified using v2 scheme (APK Signature Scheme v2): true' in sig and 'Verified using v3 scheme (APK Signature Scheme v3): true' in sig and 'Number of signers: 1' in sig
 match=re.search(r'certificate SHA-256 digest: ([a-f0-9]{64})',sig);assert match
-perms=run(build('aapt2'),'dump','permissions',apk,capture=True).decode().strip();assert perms=='package: '+a.package
+perms=run(build('aapt2'),'dump','permissions',apk,capture=True).decode().strip();assert perms.splitlines()==['package: '+a.package]+(['uses-permission: name=\'android.permission.INTERNET\''] if (stage/'synthetic-loopback-tls-enabled').exists() else [])
 run(build('zipalign'),'-c',*alignment,'4',apk)
-report={'package':a.package,'sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'bytes':apk.stat().st_size,'signerSha256':match.group(1),'sdk':'35','permissions':[],'compile':'PASS','runtime':'NOT_RUN'}
+report={'package':a.package,'sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'bytes':apk.stat().st_size,'signerSha256':match.group(1),'sdk':'35','permissions':['android.permission.INTERNET'] if (stage/'synthetic-loopback-tls-enabled').exists() else [],'compile':'PASS','runtime':'NOT_RUN'}
 (stage/'build-report.json').write_text(json.dumps(report,indent=2));print(json.dumps(report,indent=2))

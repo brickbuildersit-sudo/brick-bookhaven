@@ -9,8 +9,22 @@ export function stageNativeDrive(root,out){
  if(createHash('sha1').update('blob '+Buffer.byteLength(original)+'\0').update(original).digest('hex')!=='089b497c0cad282045f76107628bc1c02f3b627a')throw Error('Original transport preimage');
  const start=original.indexOf('    private static Response https(String method,String path,String cookie,byte[] body,String range)throws IOException{'),end=original.indexOf('    static String validCookie(',start);
  if(start<0||end<start)throw Error('Network cut anchor');
+ const loopback=process.env.BOOKHAVEN_NATIVE_LOOPBACK_TLS==='1';
+ if(loopback){
+  if(process.env.BOOKHAVEN_NATIVE_COMBINED!=='1'||process.env.BOOKHAVEN_SELECTED_VENDOR_STAGE!=='1')throw Error('Exact network lab profile');
+  const ca=readFileSync(process.env.BOOKHAVEN_LOOPBACK_CA_DER);if(ca.length<400||ca.length>4096)throw Error('Invalid synthetic CA');
+  // No default client may initiate real network I/O; require instance-owned scoped opener.
+  const transport=original.replace('private static Response https(String method,String path,String cookie,byte[] body,String range)','static Response https(String method,String path,String cookie,byte[] body,String range)').replace('(opener==null?url.openConnection():opener.open(url))','(opener==null?denyNetwork():opener.open(url))').replace('    static String validCookie(','    private static java.net.URLConnection denyNetwork()throws IOException{throw new IOException("FIXTURE_NETWORK_DISABLED");}\n    static String validCookie(');
+  if(!transport.includes('opener==null?denyNetwork():opener.open(url)'))throw Error('Loopback fail-closed anchor');
+  writeFileSync(join(logical,'OriginalDriveClient.java'),transport.replace('package org.brick.bookhaven.r13;','package lab.bookhaven.logical;'));
+  copyFileSync(join(lab,'LoopbackDriveTransport.java'),join(logical,'LoopbackDriveTransport.java'));
+  writeFileSync(join(logical,'LoopbackCertificate.java'),'package lab.bookhaven.logical; final class LoopbackCertificate { static byte[] bytes(){ return android.util.Base64.decode("'+ca.toString('base64')+'",0); }}\n');
+  writeFileSync(join(out,'synthetic-loopback-tls-enabled'),createHash('sha256').update(ca).digest('hex'));
+ }else{
  writeFileSync(join(logical,'OriginalDriveClient.java'),(original.slice(0,start)+'    private static Response https(String method,String path,String cookie,byte[] body,String range)throws IOException{throw new IOException("FIXTURE_NETWORK_DISABLED");}\n'+original.slice(end)).replace('package org.brick.bookhaven.r13;','package lab.bookhaven.logical;'));
+ }
  copyFileSync(join(lab,'NativeDriveFixture.java'),join(logical,'NativeDriveFixture.java'));
+ if(loopback)patch(join(logical,'NativeDriveFixture.java'),[['client=new OriginalDriveClient(this::request,this::range);','client=new LoopbackDriveTransport(LoopbackCertificate.bytes()).client();']]);
  copyFileSync(join(lab,'native-drive-facade.mjs'),join(proto,'native-drive-facade.mjs'));
  patch(join(logical,'VerticalStoragePort.java'),[
   ['MAX_BOOKS=4,','MAX_BOOKS=5,'],
