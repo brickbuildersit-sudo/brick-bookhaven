@@ -1,4 +1,5 @@
 name: Public RAR linker evidence (one bounded lab)
+# First attempt exited before configure: use exact compiler LLVM_ROOT; no prior build.
 on:
   push:
     branches: ['refactor/r50.5-engineering']

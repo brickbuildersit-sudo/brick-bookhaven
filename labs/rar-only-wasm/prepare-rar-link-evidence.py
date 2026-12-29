@@ -12,6 +12,11 @@ def prepare(source):
     anchor='mkdir -p "$OUT"; OUT=$(realpath "$OUT")'
     s=replace_once(s,anchor,'''# Strictly match the observed compiler revision, not just its version.
 emcc --version | head -1 | grep -F '6.0.6 (ce75e06884093bcefb86a6b8fd56a5d62a4cc245)' >/dev/null || { echo 'Unexpected compiler source revision'; exit 2; }
+# The pinned image does not put the LLVM binaries on PATH. Use the compiler's
+# own exact configured LLVM_ROOT, not host tools or an unpinned download.
+llvm_root=$(em-config LLVM_ROOT)
+[[ $(realpath "$llvm_root") == /emsdk/upstream/bin ]] || { echo 'BLOCKED: unexpected configured LLVM_ROOT'; exit 2; }
+export PATH="$llvm_root:$PATH"
 for exe in python3 wasm-ld llvm-ar llvm-nm llvm-objdump; do command -v "$exe" >/dev/null || { echo "BLOCKED: missing $exe";exit 2; }; done
 for option in '-Map' '--trace'; do wasm-ld --help | grep -F -- "$option" >/dev/null || { echo "BLOCKED: linker lacks $option";exit 2; }; done
 '''+anchor)
