@@ -1,0 +1,66 @@
+name: Android G14 paired synthetic PDF smoke
+on:
+  push:
+    branches: ['refactor/r50.5-engineering']
+    paths:
+      - '.github/workflows/android-g14-smoke.yml'
+      - 'labs/android-g14-smoke-ci/**'
+permissions:
+  contents: read
+concurrency:
+  group: bookhaven-g14-pdf-smoke-isolated
+  cancel-in-progress: false
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21.0.13+9.0.LTS'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.12'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.24.0'
+      - name: Build exact synthetic pair and run private source guards
+        run: bash labs/android-g14-smoke-ci/ci-build.sh
+      - name: Prepare visual OCR and disposable KVM
+        run: |
+          set -euo pipefail
+          if ! command -v tesseract >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install --no-install-recommends -y tesseract-ocr tesseract-ocr-eng
+          fi
+          tesseract --version
+          tesseract --list-langs | grep -Fx eng
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=20
+          test -c /dev/kvm
+          if ! { test -r /dev/kvm && test -w /dev/kvm; }; then sudo chmod 0666 /dev/kvm; fi
+          test -r /dev/kvm && test -w /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis_playstore
+          arch: x86_64
+          profile: pixel_6
+          avd-name: BookHavenG14PDFCI
+          cores: 2
+          ram-size: 4096M
+          heap-size: 512M
+          disk-size: 6G
+          disable-animations: false
+          disable-linux-hw-accel: false
+          emulator-boot-timeout: 600
+          pre-emulator-launch-script: bash labs/android-g14-smoke-ci/avd-profile.sh
+          emulator-options: -no-window -gpu swangle -feature -Vulkan -noaudio -no-snapshot -no-boot-anim -camera-back none -camera-front none
+          script: bash labs/android-g14-smoke-ci/ci-run.sh
+      # No artifact upload: only small sanitized pass/fail summaries in job logs.

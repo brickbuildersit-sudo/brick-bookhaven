@@ -1,0 +1,14 @@
+import {test}from'node:test';import assert from'node:assert/strict';import{webcrypto}from'node:crypto';import{readFileSync}from'node:fs';import{receipt}from'./storage-receipt.mjs';
+const here=new URL('./',import.meta.url),read=n=>readFileSync(new URL(n,here));
+const demo={title:'El búho de la luna',content:/const demo=\{title:'El búho de la luna',content:'([^']+)'\};/.exec(read('base/prototype/game.mjs').toString())[1].replaceAll('\\n','\n')};
+function fake(format,opt={}){
+ const p=format==='pdf'?{db:'bookhaven-library-r12',store:'pdf-sources',field:'pdfKey',title:'new PDF fixture',source:'449c6bcbbb36d5da66da51c5ec3b5f9c94d6a8a82cfeec52d86b884ff0338496'}:{db:'bookhaven-library-text-v1',store:'book-text',field:'textKey',title:'new',source:'799e45afabd1656d81a11d2e780d776f5452ba9e1c0b02fa90847f44222e9e46'};
+ const value=format==='pdf'?new Blob([read('fixtures/new.pdf')]):{content:read('fixtures/new.txt').toString().replace(/ +\n/g,'\n').trim()};
+ const row={format,title:p.title,contentHash:opt.badHash?'wrong':p.source,[p.field]:'a'.repeat(36),...(opt.remote?{driveId:'denied'}:{})};
+ let calls=0,aborted=false;let closed=false;
+ const shelf=JSON.stringify({books:[opt.badDemo?{...demo,content:'bad'}:demo,row,...(opt.extra?[{}]:[])]});
+ const win={crypto:webcrypto,Blob,location:{href:opt.badOrigin?'wrong':'https://appassets.androidplatform.net/prototype/index.html'},localStorage:{getItem:()=>shelf},indexedDB:{databases:async()=>opt.absent?[]:[{name:p.db,version:1}],open:()=>{calls++;const r={};queueMicrotask(()=>{if(opt.upgrade){r.transaction={abort(){aborted=true}};r.onupgradeneeded();return}r.result={version:1,objectStoreNames:{contains:n=>n===p.store},close(){closed=true},transaction(n,mode){assert.equal(n,p.store);assert.equal(mode,'readonly');const t={};t.objectStore=()=>({get:()=>({result:opt.payload?'bad':value}),count:()=>({result:opt.double?2:1})});queueMicrotask(()=>t.oncomplete());return t}};r.onsuccess()});return r}}};
+ return {win,meta:()=>({calls,aborted,closed})}
+}
+for(const f of ['pdf','txt'])test(f+' read-only positive',async()=>{const q=fake(f),r=await receipt(f,q.win);assert.equal(r.status,'PASS');assert.equal(r.fixtureRows,1);assert.equal(q.meta().closed,true);assert.equal(Object.hasOwn(r,'key'),false)});
+for(const [opt,error] of [['badHash','EXACT_IMPORT_RECORD_MISSING'],['badDemo','DEMO_DRIFT'],['extra','EXPECTED_DEMO_PLUS_ONE_FIXTURE'],['remote','REMOTE_RECORD_FORBIDDEN'],['badOrigin','WRONG_ORIGIN'],['absent','EXACT_DATABASE_ABSENT'],['upgrade','DATABASE_CREATION_REFUSED'],['payload','STORED_PAYLOAD_MISMATCH'],['double','EXACT_ONE_STORED_INPUT_REQUIRED']])test('reject '+opt,async()=>{const q=fake('txt',{[opt]:true});await assert.rejects(receipt('txt',q.win),new RegExp(error));if(opt==='absent')assert.equal(q.meta().calls,0);if(opt==='upgrade')assert.equal(q.meta().aborted,true)});
