@@ -85,7 +85,7 @@ public final class RangeSealActivity extends Activity {
     private void startWeb(){
         if(!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)){fail("secure port unavailable");return;}
         web=new WebView(this);WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(false);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setBlockNetworkLoads(true);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setJavaScriptCanOpenWindowsAutomatically(false);s.setSupportMultipleWindows(false);WebView.setWebContentsDebuggingEnabled(false);
-        web.setWebChromeClient(new WebChromeClient(){@Override public boolean onConsoleMessage(ConsoleMessage m){String msg=m.message();if(msg.length()<3500&&msg.matches("BH_RANGE_SYNTH (READY|CHECKPOINT|COMMIT|PAUSED|PERSIST_PAGE|PERSISTENCE|FAIL|RANGE_STATS|RANGE_NEGATIVES) .+"))android.util.Log.i("BH_RANGE_SYNTH",msg);return true;}});
+        web.setWebChromeClient(new WebChromeClient(){@Override public boolean onConsoleMessage(ConsoleMessage m){String msg=m.message();if(msg.length()<3500&&msg.matches("BH_RANGE_SYNTH (READY|CHECKPOINT|COMMIT|PAUSED|PERSIST_PAGE|PERSISTENCE|FAIL|RANGE_STATS|RANGE_NEGATIVES|RANGE_POSITIVE) .+"))android.util.Log.i("BH_RANGE_SYNTH",msg);return true;}});
         web.setWebViewClient(new WebViewClient(){
             @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){return resource(r);}
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return r.isForMainFrame()&&!url.equals(r.getUrl().toString());}

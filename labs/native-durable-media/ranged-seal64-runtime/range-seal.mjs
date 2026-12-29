@@ -8,6 +8,20 @@ const hex=b=>[...new Uint8Array(b)].map(v=>v.toString(16).padStart(2,'0')).join(
 const bytes=s=>new TextEncoder().encode(s),digest=b=>crypto.subtle.digest('SHA-256',b).then(hex);
 const normalized=s=>String(s).replace(/\s+/gu,' ').trim(),digestText=s=>digest(bytes(normalized(s)));
 let pending=null,id=0,epoch=0,oracle,active=null,rangeTail=Promise.resolve(),rangePending=0,rangePeak=0,rangeBytes=0,rangeRequests=0,rangeMax=0,rangeMaxRequest=0,logicalMax=0,maxWire=0,rangeSignal=null;
+let bootStep='ORACLE_FETCH';
+const SAFE_CODES=new Set(('NATIVE_READY_TIMEOUT NATIVE_PORT NATIVE_ONE_REQUEST NATIVE_ENVELOPE NATIVE_DENIED RANGE_REQUEST_BOUND RANGE_CANCELLED RANGE_QUEUE RANGE_RESPONSE RANGE_LENGTH RANGE_NEGATIVE_ADMITTED RANGE_NEGATIVE_LEASE NO_FULL_FILE_BLOB RANGE_POSITIVE_HEADER ORACLE_FETCH NATIVE_SOURCE_PROOF NATIVE_READ_MANIFEST NATIVE_CHUNK_SIZE NATIVE_PAGE_DIGEST NATIVE_READ_PAGE NATIVE_DETECTED NATIVE_STATUS SOURCE_IDENTITY NATIVE_START NATIVE_CURSOR NATIVE_SEQUENCE LAB_LOGICAL_QUOTA LARGE_LOGICAL_PAGE_REQUIRED NATIVE_STAGE NATIVE_SEAL_ACK NATIVE_READ_EXACT NATIVE_RANGE_ACCOUNTING FLOW_CHECKPOINT FINAL_PRODUCT_CURSOR COLD_PAGE1 PAUSE_CHECKPOINT FINAL_HEAD_RECEIPT AUDIT_CURSOR').split(' '));
+function safeCode(e){
+ const message=String(e?.message||'');
+ if(SAFE_CODES.has(message))return message;
+ if(/^ORACLE_(PAGE_KIND|BODY_SHA|MARKERS|ANNOTATIONS)_[1-4]$/.test(message))return 'ORACLE_PAGE_CONTENT';
+ if(/^ORACLE_ANNOTATION_ORDER_[1-4]_(?:[0-9]|[1-9][0-9])$/.test(message))return 'ORACLE_ANNOTATION_ORDER';
+ if(/^NATIVE_META_(done|total|size|language|emptyPages|charCount|ocrAttemptedPages|ocrLowConfidencePages)$/.test(message))return 'NATIVE_META_FIELD';
+ if(/^NATIVE_INDEX_(textPages|ocrPages)$/.test(message))return 'NATIVE_INDEX_FIELD';
+ if(/^NATIVE_TIMEOUT (proof|rangeStats|meta|openRead|readChunk|start|beginPage|push|seal)$/.test(message))return 'NATIVE_TIMEOUT';
+ if(e?.name==='TypeError')return /fetch|network|load failed/i.test(message)?'FETCH_TYPE_ERROR':'TYPE_ERROR';
+ if(e?.name==='AbortError')return 'ABORT_ERROR';
+ return 'OTHER_ERROR';
+}
 function emit(kind,payload){const raw=JSON.stringify(payload);console.info('BH_RANGE_SYNTH '+kind+' '+raw);result.textContent=kind+' '+raw.slice(0,2400)}
 async function readyPort(){
  if(!window.__bhNativeReady)await new Promise((resolve,reject)=>{const t=setTimeout(()=>reject(Error('NATIVE_READY_TIMEOUT')),15000);window.addEventListener('bh-native-ready',()=>{clearTimeout(t);resolve()},{once:true})});
@@ -47,16 +61,28 @@ function rangeFile(){
 const file=rangeFile();
 async function verifyRangeDenials(){
  const before=await rpc('rangeStats');
+ let native404=0,browserRejected=0,index=0;
  for(const [url,range] of [['/__native_pdf/'+nav,'bytes=0-4194304'],['/__native_pdf/'+nav,'bytes=67108864-67108864'],['/__native_pdf/'+nav+'x','bytes=0-0'],['/__native_pdf/'+nav,'bytes=0-1,3-4']]){
-  const response=await fetch(url,{cache:'no-store',headers:{Range:range}});insist(response.status===404,'RANGE_NEGATIVE_ADMITTED');
+  bootStep='INVALID_RANGE_'+(++index);
+  let response;
+  try{response=await fetch(url,{cache:'no-store',headers:{Range:range}})}catch(e){
+   // Only these four explicitly invalid HTTP requests may be rejected by fetch itself.
+   if(e?.name!=='TypeError')throw e;browserRejected++;continue;
+  }
+  insist(response.status===404,'RANGE_NEGATIVE_ADMITTED');native404++;
  }
+ bootStep='LOCAL_RANGE_NEGATIVES';
  let full=false,oversize=false,cancel=false;
  try{file.arrayBuffer()}catch{full=true}
  try{file.slice(0,SIZE)}catch{oversize=true}
  const controller=new AbortController();rangeSignal=controller.signal;controller.abort();
  try{await file.slice(0,1).arrayBuffer()}catch{cancel=true}finally{rangeSignal=null}
- const after=await rpc('rangeStats');insist(full&&oversize&&cancel&&before.bytes===after.bytes&&before.requests===after.requests,'RANGE_NEGATIVE_LEASE');
- emit('RANGE_NEGATIVES',{denied:7,noBytes:true});
+ const after=await rpc('rangeStats');insist(full&&oversize&&cancel&&native404+browserRejected===4&&before.bytes===after.bytes&&before.requests===after.requests,'RANGE_NEGATIVE_LEASE');
+ emit('RANGE_NEGATIVES',{denied:7,native404,browserRejected,noBytes:true});
+}
+async function verifyPositiveRange(){
+ const b=new Uint8Array(await file.slice(0,32768).arrayBuffer());insist(b.length===32768&&new TextDecoder().decode(b.subarray(0,5))==='%PDF-','RANGE_POSITIVE_HEADER');
+ emit('RANGE_POSITIVE',{bytes:b.length});
 }
 function base64(b){let raw='';for(const x of b)raw+=String.fromCharCode(x);return btoa(raw)}
 function decode(s){const raw=atob(s),out=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)out[i]=raw.charCodeAt(i);return out}
@@ -112,7 +138,7 @@ async function stats(){await rangeTail;const n=await rpc('rangeStats');insist(n.
  const value={jsBytes:rangeBytes,jsRequests:rangeRequests,maxWindow:rangeMax,maxRequest:rangeMaxRequest,peakPending:rangePeak,nativeBytes:n.bytes,nativeRequests:n.requests,logicalMax,maxWire};emit('RANGE_STATS',value);return value}
 function toggle(run){for(const k of ['pause','resume','audit'])byId(k).disabled=run;byId('stop').disabled=!run}
 async function action(name,work){if(active)return;active=new AbortController();toggle(true);state.textContent=name;
- try{await work(active.signal,active);state.textContent=name+' finalizó'}catch(e){state.textContent='FAIL '+String(e?.message||'FAIL');emit('FAIL',{action:name,code:String(e?.message||'FAIL').slice(0,140)})}finally{active=null;toggle(false)}}
+ try{await work(active.signal,active);state.textContent=name+' finalizó'}catch(e){state.textContent='FAIL '+safeCode(e);emit('FAIL',{action:name,code:safeCode(e)})}finally{active=null;toggle(false)}}
 async function flow(signal,controller,pause){
  const before=await checkpoint();insist(pause?before.done===0:before.done===1&&before.status==='paused','FLOW_CHECKPOINT');rangeSignal=signal;
  try{
@@ -131,6 +157,7 @@ byId('audit').onclick=()=>action('Auditoría nativa',async()=>{const c=await che
 byId('stop').onclick=()=>active?.abort();
 (async()=>{
  const response=await fetch('/fixtures/oracle.json',{cache:'no-store'});insist(response.ok,'ORACLE_FETCH');oracle=await response.json();
- await readyPort();const proof=await rpc('proof');insist(proof.sha===oracle.sha256&&proof.size===SIZE&&proof.total===4&&oracle.bytes===SIZE,'NATIVE_SOURCE_PROOF');epoch=proof.epoch;await verifyRangeDenials();
- await checkpoint();state.textContent='RANGE_SEAL_READY';emit('READY',{sha:proof.sha,pages:proof.total,bytes:proof.size});toggle(false);
-})().catch(e=>{state.textContent='FAIL BOOT';emit('FAIL',{action:'BOOT',code:String(e?.message).slice(0,140)})});
+ bootStep='NATIVE_READY';await readyPort();bootStep='SOURCE_PROOF';const proof=await rpc('proof');insist(proof.sha===oracle.sha256&&proof.size===SIZE&&proof.total===4&&oracle.bytes===SIZE,'NATIVE_SOURCE_PROOF');epoch=proof.epoch;bootStep='RANGE_STATS_BEFORE';await verifyRangeDenials();
+ bootStep='CHECKPOINT';const c=await checkpoint();if(c.done===0){bootStep='POSITIVE_RANGE';await verifyPositiveRange();}
+ state.textContent='RANGE_SEAL_READY';emit('READY',{sha:proof.sha,pages:proof.total,bytes:proof.size});toggle(false);
+})().catch(e=>{state.textContent='FAIL BOOT';emit('FAIL',{action:'BOOT',step:bootStep,code:safeCode(e)})});
