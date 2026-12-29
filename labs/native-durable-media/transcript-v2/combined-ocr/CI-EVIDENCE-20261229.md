@@ -1,0 +1,16 @@
+# Actual OCR → native transcript v2 combined evidence (29 December 2026)
+
+Synthetic-only package, exact revision 3c4be3b6d34f1b0e4758de8eebe3b1fafe88210a, [CI run 52576839035](https://github.com/brickbuildersit-sudo/brick-bookhaven/actions/runs/52576839035), job 162683145703. Android API35 Play x86_64 user-build emulator, airplane mode, permissionless and release-like signed synthetic APK; no production, physical device, user books, account, or score change. Installed bytes SHA-256 0debaa366c1cc938bf0efa73374c0bf3f174f26b1f4414b1801c80e57ba66bc9; signer SHA-256 b7cd4b30a649270c2ec329e9aff59cda967ab693e332887b1f18d33b1ac320cf. Actual artifact 18169560373 ZIP SHA-256 defbad79510bad5345a3904cb478e5517b1064b394f8b3371c74008b16920f86 downloaded and verified.
+
+## Verified
+
+- Native proof, repeated in PIDs 2487, 3721 and 4347: actual PdfRenderer independently counts 18 physical pages in original exact 423,981-byte corpus, SHA-256 fd6be46baa4fb552d27f1578aaaae5cffb571496a4da73c97b6e031a1a188296; exact same source digest verified in WebView.
+- Actual existing local OCR/PDF preparation/classification pipeline: exactly 18 native commits in physical page order, 16 OCR (eight one-region, eight two-region; confidence 93–95), blank page 17, digital native page 18. Typed native cursor matches product counters: 17 text pages; 4,163 classified UTF-16 chars; 17 OCR attempts; zero low/unknown confidence. Exact raw document round-trip checked at each commit.
+- Pause after page1, exact force-stop/relaunch distinct PID and cold persisted page1 digest d2e182734a924e350c05df94f681e94a6bfba4954a7cb769335799dffc2897a8; resume actual remaining extraction; second cold restart and user-style tap audit of all 18.
+- 36 persisted read checks over the last two processes. Independent artifact verification matched all 18 final cold page ordinal + digest + receipt triples against original native commit records. Final native receipt e311c1386d9eeda3405432d581bad410c749895f06df1488a71aa33522c5fe99.
+
+## Preserved observability defect and correction
+
+Existing product preparation runner's return value spread its initial metadata object. The fixture-native port originally exposed a private `receipt` field in that object, so the first PERSISTENCE log showed stale page1 receipt 5046a1552e2249bc0e30e739726a4c3a3d926795f78fa02bcea01a71c2650dfd even though the native commit acknowledgements, cursor and final cold audit were correct. No persistence failure was observed, but that stale metadata is inappropriate and is not hidden. The corrective cut removes private receipt/unknown-confidence fields from the product-runner projection (retains them in native adapter state), explicitly re-reads authoritative final cursor/receipt, and strengthens CI to compare final PERSISTENCE receipt with native page18 commit as well as second cold read. Corrected actual runtime pending until next independent CI.
+
+The first combined runtime PASS is evidence for the original bounded 18-page path only. General 64 MiB native source lease, 100k+ annotation logical page chunks and streamed strict parsing, physical Android measurements, production secure ownership, and G15 gate completion remain NOT_RUN for this profile. V3 runtime/ABBA separate.

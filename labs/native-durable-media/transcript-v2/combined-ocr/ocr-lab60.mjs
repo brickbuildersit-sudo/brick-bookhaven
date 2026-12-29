@@ -58,7 +58,7 @@ async function openStore(key,file){
  insist(key===KEY&&file.size===corpus.size,'SOURCE_MISMATCH');
  let current=await readMeta();
  return {
-  getMeta:()=>current,
+  getMeta:()=>{if(!current)return null;const {receipt,ocrUnknown,...productMeta}=current;return productMeta;},
   async writeMeta(meta){
    if(!current){insist(meta.done===0,'NATIVE_BEGIN_CURSOR');current=await rpc('begin',[meta.language||'']);}
    insist(meta.done===current.done,'NATIVE_META_CURSOR'); // paused/error is derived over committed preparing state
@@ -123,7 +123,11 @@ async function prepareFlow(signal,controller,pause){
   insist(!pause&&meta.done===18&&meta.status==='ready','FINAL_CURSOR');
   const after=await checkpoint();insist(after.p1===before.p1,'PAGE1_CHANGED');
   for(let i=1;i<=18;i++){const d=await readPage(i);insist(d&&d.sourcePage===i,'MISSING_PREPARED_PAGE');insist(d.extraction===reference.pages[i-1].extraction,'NATIVE_EXTRACTION_KIND');emit('PERSIST_PAGE',{page:i,extraction:d.extraction,regions:d.ocrRegions,sha:await stringDigest(d)});}
-  emit('PERSISTENCE',{done:18,p1Unchanged:true,meta});
+  insist(!('receipt' in meta)&&!('ocrUnknown' in meta),'NATIVE_PRIVATE_METADATA_LEAK');
+  exactMeta(after.meta,meta);
+  const last=await rpc('read',[18]);
+  insist(last&&last.receipt===after.meta.receipt,'NATIVE_FINAL_HEAD_RECEIPT');
+  emit('PERSISTENCE',{done:18,p1Unchanged:true,meta:after.meta});
  }catch(e){
   if(!pause||e.code!=='CANCELLED')throw e;
   const after=await checkpoint();insist(after.done===1&&after.status==='paused'&&after.p1,'PAUSE_CHECKPOINT');emit('PAUSED',{done:1,p1:after.p1});

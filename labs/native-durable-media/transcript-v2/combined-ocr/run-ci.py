@@ -93,9 +93,12 @@ try:
     assert [x['page'] for x in commits]==list(range(1,19))
     native=[x['marker'] for x in report['native'] if x['marker'].startswith('NATIVE_COMMIT')]
     assert native==['NATIVE_COMMIT page='+str(x['page'])+' receipt='+x['receipt'] for x in commits]
-    bypage={x['page']:x for x in commits};screen('complete')
+    bypage={x['page']:x for x in commits}
+    assert persist['meta']['receipt']==bypage[18]['receipt'],'Final authoritative receipt mismatch'
+    screen('complete')
     p=stop(p);verify_source(p);assert checkpoint(p)['done']==18 and checkpoint(p)['p1']==pause['p1']
-    tap('Auditar páginas guardadas');audit=wait('PERSISTENCE',p,180);assert audit['done']==18
+    tap('Auditar páginas guardadas');audit=wait('PERSISTENCE',p,180)
+    assert audit['done']==18 and audit['meta']['receipt']==persist['meta']['receipt'],'Cold authoritative receipt mismatch'
     rows=events(p,'PERSIST_PAGE');assert [r['page'] for r in rows]==list(range(1,19))
     assert all(r['sha']==bypage[r['page']]['digest'] and r['receipt']==bypage[r['page']]['receipt'] and r['extraction']==expected[r['page']] for r in rows)
     screen('audited');report['status']='PASS'
