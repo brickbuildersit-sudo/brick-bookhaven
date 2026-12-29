@@ -86,6 +86,12 @@ def verify_apks():
   assert noncode(z)==noncode(q),'Noncode APK drift'
   assert hashlib.sha256(z.read('classes.dex')).digest()!=hashlib.sha256(q.read('classes.dex')).digest(),'Debug control is not a distinct code build'
  mark('apk_signature_permissions_assets')
+def offline_check(label):
+ path=report_file.parent/('offline-'+label+'.json')
+ command(['python',repo/'labs/g17-base-ci/offline-oracle.py','--adb',a.adb,'--port',str(a.adb_port),'--serial',a.serial,'--report',path],timeout=90)
+ state=json.loads(path.read_text())
+ assert state['status']=='PASS' and len(state['observations'])>=2 and state['observations'][-1]==state['observations'][-2],'Stable offline oracle not confirmed'
+ results['cases']['offline_'+label]='PASS'
 def preflight():
  devices=command([a.adb,'-P',a.adb_port,'devices']).stdout.splitlines()
  ready=[line.split()[0] for line in devices[1:] if line.strip() and len(line.split())>=2 and line.split()[1]=='device']
@@ -98,7 +104,8 @@ def preflight():
  assert adb('shell','settings','get','global','airplane_mode_on')=='1','airplane mode required'
  assert adb('shell','settings','get','global','wifi_on')=='0','Wi-Fi disabled required'
  assert adb('shell','settings','get','global','mobile_data')=='0','Mobile data disabled required'
- # CI orchestrator independently disables mobile data/validates no external routes.
+ offline_check('preinstall')
+ # CI orchestrator confirms actual no default routes/network agents in two consecutive observations.
  results['device']={'avd':a.avd,'serial':a.serial,'properties':props,'wmSize':adb('shell','wm','size'),'wmDensity':adb('shell','wm','density')}
  mark('device_identity')
 def cdp(pid,label,expect):
@@ -184,6 +191,7 @@ try:
  cdp(pid,'release_before_cold',False)
  stop_app();pid=start_app();pid,counts=check_boot();results['cases']['native_bridge_and_drive_after_cold']=counts
  cdp(pid,'release_after_cold',False)
+ offline_check('after-cold')
  data=goodlog.read_text();assert 'LAB_DENIED' not in data
  requests=collections.Counter(re.findall(r'^LAB_REQUEST (\S+ \S+)$',data,re.M))
  required=('POST /__bookhaven/login','GET /__bookhaven/v2/catalog','GET /__bookhaven/v2/catalog?folder=fixture-child','GET /__bookhaven/v2/file/fixture-new-txt?version=fixture-v1','GET /__bookhaven/v2/file/fixture-range-invalid?version=fixture-v1','GET /__bookhaven/v2/file/fixture-cancel?version=fixture-v1','POST /__bookhaven/logout')
@@ -197,6 +205,7 @@ try:
  pid=start_app();pid,_=check_boot();cdp(pid,'diagnostic_positive',True)
  stop_app();assert 'Success' in adb('install','-r',release,timeout=120);verify_installed(release)
  pid=start_app();pid,_=check_boot();cdp(pid,'release_restored',False)
+ offline_check('release-restored')
  results['overall']='PASS_SUBTEST_ONLY'
 except BaseException as e:
  results['overall']='FAIL_OR_NOT_RUN';results['failure']=type(e).__name__+': '+str(e)[:200]

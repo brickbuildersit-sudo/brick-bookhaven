@@ -14,8 +14,7 @@ props={p:subprocess.check_output(d+['shell','getprop',p],text=True,timeout=10).s
 assert list(props.values())==['1','user','0','35','1'],props
 print('PASS exact ephemeral API35 Play user AVD preflight')
 PY
-adb -s "$ANDROID_SERIAL" shell cmd connectivity airplane-mode enable
-adb -s "$ANDROID_SERIAL" shell svc wifi disable
-adb -s "$ANDROID_SERIAL" shell svc data disable
+python labs/g17-base-ci/offline-oracle.py --self-test
+python labs/g17-base-ci/offline-oracle.py --setup --adb "$(command -v adb)" --serial "$ANDROID_SERIAL" --report "$RUNNER_TEMP/bh-g17-base-evidence/offline-setup.json"
 signer=$(python -c 'import json,sys;print(json.load(open(sys.argv[1]))["signerSha256"])' "$W/stageA/build-report.json")
 python labs/g17-base-ci/run-g17.py --ci-isolated --repo "$GITHUB_WORKSPACE" --stage "$W/stageA" --release-apk "$W/stageA/NativeGameLab.apk" --control-apk "$W/control.apk" --cert-dir "$W/cert" --report "$RUNNER_TEMP/bh-g17-base-evidence/runtime.json" --adb "$(command -v adb)" --adb-port 5037 --avd BookHavenLabCI58 --serial "$ANDROID_SERIAL" --aapt2 "$W/sdk/android-15/aapt2" --apksigner "$W/sdk/android-15/apksigner" --signer-sha256 "$signer"
