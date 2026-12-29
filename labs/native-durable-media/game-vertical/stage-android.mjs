@@ -106,9 +106,16 @@ if(process.env.BOOKHAVEN_NATIVE_LEGACY_DERIVED==='1'){
  const fixtures=[['new.cbz',process.env.BOOKHAVEN_LEGACY_CBZ,'1f150aaaf14152b846943346239b1dc0304db2bfd0da4bbc81fbbc1204f7d2c1'],['new.epub',process.env.BOOKHAVEN_LEGACY_EPUB_FILE,'b4c26049c630d218404daea27f7fa4ff80df5b2b449f29e875725cb1c1e9d1fc'],['small4.cbr',join(process.env.BOOKHAVEN_LEGACY_CBR,'small4.cbr'),'ea39ef567139853449f2f9723beff8be452b04f0c9ed1e786e4753c9b3fc2a26'],['small5.cbr',join(process.env.BOOKHAVEN_LEGACY_CBR,'small5.cbr'),'e27b86896cd781b2a045565b9f4ba03d9d77463171d967a9067277b974d5120d']];
  for(const [name,path,sha] of fixtures){const raw=readFileSync(path);if(createHash('sha256').update(raw).digest('hex')!==sha)throw Error('Exact synthetic historical fixture');writeFileSync(join(assets,'fixtures',name),raw);}
  const fflate=join(vendor,'../fflate/index.mjs');await reflowFixture(fflate);mkdirSync(join(prototype,'vendor/fflate'),{recursive:true});copyFileSync(fflate,join(prototype,'vendor/fflate/index.mjs'));copyFileSync(join(vendor,'../fflate/LICENSE'),join(prototype,'vendor/fflate/LICENSE'));
- const rar=join(vendor,'../libarchive-r49'),wasm=readFileSync(join(rar,'bsdtar-core.wasm'));if(wasm.length!==789597||createHash('sha256').update(wasm).digest('hex')!=='32a805935a2034b8c5be67eea61349c2861669b3a5ec803e710578bc660ada66')throw Error('Exact current RAR runtime');
- const worker=readFileSync(join(root,'prototype/rar-worker-r49.js'),'utf8').replaceAll('\r\n','\n');if(createHash('sha1').update('blob '+Buffer.byteLength(worker)+'\0').update(worker).digest('hex')!=='adf1f2ed0ba7a423ffc4a358e3f5887aac64e407')throw Error('RAR worker preimage');writeFileSync(join(prototype,'rar-worker-r49.js'),worker);
- const dest=join(prototype,'vendor/libarchive-r49');mkdirSync(dest,{recursive:true});for(const name of ['bsdtar-core.wasm','LICENSE','LICENSE.wasm-zoo.txt','BUILDINFO.txt','provenance.json','sbom.cdx.json'])copyFileSync(join(rar,name),join(dest,name));
+ const rar=join(vendor,'../libarchive-r49'),wasm=readFileSync(join(rar,'bsdtar-core.wasm'));
+ if(process.env.BOOKHAVEN_SELECTED_VENDOR_STAGE==='1'){
+  const glue=readFileSync(join(rar,'bsdtar-core.js'));
+  if(createHash('sha256').update(wasm).digest('hex')!=='efda416e35a3238698188806879ea22fb9978d28bdd5d712804a34abb8272ab8'||createHash('sha256').update(glue).digest('hex')!=='755498b696656bd95b2365c1747abdc9dbb8225b2ee8715fb51e5a9d2abb50d8')throw Error('Exact selected RAR runtime');
+  writeFileSync(join(out,'selected-vendor-overlay-required'),'1');
+ }else{
+  if(wasm.length!==789597||createHash('sha256').update(wasm).digest('hex')!=='32a805935a2034b8c5be67eea61349c2861669b3a5ec803e710578bc660ada66')throw Error('Exact current RAR runtime');
+  const worker=readFileSync(join(root,'prototype/rar-worker-r49.js'),'utf8').replaceAll('\r\n','\n');if(createHash('sha1').update('blob '+Buffer.byteLength(worker)+'\0').update(worker).digest('hex')!=='adf1f2ed0ba7a423ffc4a358e3f5887aac64e407')throw Error('RAR worker preimage');writeFileSync(join(prototype,'rar-worker-r49.js'),worker);
+  const dest=join(prototype,'vendor/libarchive-r49');mkdirSync(dest,{recursive:true});for(const name of ['bsdtar-core.wasm','LICENSE','LICENSE.wasm-zoo.txt','BUILDINFO.txt','provenance.json','sbom.cdx.json'])copyFileSync(join(rar,name),join(dest,name));
+ }
  writeFileSync(join(out,'synthetic-legacy-derived-enabled'),'1');
 }
 for(const dir of ['src/lab/bookhaven','logical/src/lab/bookhaven/logical','logical/normalized/src/lab/bookhaven/logical','logical/derived/src/lab/bookhaven/logical','vertical/src/lab/bookhaven/logical']){

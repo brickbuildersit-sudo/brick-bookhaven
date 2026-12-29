@@ -44,7 +44,7 @@ s=cut(s,'    private String networkState(){','    private boolean wifiStillAvail
 p.write_text(s)
 # Exact OriginalDriveClient source; remove even accidental real HTTPS path in this staged lab.
 p=native/'OriginalDriveClient.java';raw=p.read_bytes()
-if hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest()!='bae4a5b6afa5a2069c460f25b48de5b10e1fa801':raise SystemExit('OriginalDriveClient drift')
+if hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest()!='089b497c0cad282045f76107628bc1c02f3b627a':raise SystemExit('OriginalDriveClient drift')
 s=raw.decode();s=cut(s,'    private static Response https(String method,String path,String cookie,byte[] body,String range)throws IOException{','    static String validCookie(','''    private static Response https(String method,String path,String cookie,byte[] body,String range)throws IOException{
         throw new IOException("FIXTURE_NETWORK_DISABLED");
     }''')

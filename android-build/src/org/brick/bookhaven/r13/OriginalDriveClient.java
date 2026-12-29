@@ -21,7 +21,7 @@ public final class OriginalDriveClient {
     static final class Response implements Closeable {
         final int status;final Map<String,List<String>> headers;final InputStream in;final Runnable cleanup;
         Response(int status,Map<String,List<String>> headers,InputStream in,Runnable cleanup){this.status=status;this.headers=headers;this.in=in;this.cleanup=cleanup;}
-        List<String> values(String name){for(Map.Entry<String,List<String>> e:headers.entrySet())if(e.getKey()!=null&&e.getKey().equalsIgnoreCase(name))return e.getValue();return Collections.emptyList();}
+        List<String> values(String name){List<String> result=new ArrayList<>();for(Map.Entry<String,List<String>> e:headers.entrySet())if(e.getKey()!=null&&e.getKey().equalsIgnoreCase(name))result.addAll(e.getValue());return result;}
         String header(String name){List<String> v=values(name);return v.isEmpty()?null:v.get(0);}
         public void close()throws IOException{try{if(in!=null)in.close();}finally{if(cleanup!=null)cleanup.run();}}
     }
@@ -234,6 +234,13 @@ public final class OriginalDriveClient {
     private void checkRangeStatus(Response r)throws IOException{
         if(r.status==401||r.status==403||r.status==404){cookie=null;throw new IOException("SESSION_REQUIRED");}
         if(r.status!=206||r.in==null)throw new IOException("RANGE_UNAVAILABLE_"+r.status);
+        validateRangeHeaders(r);
+    }
+    private static void validateRangeHeaders(Response r)throws IOException{
+        for(String field:Arrays.asList("Content-Type","Content-Range","Content-Length","Content-Encoding"))
+            if(r.values(field).size()>1)throw new IOException("INVALID_RANGE_RESPONSE");
+        String encoding=r.header("Content-Encoding");
+        if(encoding!=null&&!"identity".equalsIgnoreCase(encoding.trim()))throw new IOException("INVALID_RANGE_RESPONSE");
     }
     private static long[] parsePdfRange(String header,long start,long end,long expectedTotal)throws IOException{
         java.util.regex.Matcher m=java.util.regex.Pattern.compile("bytes ([0-9]+)-([0-9]+)/([0-9]+)").matcher(header);

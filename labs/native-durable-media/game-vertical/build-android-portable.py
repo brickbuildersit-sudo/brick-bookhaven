@@ -9,6 +9,14 @@ assert re.fullmatch(r'org\.brick\.bookhaven\.nativegamelab[0-9]{1,3}',a.package)
 assert (stage/'assets/prototype/game.mjs').is_file() and (stage/'src').is_dir()
 for d in ('gen','classes','dex','jars','res'):assert not (stage/d).exists()
 assert not (stage/'AndroidManifest.xml').exists()
+if (stage/'selected-vendor-overlay-required').exists():
+ assert (stage/'selected-vendor-static.json').is_file(),'Selected vendor overlay must be validated before compile'
+ import importlib.util
+ spec=importlib.util.spec_from_file_location('selected',source/'labs/stage-g18-selected-native-assets.py');mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
+ expected=json.loads((stage/'selected-vendor-static.json').read_bytes());assert mod.m.inventory(mod.m.tree(stage/'assets'))==expected['stageAssetFiles'],'Selected stage drift'
+ assert expected['selectedProfileSHA256']=='9e635258522d5e74d153c31974463c8d8e467eda2d6253b003a59cd20ceb8d3a','Selected profile mismatch'
+ vi=mod.m.inventory(mod.m.tree(stage/'assets/prototype/vendor'));assert mod.m.sha(mod.m.enc(vi))=='63823fd3ba0beae9778bb42457311024b72907a1a9cbec7fa766ee3a78b1edd7','Selected vendor drift'
+ assert mod.m.sha((stage/'assets/prototype/rar-worker-r49.js').read_bytes())=='11162ca7390dbf2db218acca477a9c1f0a35c5ea8ad482b4866e6de9ceae7040','Selected RAR worker drift'
 bt=sdk/'build-tools/android-15';android=sdk/'platforms/android-35-ext15/android.jar'
 if a.ecj:
  bt=sdk/'android-15';android=sdk/'android-35/android.jar'

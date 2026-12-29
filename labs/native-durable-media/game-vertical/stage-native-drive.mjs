@@ -6,7 +6,7 @@ function patch(file,changes){let s=readFileSync(file,'utf8');for(const [a,b] of 
 export function stageNativeDrive(root,out){
  const lab=join(root,'labs/native-durable-media/game-vertical'),target=join(out,'src/org/brick/bookhaven/r13'),logical=join(out,'src/lab/bookhaven/logical'),proto=join(out,'assets/prototype');
  const original=readFileSync(join(root,'android-build/src/org/brick/bookhaven/r13/OriginalDriveClient.java'),'utf8').replaceAll('\r\n','\n');
- if(createHash('sha1').update('blob '+Buffer.byteLength(original)+'\0').update(original).digest('hex')!=='bae4a5b6afa5a2069c460f25b48de5b10e1fa801')throw Error('Original transport preimage');
+ if(createHash('sha1').update('blob '+Buffer.byteLength(original)+'\0').update(original).digest('hex')!=='089b497c0cad282045f76107628bc1c02f3b627a')throw Error('Original transport preimage');
  const start=original.indexOf('    private static Response https(String method,String path,String cookie,byte[] body,String range)throws IOException{'),end=original.indexOf('    static String validCookie(',start);
  if(start<0||end<start)throw Error('Network cut anchor');
  writeFileSync(join(logical,'OriginalDriveClient.java'),(original.slice(0,start)+'    private static Response https(String method,String path,String cookie,byte[] body,String range)throws IOException{throw new IOException("FIXTURE_NETWORK_DISABLED");}\n'+original.slice(end)).replace('package org.brick.bookhaven.r13;','package lab.bookhaven.logical;'));
