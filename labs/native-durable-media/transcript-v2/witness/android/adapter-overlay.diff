@@ -1,0 +1,77 @@
+--- a/TranscriptSqlite.java
++++ b/TranscriptSqlite.java
+@@ -17,6 +17,7 @@
+     private static final String HEADS="lab_transcript_v2_heads",PAGES="lab_transcript_v2_pages",KEY="entry_id=? AND incarnation=? AND source_id=?";
+     private final SQLiteDatabase db;
+     private final Owner proof;
++    private AndroidWitnessProjection witness;
+     interface Body<T>{T run()throws IOException;}
+     static final class Record {
+         final String document,receipt;final int page;
+@@ -50,22 +51,29 @@
+         if(current.length()!=0||statements.isEmpty()||statements.size()>32)throw new IOException("Malformed schema statements");
+         return statements;
+     }
+-    private static List<String> manifest(SQLiteDatabase db){
++    private static List<String> manifest(SQLiteDatabase db,String profile){
+         List<String> result=new ArrayList<>();
+-        try(android.database.Cursor c=db.rawQuery("SELECT type,name,sql FROM sqlite_master WHERE name GLOB 'lab_transcript_v2_*' ORDER BY type,name",null)){
++        try(android.database.Cursor c=db.rawQuery("SELECT type,name,sql FROM sqlite_master WHERE name GLOB ? ORDER BY type,name",new String[]{profile})){
+             while(c.moveToNext())result.add(c.getString(0)+"\n"+c.getString(1)+"\n"+c.getString(2));
+         }
+         return result;
+     }
+-    private static void admitSchema(SQLiteDatabase db,String sql)throws IOException{
++    private static void admitSchema(SQLiteDatabase db,String sql)throws IOException{admitSchema(db,sql,"lab_transcript_v2_*",null);}
++    private static void admitSchema(SQLiteDatabase db,String sql,String profile,String baseSchema)throws IOException{
+         List<String> ddl=statements(sql);List<String> expected;
+         try(SQLiteDatabase canonical=SQLiteDatabase.create(null)){
+-            canonical.setForeignKeyConstraintsEnabled(true);for(String q:ddl)canonical.execSQL(q);expected=manifest(canonical);
++            canonical.setForeignKeyConstraintsEnabled(true);if(baseSchema!=null)for(String q:statements(baseSchema))canonical.execSQL(q);for(String q:ddl)canonical.execSQL(q);expected=manifest(canonical,profile);
+         }
+-        List<String> actual=manifest(db);
++        List<String> actual=manifest(db,profile);
+         if(!actual.isEmpty()&&!actual.equals(expected))throw new IOException("Transcript schema mismatch");
+         for(String q:ddl)db.execSQL(q);
+-        if(!manifest(db).equals(expected))throw new IOException("Transcript schema incomplete");
++        if(!manifest(db,profile).equals(expected))throw new IOException("Transcript schema incomplete");
++    }
++    /** Explicit witness profile only; entire verified backfill + DDL atomic. */
++    public void enableWitnesses(Owner owner,String baseSchema,String witnessSchema)throws IOException{
++        AndroidWitnessProjection candidate=new AndroidWitnessProjection(db,proof);
++        tx(()->{key(owner);admitSchema(db,witnessSchema,"lab_transcript_v3_*",baseSchema);candidate.backfill(owner,head(owner));return null;});
++        witness=candidate; // only after durable transaction acknowledged
+     }
+     private <T>T tx(Body<T> work)throws IOException{
+         db.beginTransaction();try{T result=work.run();db.setTransactionSuccessful();return result;}
+@@ -126,11 +134,14 @@
+         // future bridge must also measure exact UTF8 envelope before parsing.
+         int size=document.getBytes(StandardCharsets.UTF_8).length+512;
+         Page page=TranscriptJsonAndroid.page(owner,ordinal,document,size);
+-        TranscriptV2.Cursor prior=ordinal==current.done+1?current:prefix(owner,ordinal-1);
++        if(witness!=null&&ordinal==current.done+1)witness.verifyHead(owner,current);
++        TranscriptV2.Cursor prior=ordinal==current.done+1?current:witness==null?prefix(owner,ordinal-1):witness.prior(owner,ordinal,current);
+         TranscriptV2.Cursor next=advance(prior,owner,page,detected);String digest=receipt(owner,page,next);
+         if(ordinal<=current.done){Record old=readLocked(owner,ordinal);if(!old.receipt.equals(digest)||!old.document.equals(document))throw new IOException("Conflicting replay");return old;}
+         db.execSQL("INSERT INTO "+PAGES+" VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",new Object[]{k[0],k[1],k[2],ordinal,page.extraction.name(),page.confidence,page.regions,page.narrable?1:0,page.length,page.language,detected,document,digest});
+-        if(!same(next,head(owner)))throw new IOException("Cursor projection mismatch");return new Record(document,digest,ordinal);
++        if(!same(next,head(owner)))throw new IOException("Cursor projection mismatch");
++        if(witness!=null)witness.verify(owner,page,detected,digest,next);
++        return new Record(document,digest,ordinal);
+     }
+     public Record read(Owner owner,int ordinal)throws IOException{return tx(()->readLocked(owner,ordinal));}
+     private Record readLocked(Owner owner,int ordinal)throws IOException{
+@@ -143,8 +154,11 @@
+             Page page=TranscriptJsonAndroid.page(owner,ordinal,document,document.getBytes(StandardCharsets.UTF_8).length);
+             Integer conf=c.isNull(3)?null:c.getInt(3);
+             if(!page.extraction.name().equals(c.getString(2))||!Objects.equals(page.confidence,conf)||page.regions!=c.getInt(4)||(page.narrable?1:0)!=c.getInt(5)||page.length!=c.getInt(6)||!page.language.equals(c.getString(7)))throw new IOException("Page projection integrity");
+-            TranscriptV2.Cursor next=advance(prefix(owner,ordinal-1),owner,page,detected);
+-            if(!receipt(owner,page,next).equals(digest)||ordinal==current.done&&!same(next,current))throw new IOException("Transcript receipt integrity");
++            if(witness!=null)witness.verify(owner,page,detected,digest,current);
++            else {
++                TranscriptV2.Cursor next=advance(prefix(owner,ordinal-1),owner,page,detected);
++                if(!receipt(owner,page,next).equals(digest)||ordinal==current.done&&!same(next,current))throw new IOException("Transcript receipt integrity");
++            }
+             return new Record(document,digest,ordinal);
+         }
+     }
