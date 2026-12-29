@@ -1,0 +1,110 @@
+"""CI-only API35 Play user build, exact synthetic package; no physical device."""
+import hashlib,json,os,pathlib,re,subprocess,sys,time,xml.etree.ElementTree as ET
+PKG='org.brick.bookhaven.ocrnativev2lab';SERIAL='emulator-5554';AVD='BookHavenOcrNativeCI35'
+ROOT=pathlib.Path(os.environ['RUNNER_TEMP'])/'bh-ocr-native-ci'
+E=ROOT/'evidence';REF=json.loads(pathlib.Path(os.environ['GITHUB_WORKSPACE']).joinpath('labs/android-ocr-ci/fixtures/ocr-reference.json').read_text())
+report={'scope':'synthetic 18-page actual OCR to native v2; not production, physical, large pages or G15 closure','revision':os.environ['GITHUB_SHA'],'status':'NOT_RUN','events':[],'native':[]}
+base=['adb','-P','5037','-s',SERIAL];seen=set()
+def adb(*args,check=True,timeout=35):
+    return subprocess.run([*base,*args],check=check,capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=timeout).stdout.strip()
+def save():
+    (E/'runtime.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')
+def pid():
+    p=adb('shell','pidof',PKG,check=False);assert p.isdecimal(),'lab PID';return p
+def screen(name):
+    b=subprocess.run([*base,'exec-out','screencap','-p'],capture_output=True,check=True,timeout=20).stdout
+    assert b.startswith(b'\x89PNG\r\n\x1a\n');(E/(name+'.png')).write_bytes(b)
+def foreground():
+    return any(PKG+'/' in line and ('mResumedActivity' in line or 'topResumedActivity' in line) for line in adb('shell','dumpsys','activity','activities').splitlines())
+def tap(label):
+    deadline=time.monotonic()+40
+    while time.monotonic()<deadline:
+        assert foreground(),'Lab not foreground'
+        adb('shell','uiautomator','dump','--compressed','/sdcard/bh-ocr-native-v2.xml',check=False)
+        try:
+            root=ET.fromstring(adb('shell','cat','/sdcard/bh-ocr-native-v2.xml'))
+            for n in root.iter('node'):
+                if n.get('package')!=PKG or n.get('enabled')!='true' or label not in (n.get('text'),n.get('content-desc')):continue
+                x,y,z,w=map(int,re.findall(r'\d+',n.get('bounds','')));assert x<z and y<w
+                adb('shell','input','tap',str((x+z)//2),str((y+w)//2));return
+        except (ET.ParseError,ValueError):pass
+        time.sleep(1)
+    raise RuntimeError('Missing enabled button')
+def collect(p):
+    text=adb('logcat','-d','-v','threadtime','--pid='+p,'-s','BH_OCR_SYNTH:I','BH_OCR_NATIVE:I','*:S')
+    for line in text.splitlines():
+        if line in seen:continue
+        m=re.search(r'^(\d\d-\d\d \d\d:\d\d:\d\d\.\d+)\s+\d+\s+\d+\s+I\s+BH_OCR_SYNTH\s*:\s*BH_OCR_SYNTH (READY|CHECKPOINT|CANCEL|COMMIT|PAUSED|PERSIST_PAGE|PERSISTENCE|FAIL) (\{.*\})$',line)
+        if m:
+            try:d=json.loads(m[3])
+            except json.JSONDecodeError:continue
+            if m[2]=='FAIL':
+                code=str(d.get('code','FAILED'));d={'action':str(d.get('action','UNKNOWN'))[:60],'category':code if re.fullmatch(r'[A-Z0-9_ :]{1,140}',code) else 'OTHER_FAILURE'}
+            report['events'].append({'time':m[1],'pid':p,'kind':m[2],'data':d});seen.add(line);continue
+        n=re.search(r'BH_OCR_NATIVE\s*:\s*(NATIVE_SOURCE [a-f0-9]{64} pages=18 bytes=423981|NATIVE_COMMIT page=\d+ receipt=[a-f0-9]{64})$',line)
+        if n:report['native'].append({'pid':p,'marker':n[1]});seen.add(line)
+def wait(kind,p,timeout=180):
+    end=time.monotonic()+timeout
+    while time.monotonic()<end:
+        assert pid()==p,'Unexpected process change'
+        collect(p);events=[x for x in report['events'] if x['pid']==p]
+        failure=next((x for x in events if x['kind']=='FAIL'),None)
+        if failure:raise RuntimeError('WebView reported '+failure['data']['category'])
+        hit=next((x for x in events if x['kind']==kind),None)
+        if hit:save();return hit['data']
+        save();time.sleep(1)
+    raise RuntimeError('Missing '+kind)
+def launch():
+    assert 'Status: ok' in adb('shell','am','start','-W','-n',PKG+'/org.brick.bookhaven.r13.OcrNativeActivity')
+    p=pid();wait('READY',p,120);return p
+def stop(old):
+    adb('shell','am','force-stop',PKG);assert not adb('shell','pidof',PKG,check=False);p=launch();assert p!=old;return p
+def checkpoint(p):return next(x['data'] for x in report['events'] if x['kind']=='CHECKPOINT' and x['pid']==p)
+def events(p,k):return [x['data'] for x in report['events'] if x['pid']==p and x['kind']==k]
+def verify_source(p):
+    assert any(x['pid']==p and x['marker']=='NATIVE_SOURCE '+REF['pdfSha256']+' pages=18 bytes=423981' for x in report['native'])
+p=None
+try:
+    assert sys.platform=='linux' and os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('CI')=='true'
+    assert os.environ['GITHUB_REPOSITORY']=='brickbuildersit-sudo/brick-bookhaven' and os.environ['GITHUB_REF']=='refs/heads/refactor/r50.5-engineering'
+    assert subprocess.check_output(['adb','-P','5037','devices'],text=True).strip().splitlines()==['List of devices attached',SERIAL+'\tdevice']
+    assert adb('emu','avd','name').splitlines()[0]==AVD
+    props={k:adb('shell','getprop',k) for k in ('ro.kernel.qemu','ro.build.type','ro.debuggable','ro.build.version.sdk','sys.boot_completed')}
+    assert props=={'ro.kernel.qemu':'1','ro.build.type':'user','ro.debuggable':'0','ro.build.version.sdk':'35','sys.boot_completed':'1'}
+    assert not re.search(r'account\s*\{',adb('shell','dumpsys','account'),re.I)
+    assert 'package:' not in adb('shell','pm','path',PKG,check=False)
+    adb('shell','cmd','connectivity','airplane-mode','enable');adb('shell','svc','wifi','disable');adb('shell','svc','data','disable')
+    assert adb('shell','settings','get','global','airplane_mode_on')=='1'
+    report['device']=dict(props,airplane=True);report['status']='RUNNING';save()
+    build=json.loads((ROOT/'out/build-report.json').read_text());apk=ROOT/'out/BookHaven-OcrNativeV2Lab.apk'
+    assert build['package']==PKG and hashlib.sha256(apk.read_bytes()).hexdigest()==build['sha256']
+    assert 'Success' in adb('install',str(apk),timeout=90)
+    path=adb('shell','pm','path',PKG);assert path.startswith('package:') and '\n' not in path
+    assert adb('shell','sha256sum',path.removeprefix('package:')).split()[0]==build['sha256']
+    report['installedSha']=build['sha256'];report['signerSha']=build['signerSha256']
+    p=launch();first=p;verify_source(p);assert checkpoint(p)['done']==0;screen('ready')
+    tap('Preparar y pausar pág. 1');pause=wait('PAUSED',p,240);assert pause['done']==1;screen('paused')
+    p=stop(p);second=p;verify_source(p);cold=checkpoint(p);assert cold['done']==1 and cold['status']=='paused' and cold['p1']==pause['p1'];screen('cold')
+    tap('Continuar preparación');persist=wait('PERSISTENCE',p,600)
+    assert persist['done']==18 and persist['p1Unchanged'] and persist['meta']['done']==18
+    expected={r['page']:r['extraction'] for r in REF['pages']}
+    assert {x['page']:x['extraction'] for x in events(p,'PERSIST_PAGE')}==expected
+    commits=events(first,'COMMIT')+events(second,'COMMIT')
+    assert [x['page'] for x in commits]==list(range(1,19))
+    native=[x['marker'] for x in report['native'] if x['marker'].startswith('NATIVE_COMMIT')]
+    assert native==['NATIVE_COMMIT page='+str(x['page'])+' receipt='+x['receipt'] for x in commits]
+    bypage={x['page']:x for x in commits};screen('complete')
+    p=stop(p);verify_source(p);assert checkpoint(p)['done']==18 and checkpoint(p)['p1']==pause['p1']
+    tap('Auditar páginas guardadas');audit=wait('PERSISTENCE',p,180);assert audit['done']==18
+    rows=events(p,'PERSIST_PAGE');assert [r['page'] for r in rows]==list(range(1,19))
+    assert all(r['sha']==bypage[r['page']]['digest'] and r['receipt']==bypage[r['page']]['receipt'] and r['extraction']==expected[r['page']] for r in rows)
+    screen('audited');report['status']='PASS'
+except Exception as error:
+    report['status']='FAIL';raw=str(error)
+    report['failure']=raw if isinstance(error,RuntimeError) and re.fullmatch(r'[A-Za-z0-9_ :+-]{1,180}',raw) else type(error).__name__
+    if p:
+        try:collect(p);screen('failure')
+        except Exception:pass
+finally:
+    save();print(json.dumps({'status':report['status'],'failure':report.get('failure'),'installedSha':report.get('installedSha'),'nativeMarkers':len(report['native'])}))
+if report['status']!='PASS':raise SystemExit(1)
