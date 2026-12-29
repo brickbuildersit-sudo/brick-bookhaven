@@ -12,15 +12,26 @@ def exact_row(xml,viewport):
  root=ET.fromstring(xml);parents={child:node for node in root.iter() for child in node}
  matches=[n for n in root.iter('node') if n.get('package') in ALLOWED and n.get('text')=='new.cbz' and n.get('enabled')=='true' and region(n,viewport)]
  assert len(matches)==1,'Exact fixture file row is not unique/visible'
- leaf=matches[0];leaf_box=region(leaf,viewport);node=leaf
+ leaf=matches[0];leaf_box=region(leaf,viewport);node=parents.get(leaf)
+ # The actual DocumentsUI provider is a grid (CI snapshot 786x1704,
+ # new.cbz card 335x439), not only a <=300px list. Never select a
+ # root/grid container or a container with another file label.
+ w,h=viewport
+ other=[n for n in root.iter('node') if n is not leaf and n.get('package') in ALLOWED and re.fullmatch(r'[A-Za-z0-9_.-]+\.(?:cbz|pdf|txt|epub|cbr)',n.get('text',''),re.I)]
+ def overlap(a,b):return a[0]<b[2] and a[2]>b[0] and a[1]<b[3] and a[3]>b[1]
  while node is not None:
   b=region(node,viewport)
-  if node.get('package') in ALLOWED and node.get('enabled')=='true' and node.get('clickable')=='true' and b and b[3]-b[1]<=300 and b[0]<=leaf_box[0]<leaf_box[2]<=b[2] and b[1]<=leaf_box[1]<leaf_box[3]<=b[3]:
+  bw,bh=(b[2]-b[0],b[3]-b[1]) if b else (0,0)
+  # Common height/area limits protect against whole-root ancestors. A
+  # horizontal list row has a stricter absolute height, while a grid card
+  # must also be narrower than 60% of the viewport.
+  shape=('LIST_ROW' if bh<=300 else 'GRID_CARD' if bw*10<=w*6 else None) if bw and bh and bh*100<=h*35 and bw*bh*5<=w*h else None
+  if node.get('package') in ALLOWED and node.get('enabled')=='true' and node.get('clickable')=='true' and b and shape and b[0]<=leaf_box[0]<leaf_box[2]<=b[2] and b[1]<=leaf_box[1]<leaf_box[3]<=b[3] and not any(n in node.iter() or (region(n,viewport) and overlap(b,region(n,viewport))) for n in other):
    center=((b[0]+b[2])//2,(b[1]+b[3])//2)
    assert 0<=center[0]<viewport[0] and 0<=center[1]<viewport[1]
-   return {'package':node.get('package'),'bounds':b,'center':center,'resource':node.get('resource-id','').split('/')[-1],'leafBounds':leaf_box}
+   return {'package':node.get('package'),'bounds':b,'shape':shape,'center':center,'resource':node.get('resource-id','').split('/')[-1],'leafBounds':leaf_box}
   node=parents.get(node)
- raise AssertionError('No enabled clickable file row or row bounds too broad')
+ raise AssertionError('No unique bounded clickable fixture row/card')
 def foreground(adb):
  raw=adb('shell','dumpsys','activity','activities')
  found=set()
@@ -56,7 +67,7 @@ def pick(a,report,adb):
  row=exact_row(adb('shell','cat',x),viewport);record['row']=row
  p=adb('shell','pidof',PACKAGE);assert p.isdecimal();assert foreground(adb)==row['package']
  t=time.monotonic();center=row['center'];adb('shell','input','tap',str(center[0]),str(center[1]))
- record['tap']='ONCE_EXACT_CLICKABLE_ROW'
+ record['tap']='ONCE_EXACT_CLICKABLE_FIXTURE_ANCESTOR'
  capture('after')
  # Require real native SAF activity-result receipt before considering any
  # importer phase or measuring performance. The 120s broker expiry is unchanged.
@@ -81,4 +92,19 @@ if __name__=='__main__':
   try:exact_row(case,(400,800))
   except AssertionError:pass
   else:raise AssertionError('Invalid row accepted')
- print('PASS exact selectable row + 10 negative cases')
+ # Exact representative card from synthetic screenshot, distinct PDF tile adjacent.
+ gridleaf=node('new.cbz',bounds='[149,810][248,845]')
+ grid=node(click='true',bounds='[49,449][384,888]',child=gridleaf)
+ pdf=node('new.pdf',bounds='[500,810][601,845]')
+ card=exact_row(xml(grid,pdf),(786,1704));assert card['bounds']==(49,449,384,888) and card['center']==(216,668) and card['shape']=='GRID_CARD'
+ bad=(xml(node(click='true',bounds='[0,0][786,1704]',child=gridleaf)),
+      xml(node(click='true',bounds='[0,449][600,888]',child=gridleaf)),
+      xml(node(click='true',bounds='[49,300][384,1000]',child=gridleaf)),
+      xml(node(click='true',bounds='[49,449][384,888]',child=gridleaf+node('new.pdf',bounds='[250,810][350,845]'))),
+      xml(grid,node('new.pdf',bounds='[250,810][350,845]')),
+      xml(node(click='true',bounds='[0,449][786,749]',child=node('new.cbz',bounds='[20,600][140,640]')+node('new.pdf',bounds='[400,600][500,640]'))))
+ for case in bad:
+  try:exact_row(case,(786,1704))
+  except AssertionError:pass
+  else:raise AssertionError('Oversized/ambiguous fixture card accepted')
+ print('PASS exact list row and observed grid card; 16 negative malformed/oversized/ambiguous cases')
