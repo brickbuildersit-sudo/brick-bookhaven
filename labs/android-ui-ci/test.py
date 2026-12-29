@@ -98,7 +98,12 @@ def verify_reader_pixels(label):
         p.unlink(missing_ok=True)
         screen(label)
         if p.is_file():
-            decoded=subprocess.run(['tesseract',str(p),'stdout','--psm','6','-l','eng'],capture_output=True,text=True,timeout=10,check=True)
+            try:
+                decoded=subprocess.run(['tesseract',str(p),'stdout','--psm','6','-l','eng'],env={**os.environ,'OMP_THREAD_LIMIT':'1'},capture_output=True,text=True,timeout=max(1,min(10,deadline-time.monotonic())),check=True)
+            except subprocess.TimeoutExpired:
+                report[label+'_ocr_infra_timeouts']=report.get(label+'_ocr_infra_timeouts',0)+1
+                save()
+                continue
             words=re.sub(r'[^a-z0-9.]+',' ',normalized(decoded.stdout))
             if all(expected in words for expected in matches):
                 report[label+'_visual_oracle']='PASS';report[label+'_matched_fixture']=list(matches);save();return
