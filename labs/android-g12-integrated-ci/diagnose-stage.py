@@ -21,6 +21,9 @@ if arm=='base':
  edit(host,'chooser.onReceiveValue(picked);chooser=null;','SafEvidence.record(this,picked);chooser.onReceiveValue(picked);chooser=null;')
 else:
  f=j/'NativeDocumentPicker.java';edit(f,'callback.onReceiveValue(explicit.isEmpty()?null:explicit.toArray(new Uri[0]));','SafEvidence.record(activity,explicit.toArray(new Uri[0]));callback.onReceiveValue(explicit.isEmpty()?null:explicit.toArray(new Uri[0]));')
+f=p/'game.mjs'
+edit(f,"  return $('sheetBody');","  const evidencePanel=({'Ajustes':'settings','Biblioteca':'library','Lectura':'reader','Audiolibro':'reader','PDF original':'reader','Actualizaciones':'updates'})[title];if(evidencePanel)"+trace('"panel="+evidencePanel')+"\n  return $('sheetBody');")
+append_after(f,"panel.hidden=true;sheetInert();stopVoice();roomAudio.setScene({scene:'room',narrating:false});",trace('"panel=room"'))
 f=p/'sound-runtime.mjs';edit(f,'enabled.onchange=()=>roomAudio.setPrefs({musicEnabled:enabled.checked});','enabled.onchange=()=>{'+trace('"music_toggle="+enabled.checked')+'roomAudio.setPrefs({musicEnabled:enabled.checked});};')
 edit(f,'select.onchange=()=>roomAudio.setPrefs({track:select.value});','select.onchange=()=>{'+trace('"music_track="+select.value')+'roomAudio.setPrefs({track:select.value});};')
 f=p/('game.mjs' if arm=='base' else 'library-screen.mjs')

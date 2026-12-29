@@ -26,6 +26,21 @@ public final class EvidencePolicyTest {
   no(EvidencePolicy.safeAuthority("com.android.providers.contacts"));
   no(EvidencePolicy.expectedName("personal.txt"));
   no(EvidencePolicy.packageAllowed("org.brick.bookhaven"));
+  yes(EvidencePolicy.js(o+"game.mjs","BH_G12_JS panel=settings"));
+  yes(EvidencePolicy.js(o+"game.mjs","BH_G12_JS panel=room"));
+  yes(EvidencePolicy.authorityKind("com.android.providers.media.documents").equals("media_documents"));
+  String permission="android.permission.MANAGE_DOCUMENTS";
+  yes(EvidencePolicy.expectedProvider("downloads","com.android.providers.downloads",true,true,permission));
+  yes(EvidencePolicy.expectedProvider("media_documents","com.google.android.providers.media.module",true,true,permission));
+  no(EvidencePolicy.expectedProvider("media_documents","attacker",true,true,permission));
+  no(EvidencePolicy.expectedProvider("media_documents","com.android.providers.media.module",false,true,permission));
+  no(EvidencePolicy.expectedProvider("media_documents","com.android.providers.media.module",true,false,permission));
+  no(EvidencePolicy.expectedProvider("media_documents","com.android.providers.media.module",true,true,"other"));
+  no(EvidencePolicy.expectedProvider("other","com.android.providers.media.module",true,true,permission));
+  no(EvidencePolicy.expectedProvider("downloads","com.android.providers.media.module",true,true,permission));
+  no(EvidencePolicy.safeAuthority("0@com.android.providers.media.documents"));
+  no(EvidencePolicy.safeAuthority("com.android.providers.media.documents.other"));
+  no(EvidencePolicy.js(o+"library-screen.mjs","BH_G12_JS panel=settings"));
   System.out.println("G12 evidence policy "+ok+" positive "+neg+" negative PASS");
  }
 }

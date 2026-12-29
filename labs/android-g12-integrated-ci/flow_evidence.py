@@ -10,7 +10,10 @@ FIXED=(
  r'music_track=(?:herbs|snow)',
  r'local_files=[0-9]{1,2}',
  r'local_receipt imported=[0-9]{1,2} failed=[0-9]{1,2} duplicate=[0-9]{1,2} cancelled=[0-9]{1,2}',
- r'saf_result=(?:none_or_multiple|other_authority|exact_fixture|name_unverified)',
+ r'saf_result=(?:none_or_multiple|other_authority|provider_unverified|exact_fixture|name_unverified)',
+ r'saf_authority=(?:downloads|external_storage|media_documents|other|scheme_or_userinfo)',
+ r'saf_provider=verified_system_(?:downloads|external_storage|media_documents)',
+ r'panel=(?:settings|library|reader|updates|room)',
  r'drive_event=(?:catalog|catalogLegacy|connected|connecting|disconnected|error|importReady|importing|previewError|previewReady|rangeReady)',
  r'drive_fixture=(?:login_denied|login_ok|catalog_root|catalog_cursor|catalog_folder|range_request)',
  r'drive_ui=(?:submit|folder_open)',
@@ -57,3 +60,11 @@ def foreground_allowed(raw,expected):
 def select_unique(matches):
  if len(matches)>1:raise RuntimeError("Ambiguous visible semantic action")
  return next(iter(matches.values())) if matches else None
+
+KNOWN_SYSTEM_PACKAGES=('com.android.documentsui','com.google.android.documentsui','com.android.providers.downloads','com.android.externalstorage','com.android.providers.media','com.android.providers.media.module','com.google.android.providers.media.module')
+def provider_preflight_outputs(outputs):
+ return {n:'package:'+n in outputs.get(n,'').splitlines() for n in KNOWN_SYSTEM_PACKAGES}
+def recovery_allowed(expected,observed,old_pid):
+ return expected==observed and isinstance(old_pid,str) and re.fullmatch(r'[1-9][0-9]*',old_pid) is not None
+def verified_new_pid(old,new):
+ return isinstance(new,str) and re.fullmatch(r'[1-9][0-9]*',new) is not None and old!=new

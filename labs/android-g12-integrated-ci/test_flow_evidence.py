@@ -32,3 +32,19 @@ print('PASS exact viewport, label hit intersection, foreign or multiple foregrou
 
 assert parse_marker('I/Other(123): I/BH_G12_FLOW(123): gain=0.2') is None
 assert parse_marker('I/BH_G12_FLOW(123): gain=0.2 token=secret') is None
+
+from flow_evidence import provider_preflight_outputs,recovery_allowed,verified_new_pid
+known=provider_preflight_outputs({'com.android.documentsui':'package:com.android.documentsui','com.android.providers.media.module':'package:com.android.providers.media.module','com.android.providers.downloads':'package:com.android.providers.downloads.evil'})
+assert known['com.android.documentsui'] and known['com.android.providers.media.module']
+assert not known['com.android.providers.downloads']
+assert recovery_allowed('expected','expected','123')
+assert not recovery_allowed('expected','foreign','123')
+assert not recovery_allowed('expected','expected','123 456')
+assert not recovery_allowed('expected','expected','0')
+assert verified_new_pid('123','124') and not verified_new_pid('123','123') and not verified_new_pid('123','0') and not verified_new_pid('123','')
+assert parse_marker('I/BH_G12_FLOW(123): saf_provider=verified_system_media_documents')=='saf_provider=verified_system_media_documents'
+assert parse_marker('I/BH_G12_FLOW(123): saf_provider=verified_system_attacker') is None
+assert parse_marker('I/BH_G12_FLOW(123): saf_authority=content://secret') is None
+assert parse_marker('I/BH_G12_FLOW(123): panel=settings')=='panel=settings'
+assert parse_marker('I/BH_G12_FLOW(123): panel=private') is None
+print('PASS known system package exactness, no foreign PID restart, new PID validation, finite provider/panel observations')

@@ -8,14 +8,27 @@ final class EvidencePolicy {
   if(source==null||raw==null||raw.length()>100||!raw.startsWith("BH_G12_JS "))return false;
   String msg=raw.substring(10);
   if(source.equals(ORIGIN+"sound-runtime.mjs"))return msg.matches("music_toggle=(true|false)|music_track=(herbs|snow)");
-  if(source.equals(ORIGIN+"game.mjs")||source.equals(ORIGIN+"library-screen.mjs"))return msg.matches("local_files=[0-9]{1,2}")||RECEIPT.matcher(msg).matches();
+  if(source.equals(ORIGIN+"game.mjs"))return msg.matches("panel=(settings|library|reader|updates|room)|local_files=[0-9]{1,2}")||RECEIPT.matcher(msg).matches();
+  if(source.equals(ORIGIN+"library-screen.mjs"))return msg.matches("local_files=[0-9]{1,2}");
   if(source.equals(ORIGIN+"library-batch.mjs"))return RECEIPT.matcher(msg).matches();
   if(source.equals(ORIGIN+"library-drive-dialog-r49.mjs"))return msg.matches("drive_ui=(submit|folder_open)");
   if(source.equals(ORIGIN+"private-updates-ui.mjs"))return msg.matches("update_ui=(open|link|download|check|cancel|install|retry)");
   return false;
  }
  static boolean drive(String state){return state!=null&&state.matches("catalog|catalogLegacy|connected|connecting|disconnected|error|importReady|importing|previewError|previewReady|rangeReady");}
- static boolean safeAuthority(String a){return "com.android.providers.downloads.documents".equals(a)||"com.android.externalstorage.documents".equals(a);}
+ static String authorityKind(String a){
+  if("com.android.providers.downloads.documents".equals(a))return "downloads";
+  if("com.android.externalstorage.documents".equals(a))return "external_storage";
+  if("com.android.providers.media.documents".equals(a))return "media_documents";
+  return "other";
+ }
+ static boolean expectedProvider(String kind,String pkg,boolean system,boolean grant,String permission){
+  if(!system||!grant||!"android.permission.MANAGE_DOCUMENTS".equals(permission))return false;
+  if("downloads".equals(kind))return "com.android.providers.downloads".equals(pkg);
+  if("external_storage".equals(kind))return "com.android.externalstorage".equals(pkg);
+  return "media_documents".equals(kind)&&("com.android.providers.media".equals(pkg)||"com.android.providers.media.module".equals(pkg)||"com.google.android.providers.media.module".equals(pkg));
+ }
+ static boolean safeAuthority(String a){return !"other".equals(authorityKind(a));}
  static boolean expectedName(String name){return "g12-integrated-synthetic.txt".equals(name);}
  static boolean packageAllowed(String p){return "org.brick.bookhaven.g12flowbase".equals(p)||"org.brick.bookhaven.g12flowcand".equals(p);}
 }

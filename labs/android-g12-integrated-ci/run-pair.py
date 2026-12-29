@@ -2,12 +2,12 @@
 """Strict actual UI runner for one isolated synthetic product-shell arm. No private data,
 no CDP, no JS writes, no account, no installer or external network. Known labels only."""
 import argparse,hashlib,json,pathlib,re,subprocess,time,xml.etree.ElementTree as ET
-from flow_evidence import parse_marker,safe_label,snapshot_markers,valid_bounds,hit_intersection,foreground_allowed,select_unique
+from flow_evidence import parse_marker,safe_label,snapshot_markers,valid_bounds,hit_intersection,foreground_allowed,select_unique,KNOWN_SYSTEM_PACKAGES,provider_preflight_outputs,recovery_allowed,verified_new_pid
 p=argparse.ArgumentParser()
 for x in ('adb','serial','avd-name','aapt2','apksigner','apk','fixture','report'):p.add_argument('--'+x,required=True)
 p.add_argument('--adb-port',required=True,type=int);p.add_argument('--ci-attestation');p.add_argument('--arm',choices=['base','cand'],required=True)
 a=p.parse_args();pkg='org.brick.bookhaven.g12flow'+a.arm;component=pkg+'/org.brick.bookhaven.r13.MainActivity'
-HASHES={'base':('539cace63f2139f549b9518e097b534aaa438078c5cda21ca62b616095b307dc','7e0b144487e1826e7e55cdaa84ed40b09d8cfebfd4ea5b37d840307cf5c6eb7e'),'cand':('f2896b87ff81e4ee92139a57007ca57502eec3d20e5ef83a5700f34c557a8b40','c55b142ece383c112fddab5fa920af9d2e6b307a0a56edd5ca1e264ef54a71f9')}
+HASHES={'base':('4bdae553ecc767b5090272093460f1ee1259feb2af0c16bbb2575af576cf52ad','0000e8d2b7e4720aa81b20a606f79856ea9e43959c81f9f4764bd0c7d7fd24a3'),'cand':('d52dd9f5e8164e63592ef6fbb812fa363530c17b689186332d504364ef29cbbd','01ede212e90339eba25fd665295510b1ad0bdb146e11dc4d6146a5db49f208ee')}
 sha,signer=HASHES[a.arm]
 if a.ci_attestation:
  require_ci=__import__('os').environ.get('GITHUB_ACTIONS')=='true'
@@ -129,23 +129,63 @@ def step(key,fn,critical=False):
   try:report.setdefault('step_events',{})[key]=snapshot_markers(marker()[before:])
   except Exception:report.setdefault('step_events',{})[key]='unavailable'
  return passed
+def verify_room(seconds=8):
+ require(foreground({pkg}),'Unexpected foreground; refuse navigation')
+ # All three room controls must be actionable, not just stale displayed text.
+ for label in ('Sala','Biblioteca','Ajustes'):find(label,seconds=seconds,action=True)
 def room():
- # Close only known app-local panels if present. Never blindly back from another app.
- try:click(['Cerrar libro','Cerrar catálogo Drive','Cerrar'],seconds=3)
- except RuntimeError:pass
- click('Sala',seconds=10)
+ try:verify_room(3);return
+ except RuntimeError as ex:
+  if 'Ambiguous' in str(ex):raise
+ for _ in range(3):
+  require(foreground({pkg}),'Unexpected foreground; refuse close')
+  closed=False
+  for label in ('Cerrar catálogo Drive','Cerrar libro','Cerrar'):
+   try:click(label,seconds=3);closed=True;break
+   except RuntimeError as ex:
+    if 'Ambiguous' in str(ex):raise
+  if not closed:break
+  try:verify_room(4);return
+  except RuntimeError:pass
+ raise RuntimeError('Room not verified after explicit close')
+def restart_room(reason):
+ # Only exact current lab package and known own PID; preserve synthetic state.
+ require(foreground({pkg}),'Unexpected foreground; refuse scoped restart')
+ old=adb('shell','pidof',pkg);require(recovery_allowed(pkg,pkg,old),'No own stable PID')
+ prior=snapshot_markers(marker())
+ require(foreground({pkg}),'Foreground changed before scoped restart')
+ adb('shell','am','force-stop',pkg)
+ require(adb('shell','pidof '+pkg+' || true')=='','Old PID survived')
+ adb('shell','am','start','-W','-n',component)
+ new=adb('shell','pidof',pkg);require(verified_new_pid(old,new),'Fresh PID unverified')
+ verify_room(35)
+ report.setdefault('recovery',[]).append({'reason':reason,'new_pid_verified':True,'retained_state':True,'prior_process_events':prior})
+def prepare_independent(label,previous_ok):
+ try:
+  if previous_ok:
+   try:room()
+   except RuntimeError:restart_room(label+'_close_failed')
+  else:restart_room(label+'_previous_action_failed')
+  return True
+ except Exception as ex:
+  report['steps'][label]='NOT_RUN: independent room recovery failed'
+  report.setdefault('recovery',[]).append({'reason':label,'result':'FAIL: '+str(ex)[:120]})
+  return False
 def open_library():
- room();click('Biblioteca');click('Luna del librero')
+ room();before=len(marker());click('Biblioteca');wait_mark(lambda v:'panel=library'in v,before,15);click('Luna del librero')
+def open_settings(require_music=True):
+ room();before=len(marker());click('Ajustes')
+ wait_mark(lambda v:'panel=settings'in v,before,12)
+ if require_music:find('Música de fondo',seconds=12,scroll=True,action=True)
 def settings():
- room();click('Ajustes')
+ open_settings()
  before=len(marker());click('Música de fondo',scroll=True)
  wait_mark(lambda v:'music_toggle=false'in v and 'gain=0.0'in v[v.index('music_toggle=false')+1:],before,12)
  before=len(marker());click('Música de fondo',scroll=True)
  wait_mark(lambda v:'music_toggle=true'in v and any(x.startswith('gain=') and float(x[5:])>.05 for x in v[v.index('music_toggle=true')+1:]),before,12)
- # Native gain confirms on/off, not track identity; selected visible theme is separate.
- before=len(marker());click('Tema musical',scroll=True);click('The Snow Queen')
- wait_mark(lambda v:'music_track=snow'in v,before,10)
- return 'PASS: mute/unmute applied gain; visible theme selection only, no native track identity or acoustic assertion'
+ # Prior witnessed native nonclickable options; no blind click or keyboard guess.
+ report['steps']['music_track']='NOT_RUN: prior native dropdown option had no admitted unique clickable ancestor'
+ return 'PASS: actual UI mute/unmute markers and ordered native applied gains; track selection and acoustic NOT_RUN'
 def local_import():
  click('Importar desde dispositivo')
  # Real SAF, exact resumed DocumentsUI only; single click exact fixture name
@@ -158,13 +198,15 @@ def local_import():
   click(['Descargas','Downloads'],packages=docui,seconds=10)
   target=find(fixture_name,packages=docui,seconds=10,action=True)
  before=len(marker());tap(target)
- # Both actual authorized callback and actual JS status completion required. No generic confirmation.
- wait_mark(lambda v:'saf_result=exact_fixture' in v,before,15)
+ # Actual receipt+visible exact title can prove a local substep independently.
+ # Strict native provider/name proof is still a separate mandatory import oracle.
  wait_mark(lambda v:'local_files=1' in v and 'local_receipt imported=1 failed=0 duplicate=0 cancelled=0' in v,before,30)
  try:find('1 nuevo(s)',seconds=3);receipt='visible and app status marker'
  except RuntimeError:receipt='actual app status marker; transient visible receipt not captured'
- find(['g12-integrated-synthetic','g12 integrated synthetic'],substring=True,seconds=45)
- return 'PASS: exact single SAF fixture, actual app receipt ('+receipt+'), shelf title witnessed'
+ find('Abrir ficha de g12-integrated-synthetic',seconds=45,action=True)
+ report['local_visible_receipt']={'imported':1,'failed':0,'duplicates':0,'cancelled':0,'exact_shelf_title':True,'status':receipt}
+ wait_mark(lambda v:'saf_result=exact_fixture' in v and any(x.startswith('saf_provider=verified_system_') for x in v),before,15)
+ return 'PASS: exact single SAF fixture + verified known system provider + actual app receipt and shelf title'
 def open_ficha(labels,query):
  try:click(labels,seconds=5)
  except RuntimeError as ex:
@@ -210,7 +252,7 @@ def drive():
  open_ficha('Abrir ficha de G12 Comic sintetico','G12%sComic%ssintetico');click('Leer')
  find('Página 1 / 2');click('Página siguiente');find('Página 2 / 2')
 def update():
- room();click('Ajustes');before=len(marker());click('Actualizaciones');wait_mark(lambda v:'update_ui=open'in v,before,12);click('Vincular')
+ open_settings(require_music=False);before=len(marker());click('Actualizaciones',scroll=True);wait_mark(lambda v:'update_ui=open'in v and 'panel=updates'in v,before,12);click('Vincular')
  wait_mark(lambda v:'update_ui=link'in v and 'update_native=link'in v,before,12)
  find('Vincular actualizaciones')
  tap(find([],kind='EditText',action=True));adb('shell','input','text','G12-fixture-only');click('Vincular')
@@ -227,6 +269,9 @@ try:
  props={k:adb('shell','getprop',k) for k in ['ro.build.type','ro.debuggable','ro.build.version.sdk','sys.boot_completed']}
  require(accounts_empty(),'No-account preflight not verified')
  report['accounts']='zero verified (sanitized count only)'
+ known=provider_preflight_outputs({n:adb('shell','pm','list','packages','-s',n) for n in KNOWN_SYSTEM_PACKAGES})
+ require(any(known[n] for n in KNOWN_SYSTEM_PACKAGES[:2]) and any(known[n] for n in KNOWN_SYSTEM_PACKAGES[2:]),'Known system DocumentsUI/provider package preflight unavailable')
+ report['known_system_provider_packages']=known
  require(props=={'ro.build.type':'user','ro.debuggable':'0','ro.build.version.sdk':'35','sys.boot_completed':'1'},'Unexpected runtime');report['properties']=props
  require(sha256(a.apk)==sha and sha256(a.fixture)==fixture_sha,'Fixture/APK hash mismatch')
  perms=subprocess.check_output([a.aapt2,'dump','permissions',a.apk],text=True).strip().splitlines()
@@ -243,27 +288,31 @@ try:
  else:require(existing.split()[0]==fixture_sha,'Refuse existing other file')
  require(adb('shell','sha256sum',remote).split()[0]==fixture_sha,'Remote fixture SHA mismatch')
  adb('install',a.apk,timeout=90);report['runtime']='RUN';adb('shell','am','start','-W','-n',component)
- step('cold_room',lambda:find('Biblioteca',seconds=60),critical=True)
+ step('cold_room',lambda:verify_room(60),critical=True)
  step('default_gain',lambda:wait_mark(lambda v:any(x.startswith('gain=') and float(x[5:])>0 for x in v),seconds=15))
- step('music_settings',settings)
- if step('local_import',lambda:(open_library(),local_import())):
-  if step('local_read',open_local):step('reader_tts_gain',speech)
+ music_ok=step('music_settings',settings)
+ if 'music_track' not in report['steps']:report['steps']['music_track']='NOT_RUN: settings prerequisite failed; prior nonclickable option retained'
+ local_ok=False;read_ok=False
+ if prepare_independent('local_import',music_ok):local_ok=step('local_import',lambda:(open_library(),local_import()))
+ if local_ok or report.get('local_visible_receipt'):
+  # If strict native observer failed, preserve that FAIL and independently test genuine visible book.
+  if local_ok:read_ok=step('local_read',open_local)
+  elif prepare_independent('local_read',False):read_ok=step('local_read',lambda:(open_library(),open_local()))
+  if read_ok:step('reader_tts_gain',speech)
   else:report['steps']['reader_tts_gain']='NOT_RUN: reader prerequisite failed'
  else:
-  report['steps']['local_read']='NOT_RUN: local import prerequisite failed'
-  report['steps']['reader_tts_gain']='NOT_RUN: local import prerequisite failed'
- drive_ok=step('drive_cbz_read',drive)
- step('update_ready',update)
+  report['steps']['local_read']='NOT_RUN: no actual receipt+exact visible shelf witness'
+  report['steps']['reader_tts_gain']='NOT_RUN: local read prerequisite failed'
+ drive_ok=False
+ if prepare_independent('drive_cbz_read',read_ok):drive_ok=step('drive_cbz_read',drive)
+ update_ok=False
+ if prepare_independent('update_ready',drive_ok):update_ok=step('update_ready',update)
  def cold():
-  old=adb('shell','pidof',pkg);adb('shell','am','force-stop',pkg)
-  require(adb('shell','pidof '+pkg+' || true',timeout=10)=='','Old PID survived')
-  adb('shell','am','start','-W','-n',component)
-  require(adb('shell','pidof',pkg)!=old,'PID did not change')
-  find('Biblioteca');open_library()
-  find('g12-integrated-synthetic',substring=True,seconds=20)
+  restart_room('cold_persistence_requested');open_library()
+  if report.get('local_visible_receipt'):find('Abrir ficha de g12-integrated-synthetic',seconds=20,action=True)
   open_ficha('Abrir ficha de G12 Comic sintetico','G12%sComic%ssintetico');click('Leer');find('Página 2 / 2')
- if drive_ok:step('cold_persistence',cold)
- else:report['steps']['cold_persistence']='NOT_RUN: Drive CBZ prerequisite failed'
+ if drive_ok and foreground({pkg}):step('cold_persistence',cold)
+ else:report['steps']['cold_persistence']='NOT_RUN: Drive CBZ prerequisite/foreground not verified'
  report['steps']['actual_installer']='NOT_RUN: deliberately no installer permission'
  report['steps']['acoustic']='NOT_RUN: no acoustic capture'
  report['steps']['all_formats_and_network']='NOT_RUN: initial TXT/CBZ fixture slice only'
