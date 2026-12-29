@@ -81,6 +81,13 @@ class Test(unittest.TestCase):
         self.assertEqual(len(g.range_matches([slider, slider], "Tamaño de letra", V)), 2)
         self.assertFalse(g.range_matches([caption, node("Tamaño de letra incorrecto", **{"class":"android.widget.SeekBar"})], "Tamaño de letra", V))
         self.assertEqual(len(g.slider_diagnostics([caption, slider], "Tamaño de letra")), 2)
+    def test_book_must_be_fully_above_dock(self):
+        nav=[node(name,bound="[0,1540][150,1640]") for name in g.ROOM[1:]]
+        overlapping=node("Abrir libro",bound="[28,1452][758,1656]")
+        reachable=node("Abrir libro",bound="[28,1300][758,1500]")
+        self.assertIsNone(g.reachable_book([overlapping,*nav],V,320))
+        self.assertEqual(g.reachable_book([reachable,*nav],V,320),reachable)
+        self.assertIsNone(g.reachable_book([reachable,*nav[:-1]],V,320))
     def test_png_header_guards(self):
         import struct
         fake=b"\x89PNG\r\n\x1a\n"+b"\0\0\0\rIHDR"+struct.pack(">II",786,1704)

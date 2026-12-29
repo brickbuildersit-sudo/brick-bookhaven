@@ -185,3 +185,16 @@
 .room-scroll>header #settings[data-bh-selected="true"]::after{background:#51381d;border-color:#c39455;box-shadow:inset 0 0 8px #bf8b393d,0 1px 8px #b5853533}
 @media(max-width:390px){.room-scroll>header{min-height:64px}}
 @media(max-width:260px){.room-scroll>header{min-height:76px}}
+
+/* Preserve the approved fixed dock exactly at ordinary text sizes. When
+   measured accessible labels grow, the dock takes a real layout slot and
+   wraps naturally; only room-scroll moves, so the dock remains at bottom. */
+.app{--dock-min:calc(66px + env(safe-area-inset-bottom,0px));--dock:var(--dock-min)}
+.app>nav[aria-label="Menú principal"]{height:var(--dock-min)}
+.app[data-dock-expanded="true"]{padding-bottom:0}
+.app[data-dock-expanded="true"]>nav[aria-label="Menú principal"]{position:relative;inset:auto;transform:none;align-self:center;width:min(calc(100% + 2px),478px);height:auto;min-height:var(--dock-min);flex:none}
+.app[data-dock-expanded="true"]>nav[aria-label="Menú principal"] button{min-height:48px}
+.app[data-dock-expanded="true"]>nav[aria-label="Menú principal"] button span{display:block;max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere;text-align:center}
+.app[data-dock-expanded="true"] .room-scroll{scroll-padding-block-end:8px}
+.app[data-dock-expanded="true"] .room-scroll .reading,.app[data-dock-expanded="true"] .room-scroll .experience{scroll-margin-block:8px}
+@media(max-width:260px){.app{--dock-min:calc(108px + env(safe-area-inset-bottom,0px))}}

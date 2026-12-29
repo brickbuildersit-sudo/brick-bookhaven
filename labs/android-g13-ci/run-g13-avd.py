@@ -80,6 +80,16 @@ def slider_diagnostics(nodes, name):
             or any(name in v for v in labels(n))][:40]
 
 
+def reachable_book(nodes, viewport, density):
+    books=matches(nodes,"Abrir libro",viewport,clickable=True)
+    nav=[matches(nodes,name,viewport,clickable=True) for name in ROOM[1:]]
+    if len(books)!=1 or any(len(x)!=1 for x in nav): return None
+    dock_top=min(bounds(x[0])[1] for x in nav)
+    # Entire book target, not an arbitrary point, must sit above dock padding.
+    if bounds(books[0])[3]+round(7*density/160)>dock_top:return None
+    return books[0]
+
+
 def inspect_labels(nodes, expected, viewport, density, actionable):
     result = {}
     for name in expected:
@@ -228,18 +238,20 @@ class Lab:
         return matches(nodes, name, self.viewport, clickable=click)[0]
 
     def room_book(self):
-        # Room content scrolls; unlike the dock, the book may legitimately begin
-        # below the viewport, particularly landscape. Use a bounded genuine swipe.
+        # AX bounds can include clipped content. Scroll the actual room until
+        # the whole reading card is above the dock, then tap its real center.
         for attempt in range(4):
-            try:
-                return self.wait_label("Abrir libro", click=True, seconds=6)
-            except EvidenceError:
-                if attempt == 3:
-                    raise
-                require(self.foreground(), "Lab lost foreground before room scroll")
-                w, h = self.viewport
-                self.command("shell", "input", "swipe", str(w//2), str(int(h*.73)),
-                             str(w//2), str(int(h*.30)), "400")
+            nodes=self.wait(lambda n: reachable_book(n,self.viewport,self.density) is not None,seconds=6)
+            book=reachable_book(nodes,self.viewport,self.density)
+            if book is not None:
+                self.book_reachability={"scrollAttempts":attempt,"bookBounds":list(bounds(book)),
+                    "dockTop":min(bounds(matches(nodes,name,self.viewport,clickable=True)[0])[1] for name in ROOM[1:])}
+                return book
+            if attempt==3:break
+            require(self.foreground(), "Lab lost foreground before room scroll")
+            w,h=self.viewport
+            self.command("shell","input","swipe",str(w//2),str(int(h*.70)),str(w//2),str(int(h*.30)),"400")
+        raise EvidenceError("Reading card not fully reachable above dock")
 
     def tap(self, name):
         n = self.wait_label(name, click=True)
@@ -317,6 +329,7 @@ class Lab:
             self.tap("Sala")
             book = self.room_book()
             row["bookLabel"] = inspect_labels([book], ["Abrir libro"], self.viewport, self.density, True)
+            row["bookReachability"] = self.book_reachability.copy()
             row["steps"]["library_round_trip"] = "PASS"
             self.tap("Abrir libro")
             # Reader enters chrome-hidden. First require reader body semantics; if missing,

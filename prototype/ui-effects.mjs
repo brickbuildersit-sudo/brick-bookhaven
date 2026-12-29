@@ -8,6 +8,23 @@ const sheet = document.querySelector('#sheet');
 const titleEl = document.querySelector('#sheetTitle');
 const body = document.querySelector('#sheetBody');
 const nav = Array.from(document.querySelectorAll('nav button'));
+const dock = app?.querySelector('nav[aria-label="Menú principal"]');
+// Panel/decor layout uses --dock; its actual height follows accessible text
+// reflow, while the nav's own minimum uses --dock-min (no feedback loop).
+const dockLabels=Array.from(dock?.querySelectorAll('button span')||[]);
+function syncDockSize(){
+  if(!dock)return;
+  // Existing 66px/108px dock geometry is retained at ordinary text sizes.
+  // A larger measured glyph/line block needs natural height; no font cap.
+  const expanded=dockLabels.some(n=>n.getBoundingClientRect().height>16);
+  app.dataset.dockExpanded=String(expanded);
+  const height=dock.getBoundingClientRect().height;
+  if(height>0)app.style.setProperty('--dock',`${height}px`);
+}
+const dockObserver=dock&&typeof ResizeObserver!=='undefined'?new ResizeObserver(syncDockSize):null;
+function observeDock(){if(dock){syncDockSize();dockObserver?.observe(dock);dockLabels.forEach(n=>dockObserver?.observe(n));}}
+observeDock();
+
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
 const flashTimers = new WeakMap();
 const motionButtons = {pet: ['pet'], tea: ['drink','tea'], look: ['look','window']};
@@ -231,8 +248,8 @@ if (app) {
 }
 let sceneTimer = setInterval(syncScene, 100);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { syncScene(); syncSheet(); } });
-window.addEventListener('pagehide', () => { clearInterval(sceneTimer); sceneTimer=null; });
-window.addEventListener('pageshow', () => { if (sceneTimer===null) sceneTimer=setInterval(syncScene,100); });
+window.addEventListener('pagehide', () => { clearInterval(sceneTimer); sceneTimer=null; dockObserver?.disconnect(); });
+window.addEventListener('pageshow', () => { if (sceneTimer===null) sceneTimer=setInterval(syncScene,100); observeDock(); });
 reduced.addEventListener?.('change', () => {
   if (reduced.matches) app.querySelectorAll('[data-bh-flash]').forEach(b=>delete b.dataset.bhFlash);
 });
