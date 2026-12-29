@@ -2,6 +2,7 @@
 """One bounded PDF smoke per exact synthetic A/B, actual user actions. No p95."""
 import hashlib,json,os,pathlib as P,re,subprocess as S,sys,time,zipfile
 from provider_oracle import parse_provider,marker,assert_same
+from native_bootstrap import room_controls,png_receipt
 ADB,R,T=sys.argv[1],P.Path(sys.argv[2]),P.Path(sys.argv[3]);SER='emulator-5554'
 PKGS={a:'org.brick.bookhaven.g14perf'+a for a in ('base','candidate')}
 OUT=R/'runtime'; remote='/sdcard/Download/new.pdf'
@@ -27,21 +28,59 @@ def invoke(argv,timeout=45):
  try:j=json.loads(lines[-1])
  except (json.JSONDecodeError,TypeError):raise RuntimeError('INVALID_STRUCTURED_RESULT') from None
  return r.returncode,j
+class ActionFailure(RuntimeError):
+ def __init__(self,act,evidence):
+  super().__init__('UI_'+act.upper().replace(' ','_')+'_FAILED');self.action=act;self.evidence=evidence
 def action(pkg,act,wait=0):
- until=time.monotonic()+wait
+ until=time.monotonic()+wait;attempts=0;first=None;last=None
  while True:
-  rc,j=invoke(['node',str(T/'ui-action.mjs'),json.dumps(dict(adb=ADB,serial=SER,package=pkg,action=act))],timeout=40)
+  attempts+=1
+  try:rc,j=invoke(['node',str(T/'ui-action.mjs'),json.dumps(dict(adb=ADB,serial=SER,package=pkg,action=act))],timeout=40)
+  except Exception as e:
+   host_code='HOST_ACTION_TIMEOUT' if isinstance(e,S.TimeoutExpired) else 'HOST_ACTION_RESULT_UNAVAILABLE'
+   last={'phase':'HOST_ACTION','failureCode':host_code}
+   raise ActionFailure(act,{'attempts':attempts,'first':first or last,'last':last}) from None
   if rc==0 and j.get('status')=='PASS':return j
-  if time.monotonic()>=until:raise RuntimeError('UI_'+act.upper().replace(' ','_')+'_FAILED')
+  # ui-action returns only allowlisted phase/failure codes and finite diagnostic
+  # observations (no raw logs, URLs, response/body or wall-clock samples).
+  last={k:j[k] for k in ('phase','failureCode','diagnostic') if k in j};first=first or last
+  if time.monotonic()>=until:raise ActionFailure(act,{'attempts':attempts,'first':first,'last':last})
   # Observation only after prior action; never retry a tap.
   require(act in ('ready','receipt','page1','page2'),'ACTION_RETRY_FORBIDDEN')
   time.sleep(.5)
-def start(pkg):
+def bootstrap_native_diagnostic(pkg):
+ # Only the exact app on verified fresh CI AVD; collect finite visible controls
+ # and hash-only screenshot, never raw XML/PNG on network or logs.
+ result={'scope':'OWN_SYNTHETIC_APP_ONLY','nativeRoom':{'status':'NOT_RUN'},'screenshot':{'status':'NOT_RUN'}}
+ if not foreground(pkg):return result
+ try:
+  raw=S.check_output([ADB,'-s',SER,'exec-out','screencap','-p'],timeout=15,stderr=S.PIPE)
+  require(foreground(pkg),'DIAGNOSTIC_FOREGROUND_CHANGED')
+  result['screenshot']=png_receipt(raw)
+ except Exception:result['screenshot']={'status':'UNAVAILABLE'}
+ path='/sdcard/g14-bootstrap-room.xml';created=False
+ try:
+  require(foreground(pkg),'DIAGNOSTIC_FOREGROUND_CHANGED')
+  require(cmd('shell','test -e '+path+' && echo PRESENT || true')=='','DIAGNOSTIC_XML_EXISTS')
+  require('dumped to' in cmd('shell','uiautomator','dump',path,timeout=18),'DIAGNOSTIC_XML_DUMP_FAILED');created=True
+  require(foreground(pkg),'DIAGNOSTIC_FOREGROUND_CHANGED')
+  raw=cmd('shell','cat',path,timeout=10);require(foreground(pkg),'DIAGNOSTIC_FOREGROUND_CHANGED')
+  result['nativeRoom']=room_controls(raw,pkg)
+ except Exception:result['nativeRoom']={'status':'UNAVAILABLE'}
+ finally:
+  if created:
+   try:cmd('shell','rm',path,timeout=8)
+   except Exception:result['cleanup']='XML_CLEANUP_UNVERIFIED'
+ return result
+def start(pkg,ev,phase):
  require(no_pid(pkg),'COLD_PROCESS_ALREADY_RUNNING')
  cmd('shell','am','start','-W','-n',pkg+'/org.brick.bookhaven.r13.MainActivity')
  end=time.monotonic()+25
  while time.monotonic()<end and not foreground(pkg):time.sleep(.5)
- require(foreground(pkg),'FOREGROUND_UNREADY');action(pkg,'ready',wait=20);return identity(pkg)
+ require(foreground(pkg),'FOREGROUND_UNREADY')
+ obs=action(pkg,'ready',wait=20)
+ ev.setdefault('bootstrap',{})[phase]=obs.get('diagnostic',{})
+ return identity(pkg)
 def stop(pkg):
  old=identity(pkg);cmd('shell','am','force-stop',pkg);require(no_pid(pkg),'FORCE_STOP_UNVERIFIED');return old
 def preview(pkg,from_room):
@@ -96,12 +135,12 @@ def main():
     require(cmd('install',str(apk),timeout=45).endswith('Success'),'INSTALL_FAILED')
     paths=cmd('shell','pm','path',pkg).splitlines();require(len(paths)==1 and paths[0].startswith('package:') and paths[0].endswith('/base.apk'),'EXACT_INSTALLED_PATH')
     require(cmd('shell','sha256sum',paths[0].removeprefix('package:')).split()[0]==ev['apkSha256'],'INSTALLED_HASH_MISMATCH')
-    scope(arm,'pre');ev['setupPid']=start(pkg)
+    scope(arm,'pre');ev['setupPid']=start(pkg,ev,'setup')
     action(pkg,'Biblioteca');action(pkg,'Luna del librero');action(pkg,'Importar desde dispositivo')
     rc,j=invoke([sys.executable,str(T/'pick-file.py'),ADB,pkg,SER],timeout=90);ev['picker']=j;require(rc==0 and j.get('status')=='PICKER_RETURNED','SAF_PICKER_FAILED')
     ev['importReceipt']=action(pkg,'receipt',wait=50)
     # Cold starts from durable imported source; warm and transition use same PID.
-    old=stop(pkg);ev['coldPid']=start(pkg);require(old['pid']!=ev['coldPid']['pid'] and old['ticks']!=ev['coldPid']['ticks'],'COLD_IDENTITY_UNVERIFIED')
+    old=stop(pkg);ev['coldPid']=start(pkg,ev,'cold');require(old['pid']!=ev['coldPid']['pid'] and old['ticks']!=ev['coldPid']['ticks'],'COLD_IDENTITY_UNVERIFIED')
     preview(pkg,True);timed(pkg,arm,'cold_open',1,'cold',ev)
     require(identity(pkg)==ev['coldPid'],'COLD_PID_CHANGED')
     action(pkg,'Cerrar PDF');preview(pkg,False);timed(pkg,arm,'warm_open',1,'warm',ev)
@@ -112,12 +151,15 @@ def main():
     rc,m=invoke([sys.executable,str(T/'pss.py'),'--adb',ADB,'--serial',SER,'--package',pkg,'--provider',provider_name,'--avd','BookHavenG14PDFCI'],timeout=100);ev['pss']=m
     ev['providerPssAfter']=provider_state()
     # Preserve cold page2 and exact stored file; do not treat one observation as statistical result.
-    old=stop(pkg);ev['persistencePid']=start(pkg);require(old['pid']!=ev['persistencePid']['pid'] and old['ticks']!=ev['persistencePid']['ticks'],'PERSISTENCE_PID_UNKNOWN')
+    old=stop(pkg);ev['persistencePid']=start(pkg,ev,'persistence');require(old['pid']!=ev['persistencePid']['pid'] and old['ticks']!=ev['persistencePid']['ticks'],'PERSISTENCE_PID_UNKNOWN')
     ev['coldReceipt']=action(pkg,'receipt',wait=10);preview(pkg,True);action(pkg,'Leer');ev['coldPage2DOM']=action(pkg,'page2',wait=30)
     rc2,v=visual(pkg,arm,'cold-page2',2);ev['coldPage2Visual']=v;require(rc2==0,'PERSISTENCE_VISUAL_FAILED')
     scope(arm,'post');ev['status']='PASS_SUBTEST_ONLY' if rc==0 and m.get('combinedKiB',0)>0 else 'INCOMPLETE_PSS'
    except Exception as ex:
     ev['status']='FAIL_OR_INCOMPLETE';ev['failure']=str(ex)[:100] if isinstance(ex,RuntimeError) else type(ex).__name__
+    if isinstance(ex,ActionFailure):
+     ev['actionFailure']=ex.evidence
+     if ex.action=='ready':ev['bootstrapNativeDiagnostic']=bootstrap_native_diagnostic(pkg)
    finally:
     # Never touch other/current official packages, no state clearing.
     if not no_pid(pkg):cmd('shell','am','force-stop',pkg)
