@@ -1,0 +1,23 @@
+# G17 Android 15 Google Play user-build — actual isolated QA
+
+Scope: experimental branch parent 3ddea17978df2d779bcccbd62e87f1e6cb282c4d; official main R50.5 4d84849711d51963e719a6e50d749e483e4dec2f untouched. 70/100, no promotion. User explicitly approved isolated SDK license/image; no Google account, real books, credentials, production, official signer or device. Synthetic lab only.
+
+## Environment and oracles
+
+Official Google SDK image descriptor https://dl.google.com/android/repository/sys-img/google_apis_playstore/sys-img2-3.xml: Android 35 Google Play x86_64 rev9 1,762,061,559 bytes; downloaded archive exact SHA1 2f0054868e6aab3c098acd3decba17a82aed4176. Exact accepted license text SHA1 efa68a6b3c661d18699d5c026771d5911cdc2f83, isolated SDK only. Safe ZIP inventory 44 entries, 2,266,165,319 extracted bytes. Own AVD BookHavenLab35PlayUser, private ADB5039/serial emulator-5580, temporary loopback CDP port9392. Runtime `ro.build.type=user`, `ro.debuggable=0`, API35, qemu=1, WebView com.google.android.webview 124.0.6367.219, airplane mode. Not physical device nor verified retail signing.
+
+Two actual Windows host QEMU crashes with deprecated `-gpu swiftshader_indirect`: WER Application Error1000 2026-12-28 21:47:45 and 21:52:34, exception 0xc0000005, exact private SDK executable. First install did not persist after crash. No causal OOM established. Switched to official supported `-gpu swiftshader` (https://developer.android.com/studio/run/emulator-acceleration); subsequent full streamed install, launch/control and orderly restart successful. No reset or unrelated process affected.
+
+| APK identity | Runtime result |
+|---|---|
+| LAB52 nondebug SHA256 7f743114ea235d5465a4effb7dc99ea7634f8ffe0a9e25cac2b73e49205d5d9d, disposable signer 1642e2d654f75356ed184b0e7fcb8f9ab83cd8f96a7f231e6344b49596426a74. Manifest debug=false, zero declared permissions, bytecode explicit WebView debugging false | Foreground PID3014, CDP HTTP /json/list unreachable. Fresh startup BLOCKED. |
+| LAB31 nondebug SHA256 f934ea881f54773cbcddb528b9a26a452088e81024c819e6d8ec232c628d3372; zero declared permissions | Foreground PID2802, CDP unreachable. Fresh startup BLOCKED same error. |
+| LAB52 same signer control SHA256 88b31ac33ec8f14700208f94d49f9ed2515c5827eb2fbb0eb63d9f2c952900b5, WebView debugging true | Foreground PID3062, HTTP200 exactly one appassets index target; proves probe sensitive. Debugger reload changed nav and yielded BRIDGE_TIMEOUT rather than initial exception; no additional conclusion. |
+| Restored exact LAB52 nondebug; two force-stop/cold starts | PIDs3258 and3407, both CDP HTTP unreachable. |
+| synthetic same-signer LAB52 diagnostic SHA256 2f1faaf2207ca3aa96e15c63781d771858c96a565d0071a58fff2041e99c2d0a; stage-only diagnostic overlay | Actual screen confirms original TypeError stack at rowsFromLegacy line37, activateLocked line61, mutation line13. Not healthy runtime. No change to source/default. |
+
+## Regression and causal bounds
+
+In both independent LAB52 and LAB31 fresh installs, game did not reach NATIVE_GAME_READY: placeholder room and visible `Guardado no confirmado: Cannot read properties of undefined (reading 'length')`. LAB52 debug control read only the key count: browser localStorage keys absent. In source `createShelfStorage` supplies an empty object when shelf key absent; `rowsFromLegacy` unconditionally accesses `shelf.initial.books.length`. The exact stack confirms missing/malformed shelf shape, not yet why native boot and browser witness differ. Boot mode (EMPTY, SHADOW, ACTIVE or malformed) not established: requested redacted log did not appear. Do not infer native authority empty, clear/reseed data, or switch profiles and call healthy parity. `LEGACY_DERIVED` profile has exact durable ACTIVE receipt reconciliation, but only that profile currently wires it; regular synthetic migration still depends on prior browser witness. Future correction needs strict snapshot/shelf shape, explicit fail-closed state, and exact native receipt when old source absent; test EMPTY seed, lost witness after ACTIVE, malformed/mismatching SHADOW and contradictory records independent of state. No arbitrary reconstruct from titles or fixtures for real data.
+
+**G17 remains PARTIAL:** CDP denial is actually measured on user-build for failed-bootstrap foreground WebViews with positive debug control, not full healthy integrated application; API26 NOT_RUN, physical device NOT_RUN, no full MASVS claim. G12 fresh boot regression must be resolved, not masked. Existing score and main unchanged. Preserve all app state; no wipe/uninstall. Further causal diagnostic must be bounded; do not prolong emulator power use for repeated uninformative trials.
