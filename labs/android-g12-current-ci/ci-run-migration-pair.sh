@@ -24,7 +24,7 @@ python labs/android-g12-current-ci/ci-migration-readiness.py --adb "$(command -v
 # Tests are NOT packaged in either APK; only synthetic in-memory/scoped SQLite databases.
 contract="$R/history-contract"
 mkdir "$contract" "$contract/classes" "$contract/dex"
-contract_sources=("$GITHUB_WORKSPACE/android-build/tests/ProductLegacyHistoryTest.java" "$GITHUB_WORKSPACE/android-build/tests/ProductImportRecoveryReceiptTest.java" "$GITHUB_WORKSPACE/android-build/tests/ProductSingleSourceRestoreTest.java" "$GITHUB_WORKSPACE/android-build/tests/ProductEpubCoverNativeTest.java" "$GITHUB_WORKSPACE/android-build/src/org/brick/bookhaven/r13/DriveReadGrant.java")
+contract_sources=("$GITHUB_WORKSPACE/android-build/tests/ProductLegacyHistoryTest.java" "$GITHUB_WORKSPACE/android-build/tests/ProductImportRecoveryReceiptTest.java" "$GITHUB_WORKSPACE/android-build/tests/ProductSingleSourceRestoreTest.java" "$GITHUB_WORKSPACE/android-build/tests/ProductEpubCoverNativeTest.java" "$GITHUB_WORKSPACE/android-build/tests/ProductCbrMetadataNativeTest.java" "$GITHUB_WORKSPACE/android-build/src/org/brick/bookhaven/r13/DriveReadGrant.java")
 if test "$BH_MIGRATION_PROFILE" = original-cbr-rar4; then contract_sources+=("$GITHUB_WORKSPACE/android-build/tests/ProductCbrNativeFdTest.java"); fi
 "$JAVA_HOME/bin/javac" -source 8 -target 8 -proc:none -encoding UTF-8 -classpath "$R/sdk/android-35/android.jar" -sourcepath "$GITHUB_WORKSPACE/android-build/src" -d "$contract/classes" "${contract_sources[@]}"
 "$JAVA_HOME/bin/jar" --create --file "$contract/test.jar" --no-manifest -C "$contract/classes" .

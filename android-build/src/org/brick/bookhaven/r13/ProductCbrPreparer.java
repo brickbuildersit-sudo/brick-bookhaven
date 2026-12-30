@@ -10,6 +10,7 @@ import java.util.concurrent.*;
 import java.util.function.BooleanSupplier;
 import lab.bookhaven.logical.CbrPack;
 import lab.bookhaven.logical.CbrPackPreparer;
+import lab.bookhaven.logical.ProductOriginalPolicy;
 import lab.bookhaven.cbr.CbrPipeReader;
 import lab.bookhaven.cbr.CbrService;
 
@@ -19,7 +20,7 @@ final class ProductCbrPreparer implements CbrPackPreparer {
     ProductCbrPreparer(Context context){this.context=context.getApplicationContext();}
     @Override public Prepared prepare(FileInputStream selected,CbrPack.Source source,BooleanSupplier cancelled)throws IOException{
         Path root=context.getNoBackupFilesDir().getCanonicalFile().toPath().resolve("product-cbr-preparation");Files.createDirectories(root);
-        Path stage=Files.createTempDirectory(root,"unpublished-");List<CbrPack.StagedPage> pages=new ArrayList<>();boolean published=false;
+        Path stage=Files.createTempDirectory(root,"unpublished-");List<CbrPack.StagedPage> pages=new ArrayList<>();Map<String,String> comicInfo=new LinkedHashMap<>();boolean published=false;
         CountDownLatch ready=new CountDownLatch(1);java.util.concurrent.atomic.AtomicReference<IBinder> binder=new java.util.concurrent.atomic.AtomicReference<>();
         ServiceConnection connection=new ServiceConnection(){
             public void onServiceConnected(ComponentName name,IBinder service){binder.set(service);ready.countDown();}
@@ -31,13 +32,13 @@ final class ProductCbrPreparer implements CbrPackPreparer {
         ScheduledExecutorService timer=Executors.newSingleThreadScheduledExecutor();
         try{
             if(!ready.await(10,TimeUnit.SECONDS)||binder.get()==null||cancelled.getAsBoolean())throw new IOException("CBR worker timeout");
-            receivePages(selected,stage,pages,binder.get(),timer,cancelled);
-            Prepared result=buildPack(stage,root,source,pages,cancelled);published=true;return result;
+            receivePages(selected,stage,pages,comicInfo,binder.get(),timer,cancelled);
+            Prepared result=buildPack(stage,root,source,pages,comicInfo,cancelled);published=true;return result;
         }catch(InterruptedException interrupted){Thread.currentThread().interrupt();throw new IOException("CBR preparation interrupted",interrupted);}
         catch(Exception failure){throw new IOException("CBR preparation failed",failure);}
         finally{timer.shutdownNow();context.unbindService(connection);if(!published)deleteStage(stage,null);}
     }
-    private static void receivePages(FileInputStream selected,Path stage,List<CbrPack.StagedPage> pages,IBinder worker,ScheduledExecutorService timer,BooleanSupplier retired)throws Exception{
+    private static void receivePages(FileInputStream selected,Path stage,List<CbrPack.StagedPage> pages,Map<String,String> comicInfo,IBinder worker,ScheduledExecutorService timer,BooleanSupplier retired)throws Exception{
         ParcelFileDescriptor[] pipe=ParcelFileDescriptor.createPipe();ParcelFileDescriptor reader=pipe[0];
         try(ParcelFileDescriptor src=ParcelFileDescriptor.dup(selected.getFD());ParcelFileDescriptor sink=pipe[1]){start(worker,src,sink);}
         catch(Exception failure){reader.close();throw failure;}
@@ -45,16 +46,25 @@ final class ProductCbrPreparer implements CbrPackPreparer {
         timer.scheduleWithFixedDelay(()->{if(cancelled.getAsBoolean()){try{reader.close();}catch(IOException ignored){}cancel(worker);}},100,100,TimeUnit.MILLISECONDS);
         try(InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(reader)){
             CbrPipeReader.receive(in,stage.toFile(),(file,name,sha,role)->{
-                if(role==1)pages.add(page(file,name,sha));else if(role==2)Files.delete(file.toPath());else throw new IOException("Unknown CBR record role");
+                if(role==1)pages.add(page(file,name,sha));else if(role==2)comicInfo.putAll(readComicInfo(file,sha));else throw new IOException("Unknown CBR record role");
             },count->{if(cancelled.getAsBoolean())throw new IOException("CBR preparation cancelled");});
         }
         if(cancelled.getAsBoolean())throw new IOException("CBR preparation retired");
     }
-    private static Prepared buildPack(Path stage,Path root,CbrPack.Source source,List<CbrPack.StagedPage> pages,BooleanSupplier cancelled)throws IOException{
+    static Map<String,String> readComicInfo(File file,String sha)throws IOException{
+        Path path=file.toPath();long size=Files.size(path);
+        if(!Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS)||size<1||size>65536)throw new IOException("ComicInfo stage bound");
+        byte[] bytes=new byte[(int)size];
+        try{
+            try(DataInputStream in=new DataInputStream(Files.newInputStream(path,LinkOption.NOFOLLOW_LINKS))){in.readFully(bytes);if(in.read()!=-1)throw new IOException("ComicInfo stage changed");}
+            return ProductOriginalPolicy.comicInfo(bytes,sha);
+        }finally{Files.delete(path);}
+    }
+    private static Prepared buildPack(Path stage,Path root,CbrPack.Source source,List<CbrPack.StagedPage> pages,Map<String,String> comicInfo,BooleanSupplier cancelled)throws IOException{
         if(cancelled.getAsBoolean())throw new IOException("CBR preparation retired");sortPages(pages);long bytes=0;for(CbrPack.StagedPage page:pages)bytes+=page.page.size;
         if(Files.getFileStore(stage).getUsableSpace()<bytes+2L*1024*1024)throw new IOException("CBR pack space");
         Path pack=stage.resolve("pages.bhp");CbrPack.Built proof=CbrPack.build(pack,source,pages);
-        if(cancelled.getAsBoolean())throw new IOException("CBR preparation retired");lab.bookhaven.AndroidCatalog.forceDirectory(stage);lab.bookhaven.AndroidCatalog.forceDirectory(root);deleteStage(stage,pack);return new Prepared(pack,proof);
+        if(cancelled.getAsBoolean())throw new IOException("CBR preparation retired");lab.bookhaven.AndroidCatalog.forceDirectory(stage);lab.bookhaven.AndroidCatalog.forceDirectory(root);deleteStage(stage,pack);return new Prepared(pack,proof,comicInfo);
     }
     private static void sortPages(List<CbrPack.StagedPage> pages){
         android.icu.text.RuleBasedCollator order=(android.icu.text.RuleBasedCollator)android.icu.text.Collator.getInstance(Locale.ENGLISH);

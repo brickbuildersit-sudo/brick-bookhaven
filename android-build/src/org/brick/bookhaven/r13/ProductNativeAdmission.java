@@ -49,12 +49,13 @@ final class ProductNativeAdmission implements ProductCatalogMutations.NativeAdmi
         Ref source=new Ref(UUID.randomUUID(),proof.rawSha,format,proof.size);Map<String,Ref> refs=new LinkedHashMap<>();refs.put("source",source);Map<UUID,File> files=new LinkedHashMap<>();files.put(source.id,file);
         org.json.JSONObject record=new org.json.JSONObject(metadata).put("contentHash",proof.fingerprint);CbrPackPreparer.Prepared prepared=null;
         try{
-            if("cbr".equals(format)){try(FileInputStream input=new FileInputStream(file)){prepared=cbr.prepare(input,new CbrPack.Source(proof.rawSha,proof.size),()->!guard.getAsBoolean());}Ref pack=packRef(source,prepared,record);refs.put("comicPages",pack);files.put(pack.id,prepared.file.toFile());}
+            if("cbr".equals(format)){try(FileInputStream input=new FileInputStream(file)){prepared=cbr.prepare(input,new CbrPack.Source(proof.rawSha,proof.size),()->!guard.getAsBoolean());}Ref pack=packRef(source,prepared,record);refs.put("comicPages",pack);files.put(pack.id,prepared.file.toFile());ProductCbrMetadata display=ProductCbrMetadata.apply(origin,title,collections,record,prepared);title=display.title;collections=display.collections;}
             if(!guard.getAsBoolean())throw new IOException("Native receipt revoked");
             Book book=new Book(UUID.randomUUID(),UUID.randomUUID(),title,format,aliases,collections,0,"{}",record.toString(),refs);return new Receipt(origin,generation,book,guard,files,prepared);
         }catch(Exception failure){if(prepared!=null)try{ProductCbrPreparer.deleteStage(prepared.file.getParent(),null);}catch(IOException ignored){}throw failure;}
     }
     private static Ref packRef(Ref source,CbrPackPreparer.Prepared prepared,org.json.JSONObject record)throws Exception{
+        if(!source.sha.equals(prepared.built.index.source.sha)||source.size!=prepared.built.index.source.size)throw new IOException("CBR prepared metadata source binding");
         record.put("cbrIndexSha",prepared.built.index.digest).put("cbrPageCount",prepared.built.index.pages.size());Ref prototype=new Ref(UUID.randomUUID(),prepared.built.packSha,CbrPack.KIND,prepared.built.index.packSize);return new Ref(cbrPackIdentity(source,prototype),prototype.sha,prototype.kind,prototype.size);
     }
     @Override public ProductCatalogMutations.ClaimedOriginal claim(String origin,UUID id,long generation)throws IOException{

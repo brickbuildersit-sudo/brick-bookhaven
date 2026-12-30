@@ -151,8 +151,53 @@ public final class ProductOriginalPolicy {
         while(m.find()){String value=XHTML_ENTITIES.get(m.group(1));m.appendReplacement(out,java.util.regex.Matcher.quoteReplacement(value==null?m.group():"&#"+value+";"));}
         m.appendTail(out);return out.toString();
     }
-    private static XmlPullParser parser(byte[] bytes)throws IOException{
-        try{XmlPullParser p=XmlPullParserFactory.newInstance().newPullParser();p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES,true);p.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL,false);p.setInput(new StringReader(safeXml(bytes)));return p;}catch(XmlPullParserException e){throw new IOException("EPUB XML",e);}
+    private static XmlPullParser parser(byte[] bytes)throws IOException{return xmlParser(safeXml(bytes));}
+    private static XmlPullParser xmlParser(String source)throws IOException{
+        try{XmlPullParser p=XmlPullParserFactory.newInstance().newPullParser();p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES,true);p.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL,false);p.setInput(new StringReader(source));return p;}catch(XmlPullParserException e){throw new IOException("EPUB XML",e);}
+    }
+    /** Optional metadata only; exact worker bytes are checked before parsing.
+     * Malformed/unsafe ComicInfo is ignored as in R50.5, not an archive failure. */
+    public static Map<String,String> comicInfo(byte[] bytes,String expectedSha)throws IOException{
+        need(bytes!=null&&bytes.length>0&&bytes.length<=65536&&CatalogTranscriptStore.digest(bytes).equals(expectedSha),"ComicInfo worker receipt");
+        try{
+            String xml=strictDecode(bytes,StandardCharsets.UTF_8).replaceFirst("^\uFEFF","");
+            need(!java.util.regex.Pattern.compile("<!ENTITY|<!DOCTYPE",java.util.regex.Pattern.CASE_INSENSITIVE).matcher(xml).find(),"ComicInfo XML declaration");
+            return parseComicInfo(xmlParser(xml));
+        }catch(IOException|XmlPullParserException invalid){return Collections.emptyMap();}
+    }
+    private static final class ComicField{
+        final int depth;final StringBuilder text=new StringBuilder();
+        ComicField(int depth){this.depth=depth;}
+    }
+    private static final class ComicInfoFields{
+        final Map<String,String> fields=new LinkedHashMap<>();final Map<String,ComicField> active=new LinkedHashMap<>();final Set<String> seen=new HashSet<>();
+        boolean root;
+        void start(XmlPullParser p)throws IOException{
+            if(p.getDepth()==1){need(!root&&"ComicInfo".equals(p.getName()),"ComicInfo root");root=true;}
+            String tag=p.getName();
+            if(!Arrays.asList("Title","Series","Number","Volume","Writer","Manga").contains(tag))return;
+            String key=tag.toLowerCase(Locale.ROOT);if(seen.add(key))active.put(key,new ComicField(p.getDepth()));
+        }
+        void text(String value){if(value!=null)for(ComicField field:active.values())field.text.append(value);}
+        void end(int depth){
+            Iterator<Map.Entry<String,ComicField>> it=active.entrySet().iterator();
+            while(it.hasNext()){Map.Entry<String,ComicField> entry=it.next();if(entry.getValue().depth==depth){String value=comicInfoValue(entry.getValue().text.toString());if(!value.isEmpty())fields.put(entry.getKey(),value);it.remove();}}
+        }
+    }
+    private static String comicInfoValue(String raw){
+        String value=raw.replaceAll("[\\p{Cc}\\p{Cf}]"," ").replaceAll("^[\\s\\p{Z}]+|[\\s\\p{Z}]+$","");
+        int count=Math.min(140,value.length());if(count<value.length()&&count>0&&Character.isHighSurrogate(value.charAt(count-1)))count--;
+        return value.substring(0,count);
+    }
+    private static Map<String,String> parseComicInfo(XmlPullParser p)throws IOException,XmlPullParserException{
+        ComicInfoFields info=new ComicInfoFields();int tokens=0;
+        for(int event=p.getEventType();event!=XmlPullParser.END_DOCUMENT;event=p.nextToken()){
+            need(++tokens<=200000&&p.getDepth()<=128&&event!=XmlPullParser.DOCDECL&&(event!=XmlPullParser.ENTITY_REF||p.getText()!=null),"ComicInfo XML token/entity");
+            if(event==XmlPullParser.START_TAG)info.start(p);
+            else if(event==XmlPullParser.END_TAG)info.end(p.getDepth());
+            else if(event==XmlPullParser.TEXT||event==XmlPullParser.CDSECT||event==XmlPullParser.ENTITY_REF||event==XmlPullParser.IGNORABLE_WHITESPACE)info.text(p.getText());
+        }
+        need(info.root&&info.active.isEmpty(),"ComicInfo XML incomplete");return Collections.unmodifiableMap(info.fields);
     }
     private static void secureXml(byte[] bytes)throws IOException{
         XmlPullParser p=parser(bytes);try{
