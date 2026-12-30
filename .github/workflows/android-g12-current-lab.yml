@@ -71,6 +71,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
+      - name: Set integrated runtime deadline (reserve upload time)
+        run: echo "BH_MIGRATION_DEADLINE_EPOCH=$(( $(date +%s) + 1980 ))" >> "$GITHUB_ENV"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false

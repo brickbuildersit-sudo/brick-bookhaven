@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """One exact G12 A->B migration smoke. UI evidence only, no private assets, network or production package."""
-import argparse, hashlib, json, pathlib, re, subprocess, time, uuid, zipfile, xml.etree.ElementTree as ET
+import argparse, hashlib, json, os, pathlib, re, subprocess, time, uuid, zipfile, xml.etree.ElementTree as ET
 from flow_evidence import foreground_allowed, valid_bounds, hit_intersection, KNOWN_SYSTEM_PACKAGES, provider_preflight_outputs
 P='org.brick.bookhaven.refactorcandidate'
 COMP=P+'/org.brick.bookhaven.r13.MainActivity'
@@ -15,10 +15,59 @@ p.add_argument('--multi-format',action='store_true')
 a=p.parse_args()
 report={'scope':'Actual exact synthetic A->B '+('four-format library case' if a.multi_format else 'local TXT smoke')+'; not full migration or release certification','runtime':'NOT_RUN','steps':{}}
 report_file=pathlib.Path(a.report)
+partial_file=report_file.with_name(report_file.stem+'.partial.json')
+started=time.monotonic()
+deadline_epoch=os.environ.get('BH_MIGRATION_DEADLINE_EPOCH')
+# CI sets this before checkout/build/boot. Local synthetic invocations are bounded too.
+if os.environ.get('GITHUB_ACTIONS')=='true' and not deadline_epoch:raise SystemExit('Missing CI deadline')
+deadline=started+max(0,float(deadline_epoch)-time.time()) if deadline_epoch else started+1800
+observation_deadline=None
+phase='preflight'
+class DeadlineExceeded(BaseException):pass
+class CheckpointFailure(BaseException):pass
+def remaining_timeout(timeout):
+ remaining=deadline-time.monotonic()
+ if remaining<=0:raise DeadlineExceeded()
+ if observation_deadline is not None:
+  remaining=min(remaining,observation_deadline-time.monotonic())
+  if remaining<=0:raise subprocess.TimeoutExpired('AX_OBSERVATION',timeout)
+ return min(timeout,remaining)
+def atomic_report(file,payload):
+ file.parent.mkdir(parents=True,exist_ok=True)
+ temporary=file.with_name(file.name+'.'+uuid.uuid4().hex+'.tmp')
+ try:
+  with temporary.open('x',encoding='utf8') as stream:
+   json.dump(payload,stream,indent=2,ensure_ascii=False);stream.flush();os.fsync(stream.fileno())
+  os.replace(temporary,file)
+ finally:
+  if temporary.exists():temporary.unlink()
+def checkpoint(event):
+ # Only program-defined stage/mark/status aliases; never raw AX/ADB content.
+ elapsed=round(time.monotonic()-started,2)
+ payload={**report,'status':'RUNNING_PARTIAL','phase':phase,'elapsed_seconds':elapsed,'last_event':event}
+ try:atomic_report(partial_file,payload)
+ except OSError:raise CheckpointFailure()
+ print(json.dumps({'phase':phase,'elapsed_seconds':elapsed,'event':event,'verified_steps':sum(v=='PASS' for v in report['steps'].values())}),flush=True)
+def begin_phase(value):
+ global phase
+ phase=value
+ checkpoint('PHASE_BEGIN')
+def receipt(bucket,key,value):
+ report.setdefault(bucket,{})[key]=value
+ checkpoint('RECEIPT_'+bucket)
+def set_step(key,value):
+ report['steps'][key]=value
+ checkpoint('STEP_'+key)
+
 def req(v,msg):
  if not v:raise RuntimeError(msg)
+def bounded_output(args,timeout,**kwargs):
+ try:return subprocess.check_output(args,timeout=remaining_timeout(timeout),**kwargs)
+ except subprocess.TimeoutExpired:
+  if time.monotonic()>=deadline:raise DeadlineExceeded()
+  raise
 def command(*args,timeout=45):
- return subprocess.check_output(args,text=True,stderr=subprocess.STDOUT,timeout=timeout).strip()
+ return bounded_output(args,timeout,text=True,stderr=subprocess.STDOUT).strip()
 def adb(*args,timeout=40):return command(a.adb,'-P',str(a.adb_port),'-s',a.serial,*args,timeout=timeout)
 def sha(p):return hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()
 def foreground(pkgs):
@@ -39,6 +88,14 @@ def dump_ack_error(status):
  return 'FRESH_DUMP_NOT_CONFIRMED'
 DUMP_ACK_ERRORS={'AX_IDLE_NOT_REACHED','AX_ROOT_UNAVAILABLE','FRESH_DUMP_NOT_CONFIRMED'}
 def nodes(pkgs,compressed=False):
+ global observation_deadline
+ # Bound a complete observation (including foreground/path/cat), not each
+ # subprocess independently. Cleanup has its own bounded overall guard.
+ observation_deadline=time.monotonic()+30
+ try:return fresh_nodes(pkgs,compressed)
+ finally:observation_deadline=None
+def fresh_nodes(pkgs,compressed=False):
+ global observation_deadline
  if not foreground(pkgs):raise WitnessError('FOREGROUND_NOT_VERIFIED')
  dump='/sdcard/g12-migration-'+uuid.uuid4().hex+'.xml'
  # Existing G13/G14 approach: fresh exclusive XML receipt, never stale AX.
@@ -51,6 +108,7 @@ def nodes(pkgs,compressed=False):
   if not foreground(pkgs):raise WitnessError('FOREGROUND_CHANGED')
   return list(x.iter('node'))
  finally:
+  observation_deadline=None
   try:adb('shell','rm','-f',dump,timeout=8)
   except subprocess.SubprocessError:raise WitnessError('FRESH_DUMP_CLEANUP_UNVERIFIED')
 def collection_modal_scope(ns,view):
@@ -58,12 +116,14 @@ def collection_modal_scope(ns,view):
  seen={n.get(k,'').strip() for n in ns if n.get('package')==P and n.get('visible-to-user','').casefold()!='false' and valid_bounds(n.get('bounds',''),view) for k in ('text','content-desc')}
  return labels<=seen
 def candidate(labels,pkgs,action=True,compressed=False,modal=False):
+ ns=nodes(pkgs,compressed=compressed);view=viewport()
+ return candidate_from_snapshot(labels,pkgs,action,ns,view,modal)
+def candidate_from_snapshot(labels,pkgs,action,ns,view,modal=False):
  labels={x.casefold() for x in labels}
- ns=nodes(pkgs,compressed=compressed);parents={c:n for n in ns for c in n}
- view=viewport();found={};exact=0
+ parents={c:n for n in ns for c in n};found={};exact=0
  if modal and (pkgs!={P} or not collection_modal_scope(ns,view)):raise WitnessError('COLLECTION_MODAL_SCOPE_UNVERIFIED')
  for n in ns:
-  if n.get('package') not in pkgs:continue
+  if n.get('package') not in pkgs or n.get('visible-to-user','').strip().casefold()=='false':continue
   if not ({n.get('text','').strip().casefold(),n.get('content-desc','').strip().casefold()}&labels):continue
   exact+=1
   if n.get('enabled','true')!='true':continue
@@ -71,7 +131,7 @@ def candidate(labels,pkgs,action=True,compressed=False,modal=False):
   if not b:continue
   if action:
    while target is not None and target.get('clickable')!='true':target=parents.get(target)
-   if target is None or target.get('package')!=n.get('package') or target.get('enabled')!='true':continue
+   if target is None or target.get('package')!=n.get('package') or target.get('enabled')!='true' or target.get('visible-to-user','').strip().casefold()=='false':continue
    t=valid_bounds(target.get('bounds',''),view)
    if not t:continue
    b=hit_intersection(b,t)
@@ -84,6 +144,22 @@ def find(labels,pkgs={P},action=True,seconds=30,compressed=False,modal=False):
  until=time.monotonic()+seconds;counts={}
  while time.monotonic()<until:
   try:return candidate(labels,pkgs,action,compressed=compressed,modal=modal)
+  except WitnessError as ex:reason=str(ex)
+  except ET.ParseError:reason='AX_PARSE_FAILED'
+  except subprocess.TimeoutExpired:reason='OBSERVATION_TIMEOUT'
+  except subprocess.SubprocessError:reason='ADB_OBSERVATION_FAILED'
+  except RuntimeError:reason='OTHER_WITNESS_FAILED'
+  counts[reason]=counts.get(reason,0)+1;time.sleep(.5)
+ raise LookupFailure(labels,action,counts)
+def grouped_snapshot(labels,pkgs={P},action=True):
+ ns=nodes(pkgs);view=viewport()
+ targets=[candidate_from_snapshot([label],pkgs,action,ns,view) for label in labels]
+ if len(set(targets))!=len(targets):raise WitnessError('GROUPED_TARGETS_NOT_DISTINCT')
+ return targets
+def wait_grouped(labels,seconds=35,action=True):
+ until=time.monotonic()+seconds;counts={}
+ while time.monotonic()<until:
+  try:return grouped_snapshot(labels,action=action)
   except WitnessError as ex:reason=str(ex)
   except ET.ParseError:reason='AX_PARSE_FAILED'
   except subprocess.TimeoutExpired:reason='OBSERVATION_TIMEOUT'
@@ -106,7 +182,7 @@ def native_positive(nodes):
  return matches[0]
 def room_and_library(seconds=35):
  # Same 60s cold readiness as current G12; retain exact actionable dock witnesses.
- for label in ['Sala','Biblioteca','Ajustes']:find(label,seconds=seconds)
+ wait_grouped(['Sala','Biblioteca','Ajustes'],seconds=seconds)
  click('Biblioteca');click('Luna del librero')
 def app_start():
  out=adb('shell','am','start','-W','-n',COMP)
@@ -115,7 +191,7 @@ def app_start():
 def installed_hash():
  lines=adb('shell','pm','path',P).splitlines();req(len(lines)==1 and re.fullmatch(r'package:/data/app/[^ ]+/base\.apk',lines[0]),'Installed exact APK path unavailable')
  return adb('shell','sha256sum',lines[0][8:]).split()[0]
-def mark(k):report['steps'][k]='PASS'
+def mark(k):set_step(k,'PASS')
 
 def canonical_text(value):
  return ' '.join(value.split())
@@ -255,7 +331,7 @@ def capture_reader_failure(prefix,title='g12-h2-new',arm='candidate',graphic=Non
     return rect is not None and scope['status']=='PASS_FROZEN_EXACT_TEXT'
    region,scope=exact_reader_region(nodes({P}),viewport(),title);return region is not None and scope['reader_scope_verified']
   req(scope_verified(),'Reader scope not verified before capture')
-  png=subprocess.check_output([a.adb,'-P',str(a.adb_port),'-s',a.serial,'exec-out','screencap','-p'],timeout=15)
+  png=bounded_output([a.adb,'-P',str(a.adb_port),'-s',a.serial,'exec-out','screencap','-p'],15)
   req(foreground({P}) and adb('shell','pidof',P)==pid and installed_hash()==expected_apk,'Capture ownership changed')
   req(scope_verified(),'Reader scope changed after capture')
   req(png[:8]==b'\x89PNG\r\n\x1a\n' and len(png)<=8*1024*1024,'Invalid screenshot')
@@ -265,8 +341,10 @@ def capture_reader_failure(prefix,title='g12-h2-new',arm='candidate',graphic=Non
    total=sum(x.get('status')=='CAPTURED_SYNTHETIC_ONLY' for k in ('reader_failure_png','graphic_visual') for x in report.get(k,{}).values())
    req(total<16,'Synthetic screenshot budget exceeded')
   file=report_file.parent/('failure-'+prefix+'-reader.png');file.parent.mkdir(parents=True,exist_ok=True)
-  with file.open('xb') as f:f.write(png)
-  return {'status':'CAPTURED_SYNTHETIC_ONLY','name':file.name,'sha256':hashlib.sha256(png).hexdigest()}
+  with file.open('xb') as f:f.write(png);f.flush();os.fsync(f.fileno())
+  result={'status':'CAPTURED_SYNTHETIC_ONLY','name':file.name,'sha256':hashlib.sha256(png).hexdigest()}
+  receipt('captures',prefix,result)
+  return result
  except Exception:return {'status':'UNAVAILABLE'}
 def verify_reader_text(prefix,excerpt,seconds=12,force_visual=False,title='g12-h2-new',fixture=None,arm='candidate'):
  req(sha(a.fixture)==HASH,'Fixture hash mismatch')
@@ -279,13 +357,13 @@ def verify_reader_text(prefix,excerpt,seconds=12,force_visual=False,title='g12-h
   try:
    last=reader_text_receipt(nodes({P}),viewport(),excerpt,fixture,title);observations+=1
    if last['status']=='PASS_ORDERED_EXACT_PARAGRAPH':
-    report.setdefault('reader_text_witness',{})[prefix]={**last,'observations':observations}
-    if force_visual:report.setdefault('reader_failure_png',{})[prefix]=capture_reader_failure(prefix,title,arm)
+    receipt('reader_text_witness',prefix,{**last,'observations':observations})
+    if force_visual:receipt('reader_failure_png',prefix,capture_reader_failure(prefix,title,arm))
     return True
   except (RuntimeError,ET.ParseError,subprocess.SubprocessError):pass
   time.sleep(.5)
- report.setdefault('reader_text_witness',{})[prefix]={**last,'observations':observations}
- capture=capture_reader_failure(prefix,title,arm);report.setdefault('reader_failure_png',{})[prefix]=capture
+ receipt('reader_text_witness',prefix,{**last,'observations':observations})
+ capture=capture_reader_failure(prefix,title,arm);receipt('reader_failure_png',prefix,capture)
  if visual_only_eligible(last) and capture.get('status')=='CAPTURED_SYNTHETIC_ONLY':return False
  raise RuntimeError('Full exact synthetic paragraph not verified in reader region')
 
@@ -296,14 +374,14 @@ def verify_frozen_text(prefix,title,expected,seconds=45,capture=False):
    rect,last=frozen_text_receipt(nodes({P}),viewport(),title,expected)
   except (RuntimeError,ET.ParseError,subprocess.SubprocessError):rect=None
   if rect is not None:
-   report.setdefault('reader_text_witness',{})[prefix]=last
+   receipt('reader_text_witness',prefix,last)
    if capture:
     png=capture_reader_failure(prefix,title,'base',base_expected=expected)
-    report.setdefault('reader_failure_png',{})[prefix]=png
+    receipt('reader_failure_png',prefix,png)
     req(png.get('status')=='CAPTURED_SYNTHETIC_ONLY','Frozen text screenshot not captured')
    return rect
   time.sleep(.5)
- report.setdefault('reader_text_witness',{})[prefix]=last
+ receipt('reader_text_witness',prefix,last)
  raise RuntimeError('Full exact frozen A text not verified under named reader')
 def read_candidate_fixture(prefix,excerpt,force_visual=False):
  # Each exact actionable tap uses two fresh app-owned AX receipts. Entered reader
@@ -313,7 +391,7 @@ def read_candidate_fixture(prefix,excerpt,force_visual=False):
  visible('Texto del libro',seconds=45);mark(prefix+'_reader_body')
  exact=verify_reader_text(prefix,excerpt,force_visual=force_visual)
  if exact:mark(prefix+'_fixture_text')
- else:report['steps'][prefix+'_fixture_text']='PARTIAL_AX_TEXT_UNAVAILABLE'
+ else:set_step(prefix+'_fixture_text','PARTIAL_AX_TEXT_UNAVAILABLE')
  return exact
 
 def runtime_failure():
@@ -419,7 +497,7 @@ def leave_library():
  pid=adb('shell','pidof',P)
  find('Luna del librero',seconds=20)
  own_back(pid)
- for label in ('Sala','Biblioteca','Ajustes'):find(label,seconds=35)
+ wait_grouped(['Sala','Biblioteca','Ajustes'],seconds=35)
 def leave_reader_to_room(kind,phase):
  pid=adb('shell','pidof',P)
  if kind in ('txt','epub'):
@@ -431,7 +509,6 @@ def leave_reader_to_room(kind,phase):
  else:
   find('Cerrar PDF' if kind=='pdf' else 'Cerrar cómic',seconds=8)
  own_back(pid)
- find('Luna del librero',seconds=35)
  leave_library()
 collection_confirmed=False
 class CollectionWitnessUnavailable(RuntimeError):pass
@@ -466,7 +543,7 @@ def open_grouped_book(kind):
  if collection_confirmed:
   group=COLLECTION if kind=='cbz' else 'Sin colección'
   click('Abrir colección '+group)
- find('Abrir ficha de '+MULTI_SPECS[kind][2],seconds=45)
+
 def exact_base_owner():
  req(a.multi_format and __import__('os').environ.get('GITHUB_ACTIONS')=='true' and a.avd_name=='BookHavenLabCI35' and report['steps'].get('preflight')=='PASS','Collection recovery requires isolated CI')
  req(installed_hash()==A['apk_sha256'],'Base APK changed')
@@ -479,12 +556,14 @@ def exact_base_owner():
 def capture_collection_failure():
  try:
   pid=exact_base_owner()
-  png=subprocess.check_output([a.adb,'-P',str(a.adb_port),'-s',a.serial,'exec-out','screencap','-p'],timeout=15)
+  png=bounded_output([a.adb,'-P',str(a.adb_port),'-s',a.serial,'exec-out','screencap','-p'],15)
   req(exact_base_owner()==pid,'Capture ownership changed')
   req(png[:8]==b'\x89PNG\r\n\x1a\n' and len(png)<=8*1024*1024,'Invalid screenshot')
   file=report_file.parent/'failure-base-collection-reader.png';file.parent.mkdir(parents=True,exist_ok=True)
-  with file.open('xb') as f:f.write(png)
-  return {'status':'CAPTURED_SYNTHETIC_ONLY','name':file.name,'sha256':hashlib.sha256(png).hexdigest()}
+  with file.open('xb') as f:f.write(png);f.flush();os.fsync(f.fileno())
+  result={'status':'CAPTURED_SYNTHETIC_ONLY','name':file.name,'sha256':hashlib.sha256(png).hexdigest()}
+  receipt('captures','base-collection',result)
+  return result
  except Exception:return {'status':'UNAVAILABLE'}
 def recover_unconfirmed_collection():
  # A has not been authorized to mutate a collection. Restart only our exact
@@ -494,7 +573,7 @@ def recover_unconfirmed_collection():
  app_start();fresh=adb('shell','pidof',P)
  req(re.fullmatch(r'\d+',fresh) and fresh!=pid and foreground({P}) and installed_hash()==A['apk_sha256'],'Recovered base identity unverified')
  room_and_library(seconds=60)
- for kind in MULTI_SPECS:find('Abrir ficha de '+MULTI_SPECS[kind][2],seconds=45)
+ wait_grouped(['Abrir ficha de '+MULTI_SPECS[kind][2] for kind in MULTI_SPECS],seconds=45)
  mark('base_flat_four_titles_reverified_after_collection_not_run')
  leave_library()
 def move_cbz_to_collection():
@@ -517,13 +596,13 @@ def move_cbz_to_collection():
   collection_click('Mover libro',before_tap=before_confirm)
   find('Abrir colección '+COLLECTION,seconds=45);click('Abrir colección '+COLLECTION)
   find('Abrir ficha de '+MULTI_SPECS['cbz'][2],seconds=45)
-  collection_confirmed=True;mark('base_cbz_collection_created');report['collection']={'status':'CONFIRMED_BASE'}
+  collection_confirmed=True;report['collection']={'status':'CONFIRMED_BASE'};mark('base_cbz_collection_created')
   leave_library()
  except (LookupFailure,WitnessError,CollectionWitnessUnavailable) as ex:
   if confirmation_attempted:raise
   diagnostic=ex.diagnostic if isinstance(ex,LookupFailure) else {'reason':str(ex)}
-  report['steps']['base_cbz_collection_created']='NOT_RUN_PRECONFIRM_WITNESS_UNAVAILABLE'
-  report['collection']={'status':'NOT_RUN_PRECONFIRM_WITNESS_UNAVAILABLE','diagnostic':diagnostic,'screenshot':capture_collection_failure()}
+  report['collection']={'status':'NOT_RUN_PRECONFIRM_WITNESS_UNAVAILABLE','diagnostic':diagnostic};set_step('base_cbz_collection_created','NOT_RUN_PRECONFIRM_WITNESS_UNAVAILABLE')
+  report['collection']['screenshot']=capture_collection_failure();checkpoint('COLLECTION_CAPTURE')
   recover_unconfirmed_collection()
 def reader_center_tap(title,phase,expected):
  # G13 user gesture: only the verified real text region, unchanged fresh bounds.
@@ -560,17 +639,18 @@ def graphic_scope(ns,view,kind,page):
   if len(hits)!=1:return False
  return True
 def capture_graphic_page(phase,kind,page):
- visible(f'Página {page} / 2',seconds=45);visible(f'Página {page}',seconds=20)
+ wait_grouped([f'Página {page} / 2',f'Página {page}'],seconds=45,action=False)
  key=f'{phase}-{kind}-p{page}';receipt=capture_reader_failure(key,arm='base' if phase=='base' else 'candidate',graphic=(kind,page))
- report.setdefault('graphic_visual',{})[key]=receipt
+ report.setdefault('graphic_visual',{})[key]=receipt;checkpoint('GRAPHIC_RECEIPT')
  req(receipt['status']=='CAPTURED_SYNTHETIC_ONLY','Graphic page pixels not captured for independent QA')
  mark(f'{phase}_{kind}_page{page}_labels_and_pixels')
 def read_multi_kind(phase,kind):
  open_grouped_book(kind)
+ title=MULTI_SPECS[kind][2];click('Abrir ficha de '+title,seconds=45)
  if kind=='cbz' and phase!='base':
   if collection_confirmed:mark(phase+'_cbz_collection_retained')
-  else:report['steps'][phase+'_cbz_collection_retained']='NOT_RUN_PRECONFIRM_WITNESS_UNAVAILABLE'
- title=MULTI_SPECS[kind][2];click('Abrir ficha de '+title);click('Leer');mark(phase+'_'+kind+'_read_tapped')
+  else:set_step(phase+'_cbz_collection_retained','NOT_RUN_PRECONFIRM_WITNESS_UNAVAILABLE')
+ click('Leer');mark(phase+'_'+kind+'_read_tapped')
  if kind in ('txt','epub'):
   expected,body=fixture_text(kind);key=phase+'-'+kind
   if phase=='base':
@@ -579,7 +659,7 @@ def read_multi_kind(phase,kind):
   else:
    visible('Texto del libro',seconds=45);mark(phase+'_'+kind+'_reader_body')
    exact=verify_reader_text(key,expected,title=title,fixture=body,force_visual=True)
-  report['steps'][phase+'_'+kind+'_text']='PASS' if exact else 'PARTIAL_AX_TEXT_UNAVAILABLE'
+  set_step(phase+'_'+kind+'_text','PASS' if exact else 'PARTIAL_AX_TEXT_UNAVAILABLE')
   if kind=='txt':txt_bookmark(phase,expected,create=phase=='base')
  else:
   # A writes page 2, B must reopen on page 2 without manual seeking. Cold
@@ -590,14 +670,16 @@ def read_multi_kind(phase,kind):
    click('Página siguiente');capture_graphic_page(phase,kind,2)
   elif phase=='candidate':
    click('Página anterior');capture_graphic_page(phase,kind,1)
-   click('Página siguiente');visible('Página 2 / 2',seconds=45);visible('Página 2',seconds=20);mark(phase+'_'+kind+'_page2_restored')
+   click('Página siguiente');wait_grouped(['Página 2 / 2','Página 2'],seconds=45,action=False);mark(phase+'_'+kind+'_page2_restored')
   if kind=='pdf' and phase!='base':mark(phase+'_pdf_page2_progress_retained')
- leave_reader_to_room(kind,phase)
-def run_multi_phase(phase):
- for kind in ('txt','pdf','cbz','epub'):read_multi_kind(phase,kind)
+ if not (phase=='candidate_cold' and kind=='epub'):leave_reader_to_room(kind,phase)
+def run_multi_phase(arm):
+ for kind in ('txt','pdf','cbz','epub'):
+  begin_phase(arm+'_'+kind);read_multi_kind(arm,kind)
+  receipt('completed_routes',arm+'_'+kind,{'status':'OBSERVATIONS_COMPLETE'})
 
-phase='preflight'
 try:
+ begin_phase('preflight')
  req(a.serial.startswith('emulator-') and adb('shell','getprop','ro.kernel.qemu')=='1','Refuse non-AVD')
  req(adb('emu','avd','name').splitlines()[0].strip()==a.avd_name and a.avd_name in ('BookHavenLabCI35','BookHavenLab35PlayUser'),'Wrong AVD')
  props={k:adb('shell','getprop',k) for k in ['ro.build.type','ro.debuggable','ro.build.version.sdk','sys.boot_completed']}
@@ -610,6 +692,7 @@ try:
  build=json.loads(pathlib.Path(a.build).read_text());req(build['status']=='PASS_LOCAL_BUILD','Missing verified pair')
  A,B=[build['results'][n] for n in ('base','candidate')]
  req(A['revision']=='4d84849711d51963e719a6e50d749e483e4dec2f' and re.fullmatch(r'[a-f0-9]{40}',B['revision']),'Wrong source revisions')
+ if os.environ.get('GITHUB_ACTIONS')=='true':req(B['revision']==os.environ.get('GITHUB_SHA'),'Wrong CI source revision')
  req(A['package']==B['package']==P and A['versionCode']==7001 and B['versionCode']==7002 and A['signer']==B['signer'],'Pair identity mismatch')
  for v in [A,B]:
   req(sha(v['apk'])==v['apk_sha256'],'APK changed')
@@ -617,6 +700,7 @@ try:
   req('Signer #1 certificate SHA-256 digest: '+v['signer'] in sig,'Signer mismatch')
   perm=command(a.aapt2,'dump','permissions',v['apk']).splitlines()
   req(perm==['package: '+P]+["uses-permission: name='android.permission."+x+"'" for x in ['ACCESS_NETWORK_STATE','FOREGROUND_SERVICE','FOREGROUND_SERVICE_MEDIA_PLAYBACK']],'Unexpected permissions')
+ report['exact_inputs']={arm:{k:v[k] for k in ('revision','apk_sha256','package','versionCode','signer')} for arm,v in [('base',A),('candidate',B)]};checkpoint('PAIR_VERIFIED')
  req('package:'+P not in adb('shell','pm','list','packages',P).splitlines(),'Existing candidate package; refuse overwrite or clear')
  req(sha(a.fixture)==HASH,'Fixture hash mismatch')
  if a.multi_format:stage_multi_fixtures()
@@ -624,13 +708,13 @@ try:
   req(adb('shell','if [ -e '+REMOTE+' ]; then echo PRESENT; else echo ABSENT; fi')=='ABSENT','Existing fixture; refuse overwrite')
   adb('push',a.fixture,REMOTE);req(adb('shell','sha256sum',REMOTE).split()[0]==HASH,'Fixture changed')
  mark('preflight')
- phase='base_startup'
+ begin_phase('base_startup')
  adb('install',A['apk'],timeout=90);req(installed_hash()==A['apk_sha256'],'Base install mismatch');report['runtime']='RUN';mark('base_installed');app_start()
- room_and_library(seconds=60);phase='base_import_read'
+ room_and_library(seconds=60);begin_phase('base_import_read')
  if a.multi_format:
   for kind in MULTI_SPECS:import_multi_fixture(kind)
   leave_library();run_multi_phase('base')
-  phase='base_optional_collection';move_cbz_to_collection()
+  begin_phase('base_optional_collection');move_cbz_to_collection()
  else:
   click('Importar desde dispositivo')
   try:target=find(FIX,DOC,seconds=4)
@@ -644,22 +728,22 @@ try:
   excerpt='Párrafo 1. '+'La luz ilumina el rincón de lectura. Un personaje descubre una página y continúa su camino. '*6
   visible(excerpt.strip(),seconds=12);mark('base_fixture_text')
  req(foreground({P}),'Base foreground changed before update');adb('shell','am','force-stop',P);req(not adb('shell','pidof '+P+' || true'),'Base PID survived')
- phase='candidate_startup'
+ begin_phase('candidate_startup')
  adb('install','-r',B['apk'],timeout=90);req(installed_hash()==B['apk_sha256'],'Candidate update mismatch');mark('in_place_update')
  app_start()
  visible('Migrar biblioteca',seconds=60);mark('migration_prompt')
- phase='candidate_migration';click('Verificar y migrar')
+ begin_phase('candidate_migration');click('Verificar y migrar')
  # Native confirmation only for the exact synthetic import count and package.
  visible('Confirmar biblioteca',seconds=45)
  count=4 if a.multi_format else 1
  visible(f'Se verificaron los datos de {count} libro(s) en esta versión de prueba. ¿Confirmas migrar la biblioteca?',seconds=12)
- native_positive(nodes({P}));click('Confirmar');mark('native_synthetic_consent');report['verified_consent_count']=count
- phase='candidate_read'
+ native_positive(nodes({P}));click('Confirmar');report['verified_consent_count']=count;mark('native_synthetic_consent')
+ begin_phase('candidate_read')
  if a.multi_format:run_multi_phase('candidate')
  else:
   room_and_library();find('Abrir ficha de g12-h2-new',seconds=45);mark('candidate_exact_shelf_title')
   candidate_exact=read_candidate_fixture('candidate',excerpt)
- phase='candidate_cold_restart'
+ begin_phase('candidate_cold_restart')
  req(foreground({P}),'Candidate foreground changed before restart');old=adb('shell','pidof',P);adb('shell','am','force-stop',P);req(not adb('shell','pidof '+P+' || true'),'Candidate PID survived');app_start();req(adb('shell','pidof',P)!=old,'Candidate PID not changed')
  if a.multi_format:
   run_multi_phase('candidate_cold')
@@ -677,14 +761,19 @@ try:
    both=all(visual.get(k,{}).get('status')=='CAPTURED_SYNTHETIC_ONLY' for k in ('candidate','candidate_cold'))
    report['status']='VISUAL_REVIEW_PENDING' if both else 'PARTIAL_AX_TEXT_UNAVAILABLE'
    report['machine_ax']='NOT_PASS';report['visual_review']='PENDING_INDEPENDENT_QA'
+except DeadlineExceeded:
+ report['status']='FAIL_OR_NOT_RUN';report['stop']='DEADLINE_EXCEEDED';report['failure_phase']=phase
+except CheckpointFailure:
+ report['status']='FAIL_OR_NOT_RUN';report['stop']='CHECKPOINT_WRITE_FAILED';report['failure_phase']=phase
 except Exception as ex:
  report['status']='FAIL_OR_NOT_RUN';report['stop']=str(ex)[:240];report['failure_phase']=phase
  if isinstance(ex,LookupFailure):report['failed_lookup']=ex.diagnostic
- if report['steps'].get('preflight')=='PASS':
-  report['failure_diagnostic']=runtime_failure()
+ if report['steps'].get('preflight')=='PASS' and deadline-time.monotonic()>30:
+  try:report['failure_diagnostic']=runtime_failure()
+  except DeadlineExceeded:report['failure_diagnostic']={'status':'DEADLINE_EXCEEDED'}
 finally:
  report['not_proven']='native ledger/hash proof, '+('CBR/Drive/audio NOT_RUN, cover/preferences and cancel/quota' if a.multi_format else 'other formats, exact anchor/collection/cover/preferences, cancel/quota')+', full G12/G13/G17 and physical device tests'
- report_file.parent.mkdir(parents=True,exist_ok=True)
- with report_file.open('x',encoding='utf8') as f:json.dump(report,f,indent=2,ensure_ascii=False)
- print(json.dumps(report,ensure_ascii=True))
+ report['elapsed_seconds']=round(time.monotonic()-started,2)
+ atomic_report(report_file,report)
+ print(json.dumps(report,ensure_ascii=True),flush=True)
 if report['status']!='PASS_VISIBLE_TXT_MIGRATION_SMOKE':raise SystemExit(1)
