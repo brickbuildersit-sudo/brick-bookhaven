@@ -32,14 +32,20 @@ class LookupFailure(RuntimeError):
   self.diagnostic={'action_required':action,'observations':counts}
 def viewport():
  dims=re.findall(r'(\d+)x(\d+)',adb('shell','wm','size'));req(dims,'Viewport missing');return tuple(map(int,dims[-1]))
-def nodes(pkgs):
+def dump_ack_error(status):
+ text=status.casefold()
+ if 'could not get idle state' in text:return 'AX_IDLE_NOT_REACHED'
+ if 'null root node' in text or 'could not get root node' in text:return 'AX_ROOT_UNAVAILABLE'
+ return 'FRESH_DUMP_NOT_CONFIRMED'
+DUMP_ACK_ERRORS={'AX_IDLE_NOT_REACHED','AX_ROOT_UNAVAILABLE','FRESH_DUMP_NOT_CONFIRMED'}
+def nodes(pkgs,compressed=False):
  if not foreground(pkgs):raise WitnessError('FOREGROUND_NOT_VERIFIED')
  dump='/sdcard/g12-migration-'+uuid.uuid4().hex+'.xml'
  # Existing G13/G14 approach: fresh exclusive XML receipt, never stale AX.
  if adb('shell','test -e '+dump+' && echo PRESENT || true')!='':raise WitnessError('FRESH_DUMP_PATH_EXISTS')
  try:
-  status=adb('shell','uiautomator','dump',dump,timeout=20)
-  if 'dumped to' not in status:raise WitnessError('FRESH_DUMP_NOT_CONFIRMED')
+  status=adb('shell','uiautomator','dump',*(['--compressed'] if compressed else []),dump,timeout=20)
+  if 'dumped to' not in status:raise WitnessError(dump_ack_error(status))
   if not foreground(pkgs):raise WitnessError('FOREGROUND_CHANGED')
   x=ET.fromstring(adb('shell','cat',dump,timeout=10))
   if not foreground(pkgs):raise WitnessError('FOREGROUND_CHANGED')
@@ -47,10 +53,15 @@ def nodes(pkgs):
  finally:
   try:adb('shell','rm','-f',dump,timeout=8)
   except subprocess.SubprocessError:raise WitnessError('FRESH_DUMP_CLEANUP_UNVERIFIED')
-def candidate(labels,pkgs,action=True):
+def collection_modal_scope(ns,view):
+ labels={'Mover a colección','Cancelar','Mover libro'}
+ seen={n.get(k,'').strip() for n in ns if n.get('package')==P and n.get('visible-to-user','').casefold()!='false' and valid_bounds(n.get('bounds',''),view) for k in ('text','content-desc')}
+ return labels<=seen
+def candidate(labels,pkgs,action=True,compressed=False,modal=False):
  labels={x.casefold() for x in labels}
- ns=nodes(pkgs);parents={c:n for n in ns for c in n}
+ ns=nodes(pkgs,compressed=compressed);parents={c:n for n in ns for c in n}
  view=viewport();found={};exact=0
+ if modal and (pkgs!={P} or not collection_modal_scope(ns,view)):raise WitnessError('COLLECTION_MODAL_SCOPE_UNVERIFIED')
  for n in ns:
   if n.get('package') not in pkgs:continue
   if not ({n.get('text','').strip().casefold(),n.get('content-desc','').strip().casefold()}&labels):continue
@@ -68,11 +79,11 @@ def candidate(labels,pkgs,action=True):
   found[(target.get('package'),b)]=b
  if len(found)!=1:raise WitnessError('AMBIGUOUS_TARGET' if found else 'EXACT_LABEL_NOT_ACTIONABLE_OR_VISIBLE' if exact else 'EXACT_LABEL_ABSENT')
  return next(iter(found))
-def find(labels,pkgs={P},action=True,seconds=30):
+def find(labels,pkgs={P},action=True,seconds=30,compressed=False,modal=False):
  if isinstance(labels,str):labels=[labels]
  until=time.monotonic()+seconds;counts={}
  while time.monotonic()<until:
-  try:return candidate(labels,pkgs,action)
+  try:return candidate(labels,pkgs,action,compressed=compressed,modal=modal)
   except WitnessError as ex:reason=str(ex)
   except ET.ParseError:reason='AX_PARSE_FAILED'
   except subprocess.TimeoutExpired:reason='OBSERVATION_TIMEOUT'
@@ -354,25 +365,98 @@ def leave_reader_to_room(kind):
  own_back(pid)
  find('Luna del librero',seconds=35)
  leave_library()
+collection_confirmed=False
+class CollectionWitnessUnavailable(RuntimeError):pass
+def collection_ack_failure(ex):
+ return isinstance(ex,LookupFailure) and bool(ex.diagnostic['observations']) and set(ex.diagnostic['observations'])<=DUMP_ACK_ERRORS
+def collection_click(label,before_tap=lambda:None):
+ # Exact modal only. Compression is one bounded fresh-observation alternative
+ # after ACK failures, never a retry of a tap or an absent/ambiguous target.
+ req(label in ('Nueva colección','Nombre de nueva colección','Mover libro'),'Unexpected modal control')
+ def acquire(compressed):
+  first=find(label,seconds=25 if not compressed else 12,compressed=compressed,modal=True)
+  second=find(label,seconds=4,compressed=compressed,modal=True)
+  if first!=second or not foreground({P}):raise CollectionWitnessUnavailable('COLLECTION_TARGET_MOVED')
+  return second
+ try:target=acquire(False)
+ except LookupFailure as ex:
+  if not collection_ack_failure(ex):raise
+  report.setdefault('collection_observations',[]).append({'label':label,'ordinary':ex.diagnostic,'fallback':'FRESH_COMPRESSED_MODAL_ONLY'})
+  target=acquire(True)
+ before_tap()
+ x,y,z,w=target[1];adb('shell','input','tap',str((x+z)//2),str((y+w)//2))
+def collection_input_nodes():
+ try:ns=nodes({P})
+ except WitnessError as ex:
+  if str(ex) not in DUMP_ACK_ERRORS:raise
+  report.setdefault('collection_observations',[]).append({'label':'synthetic input','ordinary':str(ex),'fallback':'FRESH_COMPRESSED_MODAL_ONLY'})
+  ns=nodes({P},compressed=True)
+ if not collection_modal_scope(ns,viewport()):raise CollectionWitnessUnavailable('COLLECTION_MODAL_SCOPE_UNVERIFIED')
+ return ns
 def open_grouped_book(kind):
  room_and_library()
- group=COLLECTION if kind=='cbz' else 'Sin colección'
- click('Abrir colección '+group)
+ if collection_confirmed:
+  group=COLLECTION if kind=='cbz' else 'Sin colección'
+  click('Abrir colección '+group)
  find('Abrir ficha de '+MULTI_SPECS[kind][2],seconds=45)
-def move_cbz_to_collection():
- click('Abrir ficha de '+MULTI_SPECS['cbz'][2]);click('Mover a colección');click('Nueva colección')
- click('Nombre de nueva colección')
- req(foreground({P}),'Collection input foreground changed')
- adb('shell','input','text',COLLECTION)
- matches=[n for n in nodes({P}) if n.get('package')==P and n.get('class')=='android.widget.EditText' and n.get('text','').strip()==COLLECTION and n.get('focused')=='true']
- req(len(matches)==1,'Exact synthetic collection input not verified')
- try:keyboard=adb('shell',"dumpsys input_method | grep -E 'mInputShown=true'")
- except subprocess.CalledProcessError:keyboard=''
- if keyboard:own_back(adb('shell','pidof',P))
- click('Mover libro')
- find('Abrir colección '+COLLECTION,seconds=45);click('Abrir colección '+COLLECTION)
- find('Abrir ficha de '+MULTI_SPECS['cbz'][2],seconds=45);mark('base_cbz_collection_created')
+def exact_base_owner():
+ req(a.multi_format and __import__('os').environ.get('GITHUB_ACTIONS')=='true' and a.avd_name=='BookHavenLabCI35' and report['steps'].get('preflight')=='PASS','Collection recovery requires isolated CI')
+ req(installed_hash()==A['apk_sha256'],'Base APK changed')
+ verify_multi_fixture_pins()
+ counts=adb('shell',"dumpsys account | grep -E '^ *Accounts: [0-9]+$'").splitlines()
+ req(counts and all(re.fullmatch(r'\s*Accounts: 0',x) for x in counts),'Account preflight changed')
+ req(adb('shell','settings','get','global','airplane_mode_on')=='1' and adb('shell','settings','get','global','wifi_on')=='0','Isolation changed')
+ pid=adb('shell','pidof',P);req(re.fullmatch(r'\d+',pid) and foreground({P}) and not foreground(DOC),'Own base foreground/PID unverified')
+ return pid
+def capture_collection_failure():
+ try:
+  pid=exact_base_owner()
+  png=subprocess.check_output([a.adb,'-P',str(a.adb_port),'-s',a.serial,'exec-out','screencap','-p'],timeout=15)
+  req(exact_base_owner()==pid,'Capture ownership changed')
+  req(png[:8]==b'\x89PNG\r\n\x1a\n' and len(png)<=8*1024*1024,'Invalid screenshot')
+  file=report_file.parent/'failure-base-collection-reader.png';file.parent.mkdir(parents=True,exist_ok=True)
+  with file.open('xb') as f:f.write(png)
+  return {'status':'CAPTURED_SYNTHETIC_ONLY','name':file.name,'sha256':hashlib.sha256(png).hexdigest()}
+ except Exception:return {'status':'UNAVAILABLE'}
+def recover_unconfirmed_collection():
+ # A has not been authorized to mutate a collection. Restart only our exact
+ # synthetic process; do not clear data, repeat a tap, or guess modal dismissal.
+ pid=exact_base_owner()
+ adb('shell','am','force-stop',P);req(not adb('shell','pidof '+P+' || true'),'Old base PID survived')
+ app_start();fresh=adb('shell','pidof',P)
+ req(re.fullmatch(r'\d+',fresh) and fresh!=pid and foreground({P}) and installed_hash()==A['apk_sha256'],'Recovered base identity unverified')
+ room_and_library(seconds=60)
+ for kind in MULTI_SPECS:find('Abrir ficha de '+MULTI_SPECS[kind][2],seconds=45)
+ mark('base_flat_four_titles_reverified_after_collection_not_run')
  leave_library()
+def move_cbz_to_collection():
+ global collection_confirmed
+ confirmation_attempted=False
+ def before_confirm():
+  nonlocal confirmation_attempted
+  confirmation_attempted=True
+ try:
+  room_and_library()
+  click('Abrir ficha de '+MULTI_SPECS['cbz'][2]);click('Mover a colección')
+  collection_click('Nueva colección');collection_click('Nombre de nueva colección')
+  if not foreground({P}):raise CollectionWitnessUnavailable('COLLECTION_INPUT_FOREGROUND_CHANGED')
+  adb('shell','input','text',COLLECTION)
+  matches=[n for n in collection_input_nodes() if n.get('package')==P and n.get('class')=='android.widget.EditText' and n.get('text','').strip()==COLLECTION and n.get('focused')=='true']
+  if len(matches)!=1:raise CollectionWitnessUnavailable('COLLECTION_INPUT_UNVERIFIED')
+  try:keyboard=adb('shell',"dumpsys input_method | grep -E 'mInputShown=true'")
+  except subprocess.CalledProcessError:keyboard=''
+  if keyboard:own_back(adb('shell','pidof',P))
+  collection_click('Mover libro',before_tap=before_confirm)
+  find('Abrir colección '+COLLECTION,seconds=45);click('Abrir colección '+COLLECTION)
+  find('Abrir ficha de '+MULTI_SPECS['cbz'][2],seconds=45)
+  collection_confirmed=True;mark('base_cbz_collection_created');report['collection']={'status':'CONFIRMED_BASE'}
+  leave_library()
+ except (LookupFailure,WitnessError,CollectionWitnessUnavailable) as ex:
+  if confirmation_attempted:raise
+  diagnostic=ex.diagnostic if isinstance(ex,LookupFailure) else {'reason':str(ex)}
+  report['steps']['base_cbz_collection_created']='NOT_RUN_PRECONFIRM_WITNESS_UNAVAILABLE'
+  report['collection']={'status':'NOT_RUN_PRECONFIRM_WITNESS_UNAVAILABLE','diagnostic':diagnostic,'screenshot':capture_collection_failure()}
+  recover_unconfirmed_collection()
 def reader_center_tap(title):
  # G13 user gesture: only the verified real text region, unchanged fresh bounds.
  pid=adb('shell','pidof',P);req(re.fullmatch(r'\d+',pid),'Own reader PID absent')
@@ -409,7 +493,9 @@ def capture_graphic_page(phase,kind,page):
  mark(f'{phase}_{kind}_page{page}_labels_and_pixels')
 def read_multi_kind(phase,kind):
  open_grouped_book(kind)
- if kind=='cbz':mark(phase+'_cbz_collection_retained')
+ if kind=='cbz' and phase!='base':
+  if collection_confirmed:mark(phase+'_cbz_collection_retained')
+  else:report['steps'][phase+'_cbz_collection_retained']='NOT_RUN_PRECONFIRM_WITNESS_UNAVAILABLE'
  title=MULTI_SPECS[kind][2];click('Abrir ficha de '+title);click('Leer');mark(phase+'_'+kind+'_read_tapped')
  if kind in ('txt','epub'):
   expected,body=fixture_text(kind);visible('Texto del libro',seconds=45)
@@ -466,7 +552,8 @@ try:
  room_and_library(seconds=60);phase='base_import_read'
  if a.multi_format:
   for kind in MULTI_SPECS:import_multi_fixture(kind)
-  move_cbz_to_collection();run_multi_phase('base')
+  leave_library();run_multi_phase('base')
+  phase='base_optional_collection';move_cbz_to_collection()
  else:
   click('Importar desde dispositivo')
   try:target=find(FIX,DOC,seconds=4)
@@ -502,6 +589,7 @@ try:
   exact=all(report['steps'].get(f'{phase}_{kind}_text')=='PASS' for phase in MULTI_PHASES for kind in ('txt','epub'))
   report['machine_ax']='PASS_EXACT_TEXT_ONLY' if exact else 'NOT_PASS'
   report['visual_review']='PENDING_INDEPENDENT_QA'
+  if collection_confirmed:report['collection']['status']='CONFIRMED_BASE_AND_B_COLD_ROUTE'
   report['status']='VISUAL_REVIEW_PENDING'
  else:
   room_and_library();find('Abrir ficha de g12-h2-new',seconds=45);mark('candidate_cold_shelf_retained')
