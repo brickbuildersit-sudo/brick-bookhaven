@@ -12,10 +12,12 @@ p=argparse.ArgumentParser()
 for field in ('adb','serial','avd-name','aapt2','apksigner','build','fixture','report'):p.add_argument('--'+field,required=True)
 p.add_argument('--adb-port',type=int,required=True)
 p.add_argument('--multi-format',action='store_true')
+p.add_argument('--final-full-swipe',action='store_true')
 p.add_argument('--preferences',action='store_true')
 p.add_argument('--cbr-derived',choices=('rar4','rar5'))
 a=p.parse_args()
 if a.multi_format and (a.preferences or a.cbr_derived):p.error('Four-format profile cannot combine focused modes')
+if a.final_full_swipe and not a.multi_format:p.error('Final full swipe requires four-format profile')
 report={'scope':'Actual exact synthetic A->B '+('four-format library case' if a.multi_format else 'focused offline preferences + legacy DERIVED CBR '+a.cbr_derived if a.preferences and a.cbr_derived else 'legacy DERIVED CBR '+a.cbr_derived if a.cbr_derived else 'focused offline preferences and Drive prompt cancel' if a.preferences else 'local TXT smoke')+'; not full migration or release certification','runtime':'NOT_RUN','steps':{}}
 report_file=pathlib.Path(a.report)
 partial_file=report_file.with_name(report_file.stem+'.partial.json')
@@ -191,7 +193,7 @@ def app_start():
  out=adb('shell','am','start','-W','-n',COMP)
  req(('Status: ok' in out or 'Complete' in out) and 'Error:' not in out,'Explicit activity launch failed')
  req(re.fullmatch(r'\d+',adb('shell','pidof',P)),'App PID absent')
- if a.cbr_derived=='rar4' and not a.preferences:
+ if a.cbr_derived=='rar4' and not a.preferences or final_full_swipe():
   values={}
   for key in ('TotalTime','WaitTime'):
    matches=re.findall(r'^'+key+r': ([0-9]+)$',out,re.MULTILINE)
@@ -767,20 +769,24 @@ def swipe_permille(rect,view):
 def graphic_swipe_snapshot(ns,view,density,kind,current,next_page):
  diagnostic={'scope_counts':graphic_scope_counts(ns,view),'density_dpi':density}
  def reject(reason):raise GraphicSwipeRejected(reason,diagnostic)
- if kind!='rar4' or (current,next_page) not in ((1,2),(2,1)) or not graphic_scope(ns,view,kind,current):reject('GRAPHIC_SWIPE_SCOPE_UNVERIFIED')
+ if kind not in ('rar4','pdf','cbz') or (kind!='rar4' and not final_full_swipe()) or (current,next_page) not in ((1,2),(2,1)) or not graphic_scope(ns,view,kind,current):reject('GRAPHIC_SWIPE_SCOPE_UNVERIFIED')
  if not isinstance(density,int) or not 120<=density<=640:reject('GRAPHIC_DENSITY_UNVERIFIED')
  image=graphic_visible_nodes(ns,view,f'Página {current}')[0]
  if image.get('class') not in ('android.widget.Image','android.view.View'):reject('GRAPHIC_IMAGE_CLASS_UNVERIFIED')
  box=valid_bounds(image.get('bounds',''),view);x,y,z,w=box
  # Frozen and candidate source use device-width initial-scale=1. The exact
- # pinned RAR4 has no RTL flag; both readers default LTR, unmodified by this route.
+ # pinned RAR4/CBZ have no RTL flag (CBZ contains only 001.png/002.png);
+ # PDF normal mode sets LTR. This route changes neither mode nor zoom.
  # 15% inset at each edge, >45 CSS px plus 5 CSS px guard; 350ms real gesture.
  left=x+(z-x)*15//100;right=z-(z-x)*15//100;middle=(y+w)//2
  inset=max(3,(3*density+159)//160)
  corridor=(left-inset,middle-inset,right+inset+1,middle+inset+1)
  diagnostic.update(image_permille=swipe_permille(box,view),corridor_permille=swipe_permille(corridor,view),travel_css_lower_bound=(right-left)*160//density)
- if not (x<corridor[0]<corridor[2]<z and y<corridor[1]<corridor[3]<w) or (right-left)*160<=50*density:reject('GRAPHIC_SWIPE_TRAVEL_OR_INSET_UNVERIFIED')
- labels={'close':'Cerrar cómic','prev':'Página anterior','next':'Página siguiente','slider':'Ir a página','brightness':'Luminosidad','status':f'Página {current} / 2'}
+ # PDF release threshold is .42 * stageBody.clientWidth. Use .47 of
+ # the entire physical viewport (upper bound), not a guessed stage width.
+ required_travel=(right-left)*100>47*view[0] if kind=='pdf' else (right-left)*160>50*density
+ if not (x<corridor[0]<corridor[2]<z and y<corridor[1]<corridor[3]<w) or not required_travel:reject('GRAPHIC_SWIPE_TRAVEL_OR_INSET_UNVERIFIED')
+ labels={'close':'Cerrar PDF' if kind=='pdf' else 'Cerrar cómic','prev':'Página anterior','next':'Página siguiente','slider':'Ir a página','brightness':'Luminosidad','status':f'Página {current} / 2'}
  optional={'direction':'Modo de lectura','spread':'Páginas dobles','guide':'Modo viñetas (detección o cuadrantes)','zoom_in':'Ampliar','zoom_out':'Reducir'}
  toolbar={}
  for alias,label in {**labels,**optional}.items():
@@ -897,6 +903,97 @@ def capture_graphic_page(phase,kind,page,ready=False):
  report.setdefault('graphic_visual',{})[key]=receipt;checkpoint('GRAPHIC_RECEIPT')
  req(receipt['status']=='CAPTURED_SYNTHETIC_ONLY','Graphic page pixels not captured for independent QA')
  mark(f'{phase}_{kind}_page{page}_labels_and_pixels')
+def final_full_swipe():return getattr(a,'final_full_swipe',False)
+final_graphic_pages={}
+def final_graphic_turn(arm,kind,current,next_page):
+ req(final_full_swipe() and a.multi_format and kind in ('pdf','cbz') and arm in ('base','candidate') and phase==arm+'_'+kind,'Unexpected final graphic phase')
+ key=f'{arm}-{kind}-{current}-to-{next_page}';apk_arm='base' if arm=='base' else 'candidate'
+ verify_prompt_isolation(apk_arm);verify_multi_fixture_pins()
+ pid=adb('shell','pidof',P);req(re.fullmatch(r'\d+',pid) and foreground({P}),'Final graphic owner not verified')
+ def owner():
+  req(foreground({P}) and adb('shell','pidof',P)==pid and phase==arm+'_'+kind,'Final graphic owner changed')
+ def swipe():
+  return graphic_swipe_snapshot(nodes({P}),viewport(),effective_density(adb('shell','wm','density')),kind,current,next_page)
+ def button():
+  ns=nodes({P});view=viewport()
+  try:return graphic_arrow_snapshot(ns,view,kind,current,next_page)
+  except WitnessError as ex:
+   labels=('Cerrar PDF' if kind=='pdf' else 'Cerrar cómic','Página anterior','Página siguiente','Ir a página','Luminosidad',f'Página {current} / 2')
+   rects={label:[swipe_permille(valid_bounds(n.get('bounds',''),view),view) for n in graphic_visible_nodes(ns,view,label)][:4] for label in labels}
+   raise GraphicSwipeRejected(str(ex),{'scope_counts':graphic_scope_counts(ns,view),'known_control_rects_permille':rects}) from ex
+ attempts={};selected=None;witness=None
+ # Both branches are strictly observations before any input. There is no
+ # fall-through from the single input or its postcondition path.
+ for name,observe in (('swipe',swipe),('guarded_button',button)):
+  owner()
+  try:
+   first=observe();second=observe()
+   if first!=second:raise WitnessError('FINAL_GRAPHIC_GEOMETRY_CHANGED')
+  except GraphicSwipeRejected as ex:
+   attempts[name]={'status':'PREACTION_REJECTED','reason':str(ex),**ex.diagnostic};continue
+  except (WitnessError,ET.ParseError,subprocess.SubprocessError) as ex:
+   reason=str(ex) if isinstance(ex,WitnessError) else 'FINAL_GRAPHIC_OBSERVATION_UNAVAILABLE'
+   attempts[name]={'status':'PREACTION_REJECTED','reason':reason};continue
+  owner();selected=name;witness=second;break
+ if selected is None:
+  owner();req(graphic_scope(nodes({P}),viewport(),kind,current),'Current graphic page not verified after preaction rejection')
+  verify_prompt_isolation(apk_arm);owner()
+  receipt('final_graphic_actions',key,{'status':'NOT_RUN_PREACTION_UNAVAILABLE','from_page':current,'to_page':next_page,'retained_page':current,'attempts':attempts})
+  set_step(key,'NOT_RUN_PREACTION_UNAVAILABLE');return False
+ verify_prompt_isolation(apk_arm);owner()
+ if selected=='swipe':
+  geometry=witness['diagnostic'];args=('swipe',*(str(v) for v in witness['points']),'350');button_status='NOT_RUN_PRIMARY_SWIPE_PROFILE'
+ else:
+  geometry=graphic_geometry_receipt(witness);x,y,z,w=witness['hit'];args=('tap',str((x+z)//2),str((y+w)//2));button_status='GUARDED_BUTTON_SELECTED'
+ evidence={'status':'PRE_INPUT_VERIFIED','input':selected,'from_page':current,'to_page':next_page,'button_guard':button_status,'attempts':attempts,**geometry}
+ receipt('final_graphic_actions',key,evidence)
+ owner()
+ try:adb('shell','input',*args)
+ except (RuntimeError,subprocess.SubprocessError):
+  receipt('final_graphic_actions',key,{**evidence,'status':'INPUT_FAILED_NO_RETRY'});raise
+ until=time.monotonic()+45;counts={};last={}
+ while time.monotonic()<until:
+  try:owner()
+  except RuntimeError:
+   receipt('final_graphic_actions',key,{**evidence,'status':'POST_OWNER_UNVERIFIED_NO_RETRY'});raise
+  try:
+   ns=nodes({P});view=viewport();last=graphic_scope_counts(ns,view)
+   if graphic_scope(ns,view,kind,next_page):
+    try:verify_prompt_isolation(apk_arm);owner()
+    except RuntimeError:
+     receipt('final_graphic_actions',key,{**evidence,'status':'POST_ISOLATION_OR_OWNER_UNVERIFIED_NO_RETRY'});raise
+    receipt('final_graphic_actions',key,{**evidence,'status':'POST_PAGE_VERIFIED','graphic_scope_counts':last});return True
+   reason='FINAL_GRAPHIC_POST_SCOPE_NOT_VERIFIED'
+  except WitnessError as ex:reason=str(ex)
+  except (ET.ParseError,subprocess.SubprocessError):reason='FINAL_GRAPHIC_POST_OBSERVATION_UNAVAILABLE'
+  counts[reason]=counts.get(reason,0)+1;time.sleep(.5)
+ receipt('final_graphic_actions',key,{**evidence,'status':'POST_PAGE_UNVERIFIED_NO_RETRY','observations':counts,'graphic_scope_counts':last})
+ raise RuntimeError('Expected graphic page not verified after single final input')
+def read_final_graphic(arm,kind):
+ record=final_graphic_pages.setdefault(kind,{})
+ if arm=='base':
+  capture_graphic_page(arm,kind,1)
+  changed=final_graphic_turn(arm,kind,1,2)
+  if changed:capture_graphic_page(arm,kind,2,ready=True)
+  record['base_seeded_page']=2 if changed else 1
+ elif arm=='candidate':
+  initial=record['base_seeded_page'];capture_graphic_page(arm,kind,initial)
+  mark(arm+'_'+kind+'_seeded_page_retained')
+  if initial==2:mark(arm+'_'+kind+'_page2_progress_retained')
+  current=initial
+  # A's two rejected preconditions cannot certify an A turn. Keep its
+  # actual seeded page through cold rather than retry the unavailable route.
+  if initial==1:set_step(arm+'_'+kind+'_navigation','NOT_RUN_BASE_PREACTION_UNAVAILABLE')
+  else:
+   if final_graphic_turn(arm,kind,initial,3-initial):
+    current=3-initial;capture_graphic_page(arm,kind,current,ready=True)
+    if final_graphic_turn(arm,kind,current,initial):current=initial;mark(arm+'_'+kind+'_page2_restored')
+  record['candidate_last_page']=current
+ else:
+  expected=record['candidate_last_page'];capture_graphic_page(arm,kind,expected)
+  mark(arm+'_'+kind+'_last_witnessed_page_retained')
+  if expected==2:mark(arm+'_'+kind+'_page2_progress_retained')
+ receipt('final_graphic_pages',kind,dict(record))
 def read_multi_kind(phase,kind):
  open_grouped_book(kind)
  title=MULTI_SPECS[kind][2];click('Abrir ficha de '+title,seconds=45)
@@ -914,6 +1011,7 @@ def read_multi_kind(phase,kind):
    exact=verify_reader_text(key,expected,title=title,fixture=body,force_visual=True)
   set_step(phase+'_'+kind+'_text','PASS' if exact else 'PARTIAL_AX_TEXT_UNAVAILABLE')
   if kind=='txt':txt_bookmark(phase,expected,create=phase=='base')
+ elif final_full_swipe():read_final_graphic(phase,kind)
  else:
   # A writes page 2, B must reopen on page 2 without manual seeking. Cold
   # checks persisted page 2 again; B also renders both pages before restart.
@@ -1430,6 +1528,7 @@ try:
   report['machine_ax']='PASS_EXACT_TEXT_ONLY' if exact else 'NOT_PASS'
   report['visual_review']='PENDING_INDEPENDENT_QA'
   if collection_confirmed:report['collection']['status']='CONFIRMED_BASE_AND_B_COLD_ROUTE'
+  if final_full_swipe():report['final_graphic_route_status']='PARTIAL_PREACTION_NOT_RUN' if any(value.get('status')=='NOT_RUN_PREACTION_UNAVAILABLE' for value in report.get('final_graphic_actions',{}).values()) else 'VISUAL_REVIEW_PENDING'
   report['status']='VISUAL_REVIEW_PENDING'
  elif a.preferences:
   run_preferences_phase('candidate_cold')

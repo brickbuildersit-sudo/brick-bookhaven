@@ -5,9 +5,10 @@ test "$GITHUB_EVENT_NAME" = push
 test "$GITHUB_REF" = refs/heads/refactor/nexo-h1
 test "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" = "$GITHUB_SHA"
 message=$(git -C "$GITHUB_WORKSPACE" log -1 --format=%B)
-marker_hits=$(printf '%s\n' "$message" | grep -Fio -e '[qa-focused-prefs]' -e '[qa-focused-prefs-cbr-rar4]' -e '[qa-focused-cbr-rar4]' || true)
+marker_hits=$(printf '%s\n' "$message" | grep -Fio -e '[qa-final-full-swipe]' -e '[qa-focused-prefs]' -e '[qa-focused-prefs-cbr-rar4]' -e '[qa-focused-cbr-rar4]' || true)
 case "${BH_MIGRATION_PROFILE:?}" in
   multi-format) test -z "$marker_hits"; profile_args=(--multi-format) ;;
+  final-full-swipe) test "$marker_hits" = '[qa-final-full-swipe]'; profile_args=(--multi-format --final-full-swipe) ;;
   prefs-only) test "$marker_hits" = '[qa-focused-prefs]'; profile_args=(--preferences) ;;
   prefs-cbr-rar4) test "$marker_hits" = '[qa-focused-prefs-cbr-rar4]'; profile_args=(--preferences --cbr-derived rar4) ;;
   cbr-rar4) test "$marker_hits" = '[qa-focused-cbr-rar4]'; profile_args=(--cbr-derived rar4) ;;
