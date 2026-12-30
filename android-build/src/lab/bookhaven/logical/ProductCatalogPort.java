@@ -99,11 +99,17 @@ public final class ProductCatalogPort implements ProductCatalogTransport {
                 if(s.mode!=Mode.ACTIVE||s.revision!=rev||offset>s.books.size())throw new IOException("Catalog list owner");
                 JSONArray rows=new JSONArray();int i=0;for(Book b:s.books.values()){if(i++<offset)continue;if(rows.length()==5)break;rows.put(bookProjection(b));}
                 int next=offset+rows.length();return new JSONObject().put("revision",rev).put("nextOffset",next==s.books.size()?-1:next).put("books",rows);}
+    private JSONObject importAcknowledgment(ProductCatalogMutations.ImportResult result,JSONArray args)throws Exception{
+        JSONObject ack=new JSONObject().put("revision",authority.status().revision).put("duplicate",result.duplicate).put("book",bookProjection(result.book));
+        ProductDerivedTxtRestore.Prepared p=result.derived;
+        if(p!=null)ack.put("derivedRebind",new JSONObject().put("kind","legacy-derived-txt-rebind").put("origin",str(args.get(1))).put("receipt",str(args.get(2))).put("generation",integer(args.get(3),ProductCatalogWindow.MAX_SAFE)).put("op",p.record.op.toString()).put("oldEntry",p.record.oldEntry.toString()).put("oldIncarnation",p.record.oldIncarnation.toString()).put("rawSha",p.rawSha).put("rawSize",p.rawSize));
+        return ack;
+    }
     private Object invokeMutation(String operation,JSONArray args)throws Exception{
         switch(operation){
             case "catalogImport":{arity(args,4);requireMutations();long rev=integer(args.get(0),ProductCatalogWindow.MAX_SAFE);
                 ProductCatalogMutations.ImportResult result=mutations.importOriginal(rev,str(args.get(1)),uuid(args.get(2)),integer(args.get(3),ProductCatalogWindow.MAX_SAFE));
-                return new JSONObject().put("revision",authority.status().revision).put("duplicate",result.duplicate).put("book",bookProjection(result.book));}
+                return importAcknowledgment(result,args);}
             case "catalogRecoverComplete":{arity(args,2);requireMutations();Book b=mutations.recoverComplete(integer(args.get(0),ProductCatalogWindow.MAX_SAFE),uuid(args.get(1)));return new JSONObject().put("revision",authority.status().revision).put("book",bookProjection(b));}
             case "catalogAssignCover":{arity(args,6);requireMutations();if(coverAdmission==null)throw new IOException("Native cover admission unavailable");return receipt(mutations.assignCover(integer(args.get(0),ProductCatalogWindow.MAX_SAFE),uuid(args.get(1)),uuid(args.get(2)),str(args.get(3)),uuid(args.get(4)),integer(args.get(5),ProductCatalogWindow.MAX_SAFE),coverAdmission));}
             case "catalogAbandonIncomplete":{arity(args,2);requireMutations();mutations.abandonIncomplete(integer(args.get(0),ProductCatalogWindow.MAX_SAFE),uuid(args.get(1)));return revisionReceipt();}

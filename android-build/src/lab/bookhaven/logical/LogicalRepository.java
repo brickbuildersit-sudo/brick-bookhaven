@@ -112,7 +112,7 @@ public final class LogicalRepository {
         public final long before,size;public final String sha,kind;public final boolean done;
         public RestoreRecord(UUID op,UUID removal,UUID oldEntry,UUID oldIncarnation,UUID newEntry,UUID newIncarnation,UUID media,long before,String sha,String kind,long size,boolean done){
             this.op=Objects.requireNonNull(op);this.removal=Objects.requireNonNull(removal);this.oldEntry=Objects.requireNonNull(oldEntry);this.oldIncarnation=Objects.requireNonNull(oldIncarnation);this.newEntry=Objects.requireNonNull(newEntry);this.newIncarnation=Objects.requireNonNull(newIncarnation);this.media=Objects.requireNonNull(media);
-            if(before<0||before>9007199254740989L||!sha.matches("[0-9a-f]{64}")||!FORMATS.contains(kind)||size<1||size>ProfileLimits.maxBytes(kind)||new HashSet<>(Arrays.asList(oldEntry,oldIncarnation,newEntry,newIncarnation,media)).size()!=5)throw new IllegalArgumentException("Restoration bounds");
+            if(before<0||before>9007199254740989L||!sha.matches("[0-9a-f]{64}")||!(FORMATS.contains(kind)||ProductLegacyDerivedV2.KIND.equals(kind))||size<1||size>ProfileLimits.maxBytes(kind)||new HashSet<>(Arrays.asList(oldEntry,oldIncarnation,newEntry,newIncarnation,media)).size()!=5)throw new IllegalArgumentException("Restoration bounds");
             this.before=before;this.sha=sha;this.kind=kind;this.size=size;this.done=done;
         }
         RestoreRecord completed(){return new RestoreRecord(op,removal,oldEntry,oldIncarnation,newEntry,newIncarnation,media,before,sha,kind,size,true);}
@@ -202,7 +202,7 @@ public final class LogicalRepository {
     static boolean sameRestoredBook(Book old,Book next,Ref source)throws IOException{
         return old.title.equals(next.title)&&old.format.equals(next.format)&&old.page==next.page&&old.readerRecord.equals(next.readerRecord)&&old.collections.equals(next.collections)&&old.aliases.equals(next.aliases)&&restoredMetadata(old).equals(next.legacyMetadata)&&next.refs.size()==1&&source.sha.equals(next.refs.get("source").sha)&&source.kind.equals(next.refs.get("source").kind)&&source.size==next.refs.get("source").size;
     }
-    private static void distinctRestore(State s,Book next,Ref source)throws IOException{
+    static void distinctRestore(State s,Book next,Ref source)throws IOException{
         Set<UUID> ids=new HashSet<>(Arrays.asList(next.id,next.incarnation,source.id));require(ids.size()==3,"Restore identity collision");
         List<Book> all=new ArrayList<>(s.books.values());all.addAll(s.retired.values());all.addAll(s.pending.values());
         for(Book existing:all){require(!ids.contains(existing.id)&&!ids.contains(existing.incarnation),"Restore reused book identity");for(Ref ref:existing.refs.values())require(!ids.contains(ref.id),"Restore reused media identity");}

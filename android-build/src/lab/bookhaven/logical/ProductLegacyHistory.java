@@ -67,6 +67,18 @@ final class ProductLegacyHistory {
         if(result.toString().getBytes(StandardCharsets.UTF_8).length>32768)throw new IOException("Legacy preferences bound");
         return result;
     }
+    /** The root must be unique in the immutable browser inventory, not inferred from title or native aliases. */
+    UUID[] uniqueDerivedTxtRoot(String rawHash,String legacyKey)throws IOException{
+        try{
+            JSONArray books=shelf.optJSONArray("books");UUID[] root=null;
+            if(books!=null)for(int i=0;i<books.length();i++){
+                JSONObject b=books.getJSONObject(i);if(!"txt".equals(b.optString("format"))||!rawHash.equals(b.optString("contentHash")))continue;
+                if(root!=null||!legacyKey.equals(b.optString("textKey")))throw new IOException("Ambiguous derived TXT origin");
+                root=new UUID[]{UUID.fromString(legacyId(b,"entryId","entry",i)),UUID.fromString(legacyId(b,"incarnation","incarnation",i))};
+            }
+            if(root==null)throw new IOException("Derived TXT origin unavailable");return root;
+        }catch(JSONException|IllegalArgumentException e){throw new IOException("Derived TXT origin invalid",e);}
+    }
     void verifyLive(State state)throws IOException,JSONException{
         JSONArray books=shelf.optJSONArray("books");Set<UUID> ids=new HashSet<>();
         if(books!=null)for(int i=0;i<books.length();i++){

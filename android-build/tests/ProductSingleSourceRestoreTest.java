@@ -234,6 +234,151 @@ public final class ProductSingleSourceRestoreTest {
             denied(()->transcript.metadata(transcriptOwner(s,old)));require(s.store.restorationForRemoval(receipt.op).done,"Cache-only PDF removal not consumed");
         }
     }
+    private static byte[] utf8(JSONObject object){return object.toString().getBytes(StandardCharsets.UTF_8);}
+    private static JSONObject legacyTxtStructure()throws JSONException{
+        JSONArray blocks=new JSONArray();int cursor=0;String[] text=new String(RAW,StandardCharsets.UTF_8).split("\\n\\n");
+        for(int i=0;i<text.length;i++){
+            blocks.put(new JSONObject().put("id","b"+i).put("kind","paragraph").put("text",text[i]).put("sourcePage",JSONObject.NULL).put("chapter",JSONObject.NULL).put("offset",cursor).put("sourceRef",JSONObject.NULL));cursor+=text[i].length()+2;
+        }
+        return new JSONObject().put("version",1).put("format","txt").put("blocks",blocks).put("chapters",new JSONArray()).put("length",cursor);
+    }
+    private static final class LegacyTxtSeed{
+        final Book book;final byte[] envelope;final JSONObject oldMetadata;
+        LegacyTxtSeed()throws Exception{this(false);}
+        LegacyTxtSeed(boolean wrongOwner)throws Exception{
+            SourceProof raw=SourceProof.read(new ByteArrayInputStream(RAW),RAW.length,()->false);UUID entry=UUID.randomUUID(),inc=UUID.randomUUID(),key=UUID.randomUUID();
+            oldMetadata=new JSONObject().put("entryId",entry.toString()).put("incarnation",inc.toString()).put("title","Migrated QA TXT").put("format","txt").put("contentHash",raw.rawSha).put("textKey",key.toString());
+            byte[] payload=utf8(new JSONObject().put("content",new String(RAW,StandardCharsets.UTF_8)).put("structure",legacyTxtStructure()));
+            byte[] descriptor=utf8(new JSONObject().put("version",2).put("representation","legacy-derived-v2").put("entryId",(wrongOwner?UUID.randomUUID():entry).toString()).put("incarnation",inc.toString()).put("format","txt").put("historicalHash",raw.rawSha).put("profile","semantic-text").put("legacyKey",key.toString()).put("size",payload.length).put("sha",CatalogTranscriptStore.digest(payload)));
+            ByteArrayOutputStream out=new ByteArrayOutputStream();DataOutputStream wire=new DataOutputStream(out);wire.writeInt(0x42484c32);wire.writeInt(descriptor.length);wire.write(descriptor);wire.write(payload);wire.flush();envelope=out.toByteArray();
+            Ref source=new Ref(UUID.randomUUID(),CatalogTranscriptStore.digest(envelope),ProductLegacyDerivedV2.KIND,envelope.length);
+            book=new Book(entry,inc,"Migrated QA TXT","txt",Arrays.asList(raw.rawSha,key.toString()),Collections.emptyList(),0,"{}",oldMetadata.toString(),Collections.singletonMap("source",source));
+        }
+    }
+    private static void seedLegacyTxt(Session s,LegacyTxtSeed... seeds)throws Exception{
+        List<Book> books=new ArrayList<>();JSONArray shelfBooks=new JSONArray();for(LegacyTxtSeed seed:seeds){books.add(seed.book);shelfBooks.put(seed.oldMetadata);}
+        LegacyExport export=new LegacyExport(books);
+        JSONObject shelf=new JSONObject().put("books",shelfBooks).put("bookIndex",0);
+        byte[] inventory=utf8(new JSONObject().put("bookhaven-lab-state",shelf.toString()).put("bookhaven-lab-state-recovery-v1",JSONObject.NULL).put("bookhaven.reader.v2",JSONObject.NULL).put("bookhaven.comic.reader.v1",JSONObject.NULL));
+        ProductMigrationJournal journal=s.store.productMigrationJournal();LogicalRepository repository=new LogicalRepository(s.store,s.blobs,(t,o,m)->{throw new IOException("No native copy claim");});
+        ProductCatalogMigration migration=new ProductCatalogMigration(s.store,s.blobs,repository,journal);String browser=CatalogTranscriptStore.digest(inventory);
+        migration.begin(browser,EXPECT,export);journal.saveInventory(export.digest,inventory);for(LegacyTxtSeed seed:seeds)migration.stage(export.digest,seed.book.refs.get("source").id,()->new ByteArrayInputStream(seed.envelope));
+        migration.cutover(export.digest,new ProductCatalogMigration.NativeCutoverGuard(){
+            public boolean browserFrozenAndCurrent(String digest){return browser.equals(digest);}
+            public boolean completeDerivedProof(String digest,String expectation)throws IOException{
+                try{journal.inventory(digest).verifyLive(s.store.read());return export.digest.equals(digest)&&EXPECT.equals(expectation);}catch(JSONException e){throw new IOException(e);}
+            }
+            public boolean authorized(){return true;}
+        });
+    }
+    private static void assertDerivedRestored(Session s,Book old,Selected raw,Book next,Receipt removed)throws Exception{
+        require(next.id.equals(raw.book.id)&&next.incarnation.equals(raw.book.incarnation)&&!old.id.equals(next.id)&&!old.incarnation.equals(next.incarnation),"Derived restore reused owner");
+        Ref newRef=next.refs.get("source"),oldRef=old.refs.get("source");require(next.representation==Representation.LEGACY_DERIVED_V2&&!newRef.id.equals(oldRef.id)&&!newRef.id.equals(raw.book.refs.get("source").id)&&!newRef.sha.equals(oldRef.sha),"Derived replacement media identity/proof");
+        JSONObject oldHeader=s.blobs.verifyProductDerived(old).descriptor,newHeader=s.blobs.verifyProductDerived(next).descriptor;
+        require(oldHeader.getString("sha").equals(newHeader.getString("sha"))&&oldHeader.getLong("size")==newHeader.getLong("size")&&oldHeader.getString("historicalHash").equals(newHeader.getString("historicalHash")),"Derived payload changed");
+        require(old.page==next.page&&old.readerRecord.equals(next.readerRecord)&&old.collections.equals(next.collections)&&old.aliases.equals(next.aliases)&&old.legacyMetadata.equals(next.legacyMetadata),"Latest legacy reader lost");
+        Book retired=s.state().retired.get(old.id);require(retired!=null&&removed.digest.equals(Codec.digestBooks(Collections.singletonMap(retired.id,retired)))&&s.blobs.verify(oldRef),"Old derived bytes/removal changed");
+    }
+    private static void expectDerivedDenial(Checked action,String message)throws Exception{
+        try{action.run();throw new AssertionError("Generic derived mutation accepted");}
+        catch(IOException expected){require(message.equals(expected.getMessage()),"Unexpected derived denial: "+expected.getMessage());}
+    }
+    private static void denyGenericDerivedSourceRewrite(Session s,Book old)throws Exception{
+        State before=s.state();Ref source=old.refs.get("source");Ref changed=new Ref(UUID.randomUUID(),source.sha,source.kind,source.size);
+        Book replacement=new Book(old.id,old.incarnation,old.title,old.format,old.aliases,old.collections,old.page,old.readerRecord,old.legacyMetadata,Collections.singletonMap("source",changed));
+        Map<UUID,Book> live=new LinkedHashMap<>(before.books);live.put(old.id,replacement);State attempted=before.next(before.mode,before.exportDigest,live,before.pending);
+        expectDerivedDenial(()->s.store.compareAndSet(before.revision,attempted),"Derived ACTIVE source requires typed transition");
+        require(s.state().revision==before.revision&&s.live(old.id).refs.equals(old.refs),"Generic derived source changed authority");
+    }
+    private static State retireDerivedRow(State before,Book row)throws IOException{
+        Map<UUID,Book> live=new LinkedHashMap<>(before.books),retired=new LinkedHashMap<>(before.retired);live.remove(row.id);retired.put(row.id,row);
+        return new State(before.revision+1,before.mode,before.exportDigest,live,before.pending,retired);
+    }
+    private static void denyDerivedRetirement(Session s,Book old)throws Exception{
+        State before=s.state();String digest=Codec.digestBooks(Collections.singletonMap(old.id,old));Ref source=old.refs.get("source");
+        Book fabricated=new Book(UUID.randomUUID(),UUID.randomUUID(),old.title,old.format,old.aliases,old.collections,old.page,old.readerRecord,old.legacyMetadata,Collections.singletonMap("source",new Ref(UUID.randomUUID(),source.sha,source.kind,source.size)));
+        State invented=retireDerivedRow(before,fabricated);Receipt inventedReceipt=new Receipt(UUID.randomUUID(),fabricated.id,fabricated.incarnation,before.revision,Codec.digestBooks(Collections.singletonMap(fabricated.id,fabricated)),"remove");
+        expectDerivedDenial(()->s.store.compareAndSet(before.revision,invented),"Derived retirement requires prior live owner");
+        expectDerivedDenial(()->s.store.compareAndSetReceipt(before.revision,invented,inventedReceipt),"Derived removal receipt requires new live retirement");
+        Book alteredSource=new Book(old.id,old.incarnation,old.title,old.format,old.aliases,old.collections,old.page,old.readerRecord,old.legacyMetadata,Collections.singletonMap("source",new Ref(UUID.randomUUID(),source.sha,source.kind,source.size)));
+        Book alteredRow=new Book(old.id,old.incarnation,old.title,old.format,old.aliases,old.collections,old.page+1,old.readerRecord,old.legacyMetadata,old.refs);
+        for(Book changed:Arrays.asList(alteredSource,alteredRow)){
+            State attempt=retireDerivedRow(before,changed);Receipt forged=new Receipt(UUID.randomUUID(),old.id,old.incarnation,before.revision,Codec.digestBooks(Collections.singletonMap(changed.id,changed)),"remove");
+            expectDerivedDenial(()->s.store.compareAndSetReceipt(before.revision,attempt,forged),"Derived retirement changed live owner");
+            require(s.store.receipt(forged.op)==null,"Changed derived row issued receipt");
+        }
+        State exact=retireDerivedRow(before,old);expectDerivedDenial(()->s.store.compareAndSet(before.revision,exact),"Derived retirement requires exact removal receipt");
+        for(Receipt wrong:Arrays.asList(new Receipt(UUID.randomUUID(),old.id,old.incarnation,before.revision,String.join("",Collections.nCopies(64,"f")),"remove"),new Receipt(UUID.randomUUID(),old.id,old.incarnation,before.revision,digest,"page"),new Receipt(UUID.randomUUID(),old.id,UUID.randomUUID(),before.revision,digest,"remove"),new Receipt(UUID.randomUUID(),old.id,old.incarnation,before.revision+1,digest,"remove"))){
+            expectDerivedDenial(()->s.store.compareAndSetReceipt(before.revision,exact,wrong),"Derived retirement requires exact removal receipt");require(s.store.receipt(wrong.op)==null,"Incorrect removal receipt persisted");
+        }
+        State after=s.state();require(after.revision==before.revision&&after.pending.isEmpty()&&after.retired.isEmpty()&&s.store.receipt(inventedReceipt.op)==null,"Generic retirement changed authority");
+        require(digest.equals(Codec.digestBooks(Collections.singletonMap(old.id,s.live(old.id)))),"Derived live row changed");
+    }
+    private static void denySecondDerivedRemoval(Session s,Book retired,Receipt original)throws Exception{
+        State before=s.state();String digest=Codec.digestBooks(Collections.singletonMap(retired.id,retired));
+        Receipt forged=new Receipt(UUID.randomUUID(),retired.id,retired.incarnation,before.revision,digest,"remove");
+        State unchanged=before.next(before.mode,before.exportDigest,before.books,before.pending);
+        expectDerivedDenial(()->s.store.compareAndSetReceipt(before.revision,unchanged,forged),"Derived removal receipt requires new live retirement");
+        State after=s.state();require(after.revision==before.revision&&after.retired.containsKey(retired.id)&&s.store.receipt(forged.op)==null,"Second derived removal changed authority");
+        require(digest.equals(Codec.digestBooks(Collections.singletonMap(retired.id,after.retired.get(retired.id)))),"Second derived receipt changed retired row");
+        if(original==null)denied(()->s.store.removalForOwner(retired.id,retired.incarnation));else{require(s.store.removalForOwner(retired.id,retired.incarnation).matches(original),"Actual removal receipt changed");}
+    }
+    private static void denyGenericDerivedInsert(Session s,Book old)throws Exception{
+        State before=s.state();Ref original=old.refs.get("source"),ref=new Ref(UUID.randomUUID(),original.sha,original.kind,original.size);
+        Book fabricated=new Book(UUID.randomUUID(),UUID.randomUUID(),old.title,old.format,old.aliases,old.collections,old.page,old.readerRecord,old.legacyMetadata,Collections.singletonMap("source",ref));
+        UUID op=UUID.randomUUID();State pending=before.next(before.mode,before.exportDigest,before.books,Collections.singletonMap(op,fabricated));
+        expectDerivedDenial(()->s.store.compareAndSet(before.revision,pending),"Derived ACTIVE insertion requires typed begin");
+        Map<UUID,Book> live=new LinkedHashMap<>(before.books);live.put(fabricated.id,fabricated);State direct=before.next(before.mode,before.exportDigest,live,Collections.emptyMap());
+        expectDerivedDenial(()->s.store.compareAndSet(before.revision,direct),"Derived ACTIVE insertion requires typed begin");
+        State after=s.state();require(after.revision==before.revision&&after.pending.isEmpty()&&after.books.isEmpty()&&s.store.restore(op)==null,"Generic derived insert changed authority");
+    }
+    private static void denyGenericDerivedPublication(Session s,State pending,RestoreRecord intent,Book staged)throws Exception{
+        Map<UUID,Book> live=new LinkedHashMap<>(pending.books);live.put(staged.id,staged);State published=pending.next(pending.mode,pending.exportDigest,live,Collections.emptyMap());
+        String why="Derived TXT pending requires typed transition";
+        expectDerivedDenial(()->s.store.compareAndSet(pending.revision,published),why);
+        Receipt forged=new Receipt(UUID.randomUUID(),staged.id,staged.incarnation,pending.revision,Codec.digestBooks(Collections.singletonMap(staged.id,staged)),"page");
+        expectDerivedDenial(()->s.store.compareAndSetReceipt(pending.revision,published,forged),why);
+        State unrelated=pending.next(pending.mode,pending.exportDigest,pending.books,pending.pending);
+        expectDerivedDenial(()->s.store.compareAndSet(pending.revision,unrelated),why);
+        State after=s.state();Book row=after.pending.get(intent.op);RestoreRecord still=s.store.restore(intent.op);
+        require(after.revision==pending.revision&&row!=null&&after.books.isEmpty()&&still!=null&&!still.done&&still.same(intent)&&s.store.receipt(forged.op)==null,"Generic derived publication changed authority");
+        require(Codec.digestBooks(Collections.singletonMap(row.id,row)).equals(Codec.digestBooks(Collections.singletonMap(staged.id,staged))),"Generic derived mutation changed pending row");
+    }
+    /** RED under current product: same migrated TXT synthetic raw SHA is rejected on reimport. */
+    private static void derivedTxtTimeline(Path parent)throws Exception{
+        Path root=Files.createTempDirectory(parent,"derived-txt-restore-");LegacyTxtSeed seed=new LegacyTxtSeed();Book latest;Receipt latestRemoval;Selected recovery;
+        try(Session s=new Session(root,false)){
+            seedLegacyTxt(s,seed);denyGenericDerivedSourceRewrite(s,s.live(seed.book.id));Book old=advance(s,s.live(seed.book.id),1);denyDerivedRetirement(s,old);Receipt removed=remove(s,old);denySecondDerivedRemoval(s,old,removed);denyGenericDerivedInsert(s,old);
+            Selected altered=s.admission.issue("altered.txt",RAW,false);altered.bytes[0]^=1;long rev=s.state().revision;denied(()->s.importSelected(altered));require(s.state().revision==rev&&s.state().pending.isEmpty(),"Altered raw changed authority");
+            Selected first=s.admission.issue("renamed.txt",RAW,false);Book next=s.importSelected(first).book;assertDerivedRestored(s,old,first,next,removed);
+            latest=advance(s,next,2);latestRemoval=remove(s,latest);
+            Selected interrupted=s.admission.issue("abandoned-derived.txt",RAW,false);s.fault.afterCommit=true;denied(()->s.importSelected(interrupted));State incomplete=s.state();
+            require(incomplete.pending.containsKey(interrupted.op)&&!s.blobs.verify(incomplete.pending.get(interrupted.op).refs.get("source")),"Expected derived admission committed before copy crash");
+            Book abandoned=incomplete.pending.get(interrupted.op);denyGenericDerivedPublication(s,incomplete,s.store.restore(interrupted.op),abandoned);denied(()->s.store.abandonProductRestore(incomplete.revision,interrupted.op,abandoned));
+            s.mutations.abandonIncomplete(incomplete.revision,interrupted.op);require(s.store.restorationForRemoval(latestRemoval.op)==null,"Abandoned derived intent consumed latest history");
+            denied(()->s.store.abandonedImportRetry(s.state().retired.get(abandoned.id),s.state().revision));denySecondDerivedRemoval(s,s.state().retired.get(abandoned.id),null);
+            recovery=s.admission.issue("cold-derived.txt",RAW,false);
+            s.fault.beforeRows=2;denied(()->s.importSelected(recovery));require(s.state().pending.containsKey(recovery.op),"Expected typed derived recovery intent");
+        }
+        try(Session s=new Session(root,false)){
+            State pending=s.state();RestoreRecord intent=s.store.restore(recovery.op);Book staged=pending.pending.get(recovery.op);denyGenericDerivedPublication(s,pending,intent,staged);
+            LogicalRepository generic=new LogicalRepository(s.store,s.blobs,(t,o,m)->{throw new IOException("No raw claim");});denied(()->generic.commitRestore(intent));
+            Map<UUID,Book> live=new LinkedHashMap<>(pending.books);live.put(staged.id,staged);
+            denied(()->s.store.compareAndSetRestore(pending.revision,pending.next(pending.mode,pending.exportDigest,live,Collections.emptyMap()),intent.completed()));
+            Book next=s.mutations.recoverComplete(s.state().revision,recovery.op);assertDerivedRestored(s,latest,recovery,next,latestRemoval);
+            require(s.store.restorationForRemoval(latestRemoval.op).done&&s.state().pending.isEmpty(),"Derived recovery receipt not consumed exactly once");
+        }
+    }
+    private static void deniedDerivedRoot(Path parent,int mode)throws Exception{
+        Path root=Files.createTempDirectory(parent,"deny-derived-root-");LegacyTxtSeed first=new LegacyTxtSeed(mode==2);
+        try(Session s=new Session(root,false)){
+            if(mode==2){denied(()->seedLegacyTxt(s,first));require(s.state().mode==Mode.SHADOW,"Wrong envelope owner activated");return;}
+            if(mode==0)first.oldMetadata.remove("contentHash"); // inventory lacks raw origin; no inferred alias
+            if(mode==1){LegacyTxtSeed second=new LegacyTxtSeed();seedLegacyTxt(s,first,second);remove(s,s.live(second.book.id));}else seedLegacyTxt(s,first);
+            remove(s,s.live(first.book.id));long revision=s.state().revision;denied(()->s.importSelected(s.admission.issue("denied-root.txt",RAW,false)));
+            require(s.state().revision==revision&&s.state().pending.isEmpty()&&s.state().books.isEmpty(),"Unproven derived root changed authority");
+        }
+    }
     /** Seed two already-existing exact-copy owners in disposable state to model ambiguous retirements. */
     private static void ambiguousTimeline(Path parent)throws Exception{
         Path root=Files.createTempDirectory(parent,"ambiguous-restore-");
@@ -270,7 +415,7 @@ public final class ProductSingleSourceRestoreTest {
     }
     public static void main(String[] args)throws Exception{
         require(args.length==1&&args[0].startsWith("/data/local/tmp/bh-legacy-history-"),"Disposable Android root required");
-        restoreTimeline(Paths.get(args[0]));coverTimeline(Paths.get(args[0]));cacheOnlyPdfTimeline(Paths.get(args[0]));ambiguousTimeline(Paths.get(args[0]));wrongDigestTimeline(Paths.get(args[0]));
+        restoreTimeline(Paths.get(args[0]));coverTimeline(Paths.get(args[0]));cacheOnlyPdfTimeline(Paths.get(args[0]));derivedTxtTimeline(Paths.get(args[0]));for(int mode=0;mode<3;mode++)deniedDerivedRoot(Paths.get(args[0]),mode);ambiguousTimeline(Paths.get(args[0]));wrongDigestTimeline(Paths.get(args[0]));
         System.out.println("PASS ProductSingleSourceRestore: actual SQLite/vault; two cycles, exact latest reader, abandon/cold retry and typed recovery");
     }
 }

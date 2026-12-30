@@ -63,15 +63,20 @@ public final class NormalizedStateStore implements ListingStore,RestoreStore,Aut
     }
     void abandonProductRestore(long revision,UUID operation,Book pending)throws IOException{
         RestoreRecord intent=restore(operation);
-        if(!productRecoveryEnabled||intent==null||intent.done||"cbr".equals(intent.kind))throw new IOException("Typed restore recovery profile");
+        if(!productRecoveryEnabled||intent==null||intent.done||"cbr".equals(intent.kind)||ProductDerivedTxtRestore.KIND.equals(intent.kind))throw new IOException("Typed restore recovery profile");
         abandonPending(revision,operation,pending);
     }
-    private void abandonPending(long revision,UUID operation,Book pending)throws IOException{
+    void abandonDerivedTxtRestore(long revision,UUID operation,Book pending,ProductDerivedTxtRestore.Witness witness)throws IOException{
+        RestoreRecord intent=restore(operation);if(!productRecoveryEnabled||intent==null||intent.done||!ProductDerivedTxtRestore.KIND.equals(intent.kind))throw new IOException("Derived TXT recovery profile");
+        abandonPending(revision,operation,pending,Objects.requireNonNull(witness));
+    }
+    private void abandonPending(long revision,UUID operation,Book pending)throws IOException{abandonPending(revision,operation,pending,null);}
+    private void abandonPending(long revision,UUID operation,Book pending,ProductDerivedTxtRestore.Witness witness)throws IOException{
         State old=read();Book actual=old.pending.get(operation);
         if(old.mode!=Mode.ACTIVE||old.revision!=revision||old.pending.size()!=1||actual==null||!Codec.digestBooks(Collections.singletonMap(actual.id,actual)).equals(Codec.digestBooks(Collections.singletonMap(pending.id,pending))))throw new IOException("Recovery operation mismatch");
         Map<UUID,Book> remaining=new LinkedHashMap<>(old.pending),retired=new LinkedHashMap<>(old.retired);
         remaining.remove(operation);retired.put(actual.id,actual);
-        commit(revision,new State(revision+1,old.mode,old.exportDigest,old.books,remaining,retired),null,null,operation);
+        commit(revision,new State(revision+1,old.mode,old.exportDigest,old.books,remaining,retired),null,null,operation,witness);
     }
     private void writeAbandon(State old,State next,UUID operation)throws IOException{
         if(!productRecoveryEnabled||abandonedOperation(operation))throw new IOException("Product recovery profile");
@@ -84,13 +89,18 @@ public final class NormalizedStateStore implements ListingStore,RestoreStore,Aut
         if(intent!=null)archiveRestore(intent,next.revision);
     }
     /** A pending import abandoned before commit is not a user removal and does not own reader history. */
-    boolean abandonedImportRetry(Book retired,long revision)throws IOException{
+    interface DerivedArchiveProof{void verify(RestoreRecord record,Book retired,long revision)throws IOException;}
+    boolean abandonedImportRetry(Book retired,long revision)throws IOException{return abandonedImportRetry(retired,revision,null);}
+    boolean abandonedImportRetry(Book retired,long revision,DerivedArchiveProof proof)throws IOException{
         if(!productRecoveryEnabled||!removalsEnabled)throw new IOException("Recovery receipt profile");
         String digest=Codec.digestBooks(Collections.singletonMap(retired.id,retired));
         String[] owner={retired.id.toString(),retired.incarnation.toString()};
         AbandonEvidence evidence=readAbandonedReceipt(owner,digest,revision);
         if(evidence!=null){
-            verifyArchivedRestore(evidence.op,retired,evidence.after,revision);
+            RestoreRecord archived=verifyArchivedRestore(evidence.op,retired,evidence.after,revision);
+            if(archived!=null&&ProductDerivedTxtRestore.KIND.equals(archived.kind)){
+                if(proof==null)throw new IOException("Derived TXT archived native proof required");proof.verify(archived,retired,revision);
+            }
             try(Cursor removal=db.rawQuery("SELECT 1 FROM removal_receipts WHERE entry_id=? AND incarnation=?",owner)){if(removal.moveToFirst())throw new IOException("Conflicting retirement receipt");}
             return true;
         }
@@ -176,7 +186,7 @@ public final class NormalizedStateStore implements ListingStore,RestoreStore,Aut
     /** Exact old owner receipt remains immutable and available for a fresh retry after archive. */
     private Book restoreAncestor(State state,RestoreRecord record)throws IOException{
         Book old=state.retired.get(record.oldEntry);
-        if(old==null||!old.incarnation.equals(record.oldIncarnation)||!LogicalRepository.restorableOriginal(old))throw new IOException("Restore ancestor owner");
+        if(old==null||!old.incarnation.equals(record.oldIncarnation)||!(ProductDerivedTxtRestore.KIND.equals(record.kind)?ProductDerivedTxtRestore.profile(old):LogicalRepository.restorableOriginal(old)))throw new IOException("Restore ancestor owner");
         Receipt removal=removalForOwner(old.id,old.incarnation);
         if(!removal.op.equals(record.removal)||removal.after>record.before||!removal.digest.equals(Codec.digestBooks(Collections.singletonMap(old.id,old))))throw new IOException("Restore ancestor receipt");
         return old;
@@ -184,7 +194,7 @@ public final class NormalizedStateStore implements ListingStore,RestoreStore,Aut
     private static void verifyRestoreReplacement(Book old,Book replacement,RestoreRecord record)throws IOException{
         Ref ref=replacement==null?null:replacement.refs.get("source");
         if(ref==null||!replacement.id.equals(record.newEntry)||!replacement.incarnation.equals(record.newIncarnation)||!ref.id.equals(record.media)||ref.size!=record.size||!ref.sha.equals(record.sha)||!ref.kind.equals(record.kind))throw new IOException("Restore replacement owner");
-        if(!LogicalRepository.sameRestoredBook(old,replacement,old.refs.get("source")))throw new IOException("Restore replacement reader");
+        if(!(ProductDerivedTxtRestore.KIND.equals(record.kind)?ProductDerivedTxtRestore.sameRestored(old,replacement):LogicalRepository.sameRestoredBook(old,replacement,old.refs.get("source"))))throw new IOException("Restore replacement reader");
     }
     private void verifyPendingRestoreArchive(State state,RestoreRecord intent)throws IOException{
         if(intent.done||"cbr".equals(intent.kind)||state.pending.size()!=1||state.revision!=intent.before+1||readArchivedRestore(intent.op)!=null)throw new IOException("Restore archive owner");
@@ -197,13 +207,13 @@ public final class NormalizedStateStore implements ListingStore,RestoreStore,Aut
         RestoreRecord archived=readArchivedRestore(intent.op);
         if(archived==null||!archived.same(intent)||db.delete("restore_intents","op_id=? AND phase='pending'",key(intent.op))!=1)throw new IOException("Restore archive CAS");
     }
-    private void verifyArchivedRestore(UUID op,Book retired,long abandonedRevision,long revision)throws IOException{
-        RestoreRecord archived=readArchivedRestore(op);if(archived==null)return;
+    private RestoreRecord verifyArchivedRestore(UUID op,Book retired,long abandonedRevision,long revision)throws IOException{
+        RestoreRecord archived=readArchivedRestore(op);if(archived==null)return null;
         State state=read();
         if(state.revision!=revision||abandonedRevision!=archived.before+2)throw new IOException("Restore archive revision");
         Book actual=state.retired.get(retired.id);
         if(actual==null||!Codec.digestBooks(Collections.singletonMap(actual.id,actual)).equals(Codec.digestBooks(Collections.singletonMap(retired.id,retired))))throw new IOException("Archived retry owner mismatch");
-        verifyRestoreReplacement(restoreAncestor(state,archived),actual,archived);
+        verifyRestoreReplacement(restoreAncestor(state,archived),actual,archived);return archived;
     }
     boolean hasTranscriptHistory(Book book)throws IOException{
         if(!"pdf".equals(book.format))return false;
@@ -470,7 +480,12 @@ public final class NormalizedStateStore implements ListingStore,RestoreStore,Aut
     }
     @Override public void compareAndSet(long expected,State next)throws IOException{commit(expected,next,null,null);}
     @Override public void compareAndSetReceipt(long expected,State next,Receipt receipt)throws IOException{commit(expected,next,Objects.requireNonNull(receipt),null);}
-    @Override public void compareAndSetRestore(long expected,State next,RestoreRecord record)throws IOException{commit(expected,next,null,Objects.requireNonNull(record));}
+    @Override public void compareAndSetRestore(long expected,State next,RestoreRecord record)throws IOException{
+        if(ProductDerivedTxtRestore.KIND.equals(record.kind))throw new IOException("Typed derived TXT proof required");commit(expected,next,null,Objects.requireNonNull(record));
+    }
+    void compareAndSetDerivedTxtRestore(long expected,State next,RestoreRecord record,ProductDerivedTxtRestore.Witness witness)throws IOException{
+        if(!ProductDerivedTxtRestore.KIND.equals(record.kind))throw new IOException("Derived TXT intent required");commit(expected,next,null,record,null,Objects.requireNonNull(witness));
+    }
     private static void validateRows(Map<UUID,Row> previous,Map<UUID,Row> incoming,UUID abandon)throws IOException{
             if(!incoming.keySet().containsAll(previous.keySet()))throw new IOException("Retired identity cannot disappear");
             for(Map.Entry<UUID,Row> e:previous.entrySet()){
@@ -482,11 +497,67 @@ public final class NormalizedStateStore implements ListingStore,RestoreStore,Aut
             }
 
     }
-    private void commit(long expected,State next,Receipt receipt,RestoreRecord restore)throws IOException{commit(expected,next,receipt,restore,null);}
-    private void commit(long expected,State next,Receipt receipt,RestoreRecord restore,UUID abandon)throws IOException{
+    private void commit(long expected,State next,Receipt receipt,RestoreRecord restore)throws IOException{commit(expected,next,receipt,restore,null,null);}
+    private void verifyDerivedWitness(State old,State next,Receipt receipt,RestoreRecord restore,UUID abandon,ProductDerivedTxtRestore.Witness witness)throws IOException{
+        RestoreRecord r=restore!=null?restore:abandon==null?null:restore(abandon);
+        if(r==null||!ProductDerivedTxtRestore.KIND.equals(r.kind)){if(witness!=null)throw new IOException("Unexpected derived TXT proof");guardGenericDerivedTransition(old,next,receipt);return;}
+        if(witness==null)throw new IOException("Missing derived TXT proof");
+        Book replacement=abandon!=null?old.pending.get(abandon):r.done?next.books.get(r.newEntry):next.pending.get(r.op);
+        ProductDerivedTxtRestore.Purpose purpose=abandon!=null?ProductDerivedTxtRestore.Purpose.ABANDON:r.done?ProductDerivedTxtRestore.Purpose.COMPLETE:ProductDerivedTxtRestore.Purpose.BEGIN;
+        witness.check(old,r,replacement,purpose);verifyRestoreReplacement(restoreAncestor(old,r),replacement,r);verifyDerivedTransition(old,next,r,replacement,purpose);
+    }
+    /** No generic ACTIVE insertion or publication may bypass native derived rebind proof.
+     * SHADOW migration remains the only other path for creating a derived owner. */
+    private void guardGenericDerivedTransition(State old,State next,Receipt receipt)throws IOException{
+        if(!productRecoveryEnabled||old.mode!=Mode.ACTIVE)return;
+        RestoreRecord pending=pendingRestore();
+        if(pending!=null&&ProductDerivedTxtRestore.KIND.equals(pending.kind))throw new IOException("Derived TXT pending requires typed transition");
+        for(Book book:old.pending.values())if(book.representation!=Representation.ORIGINAL)throw new IOException("Derived pending lacks typed transition");
+        for(Book book:next.pending.values())if(book.representation!=Representation.ORIGINAL)throw new IOException("Derived ACTIVE insertion requires typed begin");
+        guardDerivedRemovalReceiptTarget(old,next,receipt);
+        for(Book book:next.books.values())guardDerivedLiveSource(old.books.get(book.id),book);
+        for(Book book:next.retired.values())if(!old.retired.containsKey(book.id))guardDerivedRemoval(old,next,old.books.get(book.id),book,receipt);
+    }
+    private static void guardDerivedLiveSource(Book before,Book after)throws IOException{
+        if(before==null){if(after.representation!=Representation.ORIGINAL)throw new IOException("Derived ACTIVE insertion requires typed begin");return;}
+        if(before.representation==Representation.ORIGINAL&&after.representation==Representation.ORIGINAL)return;
+        if(before.representation!=after.representation||!before.refs.get("source").equals(after.refs.get("source")))throw new IOException("Derived ACTIVE source requires typed transition");
+    }
+    private static boolean derivedOwner(Book b){return b!=null&&b.representation!=Representation.ORIGINAL;}
+    private static void guardDerivedRemovalReceiptTarget(State old,State next,Receipt receipt)throws IOException{
+        if(receipt==null||!"remove".equals(receipt.kind))return;
+        Book before=old.books.get(receipt.entry),already=old.retired.get(receipt.entry),after=next.retired.get(receipt.entry);
+        if(!derivedOwner(before)&&!derivedOwner(already)&&!derivedOwner(after))return;
+        if(already!=null||before==null||after==null)throw new IOException("Derived removal receipt requires new live retirement");
+    }
+    private static void guardDerivedRemoval(State old,State next,Book before,Book after,Receipt receipt)throws IOException{
+        if(after.representation==Representation.ORIGINAL&&(before==null||before.representation==Representation.ORIGINAL))return;
+        if(before==null)throw new IOException("Derived retirement requires prior live owner");
+        String digest=Codec.digestBooks(Collections.singletonMap(before.id,before));
+        if(!digest.equals(Codec.digestBooks(Collections.singletonMap(after.id,after))))throw new IOException("Derived retirement changed live owner");
+        verifyDerivedRemovalReceipt(old,next,before,digest,receipt);
+        Map<UUID,Book> live=new LinkedHashMap<>(old.books),retired=new LinkedHashMap<>(old.retired);live.remove(before.id);retired.put(before.id,before);
+        if(!old.pending.isEmpty()||!next.pending.isEmpty()||!sameBooks(live,next.books)||!sameBooks(retired,next.retired)||!Objects.equals(old.exportDigest,next.exportDigest)||next.mode!=old.mode)throw new IOException("Derived removal changed unrelated rows");
+    }
+    private static void verifyDerivedRemovalReceipt(State old,State next,Book before,String digest,Receipt receipt)throws IOException{
+        if(receipt==null||!"remove".equals(receipt.kind)||!before.id.equals(receipt.entry)||!before.incarnation.equals(receipt.incarnation)||receipt.before!=old.revision||receipt.after!=next.revision||!digest.equals(receipt.digest))throw new IOException("Derived retirement requires exact removal receipt");
+        // writeReceipt atomically checks the operation reservation and inserts this exact receipt.
+    }
+    private static boolean sameBooks(Map<UUID,Book> a,Map<UUID,Book> b)throws IOException{return Codec.digestBooks(a).equals(Codec.digestBooks(b));}
+    private static void verifyDerivedTransition(State old,State next,RestoreRecord r,Book replacement,ProductDerivedTxtRestore.Purpose purpose)throws IOException{
+        Map<UUID,Book> live=new LinkedHashMap<>(old.books),retired=new LinkedHashMap<>(old.retired);Map<UUID,Book> pending=new LinkedHashMap<>();
+        if(purpose==ProductDerivedTxtRestore.Purpose.BEGIN){
+            if(!old.pending.isEmpty())throw new IOException("Derived TXT begin pending");pending.put(r.op,replacement);
+        }else{
+            if(old.pending.size()!=1||old.pending.get(r.op)==null)throw new IOException("Derived TXT transition pending");
+            if(purpose==ProductDerivedTxtRestore.Purpose.COMPLETE)live.put(replacement.id,replacement);else retired.put(replacement.id,replacement);
+        }
+        if(!sameBooks(live,next.books)||!sameBooks(retired,next.retired)||!sameBooks(pending,next.pending)||!Objects.equals(old.exportDigest,next.exportDigest)||next.mode!=old.mode)throw new IOException("Derived TXT transition changed unrelated rows");
+    }
+    private void commit(long expected,State next,Receipt receipt,RestoreRecord restore,UUID abandon,ProductDerivedTxtRestore.Witness witness)throws IOException{
         db.beginTransaction();
         try{
-            State old=readLocked();if(old.revision!=expected)throw new IOException("Stale revision");transition(old,next);
+            State old=readLocked();if(old.revision!=expected)throw new IOException("Stale revision");transition(old,next);verifyDerivedWitness(old,next,receipt,restore,abandon,witness);
             Map<UUID,Row> previous=rows(old),incoming=rows(next);
             validateRows(previous,incoming,abandon);
             for(Row r:incoming.values())if(!equal(previous.get(r.book.id),r))writeRow(r);

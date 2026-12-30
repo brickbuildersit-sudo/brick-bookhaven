@@ -38,3 +38,27 @@ test('duplicate ACK cannot claim different incarnation, source or revision',asyn
  ]){f.setResponse(response);await assert.rejects(repo.importNativeReceipt('saf',id(4),1));}
  assert.equal(repo.revision,3);assert.equal(repo.initial.books.filter(b=>b.entryId).length,1);
 });
+
+const derived={...row,id:id(10),incarnation:id(11),representation:'LEGACY_DERIVED_V2',source:{id:id(12),sha:'b'.repeat(64),size:901,kind:'application/x-bh-legacy-v2'}};
+const rebind={revision:5,duplicate:false,book:derived,derivedRebind:{kind:'legacy-derived-txt-rebind',origin:'saf',receipt:id(4),generation:1,op:id(13),oldEntry:id(1),oldIncarnation:id(2),rawSha:'a'.repeat(64),rawSize:10}};
+async function derivedRepository(response,projected=derived){
+ let rev=3;const host={readRange:()=>assert.fail('No renderer source claim'),call:async(op,...args)=>{switch(op){
+  case 'catalogStatus':return {mode:'ACTIVE',revision:rev,pending:0,books:rev===3?0:1};
+  case 'catalogList':return {revision:rev,nextOffset:-1,books:rev===3?[]:[projected]};
+  case 'catalogLegacyDemo':case 'catalogLegacyRoomPreferences':return null;
+  case 'catalogImport':assert.deepEqual(args,[3,'saf',id(4),1]);rev=5;return response;
+  default:throw Error(op);
+ }}};return repository({host});
+}
+test('typed TXT rebind ACK distinguishes raw historical hash from exact new derived envelope',async()=>{
+ const repo=await derivedRepository(rebind),ack=await repo.importNativeReceipt('saf',id(4),1);
+ assert.equal(ack.derivedRebind.rawSha,'a'.repeat(64));assert.equal(repo.revision,5);
+ const restored=repo.initial.books.find(b=>b.entryId===derived.id);assert.equal(restored.representation,'LEGACY_DERIVED_V2');assert.equal(restored.source.sha,'b'.repeat(64));
+});
+test('derived import rejects absent, spoofed raw identity, receipt, old owner reuse, or projected envelope mismatch',async()=>{
+ const {derivedRebind,...missing}=rebind;
+ for(const response of [missing,{...rebind,revision:4},{...rebind,derivedRebind:{...derivedRebind,receipt:id(99)}},{...rebind,derivedRebind:{...derivedRebind,rawSha:'b'.repeat(64)}},{...rebind,derivedRebind:{...derivedRebind,oldEntry:derived.id}},{...rebind,book:{...derived,source:{...derived.source,kind:'txt'}}}]){
+  const repo=await derivedRepository(response);await assert.rejects(repo.importNativeReceipt('saf',id(4),1));
+ }
+ const repo=await derivedRepository(rebind,{...derived,source:{...derived.source,sha:'c'.repeat(64)}});await assert.rejects(repo.importNativeReceipt('saf',id(4),1));
+});
