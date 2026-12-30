@@ -422,6 +422,7 @@ def runtime_failure():
     'No se pudo confirmar el contenido del libro.','No se pudo confirmar el registro de lectura.','No se pudo abrir el lector de forma segura.')
    expected=expected+reader_labels+GRAPHIC_LABELS
    out['graphic_scope_counts']=graphic_scope_counts(ns,view)
+   if a.cbr_derived:out['focused_library_counts']=focused_library_counts(ns,view)
    observed={n.get(k,'').strip() for n in ns for k in ('text','content-desc')}
    out['known_reader_nodes']=[{'label':lab,'enabled':n.get('enabled')=='true','clickable':n.get('clickable')=='true',
     'visible_bounds':bool(valid_bounds(n.get('bounds',''),view))}
@@ -554,9 +555,43 @@ def collection_input_nodes():
   ns=nodes({P},compressed=True)
  if not collection_modal_scope(ns,viewport()):raise CollectionWitnessUnavailable('COLLECTION_MODAL_SCOPE_UNVERIFIED')
  return ns
+def focused_group_for(kind):
+ req(a.cbr_derived and kind in ('txt',a.cbr_derived),'Unadmitted focused collection route')
+ return 'Sin colección' if kind=='txt' else 'Fixture'
+def focused_root_witness(ns,view):
+ # Exact frozen R50.5 metadata.series creates Fixture; loose TXT/demo
+ # live under Sin colección. No mutation or guessed flat fallback.
+ if len(graphic_visible_nodes(ns,view,'Colecciones'))!=1:raise WitnessError('FOCUSED_ROOT_CRUMB_UNVERIFIED')
+ if any(graphic_visible_nodes(ns,view,'Colecciones / '+g) for g in ('Fixture','Sin colección')):raise WitnessError('FOCUSED_ROOT_CRUMB_MIXED')
+ for kind in ('txt',a.cbr_derived):
+  if kind in MULTI_SPECS and graphic_visible_nodes(ns,view,'Abrir ficha de '+MULTI_SPECS[kind][2]):raise RuntimeError('SERIES_GROUP_PARITY_MISSING_OR_MIXED_ROOT')
+ targets=[candidate_from_snapshot(['Abrir colección '+group],{P},True,ns,view) for group in ('Fixture','Sin colección')]
+ if len(set(targets))!=2:raise WitnessError('FOCUSED_ROOT_GROUPS_AMBIGUOUS')
+ return True
+def focused_path_witness(ns,view,kind):
+ group=focused_group_for(kind);title=MULTI_SPECS[kind][2]
+ if len(graphic_visible_nodes(ns,view,'Colecciones / '+group))!=1:raise WitnessError('FOCUSED_EXPECTED_GROUP_CRUMB_UNVERIFIED')
+ if graphic_visible_nodes(ns,view,'Colecciones') or any(graphic_visible_nodes(ns,view,'Colecciones / '+g) for g in ('Fixture','Sin colección') if g!=group):raise WitnessError('FOCUSED_GROUP_PATH_MIXED')
+ if any(graphic_visible_nodes(ns,view,'Abrir colección '+g) for g in ('Fixture','Sin colección')):raise WitnessError('FOCUSED_ROOT_GROUPS_STILL_VISIBLE')
+ for other in MULTI_SPECS:
+  if other!=kind and graphic_visible_nodes(ns,view,'Abrir ficha de '+MULTI_SPECS[other][2]):raise WitnessError('FOCUSED_WRONG_GROUP_TITLE')
+ targets=[candidate_from_snapshot([label],{P},True,ns,view) for label in ('Volver a colección anterior','Abrir ficha de '+title)]
+ if len(set(targets))!=2:raise WitnessError('FOCUSED_GROUP_TITLE_AMBIGUOUS')
+ return True
+def focused_enter_group(kind):
+ group=focused_group_for(kind)
+ observed_pref(focused_root_witness,seconds=35,expected=True)
+ click('Abrir colección '+group)
+ observed_pref(lambda ns,view:focused_path_witness(ns,view,kind),seconds=35,expected=True)
+ receipt('focused_group_routes',phase+'_'+kind,{'status':'EXACT_GROUP_AND_TITLE_VERIFIED','group':group})
+def focused_back_to_root(kind):
+ observed_pref(lambda ns,view:focused_path_witness(ns,view,kind),seconds=12,expected=True)
+ click('Volver a colección anterior')
+ observed_pref(focused_root_witness,seconds=35,expected=True)
 def open_grouped_book(kind):
  room_and_library()
- if collection_confirmed:
+ if a.cbr_derived:focused_enter_group(kind)
+ elif collection_confirmed:
   group=COLLECTION if kind=='cbz' else 'Sin colección'
   click('Abrir colección '+group)
 
@@ -836,12 +871,17 @@ def drive_prompt_cancel(arm):
  exact_owned_tap(native_dialog_cancel_target)
  def closed(ns,view):
   if any('Conectar biblioteca original' in reader_labels(n) for n in own_visible_nodes(ns,view)):raise PreferenceUnavailable('DIALOG_STILL_VISIBLE')
-  labels=['Abrir ficha de g12-h2-new']+(['Abrir ficha de '+CBR_SPECS[a.cbr_derived][2]] if a.cbr_derived else [])
-  targets=[candidate_from_snapshot([label],{P},True,ns,view) for label in labels]
-  req(len(set(targets))==len(targets),'Ambiguous shelf after native cancel')
+  if a.cbr_derived:return focused_root_witness(ns,view)
+  candidate_from_snapshot(['Abrir ficha de g12-h2-new'],{P},True,ns,view)
   return True
  observed_pref(closed,seconds=35,expected=True)
  verify_prompt_isolation(arm)
+ if a.cbr_derived:
+  # Separate navigation witnesses in each group, then return to the root;
+  # the two book titles cannot legitimately coexist in one grouped view.
+  for kind in ('txt',a.cbr_derived):
+   focused_enter_group(kind);focused_back_to_root(kind)
+  verify_prompt_isolation(arm)
  mark(arm+'_drive_empty_prompt_cancel_shelf_retained')
 def settings_scope():
  wait_grouped(['Sala','Biblioteca','Ajustes'],seconds=35);click('Ajustes')
@@ -930,7 +970,7 @@ def theme_value(ns,view):
  if len(selected)!=1:raise PreferenceUnavailable('THEME_SELECTION_UNVERIFIED')
  return selected[0]
 def reader_preferences(arm):
- room_and_library();click('Abrir ficha de g12-h2-new');click('Leer')
+ open_grouped_book('txt');click('Abrir ficha de g12-h2-new');click('Leer')
  expected,unused=fixture_text('txt')
  if arm=='base':verify_frozen_text('base-prefs',MULTI_SPECS['txt'][2],expected)
  else:
@@ -956,12 +996,51 @@ def reader_preferences(arm):
  click('Ocultar panel')
  if arm!='candidate_cold':leave_reader_to_room('txt',arm)
 def run_preferences_phase(arm,library_open=False):
+ if a.cbr_derived and arm=='base':
+  # Preserve independent reversible preference evidence before a CBR read
+  # can fail; the library starts in the room after the two SAF imports.
+  req(not library_open,'Focused combined preferences require room start')
+  begin_phase(arm+'_music_preferences');music_preference(arm)
+  begin_phase(arm+'_reader_preferences');reader_preferences(arm)
+  begin_phase(arm+'_drive_prompt_cancel');room_and_library();drive_prompt_cancel(arm);leave_library()
+  receipt('completed_routes',arm+'_preferences',{'status':'OBSERVATIONS_COMPLETE'})
+  return
  begin_phase(arm+'_drive_prompt_cancel')
  if not library_open:room_and_library()
  drive_prompt_cancel(arm);leave_library()
  begin_phase(arm+'_music_preferences');music_preference(arm)
  begin_phase(arm+'_reader_preferences');reader_preferences(arm)
  receipt('completed_routes',arm+'_preferences',{'status':'OBSERVATIONS_COMPLETE'})
+
+def focused_library_counts(ns,view):
+ labels=('Luna del librero','Importar desde dispositivo','Colecciones','Colecciones / Fixture','Colecciones / Sin colección','Volver a colección anterior','Abrir colección Fixture','Abrir colección Sin colección','Abrir ficha de QA RAR4','Abrir ficha de QA RAR5','Abrir ficha de g12-h2-new')
+ return {label:len(graphic_visible_nodes(ns,view,label)) for label in labels}
+def focused_library_capture_scope(ns,view):
+ counts=focused_library_counts(ns,view)
+ if counts['Luna del librero']!=1 or sum(counts[x] for x in ('Colecciones','Colecciones / Fixture','Colecciones / Sin colección'))!=1:return None
+ if any(graphic_visible_nodes(ns,view,label) for label in ('Conectar biblioteca original','Lector de g12-h2-new','Texto del libro','Cerrar PDF','Cerrar cómic')):return None
+ if any(n.get('class')=='android.widget.EditText' and n.get('password')=='true' for n in own_visible_nodes(ns,view)):return None
+ return counts
+def capture_focused_library_failure():
+ # Only exact isolated source, original pinned synthetic fixtures, known
+ # library view before/after capture; never raw AX or a password/dialog.
+ if not a.cbr_derived or os.environ.get('GITHUB_ACTIONS')!='true' or a.avd_name!='BookHavenLabCI35' or report['steps'].get('preflight')!='PASS':return
+ arm='base' if phase.startswith('base_') else 'candidate'
+ allowed={p+'_'+k for p in MULTI_PHASES for k in (a.cbr_derived,'reader_preferences','drive_prompt_cancel')}
+ if phase not in allowed or report['steps'].get(phase+'_read_tapped')=='PASS' or deadline-time.monotonic()<45:return
+ try:
+  verify_prompt_isolation(arm);verify_multi_fixture_pins()
+  pid=adb('shell','pidof',P);req(re.fullmatch(r'\d+',pid) and foreground({P}) and not foreground(DOC),'Library diagnostic owner unverified')
+  before=focused_library_capture_scope(nodes({P}),viewport());req(before is not None,'Library diagnostic scope unverified')
+  png=bounded_output([a.adb,'-P',str(a.adb_port),'-s',a.serial,'exec-out','screencap','-p'],15)
+  verify_prompt_isolation(arm);req(foreground({P}) and adb('shell','pidof',P)==pid,'Library capture owner changed')
+  after=focused_library_capture_scope(nodes({P}),viewport());req(after==before,'Library capture scope changed')
+  req(png[:8]==b'\x89PNG\r\n\x1a\n' and len(png)<=8*1024*1024,'Invalid diagnostic screenshot')
+  file=report_file.parent/('failure-'+phase+'-library-reader.png')
+  with file.open('xb') as f:f.write(png);f.flush();os.fsync(f.fileno())
+  receipt('library_diagnostic',phase,{'status':'CAPTURED_SYNTHETIC_ONLY','name':file.name,'sha256':hashlib.sha256(png).hexdigest(),'known_counts':before})
+ except (RuntimeError,subprocess.SubprocessError,ET.ParseError,OSError):
+  receipt('library_diagnostic',phase,{'status':'NOT_RUN_SCOPE_UNAVAILABLE'})
 
 try:
  begin_phase('preflight')
@@ -998,10 +1077,11 @@ try:
  room_and_library(seconds=60);begin_phase('base_import_read')
  if a.multi_format or a.cbr_derived:
   for kind in MULTI_SPECS:import_multi_fixture(kind)
-  leave_library();run_multi_phase('base')
+  leave_library()
+  if a.cbr_derived and a.preferences:run_preferences_phase('base')
+  run_multi_phase('base')
   if a.multi_format:
    begin_phase('base_optional_collection');move_cbz_to_collection()
-  elif a.preferences:run_preferences_phase('base')
  else:
   click('Importar desde dispositivo')
   try:target=find(FIX,DOC,seconds=4)
@@ -1074,7 +1154,9 @@ except Exception as ex:
  report['status']='FAIL_OR_NOT_RUN';report['stop']=str(ex)[:240];report['failure_phase']=phase
  if isinstance(ex,LookupFailure):report['failed_lookup']=ex.diagnostic
  if report['steps'].get('preflight')=='PASS' and deadline-time.monotonic()>30:
-  try:report['failure_diagnostic']=runtime_failure()
+  try:
+   if a.cbr_derived:capture_focused_library_failure()
+   report['failure_diagnostic']=runtime_failure()
   except DeadlineExceeded:report['failure_diagnostic']={'status':'DEADLINE_EXCEEDED'}
 finally:
  report['not_proven']='native ledger/hash proof, '+('fresh ORIGINAL CBR/JNI, DERIVED native ledger and page-byte receipt, other RAR variant, positive Drive/session/transfer, acoustic/ducking, TTS, numeric slider, collection/cover/quota' if a.cbr_derived and a.preferences else 'fresh ORIGINAL CBR/JNI, DERIVED native ledger and page-byte receipt, other RAR variant, Drive/audio, collection/cover/preferences and cancel/quota' if a.cbr_derived else 'CBR/Drive/audio NOT_RUN, cover/preferences and cancel/quota' if a.multi_format else 'positive Drive/session/transfer, acoustic/ducking, TTS, numeric slider, other formats, collection/cover/quota' if a.preferences else 'other formats, exact anchor/collection/cover/preferences, cancel/quota')+', full G12/G13/G17 and physical device tests'
