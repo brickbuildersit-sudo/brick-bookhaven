@@ -59,6 +59,14 @@ public final class NormalizedStateStore implements ListingStore,RestoreStore,Aut
     /** Exact pending owner becomes retained retired evidence. No physical media is deleted. */
     void abandonProductPending(long revision,UUID operation,Book pending)throws IOException{
         if(!productRecoveryEnabled||restore(operation)!=null)throw new IOException("Product recovery profile");
+        abandonPending(revision,operation,pending);
+    }
+    void abandonProductRestore(long revision,UUID operation,Book pending)throws IOException{
+        RestoreRecord intent=restore(operation);
+        if(!productRecoveryEnabled||intent==null||intent.done||"cbr".equals(intent.kind))throw new IOException("Typed restore recovery profile");
+        abandonPending(revision,operation,pending);
+    }
+    private void abandonPending(long revision,UUID operation,Book pending)throws IOException{
         State old=read();Book actual=old.pending.get(operation);
         if(old.mode!=Mode.ACTIVE||old.revision!=revision||old.pending.size()!=1||actual==null||!Codec.digestBooks(Collections.singletonMap(actual.id,actual)).equals(Codec.digestBooks(Collections.singletonMap(pending.id,pending))))throw new IOException("Recovery operation mismatch");
         Map<UUID,Book> remaining=new LinkedHashMap<>(old.pending),retired=new LinkedHashMap<>(old.retired);
@@ -66,31 +74,48 @@ public final class NormalizedStateStore implements ListingStore,RestoreStore,Aut
         commit(revision,new State(revision+1,old.mode,old.exportDigest,old.books,remaining,retired),null,null,operation);
     }
     private void writeAbandon(State old,State next,UUID operation)throws IOException{
-        if(!productRecoveryEnabled||restore(operation)!=null)throw new IOException("Product recovery profile");
+        if(!productRecoveryEnabled||abandonedOperation(operation))throw new IOException("Product recovery profile");
+        RestoreRecord intent=restore(operation);
+        if(intent!=null)verifyPendingRestoreArchive(old,intent);
         Book before=old.pending.get(operation),after=before==null?null:next.retired.get(before.id);
         if(before==null||after==null||!before.incarnation.equals(after.incarnation))throw new IOException("Recovery evidence mismatch");
         String digest=Codec.digestBooks(Collections.singletonMap(before.id,before));
         db.execSQL("INSERT INTO product_import_recovery VALUES(?,?,?,?,?,?,'abandon-incomplete')",new Object[]{operation.toString(),before.id.toString(),before.incarnation.toString(),old.revision,next.revision,digest});
+        if(intent!=null)archiveRestore(intent,next.revision);
     }
     /** A pending import abandoned before commit is not a user removal and does not own reader history. */
     boolean abandonedImportRetry(Book retired,long revision)throws IOException{
         if(!productRecoveryEnabled||!removalsEnabled)throw new IOException("Recovery receipt profile");
         String digest=Codec.digestBooks(Collections.singletonMap(retired.id,retired));
         String[] owner={retired.id.toString(),retired.incarnation.toString()};
-        try(Cursor c=db.rawQuery("SELECT op_id,before_revision,after_revision,digest,kind FROM product_import_recovery WHERE entry_id=? AND incarnation=?",owner)){
-            if(c.moveToFirst()){
-                validateAbandonedReceipt(c,digest,revision);
-                try(Cursor removal=db.rawQuery("SELECT 1 FROM removal_receipts WHERE entry_id=? AND incarnation=?",owner)){if(removal.moveToFirst())throw new IOException("Conflicting retirement receipt");}
-                return true;
-            }
-        }catch(RuntimeException failure){throw new IOException("Recovery receipt unavailable",failure);}
+        AbandonEvidence evidence=readAbandonedReceipt(owner,digest,revision);
+        if(evidence!=null){
+            verifyArchivedRestore(evidence.op,retired,evidence.after,revision);
+            try(Cursor removal=db.rawQuery("SELECT 1 FROM removal_receipts WHERE entry_id=? AND incarnation=?",owner)){if(removal.moveToFirst())throw new IOException("Conflicting retirement receipt");}
+            return true;
+        }
         Receipt removal=removalForOwner(retired.id,retired.incarnation);
         if(removal.after>revision||!digest.equals(removal.digest))throw new IOException("Removal receipt mismatch");
         return false;
     }
-    private void validateAbandonedReceipt(Cursor c,String digest,long revision)throws IOException{
+    private static final class AbandonEvidence {
+        final UUID op;final long after;
+        AbandonEvidence(UUID op,long after){this.op=op;this.after=after;}
+    }
+    private AbandonEvidence readAbandonedReceipt(String[] owner,String digest,long revision)throws IOException{
+        try(Cursor c=db.rawQuery("SELECT op_id,before_revision,after_revision,digest,kind FROM product_import_recovery WHERE entry_id=? AND incarnation=?",owner)){
+            if(!c.moveToFirst())return null;return validateAbandonedReceipt(c,digest,revision);
+        }catch(RuntimeException failure){throw new IOException("Recovery receipt unavailable",failure);}
+    }
+    private AbandonEvidence validateAbandonedReceipt(Cursor c,String digest,long revision)throws IOException{
         long before=c.getLong(1),after=c.getLong(2);UUID op=UUID.fromString(c.getString(0));
         if(before<0||after!=before+1||after>revision||!digest.equals(c.getString(3))||!"abandon-incomplete".equals(c.getString(4))||c.moveToNext()||receipt(op)!=null||restore(op)!=null)throw new IOException("Abandoned import receipt mismatch");
+        return new AbandonEvidence(op,after);
+    }
+    @Override public boolean abandonedOperation(UUID op)throws IOException{
+        if(!productRecoveryEnabled)return false;
+        try(Cursor c=db.rawQuery("SELECT 1 FROM product_import_recovery WHERE op_id=?",key(op))){return c.moveToFirst();}
+        catch(RuntimeException failure){throw new IOException("Abandoned operation unavailable",failure);}
     }
     // LAB profile only; bounded per-page semantic text, not original media bytes.
     static final String REMOVAL_DDL="CREATE TABLE removal_receipts(op_id TEXT PRIMARY KEY NOT NULL,entry_id TEXT NOT NULL REFERENCES entries(entry_id) ON DELETE RESTRICT,incarnation TEXT NOT NULL,before_revision INTEGER NOT NULL CHECK(before_revision>=0),after_revision INTEGER NOT NULL CHECK(after_revision=before_revision+1),digest TEXT NOT NULL CHECK(length(digest)=64),kind TEXT NOT NULL CHECK(kind='remove'))";
@@ -103,17 +128,28 @@ public final class NormalizedStateStore implements ListingStore,RestoreStore,Aut
         }catch(RuntimeException failure){throw new IOException("Removal receipt schema",failure);}finally{db.endTransaction();}
     }
     static final String RESTORE_DDL="CREATE TABLE restore_intents(op_id TEXT PRIMARY KEY NOT NULL,removal_op TEXT NOT NULL UNIQUE REFERENCES removal_receipts(op_id) ON DELETE RESTRICT,old_entry TEXT NOT NULL REFERENCES entries(entry_id) ON DELETE RESTRICT,old_incarnation TEXT NOT NULL,new_entry TEXT NOT NULL UNIQUE REFERENCES entries(entry_id) ON DELETE RESTRICT,new_incarnation TEXT NOT NULL UNIQUE,media_id TEXT NOT NULL REFERENCES media(media_id) ON DELETE RESTRICT,before_revision INTEGER NOT NULL CHECK(before_revision>=0),sha256 TEXT NOT NULL CHECK(length(sha256)=64),format TEXT NOT NULL,size INTEGER NOT NULL CHECK(size>0),phase TEXT NOT NULL CHECK(phase IN ('pending','done')))";
+    private static final String RESTORE_ARCHIVE_DDL="CREATE TABLE product_restore_abandonments(op_id TEXT PRIMARY KEY NOT NULL REFERENCES product_import_recovery(op_id) ON DELETE RESTRICT,removal_op TEXT NOT NULL REFERENCES removal_receipts(op_id) ON DELETE RESTRICT,old_entry TEXT NOT NULL REFERENCES entries(entry_id) ON DELETE RESTRICT,old_incarnation TEXT NOT NULL,new_entry TEXT NOT NULL UNIQUE REFERENCES entries(entry_id) ON DELETE RESTRICT,new_incarnation TEXT NOT NULL UNIQUE,media_id TEXT NOT NULL UNIQUE REFERENCES media(media_id) ON DELETE RESTRICT,before_revision INTEGER NOT NULL CHECK(before_revision>=0),sha256 TEXT NOT NULL CHECK(length(sha256)=64),format TEXT NOT NULL,size INTEGER NOT NULL CHECK(size>0),phase TEXT NOT NULL CHECK(phase='abandoned'),abandoned_revision INTEGER NOT NULL CHECK(abandoned_revision=before_revision+2))";
+    private void ensureRestoreArchive()throws IOException{
+        String existing=null;try(Cursor c=db.rawQuery("SELECT sql FROM sqlite_master WHERE type='table' AND name='product_restore_abandonments'",null)){if(c.moveToFirst())existing=c.getString(0);}
+        if(existing==null)db.execSQL(RESTORE_ARCHIVE_DDL);else if(!RESTORE_ARCHIVE_DDL.equals(existing))throw new IOException("Restore archive schema mismatch");
+    }
     public void enableRestores()throws IOException{
         if(!removalsEnabled)throw new IOException("Restore requires removal receipts");
         db.beginTransaction();try{
             String existing=null;try(Cursor c=db.rawQuery("SELECT sql FROM sqlite_master WHERE type='table' AND name='restore_intents'",null)){if(c.moveToFirst())existing=c.getString(0);}
             if(existing==null)db.execSQL(RESTORE_DDL);else if(!RESTORE_DDL.equals(existing))throw new IOException("Restore schema mismatch");
+            if(productRecoveryEnabled)ensureRestoreArchive();
             db.setTransactionSuccessful();restoresEnabled=true;
         }catch(RuntimeException failure){throw new IOException("Restore schema",failure);}finally{db.endTransaction();}
     }
-    private RestoreRecord readRestore(String where,String[] args)throws IOException{
+    private RestoreRecord readRestore(String where,String[] args)throws IOException{return readRestoreFrom("restore_intents",where,args);}
+    private RestoreRecord readArchivedRestore(UUID op)throws IOException{
+        if(!productRecoveryEnabled||!restoresEnabled)return null;
+        return readRestoreFrom("product_restore_abandonments","op_id=?",key(op));
+    }
+    private RestoreRecord readRestoreFrom(String table,String where,String[] args)throws IOException{
         if(!restoresEnabled)return null;
-        try(Cursor c=db.rawQuery("SELECT op_id,removal_op,old_entry,old_incarnation,new_entry,new_incarnation,media_id,before_revision,sha256,format,size,phase FROM restore_intents WHERE "+where,args)){
+        try(Cursor c=db.rawQuery("SELECT op_id,removal_op,old_entry,old_incarnation,new_entry,new_incarnation,media_id,before_revision,sha256,format,size,phase FROM "+table+" WHERE "+where,args)){
             if(!c.moveToFirst())return null;RestoreRecord r=new RestoreRecord(UUID.fromString(c.getString(0)),UUID.fromString(c.getString(1)),UUID.fromString(c.getString(2)),UUID.fromString(c.getString(3)),UUID.fromString(c.getString(4)),UUID.fromString(c.getString(5)),UUID.fromString(c.getString(6)),c.getLong(7),c.getString(8),c.getString(9),c.getLong(10),"done".equals(c.getString(11)));
             if(c.moveToNext())throw new IOException("Ambiguous restoration");return r;
         }catch(RuntimeException failure){throw new IOException("Restore read unavailable",failure);}
@@ -133,9 +169,47 @@ public final class NormalizedStateStore implements ListingStore,RestoreStore,Aut
             RestoreRecord old=restore(r.op);if(old==null||old.done||!old.same(r))throw new IOException("Restore commit mismatch");
             ContentValues v=new ContentValues();v.put("phase","done");if(db.update("restore_intents",v,"op_id=? AND phase='pending'",key(r.op))!=1)throw new IOException("Restore completion CAS");return;
         }
-        if(restore(r.op)!=null||receipt(r.op)!=null||restorationForRemoval(r.removal)!=null)throw new IOException("Restore operation collision");
+        if(restore(r.op)!=null||receipt(r.op)!=null||abandonedOperation(r.op)||restorationForRemoval(r.removal)!=null)throw new IOException("Restore operation collision");
         ContentValues v=new ContentValues();v.put("op_id",r.op.toString());v.put("removal_op",r.removal.toString());v.put("old_entry",r.oldEntry.toString());v.put("old_incarnation",r.oldIncarnation.toString());v.put("new_entry",r.newEntry.toString());v.put("new_incarnation",r.newIncarnation.toString());v.put("media_id",r.media.toString());v.put("before_revision",r.before);v.put("sha256",r.sha);v.put("format",r.kind);v.put("size",r.size);v.put("phase","pending");
         db.insertOrThrow("restore_intents",null,v);
+    }
+    /** Exact old owner receipt remains immutable and available for a fresh retry after archive. */
+    private Book restoreAncestor(State state,RestoreRecord record)throws IOException{
+        Book old=state.retired.get(record.oldEntry);
+        if(old==null||!old.incarnation.equals(record.oldIncarnation)||old.representation!=Representation.ORIGINAL||old.refs.size()!=1)throw new IOException("Restore ancestor owner");
+        Receipt removal=removalForOwner(old.id,old.incarnation);
+        if(!removal.op.equals(record.removal)||removal.after>record.before||!removal.digest.equals(Codec.digestBooks(Collections.singletonMap(old.id,old))))throw new IOException("Restore ancestor receipt");
+        return old;
+    }
+    private static void verifyRestoreReplacement(Book old,Book replacement,RestoreRecord record)throws IOException{
+        Ref ref=replacement==null?null:replacement.refs.get("source");
+        if(ref==null||!replacement.id.equals(record.newEntry)||!replacement.incarnation.equals(record.newIncarnation)||!ref.id.equals(record.media)||ref.size!=record.size||!ref.sha.equals(record.sha)||!ref.kind.equals(record.kind))throw new IOException("Restore replacement owner");
+        if(!LogicalRepository.sameRestoredBook(old,replacement,old.refs.get("source")))throw new IOException("Restore replacement reader");
+    }
+    private void verifyPendingRestoreArchive(State state,RestoreRecord intent)throws IOException{
+        if(intent.done||"cbr".equals(intent.kind)||state.pending.size()!=1||state.revision!=intent.before+1||readArchivedRestore(intent.op)!=null)throw new IOException("Restore archive owner");
+        verifyRestoreReplacement(restoreAncestor(state,intent),state.pending.get(intent.op),intent);
+    }
+    private void archiveRestore(RestoreRecord intent,long revision)throws IOException{
+        // One transaction: abandonment receipt and exact archive must exist before
+        // freeing only the pending active intent. No entry/media/receipt is deleted.
+        db.execSQL("INSERT INTO product_restore_abandonments SELECT op_id,removal_op,old_entry,old_incarnation,new_entry,new_incarnation,media_id,before_revision,sha256,format,size,'abandoned',? FROM restore_intents WHERE op_id=? AND phase='pending'",new Object[]{revision,intent.op.toString()});
+        RestoreRecord archived=readArchivedRestore(intent.op);
+        if(archived==null||!archived.same(intent)||db.delete("restore_intents","op_id=? AND phase='pending'",key(intent.op))!=1)throw new IOException("Restore archive CAS");
+    }
+    private void verifyArchivedRestore(UUID op,Book retired,long abandonedRevision,long revision)throws IOException{
+        RestoreRecord archived=readArchivedRestore(op);if(archived==null)return;
+        State state=read();
+        if(state.revision!=revision||abandonedRevision!=archived.before+2)throw new IOException("Restore archive revision");
+        Book actual=state.retired.get(retired.id);
+        if(actual==null||!Codec.digestBooks(Collections.singletonMap(actual.id,actual)).equals(Codec.digestBooks(Collections.singletonMap(retired.id,retired))))throw new IOException("Archived retry owner mismatch");
+        verifyRestoreReplacement(restoreAncestor(state,archived),actual,archived);
+    }
+    boolean hasTranscriptHistory(Book book)throws IOException{
+        if(!"pdf".equals(book.format))return false;
+        if(transcript2==null)throw new IOException("Transcript profile unavailable");
+        try(Cursor c=db.rawQuery("SELECT 1 FROM lab_transcript2_heads WHERE entry_id=? AND incarnation=?",new String[]{book.id.toString(),book.incarnation.toString()})){return c.moveToFirst();}
+        catch(RuntimeException failure){throw new IOException("Transcript history unavailable",failure);}
     }
     private static final String COMIC_INDEX_DDL="CREATE TABLE lab_comic_index(entry_id TEXT NOT NULL,incarnation TEXT NOT NULL,source_id TEXT NOT NULL,source_hash TEXT NOT NULL CHECK(length(source_hash)=64),source_size INTEGER NOT NULL CHECK(source_size>0),payload TEXT NOT NULL CHECK(length(CAST(payload AS BLOB))<=32768),digest TEXT NOT NULL CHECK(length(digest)=64),PRIMARY KEY(entry_id,incarnation,source_id))";
     public void enableComicIndex()throws IOException{
@@ -386,7 +460,7 @@ public final class NormalizedStateStore implements ListingStore,RestoreStore,Aut
         }catch(RuntimeException failure){throw new IOException("Retirement receipt unavailable",failure);}
     }
     private void writeReceipt(Receipt receipt,State next)throws IOException{
-        boolean remove="remove".equals(receipt.kind);if(remove&&!removalsEnabled)throw new IOException("Removal profile denied");String table=remove?"removal_receipts":"reader_receipts";if(receipt(receipt.op)!=null||restore(receipt.op)!=null)throw new IOException("Operation receipt already exists");Book b=remove?next.retired.get(receipt.entry):next.books.get(receipt.entry);
+        boolean remove="remove".equals(receipt.kind);if(remove&&!removalsEnabled)throw new IOException("Removal profile denied");String table=remove?"removal_receipts":"reader_receipts";if(receipt(receipt.op)!=null||restore(receipt.op)!=null||abandonedOperation(receipt.op))throw new IOException("Operation receipt already exists");Book b=remove?next.retired.get(receipt.entry):next.books.get(receipt.entry);
         if(b==null||!b.incarnation.equals(receipt.incarnation)||receipt.after!=next.revision)throw new IOException("Receipt state mismatch");
         try(Cursor c=db.rawQuery("SELECT count(*) FROM "+table,null)){
             if(!c.moveToFirst()||c.getLong(0)>=4096)throw new IOException("Lab receipt limit; retain evidence");

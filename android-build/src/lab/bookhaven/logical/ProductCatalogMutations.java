@@ -47,23 +47,81 @@ public final class ProductCatalogMutations {
         if(!"saf".equals(origin)&&!"drive".equals(origin))throw new IOException("Native source origin");
         try(ClaimedOriginal source=admission.claim(origin,receipt,generation)){
             Book admitted=source.book();boolean cbr=validateClaim(source,admitted);
-            Book existing=existingOriginal(old,admitted,store::abandonedImportRetry);
-            if(existing!=null){verifyDuplicate(source,admitted,existing);return new ImportResult(existing,true);}
-            authority.invalidateOwnerLeases(invalidateTranscript);
-            ProductLegacyHistory history=authority.journal().inventory(old.exportDigest);
-            final Book book=history==null?admitted:history.mergeOnImport(admitted,old,store::abandonedImportRetry);UUID operation=source.operation();
-            validateClaim(source,book);
-            // Native source/pack claim is operation scoped, one use per exact media ID.
-            Map<UUID,UUID> tokens=new HashMap<>();for(Ref ref:book.refs.values())tokens.put(ref.id,UUID.randomUUID());
-            LogicalRepository repo=new LogicalRepository(store,blobs,(t,op,m)->{
-                if(!operation.equals(op)||!t.equals(tokens.remove(m))||!authority.documentCurrent())throw new IOException("Native receipt denied");return source.consume(m);
-            });
-            repo.begin(revision,operation,book);
-            for(Ref ref:book.refs.values())repo.ingest(revision+1,operation,ref.id,tokens.get(ref.id));
-            if(!authority.documentCurrent())throw new IOException("Native import interrupted before commit");
-            if(cbr)return new ImportResult(repo.commitCbrPack(revision+1,operation,book,pending->verifyCbrCommit((ClaimedCbr)source,pending)),false);
-            return new ImportResult(repo.commit(revision+1,operation),false);
+            ImportMatch match=matchOriginal(old,admitted,store::abandonedImportRetry);
+            if(match.live!=null){verifyDuplicate(source,admitted,match.live);return new ImportResult(match.live,true);}
+            if(!match.retired.isEmpty())return restoreOriginal(revision,old,admitted,source,match.retired);
+            return importNew(revision,old,admitted,source,cbr);
         }
+    }
+    private ImportResult importNew(long revision,State old,Book admitted,ClaimedOriginal source,boolean cbr)throws IOException{
+        authority.invalidateOwnerLeases(invalidateTranscript);
+        ProductLegacyHistory history=authority.journal().inventory(old.exportDigest);
+        Book book=history==null?admitted:history.mergeOnImport(admitted,old,store::abandonedImportRetry);
+        validateClaim(source,book);UUID operation=source.operation();
+        Map<UUID,UUID> tokens=receiptTokens(book);LogicalRepository repo=receiptRepository(source,operation,tokens);
+        repo.begin(revision,operation,book);ingestPending(repo,revision,operation,book,tokens);
+        if(cbr)return new ImportResult(repo.commitCbrPack(revision+1,operation,book,pending->verifyCbrCommit((ClaimedCbr)source,pending)),false);
+        return new ImportResult(repo.commit(revision+1,operation),false);
+    }
+    private static Map<UUID,UUID> receiptTokens(Book book){
+        Map<UUID,UUID> tokens=new HashMap<>();for(Ref ref:book.refs.values())tokens.put(ref.id,UUID.randomUUID());return tokens;
+    }
+    private LogicalRepository receiptRepository(ClaimedOriginal source,UUID operation,Map<UUID,UUID> tokens){
+        return new LogicalRepository(store,blobs,(t,op,m)->{
+            if(!operation.equals(op)||!t.equals(tokens.remove(m))||!authority.documentCurrent())throw new IOException("Native receipt denied");return source.consume(m);
+        });
+    }
+    private void ingestPending(LogicalRepository repo,long revision,UUID operation,Book book,Map<UUID,UUID> tokens)throws IOException{
+        for(Ref ref:book.refs.values())repo.ingest(revision+1,operation,ref.id,tokens.get(ref.id));
+        if(!authority.documentCurrent())throw new IOException("Native import interrupted before commit");
+    }
+    private static final class RestoreChoice{
+        final Book book;final Receipt removal;
+        RestoreChoice(Book book,Receipt removal){this.book=book;this.removal=removal;}
+    }
+    static void verifyConsumedRestore(State state,Book old,Receipt removal,RestoreRecord record)throws IOException{
+        if(!record.done||!record.oldEntry.equals(old.id)||!record.oldIncarnation.equals(old.incarnation))throw new IOException("Restore ancestry disputed");
+        verifyConsumedRemoval(state,old,removal,record);
+        Book child=state.books.get(record.newEntry);if(child==null)child=state.retired.get(record.newEntry);
+        Ref ref=child==null?null:child.refs.get("source");
+        if(ref==null||!child.incarnation.equals(record.newIncarnation)||!ref.id.equals(record.media)||!ref.sha.equals(record.sha)||!ref.kind.equals(record.kind)||ref.size!=record.size)throw new IOException("Restore descendant missing");
+        if(!exactOriginal(old,child))throw new IOException("Restore ancestry source changed");
+    }
+    private static void verifyConsumedRemoval(State state,Book old,Receipt removal,RestoreRecord record)throws IOException{
+        if(removal==null||!"remove".equals(removal.kind)||!removal.op.equals(record.removal)||!removal.entry.equals(old.id)||!removal.incarnation.equals(old.incarnation))throw new IOException("Restore ancestry receipt");
+        if(record.before<0||removal.after>record.before||state.revision<2||record.before>state.revision-2)throw new IOException("Restore ancestry chronology");
+        if(!removal.digest.equals(Codec.digestBooks(Collections.singletonMap(old.id,old))))throw new IOException("Restore ancestry digest");
+    }
+    private RestoreChoice chooseRestore(State state,List<Book> candidates)throws IOException{
+        RestoreChoice choice=null;
+        for(Book retired:candidates){
+            Receipt removal=store.removalForOwner(retired.id,retired.incarnation);RestoreRecord used=store.restorationForRemoval(removal.op);
+            if(used!=null){verifyConsumedRestore(state,retired,removal,used);continue;}
+            if(choice!=null)throw new IOException("Ambiguous retired source");choice=new RestoreChoice(retired,removal);
+        }
+        if(choice==null)throw new IOException("No unused removal receipt");return choice;
+    }
+    private void verifyRestoreProfile(Book old,Book admitted)throws IOException{
+        if(!exactOriginal(old,admitted)||old.refs.size()!=1||admitted.refs.size()!=1||"cbr".equals(old.format))throw new IOException("Retired source restoration profile unavailable");
+        if("pdf".equals(old.format)){
+            try{if(store.hasTranscriptHistory(old)||new JSONObject(old.readerRecord).has("text"))throw new IOException("Prepared PDF restoration unavailable");}
+            catch(JSONException failure){throw new IOException("Retired PDF record unavailable",failure);}
+        }
+    }
+    private ImportResult restoreOriginal(long revision,State state,Book admitted,ClaimedOriginal source,List<Book> candidates)throws IOException{
+        RestoreChoice choice=chooseRestore(state,candidates);Book old=choice.book;verifyRestoreProfile(old,admitted);
+        Book next=new Book(admitted.id,admitted.incarnation,old.title,old.format,old.aliases,old.collections,old.page,old.readerRecord,old.legacyMetadata,admitted.refs);
+        authority.invalidateOwnerLeases(invalidateTranscript);UUID operation=source.operation();
+        Map<UUID,UUID> tokens=receiptTokens(next);LogicalRepository repo=receiptRepository(source,operation,tokens);
+        RestoreRecord intent=repo.beginRestore(revision,operation,choice.removal,next);
+        ingestPending(repo,revision,operation,next,tokens);
+        return new ImportResult(commitTypedRestore(repo,intent),false);
+    }
+    private Book commitTypedRestore(LogicalRepository repo,RestoreRecord intent)throws IOException{
+        if(intent.done||"cbr".equals(intent.kind))throw new IOException("Typed restore intent unsupported");
+        RestoreRecord committed=repo.commitRestore(intent);State state=authority.status();Book live=state.books.get(committed.newEntry);
+        if(!committed.done||live==null||!live.incarnation.equals(committed.newIncarnation)||!live.refs.get("source").id.equals(committed.media))throw new IOException("Restore commit unavailable");
+        return live;
     }
     /** Same admitted bytes, never title or remote alias. A derived legacy ref is
      * not an original; known historical fingerprint collisions require reconciliation. */
@@ -78,17 +136,21 @@ public final class ProductCatalogMutations {
         }catch(JSONException failure){throw new IOException("Historical source metadata",failure);}
     }
     interface AbandonedImportProof {boolean retry(Book retired,long revision)throws IOException;}
-    static Book existingOriginal(State state,Book incoming,AbandonedImportProof abandoned)throws IOException{
+    static final class ImportMatch{
+        final Book live;final List<Book> retired;
+        ImportMatch(Book live,List<Book> retired){this.live=live;this.retired=Collections.unmodifiableList(retired);}
+    }
+    static ImportMatch matchOriginal(State state,Book incoming,AbandonedImportProof abandoned)throws IOException{
         Book found=null;
         for(Book live:state.books.values()){
             if(matchingDerivedHistory(live,incoming))throw new IOException("Historical source reconciliation required");
             if(!exactOriginal(live,incoming))continue;
             if(found!=null)throw new IOException("Ambiguous live source");found=live;
         }
-        if(found!=null)return found;
-        for(Book retired:state.retired.values()){
-            if((exactOriginal(retired,incoming)||matchingDerivedHistory(retired,incoming))&&!abandoned.retry(retired,state.revision))throw new IOException("Retired source restoration required");
-        }return null;
+        List<Book> retired=new ArrayList<>();
+        if(found==null)for(Book row:state.retired.values()){
+            if((exactOriginal(row,incoming)||matchingDerivedHistory(row,incoming))&&!abandoned.retry(row,state.revision))retired.add(row);
+        }return new ImportMatch(found,retired);
     }
     private void verifyDuplicate(ClaimedOriginal source,Book admitted,Book existing)throws IOException{
         Ref raw=admitted.refs.get("source");
@@ -136,16 +198,18 @@ public final class ProductCatalogMutations {
         Book pending=s.pending.get(operation);if(pending==null)throw new IOException("Recovery operation");
         for(Ref ref:pending.refs.values())if(!blobs.verify(ref))throw new IOException("Recovery source incomplete; preserve pending witness");
         authority.invalidateOwnerLeases(invalidateTranscript);
+        RestoreRecord intent=store.restore(operation);if(intent!=null)return commitTypedRestore(repository(),intent);
         if("cbr".equals(pending.format)&&pending.refs.containsKey("comicPages"))return repository().commitCbrPack(revision,operation,pending,this::verifyDurableCbr);
         return repository().commit(revision,operation);
     }
     public void abandonIncomplete(long revision,UUID operation)throws IOException{
         State s=authority.status();
         if(s.mode!=Mode.ACTIVE||s.revision!=revision||s.pending.size()!=1)throw new IOException("Recovery owner");
-        Book pending=s.pending.get(operation);if(pending==null||store.restore(operation)!=null)throw new IOException("Recovery operation");
+        Book pending=s.pending.get(operation);if(pending==null)throw new IOException("Recovery operation");
         boolean incomplete=false;for(Ref ref:pending.refs.values())if(!blobs.verify(ref))incomplete=true;
         if(!incomplete)throw new IOException("Verified source must be recovered, not abandoned");
-        authority.invalidateOwnerLeases(invalidateTranscript);store.abandonProductPending(revision,operation,pending);
+        authority.invalidateOwnerLeases(invalidateTranscript);
+        if(store.restore(operation)!=null)store.abandonProductRestore(revision,operation,pending);else store.abandonProductPending(revision,operation,pending);
     }
     private LogicalRepository repository(){return new LogicalRepository(store,blobs,(t,o,m)->{throw new IOException("No import receipt");});}
     public Receipt assignCover(long revision,UUID entry,UUID incarnation,String role,UUID receipt,long generation,NativeCoverAdmission coverAdmission)throws IOException,JSONException{

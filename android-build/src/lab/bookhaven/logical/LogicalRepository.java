@@ -121,6 +121,7 @@ public final class LogicalRepository {
         RestoreRecord restore(UUID op)throws IOException;
         RestoreRecord restorationForRemoval(UUID removal)throws IOException;
         RestoreRecord pendingRestore()throws IOException;
+        default boolean abandonedOperation(UUID op)throws IOException{return false;}
         void compareAndSetRestore(long expected,State next,RestoreRecord record)throws IOException;
     }
     public interface Blobs {
@@ -158,7 +159,7 @@ public final class LogicalRepository {
 
     /** First durable step only. Source bytes never appear in this request. */
     void begin(long rev,UUID operation,Book book)throws IOException{
-        State s=writable(rev);require(!s.pending.containsKey(operation)&&(!(store instanceof RestoreStore)||((RestoreStore)store).restore(operation)==null),"Operation already exists");
+        State s=writable(rev);require(!s.pending.containsKey(operation)&&(!(store instanceof RestoreStore)||((RestoreStore)store).restore(operation)==null&&!((RestoreStore)store).abandonedOperation(operation)),"Operation already exists");
         List<Book> all=new ArrayList<>(s.books.values());all.addAll(s.retired.values());Map<UUID,Ref> reserved=allRefs(all,s.pending.values());
         for(Ref ref:book.refs.values())require(!reserved.containsKey(ref.id),"Media already reserved; explicit alias required");
         Map<UUID,Book> p=new LinkedHashMap<>(s.pending);p.put(operation,book);
@@ -168,10 +169,10 @@ public final class LogicalRepository {
     private Book retiredForRestore(State s,Receipt removed)throws IOException{
         require(removed!=null&&"remove".equals(removed.kind)&&removed.after<=s.revision,"Restore removal receipt");
         Receipt actual=restoreStore().receipt(removed.op);require(actual!=null&&actual.matches(removed),"Unverified restoration receipt");
-        Book old=s.retired.get(actual.entry);require(old!=null&&old.incarnation.equals(actual.incarnation)&&old.representation==Representation.ORIGINAL&&old.refs.size()==1,"Unsupported retired owner");return old;
+        Book old=s.retired.get(actual.entry);require(old!=null&&old.incarnation.equals(actual.incarnation)&&old.representation==Representation.ORIGINAL&&old.refs.size()==1,"Unsupported retired owner");require(actual.digest.equals(Codec.digestBooks(Collections.singletonMap(old.id,old))),"Retired removal digest");return old;
     }
-    private static boolean sameRestoredBook(Book old,Book next,Ref source){
-        return old.title.equals(next.title)&&old.format.equals(next.format)&&old.page==next.page&&old.readerRecord.equals(next.readerRecord)&&old.collections.equals(next.collections)&&old.aliases.equals(next.aliases)&&next.refs.size()==1&&source.sha.equals(next.refs.get("source").sha)&&source.kind.equals(next.refs.get("source").kind)&&source.size==next.refs.get("source").size;
+    static boolean sameRestoredBook(Book old,Book next,Ref source){
+        return old.title.equals(next.title)&&old.format.equals(next.format)&&old.page==next.page&&old.readerRecord.equals(next.readerRecord)&&old.collections.equals(next.collections)&&old.aliases.equals(next.aliases)&&old.legacyMetadata.equals(next.legacyMetadata)&&next.refs.size()==1&&source.sha.equals(next.refs.get("source").sha)&&source.kind.equals(next.refs.get("source").kind)&&source.size==next.refs.get("source").size;
     }
     private static void distinctRestore(State s,Book next,Ref source)throws IOException{
         Set<UUID> ids=new HashSet<>(Arrays.asList(next.id,next.incarnation,source.id));require(ids.size()==3,"Restore identity collision");
@@ -181,7 +182,7 @@ public final class LogicalRepository {
     }
     RestoreRecord beginRestore(long rev,UUID operation,Receipt removed,Book next)throws IOException{
         State s=writable(rev);RestoreStore backing=restoreStore();Book old=retiredForRestore(s,removed);
-        require(s.pending.isEmpty()&&backing.restore(operation)==null&&backing.receipt(operation)==null&&backing.restorationForRemoval(removed.op)==null,"Restore operation or retirement already used");
+        require(s.pending.isEmpty()&&backing.restore(operation)==null&&backing.receipt(operation)==null&&!backing.abandonedOperation(operation)&&backing.restorationForRemoval(removed.op)==null,"Restore operation or retirement already used");
         Ref ref=next.refs.get("source"),prior=old.refs.get("source");require(sameRestoredBook(old,next,prior),"Restored data mismatch");distinctRestore(s,next,ref);
         RestoreRecord record=new RestoreRecord(operation,removed.op,old.id,old.incarnation,next.id,next.incarnation,ref.id,rev,ref.sha,ref.kind,ref.size,false);
         Map<UUID,Book> pending=new LinkedHashMap<>(s.pending);pending.put(operation,next);
@@ -220,7 +221,7 @@ public final class LogicalRepository {
     }
     RestoreRecord beginCbrRestore(long rev,UUID operation,Receipt removed,Book next,CbrRestoreMetadataProof metadata)throws IOException{
         State s=writable(rev);RestoreStore backing=restoreStore();Book old=retiredCbrForRestore(s,removed);
-        require(s.pending.isEmpty()&&backing.restore(operation)==null&&backing.receipt(operation)==null&&backing.restorationForRemoval(removed.op)==null,"CBR restore operation or retirement already used");
+        require(s.pending.isEmpty()&&backing.restore(operation)==null&&backing.receipt(operation)==null&&!backing.abandonedOperation(operation)&&backing.restorationForRemoval(removed.op)==null,"CBR restore operation or retirement already used");
         exactCbrReplacement(old,next,metadata);distinctCbrRestore(s,next);Ref ref=next.refs.get("source");
         RestoreRecord record=new RestoreRecord(operation,removed.op,old.id,old.incarnation,next.id,next.incarnation,ref.id,rev,ref.sha,ref.kind,ref.size,false);
         Map<UUID,Book> pending=new LinkedHashMap<>(s.pending);pending.put(operation,next);

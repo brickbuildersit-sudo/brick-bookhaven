@@ -16,7 +16,7 @@ R="$RUNNER_TEMP/g12-migration"
 # Tests are NOT packaged in either APK; only synthetic in-memory/scoped SQLite databases.
 contract="$R/history-contract"
 mkdir "$contract" "$contract/classes" "$contract/dex"
-"$JAVA_HOME/bin/javac" -source 8 -target 8 -proc:none -encoding UTF-8 -classpath "$R/sdk/android-35/android.jar" -sourcepath "$GITHUB_WORKSPACE/android-build/src" -d "$contract/classes" "$GITHUB_WORKSPACE/android-build/tests/ProductLegacyHistoryTest.java" "$GITHUB_WORKSPACE/android-build/tests/ProductImportRecoveryReceiptTest.java"
+"$JAVA_HOME/bin/javac" -source 8 -target 8 -proc:none -encoding UTF-8 -classpath "$R/sdk/android-35/android.jar" -sourcepath "$GITHUB_WORKSPACE/android-build/src" -d "$contract/classes" "$GITHUB_WORKSPACE/android-build/tests/ProductLegacyHistoryTest.java" "$GITHUB_WORKSPACE/android-build/tests/ProductImportRecoveryReceiptTest.java" "$GITHUB_WORKSPACE/android-build/tests/ProductSingleSourceRestoreTest.java"
 "$JAVA_HOME/bin/jar" --create --file "$contract/test.jar" --no-manifest -C "$contract/classes" .
 "$JAVA_HOME/bin/java" -cp "$R/sdk/android-15/lib/d8.jar" com.android.tools.r8.D8 --min-api 26 --lib "$R/sdk/android-35/android.jar" --output "$contract/dex" "$contract/test.jar"
 test -f "$contract/dex/classes.dex"
@@ -36,6 +36,10 @@ result=$("${A[@]}" shell "CLASSPATH=$remote app_process /system/bin lab.bookhave
 printf '%s\n' "$result"
 printf '%s\n' "$result" | grep -Fx 'PASS ProductImportRecoveryReceipt: actual Android SQLite, exact abandon and removal receipts, cold reopen'
 printf '%s\n' '{"status":"PASS","scope":"actual Android SQLite normalized store, abandoned receipt versus true removal, cold reopen"}' > "$R/evidence/import-recovery-receipt-contract.json"
+result=$("${A[@]}" shell "CLASSPATH=$remote app_process /system/bin lab.bookhaven.logical.ProductSingleSourceRestoreTest $remote_root" | tr -d '\r')
+printf '%s\n' "$result"
+printf '%s\n' "$result" | grep -Fx 'PASS ProductSingleSourceRestore: actual SQLite/vault; two cycles, exact latest reader, abandon/cold retry and typed recovery'
+printf '%s\n' '{"status":"PASS","scope":"actual Android SQLite/vault typed single-source original restoration; no APK or user data mutation"}' > "$R/evidence/single-source-restore-contract.json"
 "${A[@]}" shell rm -f "$remote"
 "${A[@]}" shell rm -rf "$remote_root"
 trap - EXIT

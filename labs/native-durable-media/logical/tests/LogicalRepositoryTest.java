@@ -138,7 +138,7 @@ public final class LogicalRepositoryTest {
         UUID activeOwner=api.readCapability(ok(),beforeRemove,b.id,shared.id);
         InputStream activeOwnerStream=resumed.range(session,"GET",ORIGIN+"/__native_book/"+activeOwner,false,0,4);
         check(activeOwnerStream.read()>=0,"Active owner read");
-        UUID removedB=UUID.randomUUID();Receipt removalB=new Receipt(removedB,b.id,b.incarnation,beforeRemove,sha256(bytes("remove-b")),"remove");resumed.removeReceipt(removalB);
+        UUID removedB=UUID.randomUUID();Receipt removalB=new Receipt(removedB,b.id,b.incarnation,beforeRemove,Codec.digestBooks(Collections.singletonMap(b.id,db.read().books.get(b.id))),"remove");resumed.removeReceipt(removalB);
         rejects(()->resumed.retiredRefForCollection(db.read().revision,removedB,b.id,b.incarnation,shared.id));
         rejects(()->activeOwnerStream.read());activeOwnerStream.close();
         rejects(()->resumed.respondRange(session,"GET",ORIGIN+"/__native_book/"+staleOwner,false,"bytes=0-3"));

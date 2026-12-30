@@ -36,7 +36,7 @@ public final class ProductImportRecoveryReceiptTest {
             store.compareAndSet(2,state(3,Mode.ACTIVE,none(),Collections.singletonMap(abandonedOp,abandoned),none()));
             store.abandonProductPending(3,abandonedOp,abandoned);
             require(store.abandonedImportRetry(store.read().retired.get(abandoned.id),4),"Actual abandoned receipt did not allow retry");
-            require(ProductCatalogMutations.existingOriginal(store.read(),retry,store::abandonedImportRetry)==null,"Abandoned import blocked exact source");
+            require(ProductCatalogMutations.matchOriginal(store.read(),retry,store::abandonedImportRetry).retired.isEmpty(),"Abandoned import blocked exact source");
             denied(()->store.abandonedImportRetry(abandoned,3));
             denied(()->store.abandonedImportRetry(abandoned.progress(1,"{}"),4));
             store.compareAndSet(4,state(5,Mode.ACTIVE,none(),Collections.singletonMap(UUID.randomUUID(),removed),book(abandoned)));
@@ -45,14 +45,14 @@ public final class ProductImportRecoveryReceiptTest {
             Map<UUID,Book> retired=new LinkedHashMap<>();retired.put(abandoned.id,abandoned);retired.put(removed.id,removed);
             store.compareAndSetReceipt(6,state(7,Mode.ACTIVE,none(),none(),retired),receipt);
             require(!store.abandonedImportRetry(removed,7),"Actual user removal conflated with abandoned import");
-            denied(()->ProductCatalogMutations.existingOriginal(store.read(),retry,store::abandonedImportRetry));
+            require(ProductCatalogMutations.matchOriginal(store.read(),retry,store::abandonedImportRetry).retired.size()==1,"True removal must remain typed restore candidate");
             denied(()->store.abandonedImportRetry(retry,7));
         }
         try(NormalizedStateStore store=NormalizedStateStore.openProduct(root,phase->{})){
             enable(store);require(store.read().revision==7,"Cold revision mismatch");
             require(store.abandonedImportRetry(store.read().retired.get(abandoned.id),7),"Abandoned receipt lost at cold open");
             require(!store.abandonedImportRetry(store.read().retired.get(removed.id),7),"Removal receipt lost at cold open");
-            denied(()->ProductCatalogMutations.existingOriginal(store.read(),retry,store::abandonedImportRetry));
+            require(ProductCatalogMutations.matchOriginal(store.read(),retry,store::abandonedImportRetry).retired.size()==1,"True removal must remain typed restore candidate");
         }
         System.out.println("PASS ProductImportRecoveryReceipt: actual Android SQLite, exact abandon and removal receipts, cold reopen");
     }
