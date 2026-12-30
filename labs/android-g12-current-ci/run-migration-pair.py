@@ -107,16 +107,29 @@ def mark(k):report['steps'][k]='PASS'
 
 def canonical_text(value):
  return ' '.join(value.split())
-def reader_text_receipt(ns,view,expected,fixture):
- # G13's ordered descendant equality adapted to Android XML, never substring search.
- def labels(n):return {canonical_text(n.get(k,'')) for k in ('text','content-desc')}
+def reader_labels(n):return {canonical_text(n.get(k,'')) for k in ('text','content-desc')}
+def exact_reader_region(ns,view):
+ def labels(n):return reader_labels(n)
  roots=[n for n in ns if n.get('package')==P and 'Lector de g12-h2-new' in labels(n) and valid_bounds(n.get('bounds',''),view)]
  regions=[n for n in ns if n.get('package')==P and 'Texto del libro' in labels(n) and valid_bounds(n.get('bounds',''),view)]
  receipt={'reader_roots':len(roots),'reader_regions':len(regions)}
  if (len(roots)!=1 or len(regions)!=1 or roots[0] is regions[0] or regions[0] not in list(roots[0].iter('node')) or
      roots[0].get('visible-to-user','').strip().casefold()=='false' or regions[0].get('visible-to-user','').strip().casefold()=='false'):
-  return {**receipt,'status':'EXACT_READER_REGION_UNVERIFIED'}
- region=regions[0];box=valid_bounds(region.get('bounds',''),view)
+  return None,{**receipt,'status':'EXACT_READER_REGION_UNVERIFIED','reader_scope_verified':False}
+ return regions[0],{**receipt,'reader_scope_verified':True}
+def reader_text_receipt(ns,view,expected,fixture):
+ # G13 ordered AX descendants or exact Android aggregate reader text.
+ region,receipt=exact_reader_region(ns,view)
+ if region is None:return receipt
+ box=valid_bounds(region.get('bounds',''),view)
+ raw_own=canonical_text(region.get('text',''))
+ own=raw_own if raw_own!='Texto del libro' else ''
+ desc=canonical_text(region.get('content-desc',''))
+ child_count=sum(child.tag=='node' for child in region)
+ receipt.update(region_text_chars=len(raw_own),region_text_sha256=hashlib.sha256(raw_own.encode()).hexdigest(),
+  region_text_nonlabel=bool(own),region_desc_label=desc=='Texto del libro',region_children=child_count)
+ if desc and desc!='Texto del libro':return {**receipt,'status':'REGION_DESCRIPTION_CONFLICT'}
+ def labels(n):return reader_labels(n)
  def collect(n):
   if n.get('package')!=P:raise WitnessError('FOREIGN_READER_DESCENDANT')
   parts=[p for child in n if child.tag=='node' for p in collect(child)]
@@ -136,15 +149,35 @@ def reader_text_receipt(ns,view,expected,fixture):
  except WitnessError as ex:return {**receipt,'status':str(ex)}
  expected=canonical_text(expected);fixture=canonical_text(fixture)
  actual=canonical_text(' '.join(parts))
- receipt.update(fragment_count=len(parts),visible_chars=len(actual),visible_sha256=hashlib.sha256(actual.encode()).hexdigest(),expected_paragraph_sha256=hashlib.sha256(expected.encode()).hexdigest())
- prefix='';boundary=False
- for part in parts:
-  prefix=canonical_text(prefix+' '+part)
-  if prefix==expected:boundary=True
+ receipt.update(fragment_count=len(parts),expected_paragraph_sha256=hashlib.sha256(expected.encode()).hexdigest())
+ if own and child_count and (not parts or own!=actual):
+  return {**receipt,'status':'REGION_AGGREGATE_DESCENDANTS_DISAGREE'}
+ source='ANDROID_REGION_AGGREGATE' if own else 'ORDERED_DESCENDANTS'
+ if own:actual=own
+ receipt.update(text_source=source,visible_chars=len(actual),visible_sha256=hashlib.sha256(actual.encode()).hexdigest())
+ if own:
+  boundary=actual[:len(expected)]==expected and (len(actual)==len(expected) or len(actual)>len(expected) and actual[len(expected)]==' ')
+ else:
+  prefix='';boundary=False
+  for part in parts:
+   prefix=canonical_text(prefix+' '+part)
+   if prefix==expected:boundary=True
  continuation_ok=bool(actual) and actual==fixture[:len(actual)] and (len(actual)==len(fixture) or fixture[len(actual)]==' ')
  receipt.update(exact_paragraph_boundary=boundary,pinned_fixture_prefix=continuation_ok)
  receipt['status']='PASS_ORDERED_EXACT_PARAGRAPH' if boundary and continuation_ok else 'FULL_EXACT_PARAGRAPH_UNVERIFIED'
  return receipt
+def visual_only_eligible(receipt):
+ # No missing heading, wrong text, contradictory fields, or foreign/hidden
+ # descendants may continue. Only actual no-text AX exposure can use visuals.
+ return (receipt.get('reader_scope_verified') is True and receipt.get('status')=='FULL_EXACT_PARAGRAPH_UNVERIFIED'
+  and receipt.get('fragment_count')==0 and receipt.get('region_text_nonlabel') is False)
+def webview_provider_version():
+ try:
+  raw=adb('shell','dumpsys','webviewupdate')
+  found=re.search(r'Current WebView package \(name, version\): \((com\.google\.android\.webview|com\.android\.webview|com\.android\.chrome),\s*([0-9]+(?:\.[0-9]+){1,4})\)',raw)
+  if found:return {'provider':found.group(1),'version':found.group(2)}
+ except subprocess.SubprocessError:pass
+ return {'status':'UNAVAILABLE'}
 def capture_reader_failure(prefix):
  # Disposable GHA synthetic CI only, exact installed B and zero accounts,
  # no raw AX or logs. Never capture a local/personal device.
@@ -155,38 +188,47 @@ def capture_reader_failure(prefix):
   req(sha(a.fixture)==HASH and installed_hash()==B['apk_sha256'],'Synthetic fixture/APK changed')
   req(adb('shell','settings','get','global','airplane_mode_on')=='1' and adb('shell','settings','get','global','wifi_on')=='0','Isolation changed')
   pid=adb('shell','pidof',P);req(re.fullmatch(r'\d+',pid) and foreground({P}),'Own foreground/PID unverified')
+  region,scope=exact_reader_region(nodes({P}),viewport());req(region is not None and scope['reader_scope_verified'],'Reader scope not verified before capture')
   png=subprocess.check_output([a.adb,'-P',str(a.adb_port),'-s',a.serial,'exec-out','screencap','-p'],timeout=15)
   req(foreground({P}) and adb('shell','pidof',P)==pid and installed_hash()==B['apk_sha256'],'Capture ownership changed')
+  region,scope=exact_reader_region(nodes({P}),viewport());req(region is not None and scope['reader_scope_verified'],'Reader scope changed after capture')
   req(png[:8]==b'\x89PNG\r\n\x1a\n' and len(png)<=8*1024*1024,'Invalid screenshot')
   req(prefix in ('candidate','candidate_cold'),'Invalid screenshot phase')
   file=report_file.parent/('failure-'+prefix+'-reader.png');file.parent.mkdir(parents=True,exist_ok=True)
   with file.open('xb') as f:f.write(png)
   return {'status':'CAPTURED_SYNTHETIC_ONLY','name':file.name,'sha256':hashlib.sha256(png).hexdigest()}
  except Exception:return {'status':'UNAVAILABLE'}
-def verify_reader_text(prefix,excerpt,seconds=12):
+def verify_reader_text(prefix,excerpt,seconds=12,force_visual=False):
  req(sha(a.fixture)==HASH,'Fixture hash mismatch')
  fixture=pathlib.Path(a.fixture).read_text(encoding='utf-8')
  req(canonical_text(fixture.split('\n\n',1)[0])==canonical_text(excerpt),'Expected exact fixture paragraph changed')
+ report.setdefault('reader_webview',{})[prefix]=webview_provider_version()
  until=time.monotonic()+seconds;last={'status':'AX_OBSERVATION_UNAVAILABLE'}
  observations=0
  while time.monotonic()<until:
   try:
    last=reader_text_receipt(nodes({P}),viewport(),excerpt,fixture);observations+=1
    if last['status']=='PASS_ORDERED_EXACT_PARAGRAPH':
-    report.setdefault('reader_text_witness',{})[prefix]={**last,'observations':observations};return
+    report.setdefault('reader_text_witness',{})[prefix]={**last,'observations':observations}
+    if force_visual:report.setdefault('reader_failure_png',{})[prefix]=capture_reader_failure(prefix)
+    return True
   except (RuntimeError,ET.ParseError,subprocess.SubprocessError):pass
   time.sleep(.5)
  report.setdefault('reader_text_witness',{})[prefix]={**last,'observations':observations}
- report.setdefault('reader_failure_png',{})[prefix]=capture_reader_failure(prefix)
+ capture=capture_reader_failure(prefix);report.setdefault('reader_failure_png',{})[prefix]=capture
+ if visual_only_eligible(last) and capture.get('status')=='CAPTURED_SYNTHETIC_ONLY':return False
  raise RuntimeError('Full exact synthetic paragraph not verified in reader region')
 
-def read_candidate_fixture(prefix,excerpt):
+def read_candidate_fixture(prefix,excerpt,force_visual=False):
  # Each exact actionable tap uses two fresh app-owned AX receipts. Entered reader
  # is witnessed separately from the tap and exact full synthetic text.
  click('Abrir ficha de g12-h2-new');mark(prefix+'_ficha_tapped')
  click('Leer');mark(prefix+'_read_tapped')
  visible('Texto del libro',seconds=45);mark(prefix+'_reader_body')
- verify_reader_text(prefix,excerpt);mark(prefix+'_fixture_text')
+ exact=verify_reader_text(prefix,excerpt,force_visual=force_visual)
+ if exact:mark(prefix+'_fixture_text')
+ else:report['steps'][prefix+'_fixture_text']='PARTIAL_AX_TEXT_UNAVAILABLE'
+ return exact
 
 def runtime_failure():
  """Bounded synthetic diagnostic; no raw AX labels, screenshots, app data or log lines leave runner."""
@@ -289,12 +331,17 @@ try:
  visible('Se verificaron los datos de 1 libro(s) en esta versión de prueba. ¿Confirmas migrar la biblioteca?',seconds=12)
  native_positive(nodes({P}));click('Confirmar');mark('native_synthetic_consent')
  phase='candidate_read';room_and_library();find('Abrir ficha de g12-h2-new',seconds=45);mark('candidate_exact_shelf_title')
- read_candidate_fixture('candidate',excerpt)
+ candidate_exact=read_candidate_fixture('candidate',excerpt)
  phase='candidate_cold_restart'
  req(foreground({P}),'Candidate foreground changed before restart');old=adb('shell','pidof',P);adb('shell','am','force-stop',P);req(not adb('shell','pidof '+P+' || true'),'Candidate PID survived');app_start();req(adb('shell','pidof',P)!=old,'Candidate PID not changed')
  room_and_library();find('Abrir ficha de g12-h2-new',seconds=45);mark('candidate_cold_shelf_retained')
- read_candidate_fixture('candidate_cold',excerpt)
- report['status']='PASS_VISIBLE_TXT_MIGRATION_SMOKE'
+ cold_exact=read_candidate_fixture('candidate_cold',excerpt,force_visual=not candidate_exact)
+ if candidate_exact and cold_exact:report['status']='PASS_VISIBLE_TXT_MIGRATION_SMOKE'
+ else:
+  visual=report.get('reader_failure_png',{})
+  both=all(visual.get(k,{}).get('status')=='CAPTURED_SYNTHETIC_ONLY' for k in ('candidate','candidate_cold'))
+  report['status']='VISUAL_REVIEW_PENDING' if both else 'PARTIAL_AX_TEXT_UNAVAILABLE'
+  report['machine_ax']='NOT_PASS';report['visual_review']='PENDING_INDEPENDENT_QA'
 except Exception as ex:
  report['status']='FAIL_OR_NOT_RUN';report['stop']=str(ex)[:240];report['failure_phase']=phase
  if isinstance(ex,LookupFailure):report['failed_lookup']=ex.diagnostic
