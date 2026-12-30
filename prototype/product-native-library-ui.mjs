@@ -23,7 +23,7 @@ export function createNativeLibraryUi({repository,replaceBooks,changed,notify=()
   }
   const next=await project();
   const book=next.find(row=>row.entryId===reply?.book?.id);if(!book)throw Error('No se confirmó el libro nativo.');
-  if(reply.embeddedCover?.status==='UNAVAILABLE')try{notify('Se conservó el libro y su lectura, pero no se pudo confirmar la portada integrada.');}catch{/* A warning cannot invalidate a confirmed source receipt. */}
+  if(reply.embeddedCover?.status==='UNAVAILABLE'||reply.originalCbrCover?.status==='UNAVAILABLE')try{notify('Se conservó el libro y su lectura, pero no se pudo confirmar la portada integrada.');}catch{/* A warning cannot invalidate a confirmed source receipt. */}
   return book;
  }
  async function assignCover(book,side,file){

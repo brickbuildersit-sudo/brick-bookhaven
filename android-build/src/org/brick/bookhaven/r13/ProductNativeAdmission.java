@@ -1,6 +1,8 @@
 package org.brick.bookhaven.r13;
 
 import java.io.*;
+import java.nio.channels.FileChannel;
+import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -103,19 +105,20 @@ final class ProductNativeAdmission implements ProductCatalogMutations.NativeAdmi
                 try(FileOutputStream out=new FileOutputStream(rawImage)){out.write(image.bytes);}
                 String color=ProductCoverNormalizer.normalize(rawImage,normalized);verifyRaw(selected,sha,size);
                 ProductSourceProof proof=ProductSourceProof.read(normalized,normalized.length(),()->!closed&&receipt.live());
-                EmbeddedCover cover=new EmbeddedCover(this,revision,owner,restoration,sha,size,image.sha,normalized,new Ref(UUID.randomUUID(),proof.rawSha,"image/jpeg",proof.size),color);retained=true;return cover;
+                EmbeddedCover cover=new EmbeddedCover(this,revision,owner,restoration,sha,size,image.sha,normalized,new Ref(UUID.randomUUID(),proof.rawSha,"image/jpeg",proof.size),color,(b,op,h,n)->verifyRaw(boundRaw(b,op,h,n),h,n));retained=true;return cover;
             }finally{rawImage.delete();if(!retained&&normalized!=null)normalized.delete();}
         }
     }
+    private interface EmbeddedBinding {void verify(Book owner,UUID operation,String rawSha,long rawSize)throws IOException;}
     private static final class EmbeddedCover implements ProductCatalogMutations.ClaimedEmbeddedCover {
-        private final ClaimedEpub admission;private final long revision,rawSize;private final Book owner;private final UUID restoration,operation=UUID.randomUUID();private final String rawSha,imageSha,color;private final File file;private final Ref ref;
+        private final Claimed admission;private final EmbeddedBinding binding;private final long revision,rawSize;private final Book owner;private final UUID restoration,operation=UUID.randomUUID();private final String rawSha,imageSha,color;private final File file;private final Ref ref;
         private boolean consumed,opened;private volatile boolean released;private InputStream stream;
-        EmbeddedCover(ClaimedEpub admission,long revision,Book owner,UUID restoration,String rawSha,long rawSize,String imageSha,File file,Ref ref,String color){this.admission=admission;this.revision=revision;this.owner=owner;this.restoration=restoration;this.rawSha=rawSha;this.rawSize=rawSize;this.imageSha=imageSha;this.file=file;this.ref=ref;this.color=color;}
+        EmbeddedCover(Claimed admission,long revision,Book owner,UUID restoration,String rawSha,long rawSize,String imageSha,File file,Ref ref,String color,EmbeddedBinding binding){this.admission=admission;this.binding=binding;this.revision=revision;this.owner=owner;this.restoration=restoration;this.rawSha=rawSha;this.rawSize=rawSize;this.imageSha=imageSha;this.file=file;this.ref=ref;this.color=color;}
         public Ref ref(){return ref;}public String color(){return color;}public UUID operation(){return operation;}public String imageSha(){return imageSha;}
         private boolean live(){return !released&&!admission.closed&&admission.receipt.live();}
         public void verifyBinding(long revision,Book owner,UUID restoration,String rawSha,long rawSize)throws IOException{
             if(!live()||this.revision!=revision||!this.owner.id.equals(owner.id)||!this.owner.incarnation.equals(owner.incarnation)||!this.owner.refs.equals(owner.refs)||!this.restoration.equals(restoration)||!this.rawSha.equals(rawSha)||this.rawSize!=rawSize)throw new IOException("Embedded EPUB cover binding");
-            admission.verifyRaw(admission.boundRaw(owner,restoration,rawSha,rawSize),rawSha,rawSize);
+            binding.verify(owner,restoration,rawSha,rawSize);
         }
         public synchronized MediaLab.Source consume()throws IOException{if(!live()||consumed)throw new IOException("Embedded cover replay");consumed=true;return this::open;}
         private synchronized InputStream open()throws IOException{
@@ -125,8 +128,55 @@ final class ProductNativeAdmission implements ProductCatalogMutations.NativeAdmi
         }
         public synchronized void close()throws IOException{if(released)return;released=true;try{if(stream!=null)stream.close();}finally{file.delete();}}
     }
+    static boolean cbrCoverEligible(CbrPack.Page page){return page!=null&&page.size<=5*1024*1024&&(long)page.width*page.height<=25_000_000L;}
     private static final class ClaimedCbr extends Claimed implements ProductCatalogMutations.ClaimedCbr {
+        private boolean coverAttempted;
         ClaimedCbr(Receipt receipt){super(receipt);}
+        @Override public synchronized ProductCatalogMutations.ClaimedEmbeddedCover extractOriginalCbrCover(long revision,Book owner,UUID operation)throws IOException{
+            if(coverAttempted||revision<0)throw new IOException("CBR cover replay");coverAttempted=true;
+            Ref raw=owner.refs.get("source");CbrPack.Index expected=boundCbrCover(owner,operation,raw.sha,raw.size);
+            // Trusted preparer index checked before opening any first-page payload.
+            if(!cbrCoverEligible(expected.pages.get(0)))return null;
+            return normalizeCbrCover(revision,owner,operation,raw,expected);
+        }
+        private CbrPack.Index boundCbrCover(Book owner,UUID operation,String rawSha,long size)throws IOException{
+            Ref raw=owner.refs.get("source"),pack=owner.refs.get("comicPages");
+            verifyCbrCoverOwner(owner,operation,raw,pack,rawSha,size);
+            CbrPack.Built built=receipt.pack.built;CbrPack.Index index=built.index;
+            if(!built.packSha.equals(pack.sha)||index.packSize!=pack.size||!index.source.sha.equals(raw.sha)||index.source.size!=size||index.pages.isEmpty())
+                throw new IOException("Original CBR cover pack binding");
+            try{
+                org.json.JSONObject metadata=new org.json.JSONObject(owner.legacyMetadata);
+                if(!index.digest.equals(metadata.getString("cbrIndexSha"))||index.pages.size()!=metadata.getInt("cbrPageCount"))throw new IOException("Original CBR cover index binding");
+            }catch(org.json.JSONException e){throw new IOException("Original CBR cover metadata",e);}
+            return index;
+        }
+        private void verifyCbrCoverOwner(Book owner,UUID operation,Ref raw,Ref pack,String rawSha,long size)throws IOException{
+            if(!"cbr".equals(owner.format)||owner.representation!=Representation.ORIGINAL||owner.refs.size()!=2||raw==null||pack==null||!receipt.operation.equals(operation)
+                ||!receipt.book.id.equals(owner.id)||!receipt.book.incarnation.equals(owner.incarnation)||!receipt.book.refs.equals(owner.refs))
+                throw new IOException("Original CBR cover owner");
+            if(!raw.sha.equals(rawSha)||raw.size!=size||!consumedRaw(raw.id)||!consumedRaw(pack.id))throw new IOException("Original CBR cover admission not consumed");
+        }
+        private ProductCatalogMutations.ClaimedEmbeddedCover normalizeCbrCover(long revision,Book owner,UUID operation,Ref raw,CbrPack.Index expected)throws IOException{
+            File directory=receipt.pack.file.getParent().toFile(),first=File.createTempFile("cbr-front-",".img",directory),normalized=null;boolean retained=false;
+            try{
+                copyVerifiedFirst(owner,expected,first);
+                normalized=File.createTempFile("cbr-front-",".jpg",directory);String color=ProductCoverNormalizer.normalize(first,normalized);
+                boundCbrCover(owner,operation,raw.sha,raw.size);ProductSourceProof proof=ProductSourceProof.read(normalized,normalized.length(),()->!closed&&receipt.live());
+                EmbeddedCover cover=new EmbeddedCover(this,revision,owner,operation,raw.sha,raw.size,expected.pages.get(0).sha,normalized,new Ref(UUID.randomUUID(),proof.rawSha,"image/jpeg",proof.size),color,this::boundCbrCover);
+                retained=true;return cover;
+            }finally{first.delete();if(!retained&&normalized!=null)normalized.delete();}
+        }
+        private void copyVerifiedFirst(Book owner,CbrPack.Index expected,File output)throws IOException{
+            Ref raw=owner.refs.get("source"),pack=owner.refs.get("comicPages");
+            try(FileChannel file=FileChannel.open(receipt.pack.file,StandardOpenOption.READ,LinkOption.NOFOLLOW_LINKS);FileOutputStream out=new FileOutputStream(output)){
+                CbrPack.Index actual=CbrPack.readIndex(file,new CbrPack.Source(raw.sha,raw.size),expected.digest,pack.size);
+                if(!cbrCoverEligible(actual.pages.get(0))||actual.pages.size()!=expected.pages.size()||!actual.pages.get(0).sha.equals(expected.pages.get(0).sha)||!receipt.live())
+                    throw new IOException("Original CBR cover first-page proof");
+                CbrPack.copyPage(file,actual,0,out);
+            }
+            if(!receipt.live()||output.length()!=expected.pages.get(0).size)throw new IOException("Original CBR cover source changed");
+        }
         @Override public CbrPack.Index proveDerivedPack(Book admitted)throws IOException{
             Ref raw=admitted.refs.get("source"),pack=admitted.refs.get("comicPages");
             if(closed||!consumedRaw(raw.id)||!admitted.id.equals(receipt.book.id)||!admitted.incarnation.equals(receipt.book.incarnation)||!admitted.refs.equals(receipt.book.refs))

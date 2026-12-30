@@ -42,10 +42,12 @@ public final class ProductCbrMetadataNativeTest {
         byte[] bytes=Arrays.copyOfRange(raw,from,from+size);if(!sha(bytes).equals(expected))throw new IOException("Pinned RAR PNG");
         Path file=Files.createTempFile(stage,"page-",".png");Files.write(file,bytes);return new CbrPack.StagedPage(file,name,"image/png",100,150,size,expected);
     }
-    private static CbrPackPreparer.Prepared prepare(Path root,byte[] raw,CbrPack.Source source,Map<String,String> fields)throws IOException{
+    private static CbrPackPreparer.Prepared prepare(Path root,byte[] raw,CbrPack.Source source,Map<String,String> fields)throws IOException{return prepare(root,raw,source,fields,false);}
+    private static CbrPackPreparer.Prepared prepare(Path root,byte[] raw,CbrPack.Source source,Map<String,String> fields,boolean overCap)throws IOException{
         if(!RAW.equals(source.sha)||source.size!=raw.length||!RAW.equals(sha(raw)))throw new IOException("Pinned RAR raw");
         Path stage=Files.createTempDirectory(root,"metadata-pack-");
         CbrPack.StagedPage p1=page(stage,raw,532,311,"pages/1.png","37eed28940b433845816a745f20a0145b5c98790c756412040a4a542059896cd"),p2=page(stage,raw,177,312,"pages/2.png","209b2260737cdcae9ec5d2eceab778fce55c13c4892261d08416064286c44fbc");
+        if(overCap)p1=new CbrPack.StagedPage(p1.path,p1.page.name,p1.page.mime,6000,5000,p1.page.size,p1.page.sha);
         Path packed=stage.resolve("pages.bhp");CbrPack.Built built=CbrPack.build(packed,source,Arrays.asList(p1,p2));
         return new CbrPackPreparer.Prepared(packed,built,fields);
     }
@@ -56,11 +58,12 @@ public final class ProductCbrMetadataNativeTest {
     }
     public static final class Admission implements ProductCatalogMutations.NativeAdmission,AutoCloseable{
         final ProductNativeAdmission nativeAdmission;final Path root;final byte[] raw;
-        public Admission(Path root,byte[] raw)throws Exception{
+        public Admission(Path root,byte[] raw)throws Exception{this(root,raw,false);}
+        private Admission(Path root,byte[] raw,boolean overCap)throws Exception{
             this.root=root;this.raw=raw.clone();Map<String,String> fields=pinnedInfo(root,raw);
             nativeAdmission=new ProductNativeAdmission(()->true,(selected,source,cancelled)->{
                 if(cancelled.getAsBoolean()||!RAW.equals(sha(this.raw)))throw new IOException("Synthetic CBR claim retired");
-                return prepare(root,this.raw,source,fields);
+                return prepare(root,this.raw,source,fields,overCap);
             });
         }
         public UUID issue(String origin,String title,List<String> collections)throws Exception{
@@ -80,6 +83,51 @@ public final class ProductCbrMetadataNativeTest {
             merged.putAll(ProductCbrPreparer.readComicInfo(file,sha(bytes)));need(!file.exists(),"ComicInfo merge worker stage retained");
         }
         need(merged.size()==3&&"Earlier".equals(merged.get("title"))&&"Saga".equals(merged.get("series"))&&"New Writer".equals(merged.get("writer")),"Later blank ComicInfo erased valid metadata");
+    }
+    private interface Checked {void run()throws Exception;}
+    private static void denied(Checked call)throws Exception{try{call.run();throw new AssertionError("Unsafe original CBR cover accepted");}catch(IOException expected){}}
+    private static byte[] read(InputStream in)throws IOException{
+        try(InputStream stream=in;ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] buffer=new byte[65536];for(int n;(n=stream.read(buffer))!=-1;)out.write(buffer,0,n);return out.toByteArray();}
+    }
+    private static void consumeBoth(ProductCatalogMutations.ClaimedCbr claim)throws Exception{
+        for(Ref ref:claim.book().refs.values()){byte[] data=read(claim.consume(ref.id).open());need(data.length==ref.size&&sha(data).equals(ref.sha),"Native CBR cover claim bytes");}
+    }
+    /** Native proof negatives from the same pinned two-page worker fixture.
+     * The over-cap dimensions fixture is deliberately synthetic, not a JNI result. */
+    public static void coverClaims(Path root,byte[] raw)throws Exception{
+        try(Admission admission=new Admission(root,raw)){
+            UUID receipt=admission.issue("saf","before-consumption.cbr",Collections.emptyList());
+            try(ProductCatalogMutations.ClaimedCbr claim=(ProductCatalogMutations.ClaimedCbr)admission.claim("saf",receipt,1)){
+                denied(()->claim.extractOriginalCbrCover(3,claim.book(),claim.operation()));
+            }
+            receipt=admission.issue("saf","foreign-owner.cbr",Collections.emptyList());
+            try(ProductCatalogMutations.ClaimedCbr claim=(ProductCatalogMutations.ClaimedCbr)admission.claim("saf",receipt,1)){
+                consumeBoth(claim);Book b=claim.book(),foreign=new Book(UUID.randomUUID(),b.incarnation,b.title,b.format,b.aliases,b.collections,b.page,b.readerRecord,b.legacyMetadata,b.refs);
+                denied(()->claim.extractOriginalCbrCover(3,foreign,claim.operation()));
+            }
+            receipt=admission.issue("saf","native-front.cbr",Collections.emptyList());
+            try(ProductCatalogMutations.ClaimedCbr claim=(ProductCatalogMutations.ClaimedCbr)admission.claim("saf",receipt,1)){
+                consumeBoth(claim);Book owner=claim.book();Ref source=owner.refs.get("source");
+                try(ProductCatalogMutations.ClaimedEmbeddedCover cover=claim.extractOriginalCbrCover(3,owner,claim.operation())){
+                    need(cover!=null&&cover.imageSha().equals("37eed28940b433845816a745f20a0145b5c98790c756412040a4a542059896cd")&&cover.color().equals("#1e64c8"),"Pinned native CBR first page cover");
+                    cover.verifyBinding(3,owner,claim.operation(),source.sha,source.size);
+                    denied(()->cover.verifyBinding(4,owner,claim.operation(),source.sha,source.size));
+                    denied(()->cover.verifyBinding(3,owner,UUID.randomUUID(),source.sha,source.size));
+                    denied(()->cover.verifyBinding(3,owner,claim.operation(),source.sha,source.size+1));
+                    byte[] jpeg=read(cover.consume().open());need(sha(jpeg).equals(cover.ref().sha)&&jpeg.length==cover.ref().size,"Native CBR normalized JPEG receipt");
+                    denied(()->cover.consume());
+                }
+                denied(()->claim.extractOriginalCbrCover(3,owner,claim.operation()));
+            }
+        }
+        try(Admission capped=new Admission(root,raw,true)){
+            UUID receipt=capped.issue("saf","cap.cbr",Collections.emptyList());
+            try(ProductCatalogMutations.ClaimedCbr claim=(ProductCatalogMutations.ClaimedCbr)capped.claim("saf",receipt,1)){
+                consumeBoth(claim);need(claim.extractOriginalCbrCover(3,claim.book(),claim.operation())==null,"Oversized decoded CBR page must not reach normalizer");
+            }
+        }
+        Path noRead=root.resolve("nonexistent-large-page.png");CbrPack.StagedPage oversized=new CbrPack.StagedPage(noRead,"page.png","image/png",100,150,5*1024*1024+1,RAW);
+        need(!ProductNativeAdmission.cbrCoverEligible(oversized.page)&&!Files.exists(noRead),"CBR byte cap must deny before reading page");
     }
     public static void display(Path root,byte[] raw)throws Exception{
         parser();mergeBlankWorkerRows(root);Map<String,String> fields=parse("<ComicInfo><Title>Comic title</Title><Series>Saga</Series><Number>2.5</Number><Volume>3</Volume><Writer>Writer</Writer><Manga>YesAndRightToLeft</Manga></ComicInfo>");

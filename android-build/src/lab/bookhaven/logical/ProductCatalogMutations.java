@@ -16,6 +16,7 @@ public final class ProductCatalogMutations {
     public interface ClaimedCbr extends ClaimedOriginal {
         void verifyPack(Book pending)throws IOException;
         default CbrPack.Index proveDerivedPack(Book admitted)throws IOException{throw new IOException("Derived CBR pack proof unavailable");}
+        default ClaimedEmbeddedCover extractOriginalCbrCover(long revision,Book owner,UUID operation)throws IOException{return null;}
     }
     public interface NativeAdmission { ClaimedOriginal claim(String origin,UUID receipt,long generation)throws IOException; }
     /** Native-only secondary media from the same consumed raw EPUB receipt. */
@@ -50,11 +51,12 @@ public final class ProductCatalogMutations {
         State s=checkedWritable(revision);authority.invalidateOwnerLeases(invalidateTranscript);return s;
     }
     public static final class ImportResult {
-        final Book book;final boolean duplicate;final ProductDerivedTxtRestore.Prepared derived;final ProductDerivedTxtRestore.Duplicate derivedDuplicate;final EmbeddedResult embedded;
+        final Book book;final boolean duplicate;final ProductDerivedTxtRestore.Prepared derived;final ProductDerivedTxtRestore.Duplicate derivedDuplicate;final EmbeddedResult embedded;final OriginalCbrCover originalCbrCover;
         ImportResult(Book book,boolean duplicate){this(book,duplicate,null,null);}
         ImportResult(Book book,boolean duplicate,ProductDerivedTxtRestore.Prepared derived){this(book,duplicate,derived,null);}
         ImportResult(Book book,boolean duplicate,ProductDerivedTxtRestore.Prepared derived,ProductDerivedTxtRestore.Duplicate derivedDuplicate){this(book,duplicate,derived,derivedDuplicate,null);}
-        ImportResult(Book book,boolean duplicate,ProductDerivedTxtRestore.Prepared derived,ProductDerivedTxtRestore.Duplicate derivedDuplicate,EmbeddedResult embedded){this.book=book;this.duplicate=duplicate;this.derived=derived;this.derivedDuplicate=derivedDuplicate;this.embedded=embedded;}
+        ImportResult(Book book,boolean duplicate,ProductDerivedTxtRestore.Prepared derived,ProductDerivedTxtRestore.Duplicate derivedDuplicate,EmbeddedResult embedded){this(book,duplicate,derived,derivedDuplicate,embedded,null);}
+        ImportResult(Book book,boolean duplicate,ProductDerivedTxtRestore.Prepared derived,ProductDerivedTxtRestore.Duplicate derivedDuplicate,EmbeddedResult embedded,OriginalCbrCover cbrCover){this.book=book;this.duplicate=duplicate;this.derived=derived;this.derivedDuplicate=derivedDuplicate;this.embedded=embedded;this.originalCbrCover=cbrCover;}
     }
     public ImportResult importOriginal(long revision,String origin,UUID receipt,long generation)throws IOException{
         State old=checkedWritable(revision);
@@ -106,7 +108,51 @@ public final class ProductCatalogMutations {
             old==null?ProductCbrRestore.Purpose.NEW_BEGIN:ProductCbrRestore.Purpose.BEGIN);
         Map<UUID,UUID> tokens=receiptTokens(next);LogicalRepository repo=receiptRepository(claim,op,tokens);
         ingestPending(repo,state.revision,op,next,tokens);claim.verifyPack(next);
-        return new ImportResult(completeCbr(authority.status(),op,next,intent),false);
+        Book live=completeCbr(authority.status(),op,next,intent);return finishOriginalCbrCover(live,claim,op,state.revision+2);
+    }
+    static final class OriginalCbrCover{
+        final UUID sourceOp;final long sourceRevision;final EmbeddedResult cover;
+        OriginalCbrCover(UUID operation,long revision,EmbeddedResult cover){sourceOp=operation;sourceRevision=revision;this.cover=cover;}
+    }
+    private void verifyCbrSourceCommit(State state,Book live,UUID op)throws IOException{
+        if(state.pending.size()!=0||!sameRow(live,state.books.get(live.id))||live.refs.size()!=2)throw new IOException("Original CBR source commit owner");
+        Receipt imported=store.receipt(op);RestoreRecord restored=store.restore(op);
+        if(imported!=null){verifyCbrImportReceipt(state,live,imported,restored);return;}
+        verifyCbrRestorationReceipt(state,live,restored);
+    }
+    private static void verifyCbrImportReceipt(State state,Book live,Receipt imported,RestoreRecord restored)throws IOException{
+        if(restored!=null||!"cbr-import".equals(imported.kind)||!imported.entry.equals(live.id)||!imported.incarnation.equals(live.incarnation)
+            ||imported.after!=state.revision||!imported.digest.equals(ProductCbrRestore.digest(live)))throw new IOException("Original CBR source receipt");
+    }
+    private void verifyCbrRestorationReceipt(State state,Book live,RestoreRecord restored)throws IOException{
+        if(restored==null||!restored.done||!"cbr".equals(restored.kind)||restored.before+2!=state.revision||!restored.newEntry.equals(live.id))throw new IOException("Original CBR restore receipt");
+        Book retired=state.retired.get(restored.oldEntry);if(retired==null)throw new IOException("Original CBR restore ancestor");
+        verifyConsumedRestore(state,retired,store.removalForOwner(retired.id,retired.incarnation),restored);
+    }
+    private ImportResult originalCbrResult(Book live,UUID sourceOp,long revision,EmbeddedResult cover){
+        return new ImportResult(live,false,null,null,null,new OriginalCbrCover(sourceOp,revision,cover));
+    }
+    private ImportResult finishOriginalCbrCover(Book live,ClaimedCbr claim,UUID op,long revision)throws IOException{
+        State current=checkedWritable(revision);verifyCbrSourceCommit(current,live,op);
+        PreparedCover attempt=null;Ref raw=live.refs.get("source");
+        try(ClaimedEmbeddedCover cover=claim.extractOriginalCbrCover(revision,live,op)){
+            if(cover==null){verifyCbrSourceCommit(checkedWritable(revision),live,op);return originalCbrResult(live,op,revision,coverStatus("UNAVAILABLE"));}
+            cover.verifyBinding(revision,live,op,raw.sha,raw.size);
+            attempt=prepareCover(current,live,"coverFront",cover,"embedded");
+            String imageSha=cover.imageSha();if(imageSha==null||!imageSha.matches("[a-f0-9]{64}"))throw new IOException("Original CBR first-page SHA");
+            attempt.imageSha=imageSha;cover.verifyBinding(revision,live,op,raw.sha,raw.size);if(!authority.documentCurrent())throw new IOException("Original CBR cover revoked");
+            commitCover(current,attempt);return confirmedCbrCover(op,revision,attempt);
+        }catch(IOException|JSONException|RuntimeException failure){
+            if(attempt!=null&&store.receipt(attempt.receipt.op)!=null)return confirmedCbrCover(op,revision,attempt);
+            verifyCbrSourceCommit(checkedWritable(revision),live,op);
+            return originalCbrResult(live,op,revision,coverStatus("UNAVAILABLE"));
+        }
+    }
+    private ImportResult confirmedCbrCover(UUID op,long revision,PreparedCover attempt)throws IOException{
+        State state=authority.status();Receipt actual=store.receipt(attempt.receipt.op);
+        if(actual==null||!actual.matches(attempt.receipt)||state.revision!=revision+1||actual.before!=revision||!sameRow(attempt.next,state.books.get(attempt.next.id)))
+            throw new IOException("Original CBR embedded cover receipt not confirmed");
+        return originalCbrResult(attempt.next,op,revision,new EmbeddedResult("COMMITTED",attempt.imageSha,actual,attempt.next.refs.get("coverFront")));
     }
     private Book cbrAncestor(State state,RestoreRecord intent)throws IOException{
         if(intent==null)return null;

@@ -117,9 +117,14 @@ public final class ProductCatalogPort implements ProductCatalogTransport {
         ProductDerivedTxtRestore.Duplicate d=result.derivedDuplicate;
         if(d!=null)ack.put("derivedDuplicate",new JSONObject().put("kind","legacy-derived-"+derivedAckFormat(result.book,d.graphic)+"-duplicate").put("origin",str(args.get(1))).put("receipt",str(args.get(2))).put("generation",integer(args.get(3),ProductCatalogWindow.MAX_SAFE)).put("op",d.operation.toString()).put("rootEntry",d.rootEntry.toString()).put("rootIncarnation",d.rootIncarnation.toString()).put("rawSha",d.rawSha).put("rawSize",d.rawSize));
         if(result.embedded!=null)ack.put("embeddedCover",embeddedAcknowledgment(result.embedded));
+        if(result.originalCbrCover!=null)ack.put("originalCbrCover",originalCbrCoverAcknowledgment(result.originalCbrCover,args));
         return ack;
     }
     private static String derivedAckFormat(Book book,boolean graphic){return "epub".equals(book.format)&&graphic?"epub-graphic":book.format;}
+    private static JSONObject originalCbrCoverAcknowledgment(ProductCatalogMutations.OriginalCbrCover result,JSONArray args)throws IOException,JSONException{
+        return embeddedAcknowledgment(result.cover).put("kind","original-cbr-cover").put("origin",str(args.get(1))).put("receiptId",str(args.get(2)))
+            .put("generation",integer(args.get(3),ProductCatalogWindow.MAX_SAFE)).put("sourceOperation",result.sourceOp.toString()).put("sourceRevision",result.sourceRevision);
+    }
     private static JSONObject embeddedAcknowledgment(ProductCatalogMutations.EmbeddedResult result)throws JSONException{
         JSONObject ack=new JSONObject().put("status",result.status);
         if(result.receipt!=null){

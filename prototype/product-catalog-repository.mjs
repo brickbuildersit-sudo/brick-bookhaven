@@ -165,6 +165,34 @@ function validateLegacyRoomPreferences(legacyPrefs,legacyDemo){
    ensure(book.coverFront===reply.embeddedCover.ref.id&&book.coverFrontKind==='embedded'&&book.coverFrontColor===reply.book.summary.coverFrontColor&&!book.coverBack,'Portada integrada no proyectada.');
   }else ensure(!book.coverFront&&!book.coverBack,'Portada inesperada.');
  }
+ function originalCbrRaw(book){
+  const raw=book?.source,hash=book?.summary?.contentHash;
+  ensure(raw?.kind==='cbr'&&UUID.test(raw.id)&&/^[a-f0-9]{64}$/.test(raw.sha)&&Number.isSafeInteger(raw.size)&&raw.size>=7&&raw.size<=120*1024*1024,'Origen CBR no confirmado.');
+  const expected=raw.size<=64*1024*1024?hash===raw.sha:new RegExp('^sha256-chunks-v1:'+raw.size+':[a-f0-9]{64}$').test(hash);
+  ensure(expected,'Huella CBR no confirmada.');return raw;
+ }
+ function verifyOriginalCbrIdentity(r,origin,receipt,generation,before){
+  const proof=r.originalCbrCover,book=r.book;
+  ensure(book?.format==='cbr'&&book.representation==='ORIGINAL'&&r.duplicate===false&&proof?.kind==='original-cbr-cover'&&proof.origin===origin&&proof.receiptId===receipt&&proof.generation===generation&&UUID.test(proof.sourceOperation)&&proof.sourceRevision===before+2,'Recibo CBR no confirmado.');
+  const raw=originalCbrRaw(book);ensure(UUID.test(book.id)&&UUID.test(book.incarnation)&&new Set([book.id,book.incarnation,raw.id,proof.sourceOperation,receipt]).size===5,'Identidad CBR no confirmada.');
+ }
+ function verifyOriginalCbrCommit(r,before){
+  const proof=r.originalCbrCover,book=r.book,receipt=proof.receipt,ref=proof.ref;
+  ensure(receipt?.kind==='cover'&&UUID.test(receipt.operation)&&receipt.operation!==proof.sourceOperation&&receipt.before===before+2&&receipt.revision===before+3&&r.revision===before+3&&receipt.entry===book.id&&receipt.incarnation===book.incarnation&&/^[a-f0-9]{64}$/.test(receipt.digest),'Recibo de portada CBR no confirmado.');
+  verifyEmbeddedImage(proof);
+  ensure(![book.id,book.incarnation,book.source.id].includes(ref.id)&&book.summary?.coverFront===ref.id&&book.summary.coverFrontKind==='embedded'&&/^#[0-9a-f]{6}$/i.test(book.summary.coverFrontColor)&&!cbrCoverFields.filter(field=>field.startsWith('coverBack')).some(field=>Object.hasOwn(book.summary,field)),'Portada CBR no confirmada.');
+ }
+ function verifyOriginalCbrCover(r,origin,receipt,generation,before){
+  verifyOriginalCbrIdentity(r,origin,receipt,generation,before);
+  const proof=r.originalCbrCover;
+  if(proof.status==='COMMITTED'){ensure(Object.keys(proof).length===10,'Recibo de portada CBR incompatible.');verifyOriginalCbrCommit(r,before);return;}
+  ensure(proof.status==='UNAVAILABLE'&&Object.keys(proof).length===7&&r.revision===before+2&&noCbrCover(r.book.summary),'Estado de portada CBR no confirmado.');
+ }
+ function verifyOriginalCbrProjection(r,book,revision){
+  ensure(revision===r.revision&&book?.entryId===r.book.id&&book.incarnation===r.book.incarnation&&book.representation==='ORIGINAL'&&book.format==='cbr','Proyección CBR no confirmada.');
+  ensure(['id','size','sha','kind'].every(field=>book.source[field]!=null&&book.source[field]===r.book.source[field])&&book.contentHash===r.book.summary?.contentHash,'Origen CBR no proyectado.');
+  ensure(cbrCoverFields.every(field=>r.book.summary?.[field]===book[field]),'Portada CBR no proyectada.');
+ }
  function verifyDuplicateRoot(proof,book){
   ensure(UUID.test(proof.rootEntry)&&UUID.test(proof.rootIncarnation)&&proof.rootEntry!==proof.rootIncarnation,'Raíz histórica inválida.');
   if(proof.rootEntry===book.id||proof.rootIncarnation===book.incarnation){
@@ -184,6 +212,7 @@ function validateLegacyRoomPreferences(legacyPrefs,legacyDemo){
  }
  function duplicateResponse(reply){return reply?.duplicate===true||reply?.derivedDuplicate!==undefined;}
  function verifyImportDuplicate(r,origin,receipt,generation,revision,books){
+  ensure(r.originalCbrCover===undefined,'Duplicado CBR no puede modificar la portada.');
   if(r.derivedDuplicate!==undefined||r.book?.representation==='LEGACY_DERIVED_V2')return verifyDerivedDuplicate(r,origin,receipt,generation,revision,books);
   ensure(r.derivedRebind===undefined&&r.embeddedCover===undefined,'Recibo histórico incompatible.');
   return verifyDuplicateAck(r,revision,books);
@@ -192,7 +221,8 @@ function validateLegacyRoomPreferences(legacyPrefs,legacyDemo){
   ensure(r.revision===revision,'Recibo de duplicado obsoleto.');
   const b=books.find(row=>row.entryId===r.book?.id&&row.incarnation===r.book?.incarnation);
   ensure(b?.representation==='ORIGINAL'&&b.format===r.book.format&&r.book.representation===b.representation,'Ejemplar duplicado no confirmado.');
-  ensure(['id','size','sha','kind'].every(field=>b.source[field]!=null&&b.source[field]===r.book.source?.[field]),'Origen duplicado no confirmado.');return r;
+  ensure(['id','size','sha','kind'].every(field=>b.source[field]!=null&&b.source[field]===r.book.source?.[field]),'Origen duplicado no confirmado.');
+  if(b.format==='cbr')ensure(cbrCoverFields.every(field=>r.book.summary?.[field]===b[field]),'Portada CBR del duplicado no confirmada.');return r;
  }
 
 export async function createNativeProductRepository({host,state,storage}){
@@ -282,15 +312,24 @@ export async function createNativeProductRepository({host,state,storage}){
   },async close(){closed=true;if(lease&&boundRevision===revision)await lease.close();}};
  }
  async function mutate(op,args){const r=await host.call(op,revision,...args);ensure(Number.isSafeInteger(r?.revision)&&r.revision>revision,'Mutación nativa sin confirmar.');await refresh();return r;}
+ async function confirmDerivedImport(r,origin,receipt,generation,before){
+  ensure(r.originalCbrCover===undefined,'Recibo CBR original incompatible.');verifyDerivedRebind(r,origin,receipt,generation,before);await refresh();
+  ensure(revision===r.revision,'Revisión histórica no confirmada.');const projected=books.find(row=>row.entryId===r.book.id);verifyDerivedProjection(r,projected);verifyEmbeddedProjection(r,projected);return r;
+ }
+ async function confirmOriginalCbrImport(r,origin,receipt,generation,before){
+  ensure(r?.embeddedCover===undefined,'Recibo CBR incompatible.');verifyOriginalCbrCover(r,origin,receipt,generation,before);await refresh();
+  verifyOriginalCbrProjection(r,books.find(row=>row.entryId===r.book.id),revision);return r;
+ }
+ async function confirmOriginalImport(r){
+  ensure(r?.embeddedCover===undefined&&(r?.duplicate===false||r?.duplicate===undefined)&&Number.isSafeInteger(r.revision)&&r.revision>revision,'Mutación nativa sin confirmar.');
+  await refresh();ensure(books.find(row=>row.entryId===r.book?.id)?.representation!=='LEGACY_DERIVED_V2','Falta el recibo histórico nativo.');return r;
+ }
  async function importReceipt(origin,receipt,generation){
   const before=revision,r=await host.call('catalogImport',revision,origin,receipt,generation);
   if(duplicateResponse(r))return verifyImportDuplicate(r,origin,receipt,generation,revision,books);
-  if(r?.derivedRebind!==undefined||r?.book?.representation==='LEGACY_DERIVED_V2'){
-   verifyDerivedRebind(r,origin,receipt,generation,before);await refresh();
-   ensure(revision===r.revision,'Revisión histórica no confirmada.');const projected=books.find(row=>row.entryId===r.book.id);verifyDerivedProjection(r,projected);verifyEmbeddedProjection(r,projected);return r;
-  }
-  ensure(r?.embeddedCover===undefined&&(r?.duplicate===false||r?.duplicate===undefined)&&Number.isSafeInteger(r.revision)&&r.revision>revision,'Mutación nativa sin confirmar.');
-  await refresh();ensure(books.find(row=>row.entryId===r.book?.id)?.representation!=='LEGACY_DERIVED_V2','Falta el recibo histórico nativo.');return r;
+  if(r?.derivedRebind!==undefined||r?.book?.representation==='LEGACY_DERIVED_V2')return confirmDerivedImport(r,origin,receipt,generation,before);
+  if(r?.book?.format==='cbr'||r?.originalCbrCover!==undefined)return confirmOriginalCbrImport(r,origin,receipt,generation,before);
+  return confirmOriginalImport(r);
  }
  const repo={
   nativeAuthority:true,

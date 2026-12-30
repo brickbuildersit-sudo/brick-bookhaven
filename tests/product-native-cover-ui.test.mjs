@@ -143,3 +143,11 @@ test('derived CBR first-page cover uses verified bounded source, never rear or s
   assert.equal(await createNativeCoverLoader(denied.repo,{normalize:async()=>assert.fail('Unverified image')})(denied.b),null);assert.equal(denied.closed(),1);
   if(options.oversize)assert.ok(denied.ranges.every(([offset])=>offset<denied.base));}
 });
+test('stored original CBR embedded cover is native first-page artwork, not manual or rear fallback',async()=>{
+ const {repo,calls}=fake();repo.readCover=async()=>image;const load=createNativeCoverLoader(repo);
+ const b=book({format:'cbr',representation:'ORIGINAL',coverFront:id(4),coverFrontKind:'embedded',coverFrontColor:'#1e64c8'});
+ assert.deepEqual(await load(b),{blob:image,color:'#1e64c8',manual:false,provenance:'native-cbr-embedded'});
+ assert.equal(await load(b,{rear:true}),null);assert.deepEqual(calls,[]);
+ assert.deepEqual(await load({...b,coverFront:id(5),coverFrontKind:'assigned'}),{blob:image,color:'#1e64c8',manual:true,provenance:'native-assigned'});
+ repo.readCover=async()=>null;assert.equal(await load({...b,coverFront:id(6)}),null);assert.deepEqual(calls,[]);
+});

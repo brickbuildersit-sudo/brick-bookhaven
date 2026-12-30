@@ -190,3 +190,40 @@ test('derived CBR duplicate ACK cannot change existing cover, raw fingerprint or
   {...f.good,derivedDuplicate:{...f.proof,rawSha:'c'.repeat(64)}},{...f.good,book:{...book,summary:{...book.summary,coverFront:id(99)}}}]){f.setResponse(invalid);await assert.rejects(repo.importNativeReceipt('saf',id(4),1));}
  assert.equal(repo.revision,3);assert.equal(f.calls.filter(x=>x==='catalogStatus').length,1);assert.equal(repo.initial.books.find(b=>b.entryId===book.id).coverFront,id(14));
 });
+const originalCbr={...row,id:id(30),incarnation:id(31),format:'cbr',page:0,source:{id:id(32),sha:'a'.repeat(64),size:850,kind:'cbr'},summary:{contentHash:'a'.repeat(64)}};
+const cbrCoverBase={kind:'original-cbr-cover',origin:'saf',receiptId:id(4),generation:1,sourceOperation:id(33),sourceRevision:5};
+const cbrEmbeddedRef={id:id(34),sha:'d'.repeat(64),kind:'image/jpeg',size:1500};
+const coveredOriginalCbr={...originalCbr,summary:{...originalCbr.summary,coverFront:cbrEmbeddedRef.id,coverFrontKind:'embedded',coverFrontColor:'#1e64c8'}};
+const cbrEmbeddedReceipt={operation:id(35),before:5,revision:6,entry:originalCbr.id,incarnation:originalCbr.incarnation,kind:'cover',digest:'e'.repeat(64)};
+const cbrCoverAck={revision:6,duplicate:false,book:coveredOriginalCbr,originalCbrCover:{...cbrCoverBase,status:'COMMITTED',receipt:cbrEmbeddedReceipt,ref:cbrEmbeddedRef,imageSha:'f'.repeat(64)}};
+test('original CBR cover ACK is separately bound to source import and exact +3 cover receipt/projection',async()=>{
+ const repo=await derivedRepository(cbrCoverAck,coveredOriginalCbr);await repo.importNativeReceipt('saf',id(4),1);assert.equal(repo.revision,6);
+ const projected=repo.initial.books.find(b=>b.entryId===originalCbr.id);assert.equal(projected.coverFront,cbrEmbeddedRef.id);assert.equal(projected.coverFrontKind,'embedded');
+ const proof=cbrCoverAck.originalCbrCover;
+ for(const invalid of [{...cbrCoverAck,originalCbrCover:undefined},{...cbrCoverAck,revision:5},{...cbrCoverAck,originalCbrCover:{...proof,sourceRevision:4}},
+  {...cbrCoverAck,originalCbrCover:{...proof,receiptId:id(99)}},{...cbrCoverAck,originalCbrCover:{...proof,sourceOperation:originalCbr.id}},
+  {...cbrCoverAck,originalCbrCover:{...proof,receipt:{...cbrEmbeddedReceipt,operation:proof.sourceOperation}}},
+  {...cbrCoverAck,originalCbrCover:{...proof,receipt:{...cbrEmbeddedReceipt,entry:id(99)}}},
+  {...cbrCoverAck,originalCbrCover:{...proof,imageSha:'bad'}},{...cbrCoverAck,originalCbrCover:{...proof,ref:{...cbrEmbeddedRef,size:350*1024+1}}},
+  {...cbrCoverAck,book:{...coveredOriginalCbr,summary:{...coveredOriginalCbr.summary,coverBack:id(90)}}}]){
+  const denied=await derivedRepository(invalid,coveredOriginalCbr);await assert.rejects(denied.importNativeReceipt('saf',id(4),1));
+ }
+ const wrong=await derivedRepository(cbrCoverAck,{...coveredOriginalCbr,summary:{...coveredOriginalCbr.summary,coverFront:id(99)}});await assert.rejects(wrong.importNativeReceipt('saf',id(4),1),/Portada CBR/);
+});
+test('original CBR unavailable cover leaves source-only +2 acknowledged and warns without undoing source',async()=>{
+ const ack={revision:5,duplicate:false,book:originalCbr,originalCbrCover:{...cbrCoverBase,status:'UNAVAILABLE'}},repo=await derivedRepository(ack,originalCbr),notes=[];
+ const ui=createNativeLibraryUi({repository:repo,replaceBooks:()=>{},changed:()=>{},notify:note=>notes.push(note)});const live=await ui.importReceipt('saf',id(4),1);
+ assert.equal(live.entryId,originalCbr.id);assert.equal(live.coverFront,undefined);assert.equal(repo.revision,5);assert.equal(notes.length,1);
+ for(const invalid of [{...ack,originalCbrCover:{...ack.originalCbrCover,receipt:cbrEmbeddedReceipt}},{...ack,book:{...originalCbr,summary:{...originalCbr.summary,coverFrontKind:'embedded'}}},
+  {...ack,book:{...originalCbr,source:{...originalCbr.source,size:6}}}]){
+  const denied=await derivedRepository(invalid,originalCbr);await assert.rejects(denied.importNativeReceipt('saf',id(4),1));
+ }
+});
+test('original CBR duplicate ACK must not perform cover mutation or substitute assigned/embedded projection',async()=>{
+ const f=derivedDuplicateHost(coveredOriginalCbr),repo=await repository(f),ack={revision:3,duplicate:true,book:coveredOriginalCbr};
+ f.setResponse(ack);await repo.importNativeReceipt('saf',id(4),1);assert.equal(repo.revision,3);
+ for(const invalid of [{...ack,originalCbrCover:cbrCoverAck.originalCbrCover},{...ack,book:{...coveredOriginalCbr,summary:{...coveredOriginalCbr.summary,coverFront:id(99)}}}]){
+  f.setResponse(invalid);await assert.rejects(repo.importNativeReceipt('saf',id(4),1));
+ }
+ assert.equal(f.calls.filter(x=>x==='catalogStatus').length,1);
+});
