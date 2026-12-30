@@ -71,7 +71,7 @@ for(const m of modules){for(const d of m.dependencies||[]){
   'prototype/native-transcript-prepared.mjs':['prototype/native-transcript-contract.mjs', 'prototype/reader-document.mjs'],
   'prototype/native-transcript-session.mjs':['prototype/local-books.mjs', 'prototype/native-transcript-contract.mjs'],
   'prototype/native-transcript-store.mjs':['prototype/local-books.mjs', 'prototype/native-transcript-contract.mjs', 'prototype/pdf-audio.mjs'],
-  'prototype/product-catalog-migration.mjs':['prototype/assigned-covers.mjs', 'prototype/book-content.mjs', 'prototype/book-identity.mjs', 'prototype/comic-library.mjs', 'prototype/pdf-library.mjs', 'prototype/product-derived-media.mjs', 'prototype/product-sha256-stream.mjs', 'prototype/reader-records.mjs', 'prototype/shelf-storage.mjs'],
+  'prototype/product-catalog-migration.mjs':['prototype/assigned-covers.mjs', 'prototype/book-content.mjs', 'prototype/book-identity.mjs', 'prototype/comic-library.mjs', 'prototype/library-catalog-r49.mjs', 'prototype/pdf-library.mjs', 'prototype/product-derived-media.mjs', 'prototype/product-sha256-stream.mjs', 'prototype/reader-records.mjs', 'prototype/shelf-storage.mjs'],
   'prototype/product-catalog-port.mjs':[],
   'prototype/product-catalog-recovery.mjs':[],
   'prototype/product-catalog-repository.mjs':['prototype/comic-library.mjs', 'prototype/local-books.mjs', 'prototype/product-catalog-migration.mjs', 'prototype/product-cbr-reader.mjs', 'prototype/product-derived-media.mjs', 'prototype/product-sha256-stream.mjs'],

@@ -50,15 +50,24 @@ export function mergeCatalog(storage,existing,selected){
 function pathForBook(book,cloud){
  return book.collectionPathOverride??cloud?.path??book.collectionPath??(book.metadata?.series?[{id:'series:'+String(book.metadata.series),title:String(book.metadata.series)}]:[]);
 }
-export function uniteBooks(local,remote){
- const byId=new Map(remote.map(b=>[b.id,b])),claimed=new Set();
+function remoteById(remote){
+ const byId=new Map(remote.map(b=>[b.id,b]));
  // Stable V2 aliases identify the same PDF as the former HMAC ID. Metadata
  // only: do not mutate the local file key, bookIndex, bookmarks or progress.
- for(const b of remote)if(b.legacyId)byId.set(b.legacyId,b);
+ for(const b of remote)if(b.legacyId)byId.set(b.legacyId,b);return byId;
+}
+const driveAliases=book=>[book.driveId,...(book.driveIds||[])].filter(Boolean);
+const matchedCloud=(ids,byId)=>ids.map(id=>byId.get(id)).find(Boolean);
+// The same effective path consumed by the frozen library view, local books only.
+export function localCollectionPaths(local,remote){
+ const byId=remoteById(remote);return local.map(book=>pathForBook(book,matchedCloud(driveAliases(book),byId)));
+}
+export function uniteBooks(local,remote){
+ const byId=remoteById(remote),claimed=new Set();
  const union=local.map((book,index)=>{
- const ids=[book.driveId,...(book.driveIds||[])].filter(Boolean);
+ const ids=driveAliases(book);
  for(const id of ids){claimed.add(id);const match=byId.get(id);if(match)claimed.add(match.id);}
- const cloud=ids.map(id=>byId.get(id)).find(Boolean);
+ const cloud=matchedCloud(ids,byId);
  const path=pathForBook(book,cloud);
  return {...book,index,id:book.entryId?'entry:'+book.entryId:book.pdfKey||book.comicKey||book.driveId||'local:'+index,demo:!book.format,path,remoteId:cloud?.id??book.driveId,availability:'local',type:typeOf({...book,path,theme:cloud?.theme})};
  });

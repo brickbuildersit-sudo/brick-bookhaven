@@ -1,5 +1,6 @@
 import {SHELF_KEY,RECOVERY_KEY} from './shelf-storage.mjs';
 import {TEXT_READER_KEY,GRAPHIC_READER_KEY} from './reader-records.mjs';
+import {CATALOG_KEY,readCatalog,localCollectionPaths} from './library-catalog-r49.mjs';
 /** Preflight real browser keys before any native migration write.
  * Preserve original bytes; strict rejection is preferable to a lossy migration.
  * The native host must freeze all legacy writers and independently authorize cutover.
@@ -126,9 +127,10 @@ function checkedAliases(book,sourceKey){
  const aliases=[...new Set([book.contentHash,book.driveId,...(book.driveIds||[]),book.legacyReaderIdentity,sourceKey].filter(Boolean))];
  if(aliases.length>32||!aliases.every(x=>bounded(x,512)))throw Error('Alias histórico no compatible.');return aliases;
 }
-function checkedCollections(book){
- const collections=(book.collectionPathOverride??book.collectionPath??[]).map(p=>{
-  if(!p||typeof p.id!=='string'||typeof p.title!=='string')throw Error('Colección histórica inválida.');return JSON.stringify({id:p.id,title:p.title});});
+function checkedCollections(path){
+ if(!Array.isArray(path))throw Error('Colección histórica inválida.');
+ const collections=path.map(p=>{
+  if(!p||typeof p.id!=='string'||!p.id||typeof p.title!=='string'||!p.title)throw Error('Colección histórica inválida.');return JSON.stringify({id:p.id,title:p.title});});
  if(collections.length>16||!collections.every(x=>bounded(x,512)))throw Error('Colección histórica fuera de límites.');return collections;
 }
 function sourceDefinition(book,ports,packDerivedPages,packDerivedText,signal){
@@ -178,14 +180,17 @@ async function collectMigrationRows(inventory,ctx){
   const source=sourceDefinition(book,ctx.ports,ctx.packDerivedPages,ctx.packDerivedText,ctx.signal),refs={source:await ctx.mediaRef(source.key,source.kind,source.factory)};
   if(book.format==='pdf'&&book.contentHash!==refs.source.sha)throw Error('Huella PDF histórica cambió.');
   for(const field of ['coverFront','coverBack'])if(book[field]){const key=book[field];refs[field]=await ctx.mediaRef(key,'image/jpeg',()=>ctx.ports.getAssignedCover(key));}
-  const row={id:book.entryId,incarnation:book.incarnation,title:book.title,format:book.format,aliases:checkedAliases(book,source.key),collections:checkedCollections(book),...legacyReaderWitness(book,i,inventory,ctx.readerRecord),refs};rows.push(row);
+  const row={id:book.entryId,incarnation:book.incarnation,title:book.title,format:book.format,aliases:checkedAliases(book,source.key),collections:checkedCollections(ctx.collectionPaths[i]),...legacyReaderWitness(book,i,inventory,ctx.readerRecord),refs};rows.push(row);
   if(book.format==='pdf')pdfs.push({owner:{entry:row.id,incarnation:row.incarnation,media:refs.source.id,sha:refs.source.sha,size:refs.source.size,revision:0},pdfKey:book.pdfKey});
  }
  retainRemovedReaderKeys(inventory,allowedReaderKeys);
  validateLegacyProgress(inventory,inventory.books,pdfs,allowedReaderKeys);return {rows,pdfs};
 }
 export async function prepareLegacyManifest({storage,signal,ports,scanTranscripts}){
- const raw=inspectLegacyCatalog(storage);
+ const raw=inspectLegacyCatalog(storage),remoteRaw=storage.getItem(CATALOG_KEY);
+ // Remote cache may supply presentation metadata to an already-local book,
+ // but never creates a row or changes the four-key durable inventory digest.
+ const remote=readCatalog({getItem:()=>remoteRaw});
  const {bookIdentity,readerRecord,planIdentityMigration}=await import('./book-identity.mjs');
  const {hashProductBlob}=await import('./product-sha256-stream.mjs');
  const {packDerivedPages,packDerivedText}=await import('./product-derived-media.mjs');
@@ -193,14 +198,15 @@ export async function prepareLegacyManifest({storage,signal,ports,scanTranscript
  const rawInventory=new Blob([JSON.stringify(raw.raw)]);if(rawInventory.size>4*1024*1024)throw Error('Metadatos historicos fuera de limites.');
  const browserDigest=await hashProductBlob(rawInventory,{signal}),inventory=await normalizeInventory(raw,browserDigest,planIdentityMigration);
  ports=ports||await createMigrationPorts();const media=new Map();
- const check=()=>{if(signal?.aborted)throw signal.reason||Error('Migración cancelada.');if(!inventory.recheck())throw Error('Biblioteca anterior cambió.');};
+ const check=()=>{if(signal?.aborted)throw signal.reason||Error('Migración cancelada.');if(!inventory.recheck()||storage.getItem(CATALOG_KEY)!==remoteRaw)throw Error('Biblioteca anterior cambió.');};
  async function mediaRef(id,kind,factory){
   if(!MIGRATION_UUID.test(id))throw Error('Identidad de medio histórica inválida.');check();
   const blob=await factory();if(!(blob instanceof Blob)||blob.size<1)throw Error('Medio histórico no disponible.');
   const sha=await hashProductBlob(blob,{signal});const ref={id,kind,size:blob.size,sha};
   if(media.has(id)){if(JSON.stringify(media.get(id).ref)!==JSON.stringify(ref))throw Error('Medio histórico ambiguo.');}else media.set(id,{ref,factory});return ref;
  }
- const {rows,pdfs}=await collectMigrationRows(inventory,{check,ports,signal,bookIdentity,readerRecord,packDerivedPages,packDerivedText,mediaRef});
+ const collectionPaths=localCollectionPaths(inventory.books,remote);
+ const {rows,pdfs}=await collectMigrationRows(inventory,{check,ports,signal,bookIdentity,readerRecord,packDerivedPages,packDerivedText,mediaRef,collectionPaths});
  check();if(typeof scanTranscripts!=='function')throw Error('Inventario de audiolibros no disponible.');
  const expectations=await scanTranscripts(pdfs,{signal});check();
  return {rows,media,pdfs,expectations,rawInventory,browserDigest,check};
@@ -243,6 +249,7 @@ export async function migrateLegacyCatalog({storage,port,scanTranscripts,copyTra
   const current=await prepareLegacyManifest({storage,signal,scanTranscripts});
   if(current.browserDigest!==plan.browserDigest||current.expectations!==plan.expectations||JSON.stringify(current.rows)!==JSON.stringify(plan.rows))throw Error('Biblioteca cambió durante migración; anterior intacta.');
   if(typeof authorize!=='function'||await authorize(staged.exportDigest,plan.browserDigest)!==true)throw Error('Migración no autorizada; biblioteca anterior intacta.');
+  plan.check();current.check();
   const commit=await port.call('catalogMigrationCommit',staged.exportDigest,plan.browserDigest);
   if(commit?.mode!=='ACTIVE'||commit.books!==plan.rows.length)throw Error('Activación no confirmada; conservar ambas fuentes protegidas.');
   return commit;
