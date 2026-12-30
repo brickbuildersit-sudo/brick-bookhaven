@@ -5,7 +5,7 @@ from xml.etree.ElementTree import Element
 HERE=pathlib.Path(__file__).parent
 P='org.brick.bookhaven.refactorcandidate'
 tree=ast.parse((HERE/'run-migration-pair.py').read_text(encoding='utf8'))
-funcs={'candidate_from_snapshot','original_metadata_target','original_metadata_tap','original_library_inventory','original_group_state','original_arrival_state','original_normalize_arrival','original_open_fixture','original_shelf_state','original_worker_rows','original_worker_witness','original_saf_visible','original_saf_overlap_guard','original_saf_target','original_saf_drawer_snapshot','original_saf_snapshot','original_saf_select','original_saf_tap','original_saf_commit','original_saf_media_index','original_saf_failure_capture'}
+funcs={'original_provider_rows','original_provider_receipt','original_provider_snapshot','original_provider_saf_select','candidate_from_snapshot','original_metadata_target','original_metadata_tap','original_library_inventory','original_group_state','original_arrival_state','original_normalize_arrival','original_open_fixture','original_shelf_state','original_worker_rows','original_worker_witness','original_saf_visible','original_saf_overlap_guard','original_saf_target','original_saf_drawer_snapshot','original_saf_snapshot','original_saf_select','original_saf_tap','original_saf_commit','original_saf_media_index','original_saf_failure_capture'}
 module=ast.Module(body=[n for n in tree.body if (isinstance(n,ast.FunctionDef) and n.name in funcs) or (isinstance(n,ast.ClassDef) and n.name=="OriginalSafChanged")],type_ignores=[])
 class WitnessError(RuntimeError):pass
 def visible(ns,view,label):
@@ -18,6 +18,9 @@ def target(labels_,pkgs,action,ns,view):
     return (P,{'Abrir colección Fixture':(10,10,50,50),'Abrir colección Sin colección':(60,10,100,50),'Todos':(1,60,20,80),'Volver a colección anterior':(1,1,5,5),'Abrir ficha de QA RAR4':(20,20,40,40)}.get(labels_[0],(1,2,3,4)))
 def node(label,package=P,visible=True):
     return Element('node',{'package':package,'text':label,'visible-to-user':str(visible).lower()})
+PROVIDER='org.brick.qacbrfixture'
+PROVIDER_FILE='g12-h2-provider-rar4.cbr'
+PROVIDER_PIN='ea39ef567139853449f2f9723beff8be452b04f0c9ed1e786e4753c9b3fc2a26'
 DOC_OWNER='com.google.android.documentsui'
 DOC={DOC_OWNER,'com.android.documentsui'}
 def pick_node(text,click=False,bounds='[10,10][100,30]',enabled=True,package=DOC_OWNER):
@@ -30,7 +33,7 @@ def intersection(a,b):
     c=(max(a[0],b[0]),max(a[1],b[1]),min(a[2],b[2]),min(a[3],b[3]));return c if c[0]<c[2] and c[1]<c[3] else None
 def require(v,msg):
     if not v:raise RuntimeError(msg)
-scope={'time':time,'subprocess':subprocess,'req':require,'DOC':DOC,'ORIGINAL_SAF_ROOT':('Descargas','Downloads'),'ORIGINAL_SAF_NAV':('Mostrar raíces','Show roots'),'ORIGINAL_SAF_FILE':('g12-h2-rar4.cbr',),'valid_bounds':bounds,'hit_intersection':intersection,'any_overlap':lambda a,b:bool(intersection(a,b)),'re':re,'P':P,'WitnessError':WitnessError,'graphic_visible_nodes':visible,'own_visible_nodes':own,'reader_labels':labels,'candidate_from_snapshot':target}
+scope={'ORIGINAL_PROVIDER_PACKAGE':PROVIDER,'ORIGINAL_PROVIDER_FILE':PROVIDER_FILE,'time':time,'subprocess':subprocess,'req':require,'DOC':DOC,'ORIGINAL_SAF_ROOT':('Descargas','Downloads'),'ORIGINAL_SAF_NAV':('Mostrar raíces','Show roots'),'ORIGINAL_SAF_FILE':('g12-h2-rar4.cbr',),'valid_bounds':bounds,'hit_intersection':intersection,'any_overlap':lambda a,b:bool(intersection(a,b)),'re':re,'P':P,'WitnessError':WitnessError,'graphic_visible_nodes':visible,'own_visible_nodes':own,'reader_labels':labels,'candidate_from_snapshot':target}
 exec(compile(module,'actual_runner_functions','exec'),scope)
 actual_candidate=scope['candidate_from_snapshot']
 scope['candidate_from_snapshot']=target
@@ -161,6 +164,89 @@ class OriginalGuards(unittest.TestCase):
                 else:
                     with self.assertRaises(RuntimeError):scope['original_metadata_tap'](read,label,'42')
                     self.assertFalse(calls)
+    def provider_recent(self):
+        return [pick_node('Show roots',click=True,bounds='[0,50][80,140]'),
+                pick_node('Recent',bounds='[90,50][350,140]'),
+                pick_node(PROVIDER_FILE,click=True,bounds='[20,200][730,300]')]
+    def test_provider_recent_real_saf_selector_unique(self):
+        read=lambda ns:scope['original_provider_snapshot'](ns,(786,1704),DOC_OWNER)
+        ns=self.provider_recent()
+        self.assertEqual(read(ns)['target'],(20,200,730,300))
+        for extra in (pick_node('Open from',bounds='[90,152][350,180]'),
+                      pick_node('Downloads',bounds='[90,155][350,190]'),
+                      pick_node(PROVIDER_FILE,click=True,bounds='[20,320][730,420]'),
+                      pick_node('otro cómic.cbr',click=False,bounds='[40,230][150,260]'),
+                      pick_node('foreign',click=False,bounds='[729,299][746,310]',package='foreign')):
+            with self.subTest(text=extra.get('text')),self.assertRaises(RuntimeError):read(ns+[extra])
+        with self.assertRaises(RuntimeError):read(ns[:-1])
+        with self.assertRaises(RuntimeError):read(self.picker(drawer=True))
+        ns[1].set('clickable','true')
+        with self.assertRaises(RuntimeError):read(ns)
+    def test_provider_granted_read_caller_and_one_only(self):
+        rows=scope['original_provider_rows'];proof=scope['original_provider_receipt']
+        recent=f'I/BH_QA_DOCUMENTS(  20): RECENTS_READY bytes=850 sha={PROVIDER_PIN}'
+        opened=f'I/BH_QA_DOCUMENTS(  20): READ_GRANTED uid=10012 pid=42 bytes=850 sha={PROVIDER_PIN}'
+        before=rows(recent,PROVIDER_PIN);after=rows(recent+'\n'+opened,PROVIDER_PIN)
+        self.assertTrue(proof(before,after,20,42,10012))
+        for candidate in (before,rows(recent+'\n'+opened+'\n'+opened,PROVIDER_PIN),
+                          rows(recent+'\n'+opened.replace('pid=42','pid=43'),PROVIDER_PIN),
+                          rows(recent+'\n'+opened.replace('uid=10012','uid=10013'),PROVIDER_PIN),
+                          rows(recent+'\n'+opened.replace('  20','  21'),PROVIDER_PIN),
+                          rows(recent+'\n'+opened.replace(PROVIDER_PIN,'0'*64),PROVIDER_PIN)):
+            self.assertFalse(proof(before,candidate,20,42,10012))
+        self.assertFalse(proof(after,after,20,42,10012))
+    def test_provider_selection_one_tap_no_fallback(self):
+        target=scope['original_provider_snapshot'](self.provider_recent(),(786,1704),DOC_OWNER)
+        for variant in ('ok','moved','isolation','pid','early_read'):
+            with self.subTest(variant=variant):
+                taps=[];seen=[];logs=[];isolations=[]
+                def adb(*args):
+                    if args==('shell','pidof',PROVIDER):return '20'
+                    if args==('shell','pidof',P):return '43' if variant=='pid' else '42'
+                    taps.append(args)
+                def observe(*args):
+                    seen.append(1)
+                    return {**target,'target':(21,200,731,300)} if variant=='moved' and len(seen)>1 else target
+                def log():
+                    logs.append(1)
+                    return ([20],[(20,10012,42)] if variant=='early_read' and len(logs)>=3 else [])
+                def isolation(arm):
+                    isolations.append(1)
+                    if variant=='isolation' and len(isolations)>1:raise RuntimeError('isolation changed')
+                scope.update(deadline=time.monotonic()+1000,adb=adb,original_provider_log=log,original_provider_observe=observe,verify_prompt_isolation=isolation,verify_original_fixture_location=lambda:None,original_saf_owner=lambda:DOC_OWNER,receipt=lambda *x:None,set_step=lambda *x:None,mark=lambda *x:None)
+                if variant=='ok':
+                    self.assertEqual(scope['original_provider_saf_select']('42')[1],20)
+                    self.assertEqual(taps,[('shell','input','tap','375','250')])
+                    self.assertEqual(len(seen),2)
+                else:
+                    with self.assertRaises(RuntimeError):scope['original_provider_saf_select']('42')
+                    self.assertFalse(taps)
+    def test_test_only_provider_manifest_and_workflow_scope(self):
+        manifest=ET.parse(HERE/'provider/AndroidManifest.xml').getroot()
+        ns='{http://schemas.android.com/apk/res/android}'
+        self.assertEqual(manifest.get('package'),PROVIDER)
+        self.assertFalse(manifest.findall('uses-permission'))
+        app=manifest.find('application')
+        self.assertEqual(app.get(ns+'debuggable'),'false')
+        self.assertEqual(app.get(ns+'allowBackup'),'false')
+        self.assertEqual([n.tag for n in app],['provider'])
+        provider=app.find('provider')
+        self.assertEqual(provider.get(ns+'permission'),'android.permission.MANAGE_DOCUMENTS')
+        self.assertEqual(provider.get(ns+'grantUriPermissions'),'true')
+        self.assertEqual(provider.get(ns+'authorities'),PROVIDER+'.documents')
+        self.assertEqual(provider.find('intent-filter/action').get(ns+'name'),'android.content.action.DOCUMENTS_PROVIDER')
+        source=(HERE/'provider/FixtureProvider.java').read_text()
+        self.assertIn(PROVIDER_PIN,source)
+        self.assertIn('Root.FLAG_LOCAL_ONLY|Root.FLAG_SUPPORTS_RECENTS',source)
+        self.assertIn('checkUriPermission(document,pid,uid,Intent.FLAG_GRANT_READ_URI_PERMISSION)',source)
+        self.assertIn('ParcelFileDescriptor.MODE_READ_ONLY',source)
+        self.assertNotIn('grantUriPermission(',source)
+        self.assertNotIn('setResult(',source)
+        runner=(HERE/'ci-run-migration-pair.sh').read_text()
+        self.assertEqual(runner.count('--cbr-provider'),1)
+        self.assertIn('original-cbr-rar4) test "$marker_hits" = \'[qa-focused-original-cbr-rar4]\'; profile_args=(--cbr-original --cbr-provider',runner)
+        workflow=(HERE.parent.parent/'.github/workflows/android-g12-current-lab.yml').read_text()
+        self.assertIn('if [[ "$BH_MIGRATION_PROFILE" == original-cbr-rar4 ]]; then\n            bash "$H/build-cbr-fixture-provider.sh"',workflow)
     def test_native_marker_strict(self):
         parse=scope['original_worker_rows'];witness=scope['original_worker_witness']
         row=parse('I/BH_CBRFD_WORKER(  22): native result=0 uid=99001 pid=22')

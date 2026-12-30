@@ -138,6 +138,9 @@ jobs:
           fi
           node "$H/build-migration-pair.mjs" "$GITHUB_WORKSPACE/h2-migration-stage" "$GITHUB_WORKSPACE/h2-migration-build" "$JAVA_HOME" "$R/sdk/android-35/android.jar" "$R/sdk/android-15" "$R/cache/maven" "$GITHUB_WORKSPACE/android-build/lab/g17-webkit/dependencies.lock.json" "${build_args[@]}"
           cp "$GITHUB_WORKSPACE/h2-migration-build/G12-migration-build.json" "$R/evidence/"
+          if [[ "$BH_MIGRATION_PROFILE" == original-cbr-rar4 ]]; then
+            bash "$H/build-cbr-fixture-provider.sh" "$R" "$GITHUB_WORKSPACE/h2-migration-stage/base/external-fixtures/small4.cbr"
+          fi
       - name: Enable KVM disposable runner only
         run: |
           set -euo pipefail

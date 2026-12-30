@@ -16,12 +16,14 @@ p.add_argument('--final-full-swipe',action='store_true')
 p.add_argument('--preferences',action='store_true')
 p.add_argument('--cbr-derived',choices=('rar4','rar5'))
 p.add_argument('--cbr-original',action='store_true')
+p.add_argument('--cbr-provider')
 a=p.parse_args()
+if a.cbr_provider and not a.cbr_original:p.error('Synthetic provider requires original CBR profile')
 if a.cbr_original and (a.multi_format or a.preferences or a.cbr_derived or a.final_full_swipe):p.error('Original CBR is a standalone focused profile')
 if a.multi_format and (a.preferences or a.cbr_derived):p.error('Four-format profile cannot combine focused modes')
 if a.final_full_swipe and not a.multi_format:p.error('Final full swipe requires four-format profile')
 report={'scope':'Actual exact synthetic A->B '+('four-format library case' if a.multi_format else 'focused offline preferences + legacy DERIVED CBR '+a.cbr_derived if a.preferences and a.cbr_derived else 'legacy DERIVED CBR '+a.cbr_derived if a.cbr_derived else 'focused offline preferences and Drive prompt cancel' if a.preferences else 'local TXT smoke')+'; not full migration or release certification','runtime':'NOT_RUN','steps':{}}
-if a.cbr_original:report['scope']='Fresh ORIGINAL RAR4 B only, pinned JNI, no A installation or legacy migration/release certification'
+if a.cbr_original:report['scope']='Fresh ORIGINAL RAR4 B only, pinned JNI, no A installation or legacy migration/release certification'+('; real SAF selection from separate synthetic provider Recents' if a.cbr_provider else '')
 report_file=pathlib.Path(a.report)
 partial_file=report_file.with_name(report_file.stem+'.partial.json')
 started=time.monotonic()
@@ -336,7 +338,7 @@ def capture_reader_failure(prefix,title='g12-h2-new',arm='candidate',graphic=Non
   req(sha(a.fixture)==HASH and installed_hash()==expected_apk,'Synthetic fixture/APK changed')
   if a.multi_format or a.cbr_derived or a.cbr_original:verify_multi_fixture_pins()
   if a.cbr_original:
-   verify_prompt_isolation('candidate');req(adb('shell','sha256sum','/sdcard/Download/g12-h2-rar4.cbr').split()[0]==CBR_SPECS['rar4'][3],'Original capture fixture mismatch')
+   verify_prompt_isolation('candidate');verify_original_fixture_location()
   req(adb('shell','settings','get','global','airplane_mode_on')=='1' and adb('shell','settings','get','global','wifi_on')=='0','Isolation changed')
   pid=adb('shell','pidof',P);req(re.fullmatch(r'\d+',pid) and foreground({P}),'Own foreground/PID unverified')
   def scope_verified():
@@ -351,7 +353,7 @@ def capture_reader_failure(prefix,title='g12-h2-new',arm='candidate',graphic=Non
   req(foreground({P}) and adb('shell','pidof',P)==pid and installed_hash()==expected_apk,'Capture ownership changed')
   req(scope_verified(),'Reader scope changed after capture')
   if a.cbr_original:
-   verify_prompt_isolation('candidate');req(adb('shell','sha256sum','/sdcard/Download/g12-h2-rar4.cbr').split()[0]==CBR_SPECS['rar4'][3],'Original capture fixture mismatch')
+   verify_prompt_isolation('candidate');verify_original_fixture_location()
   req(png[:8]==b'\x89PNG\r\n\x1a\n' and len(png)<=8*1024*1024,'Invalid screenshot')
   allowed=prefix in MULTI_PNG_KEYS if a.cbr_derived or a.cbr_original else prefix in ('candidate','candidate_cold') or (a.multi_format and prefix in MULTI_PNG_KEYS)
   req(allowed,'Invalid screenshot phase')
@@ -1886,6 +1888,117 @@ def original_saf_select(pid):
  req(chosen=='FILE','ORIGINAL_SAF_FILE_SCOPE_UNVERIFIED')
  mark('candidate_original_saf_file_tapped_once')
 
+ORIGINAL_PROVIDER_PACKAGE='org.brick.qacbrfixture'
+ORIGINAL_PROVIDER_FILE='g12-h2-provider-rar4.cbr'
+
+def original_provider_build():
+ apk=pathlib.Path(a.cbr_provider)
+ req(os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('BH_MIGRATION_PROFILE')=='original-cbr-rar4' and a.cbr_original and a.avd_name=='BookHavenLabCI35','Provider profile hosted only')
+ req(apk==pathlib.Path(os.environ['RUNNER_TEMP'])/'g12-migration/cbr-saf-provider/provider.apk' and apk.is_file() and not apk.is_symlink(),'Provider APK path unverified')
+ rec=json.loads((report_file.parent/'cbr-saf-provider-build.json').read_text())
+ req(rec.get('status')=='PASS_LOCAL_BUILD' and rec.get('revision')==B['revision'] and rec.get('package')==ORIGINAL_PROVIDER_PACKAGE and rec.get('versionCode')==1 and rec.get('fixture_sha256')==CBR_SPECS['rar4'][3] and rec.get('fixture_bytes')==850 and rec.get('bytes')==apk.stat().st_size and rec.get('apk_sha256')==sha(apk),'Provider build receipt mismatch')
+ with zipfile.ZipFile(apk) as z:
+  entries=z.namelist();req(len(set(entries))==len(entries) and sorted(x for x in entries if x.startswith('assets/'))==['assets/fixture.cbr'] and not any(x.startswith('lib/') for x in entries),'Provider APK inventory mismatch')
+  raw=z.read('assets/fixture.cbr');req(len(raw)==850 and hashlib.sha256(raw).hexdigest()==CBR_SPECS['rar4'][3],'Provider fixture bytes mismatch')
+ req(command(a.aapt2,'dump','permissions',str(apk)).splitlines()==['package: '+ORIGINAL_PROVIDER_PACKAGE],'Provider manifest permission mismatch')
+ sig=command(a.apksigner,'verify','--verbose','--print-certs',str(apk))
+ req(re.fullmatch(r'[a-f0-9]{64}',rec.get('signer','')) and re.findall(r'Signer #1 certificate SHA-256 digest: ([a-f0-9]{64})',sig)==[rec['signer']] and 'Verified using v2 scheme (APK Signature Scheme v2): true' in sig and 'Verified using v3 scheme (APK Signature Scheme v3): true' in sig,'Provider signer mismatch')
+ return rec
+
+def original_provider_installed(rec):
+ lines=adb('shell','pm','path',ORIGINAL_PROVIDER_PACKAGE).splitlines()
+ req(len(lines)==1 and re.fullmatch(r'package:/data/app/[^ ]+/base\.apk',lines[0]),'Provider installed path unavailable')
+ req(adb('shell','sha256sum',lines[0][8:]).split()[0]==rec['apk_sha256'],'Provider installed hash mismatch')
+
+def verify_original_fixture_location():
+ if a.cbr_provider:
+  verify_multi_fixture_pins();original_provider_installed(json.loads((report_file.parent/'cbr-saf-provider-build.json').read_text()))
+ else:req(adb('shell','sha256sum','/sdcard/Download/g12-h2-rar4.cbr').split()[0]==CBR_SPECS['rar4'][3],'Original capture fixture mismatch')
+
+def original_provider_install():
+ rec=original_provider_build()
+ req(not adb('shell','pm','list','packages',ORIGINAL_PROVIDER_PACKAGE),'Provider already installed')
+ for name in (ORIGINAL_PROVIDER_FILE,CBR_SPECS['rar4'][1]):
+  req(adb('shell','if [ -e /sdcard/Download/'+name+' ]; then echo PRESENT; else echo ABSENT; fi')=='ABSENT','Unexpected device fixture')
+ verify_prompt_isolation('candidate')
+ adb('install',a.cbr_provider,timeout=90)
+ original_provider_installed(rec)
+ receipt('original_provider','build',{'status':'EXACT_TEST_ONLY_PROVIDER_INSTALLED','package':ORIGINAL_PROVIDER_PACKAGE,'apk_sha256':rec['apk_sha256'],'fixture_sha256':rec['fixture_sha256']})
+ mark('candidate_original_provider_installed')
+
+def original_provider_rows(raw,pin):
+ # Only fixed allowlisted statements; no raw logcat text is persisted.
+ recents=[int(p) for p,d in re.findall(r'^I/BH_QA_DOCUMENTS\(\s*(\d+)\): RECENTS_READY bytes=850 sha=([a-f0-9]{64})\s*$',raw,re.MULTILINE) if d==pin]
+ reads=[(int(p),int(uid),int(caller)) for p,uid,caller,d in re.findall(r'^I/BH_QA_DOCUMENTS\(\s*(\d+)\): READ_GRANTED uid=(\d+) pid=(\d+) bytes=850 sha=([a-f0-9]{64})\s*$',raw,re.MULTILINE) if d==pin]
+ return recents,reads
+
+def original_provider_log():
+ return original_provider_rows(adb('logcat','-d','-v','brief','-s','BH_QA_DOCUMENTS:I','*:S'),CBR_SPECS['rar4'][3])
+
+def original_provider_receipt(before,after,provider_pid,owner_pid,owner_uid):
+ return not before[1] and provider_pid in after[0] and after[1]==[(provider_pid,owner_uid,owner_pid)]
+
+def original_provider_snapshot(ns,view,provider):
+ # Recents is a separate, directly visible document list from the approved
+ # read-only provider. Do not navigate/open a root drawer or infer a row.
+ if original_saf_visible(ns,view,provider,('Open from','Abrir desde','Downloads','Descargas','Documents','Documentos')):
+  raise WitnessError('ORIGINAL_PROVIDER_RECENTS_SCOPE_UNAVAILABLE')
+ if any(n.get('package')==provider and n.get('visible-to-user','').casefold()!='false' and valid_bounds(n.get('bounds',''),view) and n.get('resource-id','') in {p+':id/drawer_roots' for p in DOC} for n in ns):
+  raise WitnessError('ORIGINAL_PROVIDER_DRAWER_VISIBLE')
+ recent=original_saf_visible(ns,view,provider,('Recent','Recientes'))
+ nav,nav_count=original_saf_target(ns,view,provider,ORIGINAL_SAF_NAV)
+ if len(recent)!=1 or nav_count!=1 or nav is None:raise WitnessError('ORIGINAL_PROVIDER_RECENTS_SCOPE_UNAVAILABLE')
+ recent_action,_=original_saf_target(ns,view,provider,('Recent','Recientes'))
+ if recent_action is not None:raise WitnessError('ORIGINAL_PROVIDER_RECENTS_NOT_CURRENT_TITLE')
+ target,count=original_saf_target(ns,view,provider,(ORIGINAL_PROVIDER_FILE,),file=True)
+ if count!=1 or target is None:raise WitnessError('ORIGINAL_PROVIDER_FIXTURE_UNAVAILABLE')
+ if any_overlap(nav[1],target[1]):raise RuntimeError('ORIGINAL_PROVIDER_NAV_OVERLAP')
+ return {'provider':provider,'target':target[1],'known_counts':{'recent':1,'show_roots':1,'fixture':1}}
+
+def original_provider_observe(pid,provider_pid):
+ owner=original_saf_owner()
+ req(adb('shell','pidof',P)==pid and adb('shell','pidof',ORIGINAL_PROVIDER_PACKAGE)==str(provider_pid),'Provider SAF owner changed')
+ value=original_provider_snapshot(nodes({owner}),viewport(),owner)
+ req(original_saf_owner()==owner and adb('shell','pidof',P)==pid and adb('shell','pidof',ORIGINAL_PROVIDER_PACKAGE)==str(provider_pid),'Provider SAF owner changed')
+ return value
+
+def original_provider_saf_select(pid):
+ until=min(deadline,time.monotonic()+85)
+ before=original_provider_log();req(not before[1],'Provider read before user selection')
+ first=None;provider_pid=None
+ while time.monotonic()<until:
+  try:
+   raw=adb('shell','pidof',ORIGINAL_PROVIDER_PACKAGE)
+   if not re.fullmatch(r'\d+',raw):raise WitnessError('Provider process not ready')
+   provider_pid=int(raw)
+   if provider_pid not in original_provider_log()[0]:raise WitnessError('Provider Recent query not witnessed')
+   first=original_provider_observe(pid,provider_pid);break
+  except (WitnessError,ET.ParseError,subprocess.SubprocessError):time.sleep(.4)
+ req(first is not None and time.monotonic()<until,'ORIGINAL_PROVIDER_RECENTS_FIXTURE_NOT_WITNESSED')
+ verify_prompt_isolation('candidate');verify_original_fixture_location()
+ again=original_provider_observe(pid,provider_pid)
+ req(first==again,'ORIGINAL_PROVIDER_FIXTURE_MOVED')
+ req(not original_provider_log()[1],'Provider read before user selection')
+ receipt('original_provider','saf_scope',{'status':'EXACT_RECENT_FIXTURE_PREINPUT',**again['known_counts']})
+ verify_prompt_isolation('candidate');verify_original_fixture_location()
+ req(original_saf_owner()==again['provider'] and adb('shell','pidof',P)==pid and adb('shell','pidof',ORIGINAL_PROVIDER_PACKAGE)==str(provider_pid),'Provider SAF owner changed before tap')
+ req(time.monotonic()<until,'ORIGINAL_PROVIDER_PREINPUT_DEADLINE')
+ set_step('candidate_original_saf_file_input_started','ATTEMPTED_NO_RETRY')
+ req(time.monotonic()<until,'ORIGINAL_PROVIDER_FINAL_PREINPUT_DEADLINE')
+ x,y,z,w=again['target'];adb('shell','input','tap',str((x+z)//2),str((y+w)//2))
+ mark('candidate_original_saf_file_tapped_once')
+ return before,provider_pid
+
+def original_provider_failure():
+ # This diagnostic never asserts successful import, even with a read marker.
+ if not a.cbr_provider or report['steps'].get('candidate_original_provider_installed')!='PASS':return
+ try:
+  verify_prompt_isolation('candidate');verify_original_fixture_location()
+  recents,reads=original_provider_log()
+  receipt('original_provider','failure',{'status':'OBSERVED_ONLY','recent_queries':min(len(recents),100),'candidate_read_markers':min(len(reads),100),'explicit_uri_receipt_completed':report['steps'].get('candidate_original_explicit_provider_uri_read')=='PASS'})
+ except (RuntimeError,subprocess.SubprocessError,ET.ParseError,OSError):
+  receipt('original_provider','failure',{'status':'NOT_RUN_SCOPE_UNAVAILABLE'})
+
 def original_cbr_flow():
  begin_phase('candidate_original_startup')
  req(os.environ.get('GITHUB_ACTIONS')=='true' and a.avd_name=='BookHavenLabCI35' and a.adb_port==5037,'Original profile hosted only')
@@ -1894,6 +2007,7 @@ def original_cbr_flow():
  adb('install',B['apk'],timeout=90)
  req(installed_hash()==B['apk_sha256'],'Original fresh candidate installation mismatch')
  report['runtime']='RUN';mark('candidate_original_fresh_installed');verify_prompt_isolation('candidate')
+ if a.cbr_provider:original_provider_install()
  app_start();room_and_library(seconds=60)
  begin_phase('candidate_original_empty_saf')
  pid=adb('shell','pidof',P);req(re.fullmatch(r'\d+',pid),'Original owner PID unavailable')
@@ -1903,12 +2017,19 @@ def original_cbr_flow():
  prior=original_worker_log();req(not prior,'Unexpected existing native worker markers')
  checkpoint('ORIGINAL_EMPTY_SHELF_AND_WORKER_BASELINE')
  exact_owned_tap(lambda ns,view:original_shelf_state(ns,view,False),expected_pid=pid)
- try:original_saf_select(pid)
- except (RuntimeError,subprocess.SubprocessError,ET.ParseError):
-  original_saf_failure_capture(pid);raise
+ if a.cbr_provider:provider_before,provider_pid=original_provider_saf_select(pid)
+ else:
+  try:original_saf_select(pid)
+  except (RuntimeError,subprocess.SubprocessError,ET.ParseError):
+   original_saf_failure_capture(pid);raise
  arrived=observed_pref(original_arrival_state,seconds=60)
  req(adb('shell','pidof',P)==pid and foreground({P}),'Original import owner changed')
  verify_prompt_isolation('candidate')
+ if a.cbr_provider:
+  verify_original_fixture_location()
+  req(original_provider_receipt(provider_before,original_provider_log(),provider_pid,int(pid),int(m[1])),'ORIGINAL_PROVIDER_EXPLICIT_URI_GRANT_UNVERIFIED')
+  receipt('original_provider','grant',{'status':'EXACT_SELECTED_URI_READ_BY_CANDIDATE','fixture_sha256':CBR_SPECS['rar4'][3],'one_read':True,'caller_pid_uid_match':True})
+  mark('candidate_original_explicit_provider_uri_read')
  req(original_worker_witness(prior,original_worker_log(),int(pid),int(m[1])),'NATIVE_ISOLATED_WORKER_SUCCESS_UNVERIFIED')
  receipt('native_original_worker','rar4',{'native_result':0,'distinct_uid':True,'distinct_pid':True,'one_new_marker':True})
  original_normalize_arrival(pid,arrived)
@@ -1965,7 +2086,9 @@ try:
  report['exact_inputs']={arm:{k:v[k] for k in ('revision','apk_sha256','package','versionCode','signer')} for arm,v in [('base',A),('candidate',B)]};checkpoint('PAIR_VERIFIED')
  req('package:'+P not in adb('shell','pm','list','packages',P).splitlines(),'Existing candidate package; refuse overwrite or clear')
  req(sha(a.fixture)==HASH,'Fixture hash mismatch')
- if a.multi_format or a.cbr_derived or a.cbr_original:stage_multi_fixtures()
+ if a.cbr_provider:
+  verify_multi_fixture_pins();report['fixture_pins']={'rar4':CBR_SPECS['rar4'][3]};report['expected_cbr_pages']=CBR_EXPECTED['rar4']
+ elif a.multi_format or a.cbr_derived or a.cbr_original:stage_multi_fixtures()
  else:
   req(adb('shell','if [ -e '+REMOTE+' ]; then echo PRESENT; else echo ABSENT; fi')=='ABSENT','Existing fixture; refuse overwrite')
   adb('push',a.fixture,REMOTE);req(adb('shell','sha256sum',REMOTE).split()[0]==HASH,'Fixture changed')
@@ -2062,7 +2185,8 @@ except Exception as ex:
  if report['steps'].get('preflight')=='PASS' and deadline-time.monotonic()>30:
   try:
    if a.cbr_derived:capture_focused_library_failure()
-   if a.cbr_original:original_worker_error()
+   if a.cbr_original:
+    original_provider_failure();original_worker_error()
    report['failure_diagnostic']=runtime_failure()
   except DeadlineExceeded:report['failure_diagnostic']={'status':'DEADLINE_EXCEEDED'}
 finally:

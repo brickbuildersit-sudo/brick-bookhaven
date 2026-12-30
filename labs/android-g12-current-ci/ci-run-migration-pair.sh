@@ -11,7 +11,7 @@ case "${BH_MIGRATION_PROFILE:?}" in
   final-full-swipe) test "$marker_hits" = '[qa-final-full-swipe]'; profile_args=(--multi-format --final-full-swipe) ;;
   prefs-only) test "$marker_hits" = '[qa-focused-prefs]'; profile_args=(--preferences) ;;
   prefs-cbr-rar4) test "$marker_hits" = '[qa-focused-prefs-cbr-rar4]'; profile_args=(--preferences --cbr-derived rar4) ;;
-  original-cbr-rar4) test "$marker_hits" = '[qa-focused-original-cbr-rar4]'; profile_args=(--cbr-original) ;;
+  original-cbr-rar4) test "$marker_hits" = '[qa-focused-original-cbr-rar4]'; profile_args=(--cbr-original --cbr-provider "$RUNNER_TEMP/g12-migration/cbr-saf-provider/provider.apk") ;;
   cbr-rar4) test "$marker_hits" = '[qa-focused-cbr-rar4]'; profile_args=(--cbr-derived rar4) ;;
   *) echo 'Invalid migration profile' >&2; exit 1 ;;
 esac
