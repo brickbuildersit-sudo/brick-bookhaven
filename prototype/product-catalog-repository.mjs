@@ -45,10 +45,11 @@ export function createOriginalRangeSource({host,book,revision,purpose="original"
 
 const PREFS_KEY='bookhaven.native-room-prefs.v1',DEMO_READER_KEY='bookhaven.native-demo-reader.v1';
 const demoTitle='El búho de la luna',isDemo=book=>book?.title===demoTitle&&!book.format&&!book.entryId;
+export function createBundledDemo(){return {title:'El búho de la luna',content:'Una luz parpadeaba en lo alto de la torre. Massiel cerró los ojos un instante y oyó el viento acariciar los vitrales. Mushu se acomodó a su lado, tan tranquilo como si el tiempo hubiese decidido quedarse allí.\n\nUn búho cruzó el cielo y dejó caer una pluma dorada. Ella sonrió: quizá una nueva historia comenzaba esa noche.\n\nLa pluma dibujó un camino de luz hasta la biblioteca. Tras el cristal, el castillo descansaba. Mushu levantó la cabeza y siguió la luz con los ojos. Massiel volvió a abrir el libro; algunas aventuras empiezan sin salir de casa.'};}
 const validPage=value=>Number.isSafeInteger(value)&&value>=0;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ensure=(v,m)=>{if(!v)throw Error(m);};
-const settingsOnly=s=>Object.fromEntries(['motion','fire','window','windowOpen','chair','telescope','decorItems','packSettings','chispas','bookIndex','demoPage','demoBookmark'].filter(k=>Object.hasOwn(s,k)).map(k=>[k,s[k]]));
+const settingsOnly=s=>Object.fromEntries(['motion','fire','window','windowOpen','chair','telescope','decorItems','packSettings','chispas','bookIndex','selectedEntryId','demoPage','demoBookmark'].filter(k=>Object.hasOwn(s,k)).map(k=>[k,s[k]]));
 const collectionValue=value=>{
  const p=JSON.parse(value);ensure(p&&typeof p.id==='string'&&typeof p.title==='string'&&p.id.length>0&&p.title.length>0,'Colección nativa inválida.');return {id:p.id,title:p.title};
 };
@@ -78,6 +79,11 @@ async function readNativeCover(host,b,rev,rear,{signal}={}){
   const blob=new Blob(parts,{type:opened.kind}),{hashProductBlob}=await import('./product-sha256-stream.mjs');ensure(await hashProductBlob(blob,{signal})===opened.sha,'Cubierta no verificada.');return blob;
  }finally{await host.call('catalogCloseSource',opened.handle);}
 }
+function validateLegacyRoomPreferences(legacyPrefs,legacyDemo){
+ if(legacyPrefs!==null)ensure(legacyPrefs?.prefs&&typeof legacyPrefs.prefs==='object'&&!Array.isArray(legacyPrefs.prefs)&&
+  (legacyPrefs.selectedEntryId===null||typeof legacyPrefs.selectedEntryId==='string'&&UUID.test(legacyPrefs.selectedEntryId)),'Preferencias historicas invalidas.');
+ ensure(legacyDemo===null||legacyPrefs!==null,'Cuento historico inconsistente.');
+}
 export async function createNativeProductRepository({host,state,storage}){
  ensure(host?.call&&host?.readRange&&state.mode==='ACTIVE','Autoridad nativa requerida.');
  let revision=state.revision,books=[],blocked=null,nativeBookmarks=new Map();let tail=Promise.resolve();
@@ -95,28 +101,37 @@ export async function createNativeProductRepository({host,state,storage}){
  if(legacyDemo!==null){
   ensure(isDemo(legacyDemo?.book)&&validPage(legacyDemo.index)&&validPage(legacyDemo.page)&&typeof legacyDemo.book.content==='string','Cuento historico invalido.');
  }
- const projectedBooks=()=>{const result=[...books];if(legacyDemo)result.splice(Math.min(legacyDemo.index,result.length),0,legacyDemo.book);return result;};
- const ownsDemo=book=>isDemo(book)&&(legacyDemo?book===legacyDemo.book:books.length===0);
+ // The native journal returns a preferences object for any legacy inventory.
+ // Null identifies a fresh activation, not an old shelf that omitted the demo.
+ const legacyPrefs=await host.call('catalogLegacyRoomPreferences');
+ validateLegacyRoomPreferences(legacyPrefs,legacyDemo);
+ const bundledDemo={book:createBundledDemo(),index:0,page:0,bookmark:null,reader:null};
+ const demoProjection=()=>legacyDemo??(legacyPrefs===null||books.length===0?bundledDemo:null);
+ const projectedBooks=()=>{const result=[...books],demo=demoProjection();if(demo)result.splice(Math.min(demo.index,result.length),0,demo.book);return result;};
+ const ownsDemo=book=>!!book&&demoProjection()?.book===book;
  let prefs=loadRoomPreferences(storage);
- // Read only the native journal's verified immutable legacy inventory, and only
- // when new room preferences do not already exist. Never write back to old storage.
- if(storage.getItem(PREFS_KEY)===null){
-  const legacyPrefs=await host.call('catalogLegacyRoomPreferences');
-  if(legacyPrefs!==null){
-   ensure(legacyPrefs?.prefs&&typeof legacyPrefs.prefs==='object'&&!Array.isArray(legacyPrefs.prefs),'Preferencias historicas invalidas.');
-   prefs=settingsOnly(legacyPrefs.prefs);
-   prefs.bookIndex=Math.max(0,projectedBooks().findIndex(b=>legacyPrefs.selectedEntryId===null?isDemo(b):b.entryId===legacyPrefs.selectedEntryId));
+ if(storage.getItem(PREFS_KEY)===null&&legacyPrefs!==null)prefs={...settingsOnly(legacyPrefs.prefs),selectedEntryId:legacyPrefs.selectedEntryId};
+ function preferredIndex(projected){
+  if(Object.hasOwn(prefs,'selectedEntryId')&&(prefs.selectedEntryId===null||typeof prefs.selectedEntryId==='string'&&UUID.test(prefs.selectedEntryId))){
+   const found=projected.findIndex(b=>prefs.selectedEntryId===null?ownsDemo(b):b.entryId===prefs.selectedEntryId);
+   return Math.max(0,found);
   }
+  return validPage(prefs.bookIndex)?Math.min(prefs.bookIndex,Math.max(0,projected.length-1)):0;
+ }
+ function selectedRoomSettings(s){
+  const next=settingsOnly(s),index=validPage(s.bookIndex)&&s.bookIndex<s.books.length?s.bookIndex:preferredIndex(s.books);
+  next.bookIndex=index;const selected=s.books[index];if(selected)next.selectedEntryId=ownsDemo(selected)?null:selected.entryId;else delete next.selectedEntryId;
+  return next;
  }
  function initialProjection(){
-  const projected=projectedBooks(),positions={},pdfPositions={},bookmarks={};
+  const projected=projectedBooks(),demo=demoProjection(),positions={},pdfPositions={},bookmarks={};
   projected.forEach((book,index)=>{
-   if(isDemo(book)){positions[index]=validPage(prefs.demoPage)?prefs.demoPage:legacyDemo.page;const mark=validPage(prefs.demoBookmark)?prefs.demoBookmark:legacyDemo.bookmark;if(validPage(mark))bookmarks[index]=mark;return;}
+   if(ownsDemo(book)){positions[index]=validPage(prefs.demoPage)?prefs.demoPage:demo.page;const mark=validPage(prefs.demoBookmark)?prefs.demoBookmark:demo.bookmark;if(validPage(mark))bookmarks[index]=mark;return;}
    if(book.format==='pdf')pdfPositions[book.pdfKey]=book.page;else positions[index]=book.page;
    if(nativeBookmarks.has(book.entryId))bookmarks[index]=nativeBookmarks.get(book.entryId);
   });
-  if(!projected.length){positions[0]=prefs.demoPage??0;if(validPage(prefs.demoBookmark))bookmarks[0]=prefs.demoBookmark;}
-  return {...prefs,books:projected,positions,pdfPositions,bookmarks,page:positions[prefs.bookIndex??0]??0};
+  const bookIndex=preferredIndex(projected);
+  return {...prefs,books:projected,bookIndex,positions,pdfPositions,bookmarks,page:positions[bookIndex]??0};
  }
  function demoReader(){
   const raw=storage.getItem(DEMO_READER_KEY);
@@ -134,6 +149,7 @@ export async function createNativeProductRepository({host,state,storage}){
  }
  async function nativeRange(book){
   const initial=assertBook(book),purpose=initial.representation==='LEGACY_DERIVED_V2'?'derived':'original';
+   ensure(book.source?.id===initial.source.id&&book.source.sha===initial.source.sha&&book.source.size===initial.source.size,'Fuente obsoleta.');
   let boundRevision=-1,lease,closed=false;
   function currentLease(){
    ensure(!closed,'Fuente cerrada.');const b=assertBook(initial);
@@ -163,7 +179,7 @@ export async function createNativeProductRepository({host,state,storage}){
   blockWrites(message){blocked=message instanceof Error?message:Error(String(message));},
   refresh:()=>serial(refresh),runMutation:action=>serial(()=>action(Object.freeze({revision}))),
   hydrateBook:async book=>{
-   if(!book?.entryId)return book;await bookMetadata(book);
+   if(!book?.entryId){ensure(ownsDemo(book),'Ejemplar obsoleto.');return book;}await bookMetadata(book);
    if(book.format==='txt'&&book.representation==='ORIGINAL'){
     const source=await nativeRange(book);try{ensure(source.size<=1_000_000,'Texto demasiado grande.');const chunks=[];for(let off=0;off<source.size;off+=524288)chunks.push(await source.read(off,Math.min(524288,source.size-off)));const {readLocalBook}=await import('./local-books.mjs');const record=await readLocalBook(new File(chunks,book.title+'.txt',{type:'text/plain'}));Object.assign(book,{content:record.content,structure:record.structure,warnings:record.warnings});}finally{await source.close();}
    }
@@ -208,12 +224,13 @@ export async function createNativeProductRepository({host,state,storage}){
   persistProjection:async getState=>{
    // Room prefs separate from authoritative catalog and reader record. Explicit native
    // reader/move/remove/import operations must replace prior generic save calls.
-   const s=getState(),ids=(s.books||[]).filter(b=>b.format).map(b=>b.entryId);
-   ensure(ids.length===books.length&&ids.every((id,i)=>id===books[i].entryId),'Cambios de biblioteca requieren operación nativa.');
-   const demoIndex=s.books.findIndex(ownsDemo);
-   ensure(s.books.filter(b=>!b.format).length===(demoIndex<0?0:1)&&(!legacyDemo||demoIndex===projectedBooks().indexOf(legacyDemo.book)),'Cuento historico inconsistente.');
+   const s=getState(),media=(s.books||[]).filter(b=>b.format);
+   ensure(media.length===books.length&&media.every((b,i)=>b.entryId===books[i].entryId&&b.incarnation===books[i].incarnation),'Cambios de biblioteca requieren operación nativa.');
+   const demoIndex=s.books.findIndex(ownsDemo),expectedDemoIndex=projectedBooks().findIndex(ownsDemo);
+   ensure(s.books.filter(b=>!b.format).length===(demoIndex<0?0:1)&&demoIndex===expectedDemoIndex,'Cuento historico inconsistente.');
    for(const [index,book] of s.books.entries())if(book.format)ensure((s.bookmarks?.[index]??undefined)===nativeBookmarks.get(book.entryId),'Marcador requiere lector nativo.');
-   const next=settingsOnly(s);if(demoIndex>=0){
+   const next=selectedRoomSettings(s);
+   if(demoIndex>=0){
     const demoPage=s.positions?.[demoIndex],demoBookmark=s.bookmarks?.[demoIndex];
     if(validPage(demoPage))next.demoPage=demoPage;
     if(validPage(demoBookmark))next.demoBookmark=demoBookmark;

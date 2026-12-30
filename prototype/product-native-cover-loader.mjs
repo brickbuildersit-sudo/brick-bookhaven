@@ -1,4 +1,4 @@
-import {renderPdfCovers} from './book-covers.mjs';
+import {renderPdfCovers,readEpubEmbeddedCover} from './book-covers.mjs';
 
 const MAX_PENDING=32,MAX_CACHE=32,MAX_CACHE_BYTES=3*1024*1024,MAX_BLOB=8*1024*1024;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -22,16 +22,35 @@ async function readPdfCover(repository,book,rear,signal,render){
   return blob(value?.blob)?{blob:value.blob,color:color(value.color),manual:false,provenance:'native-pdf'}:null;
  }finally{await source.close();}
 }
+async function readEpubCover(repository,book,rear,signal){
+ if(rear||book.format!=='epub'||book.representation!=='ORIGINAL')return null;
+ const revision=repository.revision;
+ const source=await repository.nativeRange(book);
+ try{
+  assertCurrent(repository,revision,signal);
+  const image=await readEpubEmbeddedCover(source,{signal});
+  assertCurrent(repository,revision,signal);
+  if(!blob(image))return null;
+  // Declared MIME, ZIP CRC and image decode must agree before presentation.
+  const head=new Uint8Array(await image.slice(0,12).arrayBuffer());
+  const signature=image.type==='image/png'?[137,80,78,71,13,10,26,10].every((n,i)=>head[i]===n):image.type==='image/jpeg'?head[0]===255&&head[1]===216&&head[2]===255:String.fromCharCode(...head.subarray(0,4))==='RIFF'&&String.fromCharCode(...head.subarray(8,12))==='WEBP';
+  assertCurrent(repository,revision,signal);
+  if(!signature)return null;
+  const bitmap=await createImageBitmap(image);
+  try{assertCurrent(repository,revision,signal);if(!bitmap.width||!bitmap.height||bitmap.width*bitmap.height>25e6)return null;}finally{bitmap.close();}
+  return {blob:image,color:null,manual:false,provenance:'native-epub-embedded'};
+  }catch{assertCurrent(repository,revision,signal);return null;}finally{await source.close();}
+}
 async function readCover(repository,book,rear,signal,render){
  if(confirmedCover(book,rear)){
-  const value=await repository.readCover(book,rear,{signal});
+  let value;try{value=await repository.readCover(book,rear,{signal});}catch(error){if(signal?.aborted)throw error;return null;}
   // Stored owner-bound cover is authoritative. Missing/corrupt is not a
   // reason to probe IDB or replace the selected artwork with another image.
   if(!blob(value))return null;
   const role=rear?'coverBack':'coverFront';
   return {blob:value,color:color(book[role+'Color']),manual:true,provenance:'native-assigned'};
  }
- return readPdfCover(repository,book,rear,signal,render);
+ return book.format==='epub'?readEpubCover(repository,book,rear,signal):readPdfCover(repository,book,rear,signal,render);
 }
 
 function eligibleBook(book,signal){
@@ -40,7 +59,7 @@ function eligibleBook(book,signal){
 function coverIdentity(repository,book,rear){
  const revision=repository.revision,role=rear?'coverBack':'coverFront';
  if(!Number.isSafeInteger(revision)||revision<0)throw Error('Revisión de cubierta no confirmada.');
- return {revision,key:JSON.stringify([revision,book.entryId,book.incarnation,book.source.id,book[role]??null,rear])};
+ return {revision,key:JSON.stringify([revision,book.entryId,book.incarnation,book.source.id,book.source.size,book.source.sha,book[role]??null,rear])};
 }
 /** Owned native cover presentation, bounded serialized range rendering. */
 export function createNativeCoverLoader(repository,{render=renderPdfCovers}={}){

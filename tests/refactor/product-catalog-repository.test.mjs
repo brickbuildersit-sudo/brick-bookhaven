@@ -92,10 +92,94 @@ test('native reader preflight opens exact derived TXT and denies content/record 
   default:throw Error(op);
  }}};
  const repo=await createNativeProductRepository({host,state:{mode:'ACTIVE',revision:3},storage:{getItem:()=>null,setItem(){throw Error('No old writes');}}});
- const book=repo.initial.books[0],preferences={preferences:()=>({}),saveOptions:()=>true,motion:()=>true};
+ const book=repo.initial.books.find(row=>row.entryId===id),preferences={preferences:()=>({}),saveOptions:()=>true,motion:()=>true};
  const options={current:()=>current,preferences};
  deny='range';assert.deepEqual(await prepareNativeReaderOpening(repo,book,options),{status:'CONTENT_DENIED'});assert.equal(calls.includes('catalogReaderRecord'),false);assert.equal(closes,1);
  deny='record';assert.deepEqual(await prepareNativeReaderOpening(repo,book,options),{status:'RECORD_DENIED'});assert.equal(closes,2);
  const readCount=calls.filter(x=>x==='range').length;current=false;assert.deepEqual(await prepareNativeReaderOpening(repo,book,options),{status:'STALE'});assert.equal(calls.filter(x=>x==='range').length,readCount);
  current=true;deny='';const ready=await prepareNativeReaderOpening(repo,book,options);assert.equal(ready.status,'READY');assert.equal(book.content,content);assert.deepEqual(book.structure,structure);assert.deepEqual(ready.storage.text(),{marks:[{block:structure.blocks[0].id,offset:0}]});assert.equal(closes,3);
+});
+
+
+test('fresh built-in demo survives typed imports, exact local bookmark/page, removal and cold selection identity',async()=>{
+ const {createNativeProductRepository}=await import('../../prototype/product-catalog-repository.mjs');
+ const {createNativeLibraryUi}=await import('../../prototype/product-native-library-ui.mjs');
+ const id1='12345678-1234-1234-1234-123456789abc',id2='12345678-1234-1234-1234-123456789abd';
+ const title='El búho de la luna',content='Una luz parpadeaba en lo alto de la torre. Massiel cerró los ojos un instante y oyó el viento acariciar los vitrales. Mushu se acomodó a su lado, tan tranquilo como si el tiempo hubiese decidido quedarse allí.\n\nUn búho cruzó el cielo y dejó caer una pluma dorada. Ella sonrió: quizá una nueva historia comenzaba esa noche.\n\nLa pluma dibujó un camino de luz hasta la biblioteca. Tras el cristal, el castillo descansaba. Mushu levantó la cabeza y siguió la luz con los ojos. Massiel volvió a abrir el libro; algunas aventuras empiezan sin salir de casa.';
+ let rows=[],revision=1;const mutations=[],writes=[];
+ const row=(id,name)=>({id,incarnation:id,title:name,format:'txt',page:0,collections:[],representation:'ORIGINAL',source:{id,sha:'a'.repeat(64),size:10}});
+ const host={readRange:async()=>new Uint8Array(10),call:async(op,...args)=>{
+  switch(op){
+   case 'catalogStatus':return {mode:'ACTIVE',revision,pending:0,books:rows.length};
+   case 'catalogList':assert.equal(args[0],revision);return {revision,nextOffset:-1,books:rows};
+   case 'catalogLegacyDemo':case 'catalogLegacyRoomPreferences':return null;
+   case 'catalogImport':{assert.equal(args[0],revision);const id=rows.length?id2:id1;rows.push(row(id,rows.length?title:'QA'));mutations.push(op);return {revision:++revision,book:{id}};}
+   case 'catalogRemove':{assert.equal(args[0],revision);rows=rows.filter(r=>r.id!==args[2]);mutations.push(op);return {revision:++revision};}
+   default:throw Error('Unexpected native operation '+op);
+  }
+ }};
+ const map=new Map(),storage={getItem:key=>map.get(key)??null,setItem:(key,value)=>{writes.push(key);map.set(key,value);}};
+ const options=()=>({host,state:{mode:'ACTIVE',revision},storage});
+ const repo=await createNativeProductRepository(options());
+ // Before the fix the real game alone supplied this fallback while native
+ // initial.books was empty. Reproduce its actual visible state, not a seeded row.
+ const demo=repo.initial.books[0]??{title,content};
+ assert.equal(demo.content,content);
+ const emptyImpostor={title,content};
+ await assert.rejects(()=>repo.readReaderRecord(emptyImpostor),/Ejemplar obsoleto/);
+ await assert.rejects(()=>repo.hydrateBook(emptyImpostor),/Ejemplar obsoleto/);
+ await assert.rejects(()=>repo.persistProjection(()=>({books:[],bookIndex:0})),/Cuento historico inconsistente/);
+ const record={anchor:{block:'b0',offset:0},marks:[{block:'b0',offset:0}]};
+ await repo.saveReaderRecord(demo,2,'text',record);
+ await repo.persistProjection(()=>({books:[demo],bookIndex:0,positions:{0:2},bookmarks:{0:2},motion:false}));
+ let projected;const ui=createNativeLibraryUi({repository:repo,replaceBooks:next=>{projected=next;},changed:async()=>{}});
+ await ui.importReceipt('saf','first',1);
+ assert.deepEqual(projected.map(b=>b.title),[title,'QA']);
+ assert.equal(projected[0],demo);assert.equal(rows.length,1);assert.equal(repo.initial.page,2);
+ assert.deepEqual((await repo.readReaderRecord(demo)).record.text,record);
+ const impostor={title,content};
+ await assert.rejects(()=>repo.readReaderRecord(impostor),/Ejemplar obsoleto/);
+ await assert.rejects(()=>repo.saveReaderRecord(impostor,0,'text',record),/Ejemplar obsoleto/);
+ await assert.rejects(()=>repo.hydrateBook(impostor),/Ejemplar obsoleto/);
+ await ui.importReceipt('saf','second',2);
+ assert.equal(projected[0],demo);assert.equal(projected[2].title,title);assert.equal(projected[2].entryId,id2);assert.equal(rows.length,2);
+ await repo.persistProjection(()=>({...repo.initial,bookIndex:2}));
+ await assert.rejects(()=>repo.persistProjection(()=>({...repo.initial,books:repo.initial.books.slice(1)})),/Cuento historico inconsistente/);
+ await assert.rejects(()=>repo.persistProjection(()=>({...repo.initial,books:[impostor,...repo.initial.books.slice(1)]})),/Cuento historico inconsistente/);
+ await assert.rejects(()=>repo.persistProjection(()=>({...repo.initial,books:[demo,...repo.initial.books]})),/Cuento historico inconsistente/);
+ await ui.useCases.remove(projected[1]);
+ assert.equal(repo.initial.books[repo.initial.bookIndex].entryId,id2);
+ const replay=await createNativeProductRepository(options());
+ assert.equal(replay.initial.books[0].content,content);assert.equal(replay.initial.books[repo.initial.bookIndex].entryId,id2);
+ assert.equal(replay.initial.bookIndex,1);assert.equal(replay.initial.positions[0],2);assert.equal(replay.initial.bookmarks[0],2);
+ assert.deepEqual((await replay.readReaderRecord(replay.initial.books[0])).record.text,record);
+ await replay.removeBook(replay.initial.books[1]);assert.equal(rows.length,0);assert.equal(replay.initial.books.length,1);assert.equal(replay.initial.bookIndex,0);
+ assert.deepEqual(mutations,['catalogImport','catalogImport','catalogRemove','catalogRemove']);
+ assert.ok(writes.every(k=>['bookhaven.native-demo-reader.v1','bookhaven.native-room-prefs.v1'].includes(k)));
+});
+
+
+
+test('legacy demo keeps its nonzero slot, exact bytes and markers without inserting a bundled duplicate',async()=>{
+ const {createNativeProductRepository}=await import('../../prototype/product-catalog-repository.mjs');
+ const id1='12345678-1234-1234-1234-123456789abc',id2='12345678-1234-1234-1234-123456789abd';
+ const legacy={title:'El búho de la luna',content:'Texto histórico preservado sin sustituir.'},reader={anchor:{block:'b0',offset:3},marks:[{block:'b0',offset:3}]};
+ const rows=[id1,id2].map((id,index)=>({id,incarnation:id,title:'QA'+index,format:'txt',page:index,collections:[],representation:'ORIGINAL',source:{id,sha:'a'.repeat(64),size:10}}));
+ const host={readRange:async()=>new Uint8Array(10),call:async(op)=>{
+  switch(op){case 'catalogStatus':return {mode:'ACTIVE',revision:9,pending:0,books:2};
+   case 'catalogList':return {revision:9,nextOffset:-1,books:rows};
+   case 'catalogLegacyDemo':return {book:{...legacy},index:1,page:4,bookmark:4,reader};
+   case 'catalogLegacyRoomPreferences':return {prefs:{motion:false},selectedEntryId:id2};
+   default:throw Error('Unexpected mutation '+op);}
+ }};
+ const map=new Map([['bookhaven-lab-state','exact old shelf'],['bookhaven.reader.v2','exact old reader']]),writes=[];
+ const storage={getItem:k=>map.get(k)??null,setItem:(k,v)=>{writes.push(k);map.set(k,v);}};
+ const repo=await createNativeProductRepository({host,state:{mode:'ACTIVE',revision:9},storage});
+ assert.deepEqual(repo.initial.books.map(b=>b.title),['QA0',legacy.title,'QA1']);
+ assert.equal(repo.initial.books[1].content,legacy.content);assert.equal(repo.initial.positions[1],4);assert.equal(repo.initial.bookmarks[1],4);assert.equal(repo.initial.bookIndex,2);
+ assert.deepEqual((await repo.readReaderRecord(repo.initial.books[1])).record.text,reader);
+ await repo.persistProjection(()=>({...repo.initial,bookIndex:1}));
+ const cold=await createNativeProductRepository({host,state:{mode:'ACTIVE',revision:9},storage});
+ assert.equal(cold.initial.bookIndex,1);assert.equal(cold.initial.books.filter(b=>!b.format).length,1);assert.equal(cold.initial.books[1].content,legacy.content);
+ assert.equal(map.get('bookhaven-lab-state'),'exact old shelf');assert.equal(map.get('bookhaven.reader.v2'),'exact old reader');assert.deepEqual(writes,['bookhaven.native-room-prefs.v1']);
 });

@@ -1,6 +1,7 @@
 import {getAssignedCover,storeValidatedCover,forgetAssignedCover} from './assigned-covers.mjs';
 import { getStoredPdf } from './pdf-library.mjs';
 import { BOOK_IMPORT_LIMITS, openLocalPdfDocument, openPdfBlob, pdfModule } from './local-books.mjs';
+export {readEpubEmbeddedCover} from './local-books.mjs';
 import {normalizeCoverCanvas,normalizeCoverBlob,inspectCoverBlob,qualifiesAsBack,qualifiesAsFront} from './cover-processing.mjs';
 
 export const COVER_LIMITS=Object.freeze({width:264,height:360,entryBytes:140*1024,bytes:3*1024*1024,entries:32,concurrency:1,queued:32,timeoutMs:10000});
@@ -198,7 +199,7 @@ export function mountBookCovers(parent,book,{rear=false,loader}={}){
     if(!active||!wrapper.isConnected)return;
     if(typeof color==='string'&&/^#[0-9a-f]{6}$/i.test(color)){wrapper.style.backgroundColor=color;wrapper.style.setProperty('--cover-matte',color);}
     const picture=document.createElement('img');picture.className=rear?'book-cover-rear':'book-cover-front';
-    picture.alt=coverAltText(book,rear,loaded.manual);picture.decoding='async';
+    picture.alt=loaded.provenance==='native-epub-embedded'?'Portada integrada del EPUB':coverAltText(book,rear,loaded.manual);picture.decoding='async';
     url=URL.createObjectURL(art);
     const revoke=()=>{if(url)URL.revokeObjectURL(url);url=null;};
     picture.onload=()=>{revoke();if(active&&wrapper.isConnected)wrapper.hidden=false;};

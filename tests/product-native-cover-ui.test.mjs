@@ -76,3 +76,22 @@ test('picker stale revision and unconfirmed projection never publish cover',asyn
  repository.pickCover=async()=>({receipt:id(5),generation:3});repository.assignCover=async()=>{};
  await assert.rejects(ui.assignCover(b,'front'),/no confirmada/);
 });
+
+test('native exact source rejects forged cover owner source id, SHA and size before any read',async()=>{
+ const {createNativeProductRepository}=await import('../prototype/product-catalog-repository.mjs');
+ const row={id:id(1),incarnation:id(2),source:{id:id(3),sha:'a'.repeat(64),size:10},title:'EPUB',format:'epub',representation:'ORIGINAL',page:0,collections:[]};
+ const calls=[],host={readRange:async()=>assert.fail('unexpected range'),call:async(op)=>{calls.push(op);switch(op){
+  case 'catalogStatus':return {mode:'ACTIVE',revision:1,pending:0,books:1};
+  case 'catalogList':return {revision:1,nextOffset:-1,books:[row]};
+  case 'catalogLegacyDemo':case 'catalogLegacyRoomPreferences':return null;default:throw Error(op);
+ }}};
+ const repo=await createNativeProductRepository({host,state:{mode:'ACTIVE',revision:1},storage:{getItem:()=>null,setItem:()=>assert.fail('no writes')}});
+ const actual=repo.initial.books.find(b=>b.entryId===row.id),before=calls.length;
+ for(const extra of [{id:id(9)},{sha:'b'.repeat(64)},{size:11}])await assert.rejects(repo.nativeRange({...actual,source:{...actual.source,...extra}}));
+ await assert.rejects(repo.nativeRange({...actual,incarnation:id(7)}));assert.equal(calls.length,before);
+});
+
+test('assigned EPUB source read denial has no embedded fallback',async()=>{
+ const {repo,calls}=fake();repo.readCover=async()=>{throw Error('Cover hash mismatch');};
+ assert.equal(await createNativeCoverLoader(repo)(book({format:'epub',coverFront:id(4),coverFrontKind:'assigned'})),null);assert.deepEqual(calls,[]);
+});

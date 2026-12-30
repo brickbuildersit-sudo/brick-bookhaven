@@ -17,6 +17,7 @@ import {driveBookIndex,pendingBookIds} from './library-selectors.mjs';
 import {replaceIndexMap} from './shelf-organization.mjs';
 import {createLibraryRepository} from './library-repository.mjs';
 import {openProductLibrary} from './product-library-bootstrap.mjs';
+import {createBundledDemo} from './product-catalog-repository.mjs';
 import {startProductCandidate} from './product-catalog-startup.mjs';
 import {createNativeLibraryUi} from './product-native-library-ui.mjs';
 import {createNativeCoverLoader} from './product-native-cover-loader.mjs';
@@ -67,7 +68,7 @@ const baseConfig={motion:seed.motion??true,fire:seed.fire??true,window:seed.wind
 const alternateConfig=seed.packSettings?.[roomPack.activeId];
 const config=roomPack.alternate?{...roomPack.defaults,...Object.fromEntries(['motion','fire','window','chair','telescope','windowOpen'].filter(k=>typeof alternateConfig?.[k]==='boolean').map(k=>[k,alternateConfig[k]])),decorItems:readDecoration(Object.fromEntries(Object.entries(alternateConfig?.decorItems||{}).filter(([key])=>roomPack.items().decoration.some(item=>item.id===key))))}:baseConfig;
 const packState=()=>packSettingsProjection(roomPack,baseConfig,config,seed.packSettings);
-const demo={title:'El búho de la luna',content:'Una luz parpadeaba en lo alto de la torre. Massiel cerró los ojos un instante y oyó el viento acariciar los vitrales. Mushu se acomodó a su lado, tan tranquilo como si el tiempo hubiese decidido quedarse allí.\n\nUn búho cruzó el cielo y dejó caer una pluma dorada. Ella sonrió: quizá una nueva historia comenzaba esa noche.\n\nLa pluma dibujó un camino de luz hasta la biblioteca. Tras el cristal, el castillo descansaba. Mushu levantó la cabeza y siguió la luz con los ojos. Massiel volvió a abrir el libro; algunas aventuras empiezan sin salir de casa.'};
+const demo=createBundledDemo();
 let books=seed.books?.length?seed.books:[demo],bookIndex=clamp(seed.bookIndex||0,0,books.length-1),page=seed.page||0,bookmarks=seed.bookmarks||{},chispas=seed.chispas||0;
 await libraryRepository.hydrateBook(books[bookIndex]);
 const positions=seed.positions||{}, pdfPositions=seed.pdfPositions||{};
@@ -218,7 +219,7 @@ function syncActiveCover(current){
     const cover=$('activeBookCover');cover.replaceChildren();
     if(!current.format){const art=el('img');art.src='../assets/reader/demo-cover-flat-r25.png';art.alt='';cover.append(art);}
     else cover.append(el('span',current.format.toUpperCase(),'active-cover-format'));
-    if(current.pdfKey||current.coverFront)closeActiveCover=mountBookCovers(cover,current,{loader:current.entryId?nativeCoverLoader:undefined});
+    if(current.pdfKey||current.coverFront||current.entryId&&current.format==='epub'&&current.representation==='ORIGINAL')closeActiveCover=mountBookCovers(cover,current,{loader:current.entryId?nativeCoverLoader:undefined});
   }
 }
 function meta(){

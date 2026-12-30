@@ -585,6 +585,12 @@ async function openEpubRangePackage(source,signal,maxEntryBytes=5*1024*1024){
  const z=await inflateEpubRangeMarkup(archive,signal),pkg=readEpubPackage(z);
  return {archive,z,pkg};
 }
+/** Read only the declared front cover from an exact, owner-bound EPUB range source. */
+export async function readEpubEmbeddedCover(source,{signal}={}){
+ try{const {archive,pkg}=await openEpubRangePackage(source,signal,22*1024*1024);
+  return await readEpubRangeCover(archive,{...pkg,warnings:[]},signal);
+ }catch(error){rethrowEpubRange(error,signal);}
+}
 async function rangeEpubText(file,archive,z,pkg,signal,onProgress){
  const chapters=await readEpubChapters(z,pkg.rootPath,pkg.manifestMap,pkg.items,{signal,onProgress});
  const cover=await readEpubRangeCover(archive,{...pkg,warnings:chapters.warnings},signal);
