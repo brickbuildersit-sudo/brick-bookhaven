@@ -191,6 +191,12 @@ def app_start():
  out=adb('shell','am','start','-W','-n',COMP)
  req(('Status: ok' in out or 'Complete' in out) and 'Error:' not in out,'Explicit activity launch failed')
  req(re.fullmatch(r'\d+',adb('shell','pidof',P)),'App PID absent')
+ if a.cbr_derived=='rar4' and not a.preferences:
+  values={}
+  for key in ('TotalTime','WaitTime'):
+   matches=re.findall(r'^'+key+r': ([0-9]+)$',out,re.MULTILINE)
+   if len(matches)==1:values[key+'Ms']=int(matches[0])
+  receipt('activity_launch_observation',phase,{'status':'POINT_SAMPLE_ONLY' if values else 'NOT_AVAILABLE','scope':'am start -W; not reader p95',**values})
 def installed_hash():
  lines=adb('shell','pm','path',P).splitlines();req(len(lines)==1 and re.fullmatch(r'package:/data/app/[^ ]+/base\.apk',lines[0]),'Installed exact APK path unavailable')
  return adb('shell','sha256sum',lines[0][8:]).split()[0]
@@ -853,11 +859,51 @@ def native_dialog_cancel_target(ns,view):
  overlaps=max(cancel[0],confirm[0])<min(cancel[2],confirm[2]) and max(cancel[1],confirm[1])<min(cancel[3],confirm[3])
  if overlaps or confirm[0]<=x<confirm[2] and confirm[1]<=y<confirm[3]:raise PreferenceUnavailable('NATIVE_DIALOG_BUTTON_BOUNDS_OVERLAP')
  return cancel
-def exact_owned_tap(read):
- pid=adb('shell','pidof',P);req(re.fullmatch(r'\d+',pid) and foreground({P}),'Own input target absent')
+def exact_owned_tap(read,expected_pid=None):
+ pid=adb('shell','pidof',P);req(re.fullmatch(r'\d+',pid) and foreground({P}) and (expected_pid is None or pid==expected_pid),'Own input target absent or replaced')
  target=read(nodes({P}),viewport());again=read(nodes({P}),viewport())
  req(target==again and foreground({P}) and adb('shell','pidof',P)==pid,'Target changed before input')
  x,y,z,w=again;adb('shell','input','tap',str((x+z)//2),str((y+w)//2))
+def migration_consent_target(ns,view,count,approve):
+ req(count==1,'CBR-only consent fixture count differs')
+ exact_pref_node(ns,view,'Confirmar biblioteca')
+ exact_pref_node(ns,view,f'Se verificaron los datos de {count} libro(s) en esta versión de prueba. ¿Confirmas migrar la biblioteca?')
+ negative=exact_pref_node(ns,view,'Cancelar','android.widget.Button')
+ positive=exact_pref_node(ns,view,'Confirmar','android.widget.Button')
+ for node,button in ((negative,'android:id/button2'),(positive,'android:id/button1')):
+  if node.get('resource-id','') not in ('',button) or node.get('enabled')!='true' or node.get('clickable')!='true':raise PreferenceUnavailable('MIGRATION_CONSENT_BUTTON_UNVERIFIED')
+ cancel=valid_bounds(negative.get('bounds',''),view);confirm=valid_bounds(positive.get('bounds',''),view)
+ if not cancel or not confirm:raise PreferenceUnavailable('MIGRATION_CONSENT_BOUNDS_UNVERIFIED')
+ if max(cancel[0],confirm[0])<min(cancel[2],confirm[2]) and max(cancel[1],confirm[1])<min(cancel[3],confirm[3]):raise PreferenceUnavailable('MIGRATION_CONSENT_BOUNDS_OVERLAP')
+ return confirm if approve else cancel
+def migration_refusal_scope(ns,view):
+ exact_pref_node(ns,view,'Migrar biblioteca')
+ exact_pref_node(ns,view,'Migración no autorizada; biblioteca anterior intacta.')
+ retry=candidate_from_snapshot(['Verificar y migrar'],{P},True,ns,view)[1]
+ if any(graphic_visible_nodes(ns,view,label) for label in ('Confirmar biblioteca','Luna del librero','Colecciones','Colecciones / Fixture','Cerrar cómic','Texto del libro','Abrir ficha de '+MULTI_SPECS[a.cbr_derived][2])):raise PreferenceUnavailable('MIGRATION_REFUSAL_SCOPE_CONTRADICTION')
+ if any(n.get('resource-id','') in ('android:id/button1','android:id/button2') or n.get('class')=='android.widget.Button' and n.get('text','').strip().casefold()=='confirmar' for n in own_visible_nodes(ns,view)):raise PreferenceUnavailable('MIGRATION_NATIVE_DIALOG_STILL_VISIBLE')
+ return retry
+def cbr_migration_cancel_retry(count):
+ req(a.cbr_derived=='rar4' and not a.preferences and not a.multi_format and count==1,'Unadmitted CBR cancel profile')
+ verify_prompt_isolation('candidate')
+ pid=adb('shell','pidof',P);req(re.fullmatch(r'\d+',pid) and foreground({P}),'Migration owner unavailable')
+ negative=lambda ns,view:migration_consent_target(ns,view,count,False)
+ positive=lambda ns,view:migration_consent_target(ns,view,count,True)
+ observed_pref(negative,seconds=25)
+ exact_owned_tap(negative,expected_pid=pid)
+ receipt('migration_consent','cancel',{'status':'NATIVE_NEGATIVE_TAPPED','count':count})
+ observed_pref(migration_refusal_scope,seconds=35)
+ req(foreground({P}) and adb('shell','pidof',P)==pid,'Migration owner changed after refusal')
+ verify_prompt_isolation('candidate')
+ mark('native_migration_refusal_retry_available')
+ exact_owned_tap(migration_refusal_scope,expected_pid=pid)
+ observed_pref(positive,seconds=60)
+ req(foreground({P}) and adb('shell','pidof',P)==pid,'Migration owner changed during retry')
+ verify_prompt_isolation('candidate')
+ exact_owned_tap(positive,expected_pid=pid)
+ req(foreground({P}) and adb('shell','pidof',P)==pid,'Migration owner changed after retry positive')
+ verify_prompt_isolation('candidate')
+ receipt('migration_consent','retry',{'status':'NATIVE_POSITIVE_TAPPED_AFTER_REFUSAL','count':count})
 def verify_prompt_isolation(arm):
  expected=A if arm=='base' else B
  req(installed_hash()==expected['apk_sha256'],'Drive prompt APK changed')
@@ -1107,7 +1153,9 @@ try:
  count=len(MULTI_SPECS) if a.multi_format or a.cbr_derived else 1
  req(count==(4 if a.multi_format else 2 if a.preferences and a.cbr_derived else 1),'Unexpected active fixture count')
  visible(f'Se verificaron los datos de {count} libro(s) en esta versión de prueba. ¿Confirmas migrar la biblioteca?',seconds=12)
- native_positive(nodes({P}));click('Confirmar');report['verified_consent_count']=count;mark('native_synthetic_consent')
+ if a.cbr_derived=='rar4' and not a.preferences:cbr_migration_cancel_retry(count)
+ else:native_positive(nodes({P}));click('Confirmar')
+ report['verified_consent_count']=count;mark('native_synthetic_consent')
  begin_phase('candidate_read')
  if a.multi_format or a.cbr_derived:
   run_multi_phase('candidate')

@@ -69,7 +69,7 @@ jobs:
   migration-pair:
     if: github.ref == 'refs/heads/refactor/nexo-h1'
     env:
-      BH_MIGRATION_PROFILE: ${{ github.ref == 'refs/heads/refactor/nexo-h1' && contains(github.event.head_commit.message, '[qa-focused-prefs-cbr-rar4]') && 'prefs-cbr-rar4' || 'multi-format' }}
+      BH_MIGRATION_PROFILE: ${{ github.ref == 'refs/heads/refactor/nexo-h1' && contains(github.event.head_commit.message, '[qa-focused-prefs-cbr-rar4]') && contains(github.event.head_commit.message, '[qa-focused-cbr-rar4]') && 'ambiguous' || github.ref == 'refs/heads/refactor/nexo-h1' && contains(github.event.head_commit.message, '[qa-focused-prefs-cbr-rar4]') && 'prefs-cbr-rar4' || github.ref == 'refs/heads/refactor/nexo-h1' && contains(github.event.head_commit.message, '[qa-focused-cbr-rar4]') && 'cbr-rar4' || 'multi-format' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -97,13 +97,21 @@ jobs:
           mkdir -p "$R/evidence" "$R/sdk"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git rev-parse 4d84849711d51963e719a6e50d749e483e4dec2f^{commit})" = 4d84849711d51963e719a6e50d749e483e4dec2f
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REF" = refs/heads/refactor/nexo-h1
+          message=$(git log -1 --format=%B)
           stage_args=()
           case "${BH_MIGRATION_PROFILE:?}" in
-            multi-format) ;;
-            prefs-cbr-rar4)
-              test "$GITHUB_EVENT_NAME" = push
-              test "$GITHUB_REF" = refs/heads/refactor/nexo-h1
-              git log -1 --format=%B | grep -F -- '[qa-focused-prefs-cbr-rar4]' >/dev/null
+            multi-format)
+              if printf '%s\n' "$message" | grep -Fi -e '[qa-focused-prefs-cbr-rar4]' -e '[qa-focused-cbr-rar4]' >/dev/null; then exit 1; fi
+              ;;
+            prefs-cbr-rar4|cbr-rar4)
+              case "$BH_MIGRATION_PROFILE" in
+                prefs-cbr-rar4) marker='[qa-focused-prefs-cbr-rar4]'; other='[qa-focused-cbr-rar4]' ;;
+                cbr-rar4) marker='[qa-focused-cbr-rar4]'; other='[qa-focused-prefs-cbr-rar4]' ;;
+              esac
+              printf '%s\n' "$message" | grep -F -- "$marker" >/dev/null
+              if printf '%s\n' "$message" | grep -Fi -- "$other" >/dev/null; then exit 1; fi
               fixtures="$R/focused-cbr"
               test ! -e "$fixtures"
               python labs/rar-only-wasm/game-fixtures.py "$fixtures" --small-only

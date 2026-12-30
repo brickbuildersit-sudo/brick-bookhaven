@@ -1,14 +1,24 @@
 #!/bin/bash
 set -euo pipefail
 test "$GITHUB_ACTIONS" = true
+test "$GITHUB_EVENT_NAME" = push
+test "$GITHUB_REF" = refs/heads/refactor/nexo-h1
+test "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" = "$GITHUB_SHA"
+message=$(git -C "$GITHUB_WORKSPACE" log -1 --format=%B)
 case "${BH_MIGRATION_PROFILE:?}" in
-  multi-format) profile_args=(--multi-format) ;;
+  multi-format)
+    if printf '%s\n' "$message" | grep -Fi -e '[qa-focused-prefs-cbr-rar4]' -e '[qa-focused-cbr-rar4]' >/dev/null; then exit 1; fi
+    profile_args=(--multi-format)
+    ;;
   prefs-cbr-rar4)
-    test "$GITHUB_EVENT_NAME" = push
-    test "$GITHUB_REF" = refs/heads/refactor/nexo-h1
-    test "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" = "$GITHUB_SHA"
-    git -C "$GITHUB_WORKSPACE" log -1 --format=%B | grep -F -- '[qa-focused-prefs-cbr-rar4]' >/dev/null
+    printf '%s\n' "$message" | grep -F -- '[qa-focused-prefs-cbr-rar4]' >/dev/null
+    if printf '%s\n' "$message" | grep -Fi -- '[qa-focused-cbr-rar4]' >/dev/null; then exit 1; fi
     profile_args=(--preferences --cbr-derived rar4)
+    ;;
+  cbr-rar4)
+    printf '%s\n' "$message" | grep -F -- '[qa-focused-cbr-rar4]' >/dev/null
+    if printf '%s\n' "$message" | grep -Fi -- '[qa-focused-prefs-cbr-rar4]' >/dev/null; then exit 1; fi
+    profile_args=(--cbr-derived rar4)
     ;;
   *) echo 'Invalid migration profile' >&2; exit 1 ;;
 esac
