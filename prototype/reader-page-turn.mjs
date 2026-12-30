@@ -13,7 +13,7 @@ export function makePageTurn(host,page,oldPage,newPage,direction,onDone){
  // (counter-mirror the leaf contents in CSS) so both turns expose the genuine
  // target behind a paper-only verso. Progress still commits once in the caller.
  const pages=[oldPage,newPage],start=0;
- const wrappers=pages.map(node=>{const wrapper=document.createElement('div');wrapper.className='rv2-curl-leaf';wrapper.dataset.bhBlankVerso='true';node.removeAttribute('aria-label');wrapper.append(node);box.append(wrapper);return wrapper;});
+ const wrappers=pages.map(node=>{const wrapper=document.createElement('div');wrapper.className='rv2-curl-leaf';wrapper.dataset.bhBlankVerso='true';node.removeAttribute('aria-label');for(const n of node.querySelectorAll('[tabindex]'))n.removeAttribute('tabindex');wrapper.append(node);box.append(wrapper);return wrapper;});
  let flip,done=false,timer=0,ready=false,queued=null;
  function finish(commit){if(done)return;done=true;clearTimeout(timer);try{flip?.destroy();}catch{}box.remove();onDone(commit);}
  try{

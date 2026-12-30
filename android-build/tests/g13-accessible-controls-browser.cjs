@@ -219,6 +219,42 @@ const report={baseline:baseline?BASE:'NOT_RUN',scope:'actual Chromium DOM/AX and
    const props=pressed[0].properties||[];assert.equal(props.some(x=>x.name==='pressed'),true);assert.equal(props.some(x=>x.name==='checked'),false);
    report.priorPressedOnly={revision:PRIOR,role:'button',pressedPropertyPresent:true,checkedPropertyPresent:false};
   }finally{await previous.context.close();}}
+  // Android WebView may prune a named focusable text region with only
+  // nonfocusable descendants. Real blocks can receive programmatic/click
+  // focus, without becoming sequential Tab stops or duplicating prose.
+  const focused=await setup({width:393,height:852});
+  try{
+   await textFixture(focused.page,19);
+   const pg=focused.page,host=pg.locator('.rv2'),text=host.locator('.rv2-text');
+   const block=text.locator('p.rv2-block').first();
+   assert.ok(await text.evaluate(b=>[...b.children].every(n=>n.tabIndex===-1)),'No extra sequential Tab stops');
+   await block.click();assert.equal(await host.getAttribute('data-chrome'),'true');
+   await pg.keyboard.press('Enter');assert.equal(await host.getAttribute('data-chrome'),'false','Enter after actual paragraph click');
+   await pg.keyboard.press('Space');assert.equal(await host.getAttribute('data-chrome'),'true','Space after actual paragraph click');
+   await block.click();assert.equal(await host.getAttribute('data-chrome'),'false');
+   const before=await pg.evaluate(()=>reader.snapshot().pos);
+   assert.ok(await block.evaluate(b=>b===document.activeElement),'Actual paragraph focus required');
+   for(const key of ['Shift+ArrowRight','Control+ArrowLeft','Alt+ArrowRight','Meta+ArrowLeft']){
+    await pg.keyboard.press(key);
+    assert.deepEqual(await pg.evaluate(()=>reader.snapshot().pos),before,'Modified arrow must not turn page: '+key);
+   }
+   await block.evaluate(b=>{const text=b.querySelector('span').firstChild,r=document.createRange();r.setStart(text,0);r.setEnd(text,Math.min(8,text.length));getSelection().removeAllRanges();getSelection().addRange(r);});
+   assert.ok(await pg.evaluate(()=>getSelection().toString().length>0),'Real DOM text range required');
+   await pg.keyboard.press('ArrowRight');
+   assert.deepEqual(await pg.evaluate(()=>reader.snapshot().pos),before,'Plain arrow while text selected must not turn page');
+   await pg.evaluate(()=>getSelection().removeAllRanges());
+   await pg.keyboard.press('ArrowRight');
+   await pg.waitForFunction(a=>JSON.stringify(reader.snapshot().pos)!==JSON.stringify(a),before);
+   assert.ok(await text.evaluate(b=>b===document.activeElement),'Reader focus restored after real page replacement');
+   await pg.keyboard.press('ArrowLeft');
+   await pg.waitForFunction(a=>JSON.stringify(reader.snapshot().pos)===JSON.stringify(a),before);
+   assert.ok(await text.evaluate(b=>b===document.activeElement),'Reader focus preserved on return');
+   await pg.keyboard.press('Shift+Tab');
+   assert.ok(await host.locator('input.reader-accessible-toggle').evaluate(b=>b===document.activeElement),'No paragraph Tab stop');
+   await text.focus();await pg.keyboard.press('Shift+Enter');assert.equal(await host.getAttribute('data-chrome'),'false','Modifier must not toggle');
+   assert.deepEqual(focused.errors,[]);assert.deepEqual(focused.external,[]);
+   report.focusedParagraphKeys='PASS';
+  }finally{await focused.context.close();}
   report.syntheticEnglish={};
   for(const arm of baseline?['baseline','candidate']:['candidate']){
    const lab=await setup({width:393,height:852},arm);try{await textFixture(lab.page,19,true);report.syntheticEnglish[arm]=await semanticEnglish(lab.page);assert.deepEqual(lab.errors,[]);}finally{await lab.context.close();}

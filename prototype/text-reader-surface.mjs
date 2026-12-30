@@ -12,7 +12,7 @@ export function createTextReaderSurface({host,page,body,foot,doc,book,blocks,sou
  function scrollAnchor(anchor){if(!fixedSource||!anchor?.block)return;const block=[...body.querySelectorAll('[data-block]')].find(n=>n.dataset.block===anchor.block);if(!block)return;const span=[...block.querySelectorAll('span[data-start]')].find(n=>Number(n.dataset.end)>Number(anchor.offset||0))||block;body.scrollTop+=span.getBoundingClientRect().top-body.getBoundingClientRect().top;}
  function blockNode(b,start,end){
   const n=el(b.kind==='heading'?'h2':b.kind==='note'||b.kind==='annotation'?'aside':'p','rv2-block rv2-'+b.kind);
-  n.dataset.block=b.id;n.dataset.start=String(start);
+  n.dataset.block=b.id;n.dataset.start=String(start);n.tabIndex=-1;
   // Sentence and annotation segmentation without HTML injection.
   for(const interval of blockIntervals(b,start,end,session.readModel.notes,byBlock.get(b.id)||[],getSpoken())){
    const span=el('span',null,interval.text);span.dataset.start=String(interval.start);span.dataset.end=String(interval.end);
@@ -29,6 +29,8 @@ export function createTextReaderSurface({host,page,body,foot,doc,book,blocks,sou
    body.scrollTop=scroll;foot.textContent='Pág. '+sourceMeta.page+' / '+sourceMeta.total+' (original)';host.dataset.progress=String(Math.floor(sourceMeta.page/sourceMeta.total*100));host.dataset.block=session.position().block||'';
  }
  function fit(){
+  const active=body.ownerDocument.activeElement;
+  if(active?.parentElement===body&&active.matches('.rv2-block[data-block]'))body.focus({preventScroll:true});
   if(fixedSource){fitFixedSource();return;}
   body.replaceChildren();
   session.setNext(fitTextPage(blocks,session.position(),Math.max(80,body.clientHeight),{

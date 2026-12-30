@@ -91,6 +91,10 @@ const {readFileSync}=require('node:fs'),{resolve}=require('node:path'),assert=re
   await page.mouse.move(textRect.from,textRect.y);await page.mouse.down();
   await page.mouse.move(textRect.to,textRect.y,{steps:12});await page.mouse.up();
   await page.waitForFunction(()=>getSelection().toString().trim().length>0);
+  const selected=await page.evaluate(()=>({text:getSelection().toString(),chrome:document.querySelector('.rv2').dataset.chrome}));
+  await page.keyboard.press('Enter');
+  assert.deepEqual(await page.evaluate(()=>({text:getSelection().toString(),chrome:document.querySelector('.rv2').dataset.chrome})),selected,'Selection must not toggle reader chrome');
+  await page.keyboard.press('ArrowRight');assert.match(await reader.locator('.rv2-foot').innerText(),/1 \/ 2/,'Selection arrow must not turn page');
   assert.match(await reader.locator('.rv2-foot').innerText(),/1 \/ 2/);
   await page.evaluate(()=>getSelection().removeAllRanges());
   const closeNote=reader.getByRole('button',{name:'Ocultar panel'});
@@ -110,6 +114,29 @@ const {readFileSync}=require('node:fs'),{resolve}=require('node:path'),assert=re
   assert.match(await reader.locator('.rv2-text').innerText(),/Independent original QA page 2/);
   await reader.getByRole('button',{name:'Ver página original del PDF'}).click();assert.equal(await page.evaluate(()=>original),2);
   await page.evaluate(()=>prepared.destroy());assert.equal(await reader.count(),0);assert.deepEqual(errors,[]);
-  console.log('PASS fixed source exact page, speech range/resume, stale events ignored, marker persistence and teardown (synthetic speech only).');
+  // Real fixed-source vertical scrolling remains independent of keyboard and
+  // horizontal page turns when rendered blocks may receive click focus.
+  await page.evaluate(async()=>{
+   const {mountReaderV2}=await import('/prototype/reader-v2.mjs'),{documentFromBlocks}=await import('/prototype/reader-document.mjs');
+   const doc=documentFromBlocks(Array.from({length:40},(_,i)=>({kind:'paragraph',text:'Synthetic scrolling paragraph '+i+'. The original page continues with readable text.',sourcePage:1})),'pdf');
+   window.scrollTurns=0;
+   window.scrolling=mountReaderV2(document.getElementById('root'),{title:'QA long fixed source',format:'pdf',entryId:'cc9ef615-9427-4ca8-b0cd-2286cbe8a243'},doc,{sourceMeta:{page:1,total:2,hasText:true},onBoundary:()=>{scrollTurns++;}});
+  });
+  await reader.locator('.rv2-block').first().waitFor();
+  const scroll=reader.locator('.rv2-text'),area2=await scroll.boundingBox();
+  assert.ok(await scroll.evaluate(n=>n.scrollHeight>n.clientHeight*2));
+  await page.mouse.move(area2.x+area2.width/2,area2.y+area2.height/2);
+  await page.mouse.wheel(0,280);await page.waitForFunction(()=>document.querySelector('.rv2-text').scrollTop>0);
+  const oldScroll=await scroll.evaluate(n=>n.scrollTop);
+  const touch=await page.context().newCDPSession(page);
+  await touch.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
+  const x=area2.x+area2.width/2,start=area2.y+area2.height*.75,end=area2.y+area2.height*.25;
+  await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y:start}]});
+  for(let i=1;i<=10;i++)await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:start+(end-start)*i/10}]});
+  await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await touch.detach();
+  await page.waitForFunction(prior=>document.querySelector('.rv2-text').scrollTop>prior+30,oldScroll);
+  assert.equal(await page.evaluate(()=>scrollTurns),0);assert.match(await reader.locator('.rv2-foot').innerText(),/1 \/ 2/);
+  await page.evaluate(()=>scrolling.destroy());assert.equal(await reader.count(),0);assert.deepEqual(errors,[]);
+  console.log('PASS fixed source exact page, selection guard, scroll/touch, speech range/resume, stale events ignored, marker persistence and teardown (synthetic speech only).');
  }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
