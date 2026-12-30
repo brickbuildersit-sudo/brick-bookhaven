@@ -104,13 +104,89 @@ def installed_hash():
  lines=adb('shell','pm','path',P).splitlines();req(len(lines)==1 and re.fullmatch(r'package:/data/app/[^ ]+/base\.apk',lines[0]),'Installed exact APK path unavailable')
  return adb('shell','sha256sum',lines[0][8:]).split()[0]
 def mark(k):report['steps'][k]='PASS'
+
+def canonical_text(value):
+ return ' '.join(value.split())
+def reader_text_receipt(ns,view,expected,fixture):
+ # G13's ordered descendant equality adapted to Android XML, never substring search.
+ def labels(n):return {canonical_text(n.get(k,'')) for k in ('text','content-desc')}
+ roots=[n for n in ns if n.get('package')==P and 'Lector de g12-h2-new' in labels(n) and valid_bounds(n.get('bounds',''),view)]
+ regions=[n for n in ns if n.get('package')==P and 'Texto del libro' in labels(n) and valid_bounds(n.get('bounds',''),view)]
+ receipt={'reader_roots':len(roots),'reader_regions':len(regions)}
+ if (len(roots)!=1 or len(regions)!=1 or roots[0] is regions[0] or regions[0] not in list(roots[0].iter('node')) or
+     roots[0].get('visible-to-user','').strip().casefold()=='false' or regions[0].get('visible-to-user','').strip().casefold()=='false'):
+  return {**receipt,'status':'EXACT_READER_REGION_UNVERIFIED'}
+ region=regions[0];box=valid_bounds(region.get('bounds',''),view)
+ def collect(n):
+  if n.get('package')!=P:raise WitnessError('FOREIGN_READER_DESCENDANT')
+  parts=[p for child in n if child.tag=='node' for p in collect(child)]
+  values=labels(n)-{''}
+  if (values or parts) and n.get('visible-to-user','').strip().casefold()=='false':raise WitnessError('READER_TEXT_NOT_VISIBLE')
+  if len(values)>1:raise WitnessError('AMBIGUOUS_TEXT_FIELDS')
+  if not values:return parts
+  value=next(iter(values));bounds=valid_bounds(n.get('bounds',''),view)
+  if not bounds or hit_intersection(bounds,box)!=bounds:raise WitnessError('READER_TEXT_NOT_VISIBLE')
+  # A coalesced parent may repeat the exact child text. Count it once, never
+  # silently discard disagreement or duplicate presentation.
+  if parts:
+   if value!=canonical_text(' '.join(parts)):raise WitnessError('PARENT_CHILD_TEXT_DISAGREES')
+   return parts
+  return [value]
+ try:parts=[p for child in region if child.tag=='node' for p in collect(child)]
+ except WitnessError as ex:return {**receipt,'status':str(ex)}
+ expected=canonical_text(expected);fixture=canonical_text(fixture)
+ actual=canonical_text(' '.join(parts))
+ receipt.update(fragment_count=len(parts),visible_chars=len(actual),visible_sha256=hashlib.sha256(actual.encode()).hexdigest(),expected_paragraph_sha256=hashlib.sha256(expected.encode()).hexdigest())
+ prefix='';boundary=False
+ for part in parts:
+  prefix=canonical_text(prefix+' '+part)
+  if prefix==expected:boundary=True
+ continuation_ok=bool(actual) and actual==fixture[:len(actual)] and (len(actual)==len(fixture) or fixture[len(actual)]==' ')
+ receipt.update(exact_paragraph_boundary=boundary,pinned_fixture_prefix=continuation_ok)
+ receipt['status']='PASS_ORDERED_EXACT_PARAGRAPH' if boundary and continuation_ok else 'FULL_EXACT_PARAGRAPH_UNVERIFIED'
+ return receipt
+def capture_reader_failure(prefix):
+ # Disposable GHA synthetic CI only, exact installed B and zero accounts,
+ # no raw AX or logs. Never capture a local/personal device.
+ if __import__('os').environ.get('GITHUB_ACTIONS')!='true' or a.avd_name!='BookHavenLabCI35' or report['steps'].get('preflight')!='PASS':return {'status':'NOT_RUN'}
+ try:
+  counts=adb('shell',"dumpsys account | grep -E '^ *Accounts: [0-9]+$'").splitlines()
+  req(counts and all(re.fullmatch(r'\s*Accounts: 0',x) for x in counts),'Account preflight changed')
+  req(sha(a.fixture)==HASH and installed_hash()==B['apk_sha256'],'Synthetic fixture/APK changed')
+  req(adb('shell','settings','get','global','airplane_mode_on')=='1' and adb('shell','settings','get','global','wifi_on')=='0','Isolation changed')
+  pid=adb('shell','pidof',P);req(re.fullmatch(r'\d+',pid) and foreground({P}),'Own foreground/PID unverified')
+  png=subprocess.check_output([a.adb,'-P',str(a.adb_port),'-s',a.serial,'exec-out','screencap','-p'],timeout=15)
+  req(foreground({P}) and adb('shell','pidof',P)==pid and installed_hash()==B['apk_sha256'],'Capture ownership changed')
+  req(png[:8]==b'\x89PNG\r\n\x1a\n' and len(png)<=8*1024*1024,'Invalid screenshot')
+  req(prefix in ('candidate','candidate_cold'),'Invalid screenshot phase')
+  file=report_file.parent/('failure-'+prefix+'-reader.png');file.parent.mkdir(parents=True,exist_ok=True)
+  with file.open('xb') as f:f.write(png)
+  return {'status':'CAPTURED_SYNTHETIC_ONLY','name':file.name,'sha256':hashlib.sha256(png).hexdigest()}
+ except Exception:return {'status':'UNAVAILABLE'}
+def verify_reader_text(prefix,excerpt,seconds=12):
+ req(sha(a.fixture)==HASH,'Fixture hash mismatch')
+ fixture=pathlib.Path(a.fixture).read_text(encoding='utf-8')
+ req(canonical_text(fixture.split('\n\n',1)[0])==canonical_text(excerpt),'Expected exact fixture paragraph changed')
+ until=time.monotonic()+seconds;last={'status':'AX_OBSERVATION_UNAVAILABLE'}
+ observations=0
+ while time.monotonic()<until:
+  try:
+   last=reader_text_receipt(nodes({P}),viewport(),excerpt,fixture);observations+=1
+   if last['status']=='PASS_ORDERED_EXACT_PARAGRAPH':
+    report.setdefault('reader_text_witness',{})[prefix]={**last,'observations':observations};return
+  except (RuntimeError,ET.ParseError,subprocess.SubprocessError):pass
+  time.sleep(.5)
+ report.setdefault('reader_text_witness',{})[prefix]={**last,'observations':observations}
+ report.setdefault('reader_failure_png',{})[prefix]=capture_reader_failure(prefix)
+ raise RuntimeError('Full exact synthetic paragraph not verified in reader region')
+
 def read_candidate_fixture(prefix,excerpt):
  # Each exact actionable tap uses two fresh app-owned AX receipts. Entered reader
  # is witnessed separately from the tap and exact full synthetic text.
  click('Abrir ficha de g12-h2-new');mark(prefix+'_ficha_tapped')
  click('Leer');mark(prefix+'_read_tapped')
  visible('Texto del libro',seconds=45);mark(prefix+'_reader_body')
- visible(excerpt.strip(),seconds=12);mark(prefix+'_fixture_text')
+ verify_reader_text(prefix,excerpt);mark(prefix+'_fixture_text')
 
 def runtime_failure():
  """Bounded synthetic diagnostic; no raw AX labels, screenshots, app data or log lines leave runner."""

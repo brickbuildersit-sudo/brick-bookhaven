@@ -136,6 +136,8 @@ jobs:
         if: always()
         with:
           name: synthetic-g12-migration-evidence
-          path: ${{ runner.temp }}/g12-migration/evidence/*.json
+          path: |
+            ${{ runner.temp }}/g12-migration/evidence/*.json
+            ${{ runner.temp }}/g12-migration/evidence/failure-*-reader.png
           retention-days: 3
           if-no-files-found: warn
