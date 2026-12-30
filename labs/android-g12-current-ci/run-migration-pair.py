@@ -420,7 +420,8 @@ def runtime_failure():
    reader_labels=('Girar g12-h2-new con flechas; también puedes deslizar.','Desliza para girar','g12-h2-new','Leer',
     'Lector de g12-h2-new','Texto del libro','Lectura','Abriendo el libro…','El texto nativo no está disponible.',
     'No se pudo confirmar el contenido del libro.','No se pudo confirmar el registro de lectura.','No se pudo abrir el lector de forma segura.')
-   expected=expected+reader_labels
+   expected=expected+reader_labels+GRAPHIC_LABELS
+   out['graphic_scope_counts']=graphic_scope_counts(ns,view)
    observed={n.get(k,'').strip() for n in ns for k in ('text','content-desc')}
    out['known_reader_nodes']=[{'label':lab,'enabled':n.get('enabled')=='true','clickable':n.get('clickable')=='true',
     'visible_bounds':bool(valid_bounds(n.get('bounds',''),view))}
@@ -646,15 +647,98 @@ def txt_bookmark(phase,expected,create=False):
  click('Mis marcadores')
  if phase=='base':verify_frozen_text('base-txt',MULTI_SPECS['txt'][2],expected,seconds=20)
  else:visible('Texto del libro',seconds=20)
+GRAPHIC_LABELS=('Cerrar PDF','Cerrar cómic','Página anterior','Página siguiente','Ir a página','Luminosidad','Página 1 / 2','Página 2 / 2','Página 1','Página 2')
+def graphic_visible_nodes(ns,view,label):
+ return [n for n in ns if n.get('package')==P and label in (n.get('text','').strip(),n.get('content-desc','').strip())
+  and n.get('visible-to-user','').strip().casefold()!='false' and valid_bounds(n.get('bounds',''),view)]
+def graphic_scope_counts(ns,view):
+ return {label:len(graphic_visible_nodes(ns,view,label)) for label in GRAPHIC_LABELS}
 def graphic_scope(ns,view,kind,page):
+ if kind not in ('pdf','cbz','rar4','rar5') or page not in (1,2):return False
  labels=('Cerrar PDF' if kind=='pdf' else 'Cerrar cómic',f'Página {page} / 2',f'Página {page}')
+ opposite=3-page
+ contradictions=('Cerrar cómic' if kind=='pdf' else 'Cerrar PDF',f'Página {opposite} / 2',f'Página {opposite}')
+ # Both counter/page labels are single-visible-page oracles for the pinned
+ # fixture. Inert, hidden or offscreen copies are not visible witnesses.
+ if any(graphic_visible_nodes(ns,view,label) for label in contradictions):return False
  for label in labels:
-  hits=[n for n in ns if n.get('package')==P and label in (n.get('text','').strip(),n.get('content-desc','').strip())
-   and n.get('visible-to-user','').strip().casefold()!='false' and valid_bounds(n.get('bounds',''),view)]
-  if len(hits)!=1:return False
+  if len(graphic_visible_nodes(ns,view,label))!=1:return False
  return True
-def capture_graphic_page(phase,kind,page):
- wait_grouped([f'Página {page} / 2',f'Página {page}'],seconds=45,action=False)
+def any_overlap(a,b):
+ # Unlike hit_intersection, deny even a one-pixel interior overlap.
+ return max(a[0],b[0])<min(a[2],b[2]) and max(a[1],b[1])<min(a[3],b[3])
+def graphic_arrow_snapshot(ns,view,kind,current,next_page):
+ if kind not in ('pdf','cbz','rar4','rar5') or (current,next_page) not in ((1,2),(2,1)) or not graphic_scope(ns,view,kind,current):raise WitnessError('GRAPHIC_CURRENT_PAGE_SCOPE_UNVERIFIED')
+ close='Cerrar PDF' if kind=='pdf' else 'Cerrar cómic'
+ aliases={'close':close,'prev':'Página anterior','next':'Página siguiente','slider':'Ir a página','status':f'Página {current} / 2'}
+ own={}
+ for alias,label in aliases.items():
+  hits=graphic_visible_nodes(ns,view,label)
+  if len(hits)!=1:raise WitnessError('GRAPHIC_TOOLBAR_UNIQUE_SCOPE_UNVERIFIED')
+  own[alias]=hits[0]
+ if own['slider'].get('enabled','true')!='true':raise WitnessError('GRAPHIC_SLIDER_UNAVAILABLE')
+ bounds={key:valid_bounds(node.get('bounds',''),view) for key,node in own.items()}
+ target_alias='prev' if next_page<current else 'next'
+ other_alias='next' if target_alias=='prev' else 'prev'
+ parents={child:parent for parent in ns for child in parent}
+ target=own[target_alias];ancestors={target};clickable=target
+ while clickable is not None and clickable.get('clickable')!='true':
+  clickable=parents.get(clickable)
+  if clickable is not None:
+   if clickable.get('package')!=P or clickable.get('visible-to-user','').strip().casefold()=='false':raise WitnessError('GRAPHIC_TARGET_ANCESTOR_UNVERIFIED')
+   ancestors.add(clickable)
+ if clickable is None:raise WitnessError('GRAPHIC_TARGET_NOT_ACTIONABLE')
+ _,hit=candidate_from_snapshot([aliases[target_alias]],{P},True,ns,view)
+ if not hit or hit_intersection(bounds[target_alias],hit)!=hit:raise WitnessError('GRAPHIC_TARGET_HIT_UNVERIFIED')
+ # Actual reader source fixes close in cr2-top, and prev/slider/next in
+ # cr2-bar; verify these relative positions rather than hard-coded pixels.
+ c,p,s,n,t=bounds['close'],bounds['prev'],bounds['slider'],bounds['next'],bounds['status']
+ if c[3]>min(p[1],s[1],n[1]) or t[3]>min(p[1],s[1],n[1]) or p[2]>s[0] or s[2]>n[0] or max(p[1],s[1],n[1])>=min(p[3],s[3],n[3]):raise WitnessError('GRAPHIC_TOOLBAR_GEOMETRY_UNVERIFIED')
+ if any(any_overlap(hit,bounds[k]) for k in ('close',other_alias,'slider','status')):raise WitnessError('GRAPHIC_TARGET_OVERLAP')
+ # Ignore only ancestors/descendants of the intended clickable node itself;
+ # every unrelated visible actionable node (including foreign overlay) is a blocker.
+ descendants=set(clickable.iter('node'))
+ ancestor=parents.get(clickable)
+ while ancestor is not None:ancestors.add(ancestor);ancestor=parents.get(ancestor)
+ for node in ns:
+  if node in ancestors or node in descendants or node.get('clickable')!='true' or node.get('enabled','true')!='true' or node.get('visible-to-user','').strip().casefold()=='false':continue
+  other=valid_bounds(node.get('bounds',''),view)
+  if other and any_overlap(hit,other):raise WitnessError('GRAPHIC_TARGET_ACTIONABLE_OVERLAP')
+ return {'hit':hit,'toolbar':bounds,'viewport':view}
+def graphic_geometry_receipt(witness):
+ w,h=witness['viewport']
+ def relative(rect):return [round(v/(w if i%2==0 else h)*1000) for i,v in enumerate(rect)]
+ return {'target_permille':relative(witness['hit']),'toolbar_permille':{k:relative(v) for k,v in witness['toolbar'].items()}}
+def graphic_turn(arm,kind,current,next_page):
+ req(arm in MULTI_PHASES and kind in MULTI_SPECS and phase==arm+'_'+kind,'Unexpected graphic action phase')
+ key=f'{arm}-{kind}-{current}-to-{next_page}'
+ pid=adb('shell','pidof',P);req(re.fullmatch(r'\d+',pid) and foreground({P}),'Graphic owner not verified')
+ first=graphic_arrow_snapshot(nodes({P}),viewport(),kind,current,next_page)
+ second=graphic_arrow_snapshot(nodes({P}),viewport(),kind,current,next_page)
+ req(first==second and foreground({P}) and adb('shell','pidof',P)==pid,'Graphic target changed before input')
+ evidence={'status':'PRE_TAP_VERIFIED','arm':arm,'kind':kind,'from_page':current,'to_page':next_page,**graphic_geometry_receipt(second)}
+ receipt('graphic_actions',key,evidence)
+ if not foreground({P}) or adb('shell','pidof',P)!=pid or phase!=arm+'_'+kind:
+  receipt('graphic_actions',key,{**evidence,'status':'PRE_TAP_OWNER_CHANGED'});raise RuntimeError('Graphic owner changed before tap')
+ x,y,z,w=second['hit'];adb('shell','input','tap',str((x+z)//2),str((y+w)//2))
+ # Never retry an actual touch, even if AX becomes unavailable during rendering.
+ until=time.monotonic()+45;counts={};last={}
+ while time.monotonic()<until:
+  if not foreground({P}) or adb('shell','pidof',P)!=pid:
+   receipt('graphic_actions',key,{**evidence,'status':'POST_OWNER_LOST'});raise RuntimeError('Graphic owner changed after tap')
+  try:
+   ns=nodes({P});view=viewport();last=graphic_scope_counts(ns,view)
+   if graphic_scope(ns,view,kind,next_page) and foreground({P}) and adb('shell','pidof',P)==pid:
+    receipt('graphic_actions',key,{**evidence,'status':'POST_PAGE_VERIFIED','graphic_scope_counts':last});return
+   reason='GRAPHIC_POST_SCOPE_NOT_VERIFIED'
+  except WitnessError as ex:reason=str(ex)
+  except ET.ParseError:reason='AX_PARSE_FAILED'
+  except subprocess.SubprocessError:reason='ADB_OBSERVATION_FAILED'
+  counts[reason]=counts.get(reason,0)+1;time.sleep(.5)
+ receipt('graphic_actions',key,{**evidence,'status':'POST_PAGE_UNVERIFIED','observations':counts,'graphic_scope_counts':last})
+ raise RuntimeError('Expected graphic reader/page not verified after single guarded tap')
+def capture_graphic_page(phase,kind,page,ready=False):
+ if not ready:wait_grouped([f'Página {page} / 2',f'Página {page}'],seconds=45,action=False)
  key=f'{phase}-{kind}-p{page}';receipt=capture_reader_failure(key,arm='base' if phase=='base' else 'candidate',graphic=(kind,page))
  report.setdefault('graphic_visual',{})[key]=receipt;checkpoint('GRAPHIC_RECEIPT')
  req(receipt['status']=='CAPTURED_SYNTHETIC_ONLY','Graphic page pixels not captured for independent QA')
@@ -682,10 +766,10 @@ def read_multi_kind(phase,kind):
   initial=1 if phase=='base' else 2
   capture_graphic_page(phase,kind,initial)
   if phase=='base':
-   click('Página siguiente');capture_graphic_page(phase,kind,2)
+   graphic_turn(phase,kind,1,2);capture_graphic_page(phase,kind,2,ready=True)
   elif phase=='candidate':
-   click('Página anterior');capture_graphic_page(phase,kind,1)
-   click('Página siguiente');wait_grouped(['Página 2 / 2','Página 2'],seconds=45,action=False);mark(phase+'_'+kind+'_page2_restored')
+   graphic_turn(phase,kind,2,1);capture_graphic_page(phase,kind,1,ready=True)
+   graphic_turn(phase,kind,1,2);mark(phase+'_'+kind+'_page2_restored')
   if (kind=='pdf' or kind in CBR_EXPECTED) and phase!='base':mark(phase+'_'+kind+'_page2_progress_retained')
  if not (phase=='candidate_cold' and kind=='epub'):leave_reader_to_room(kind,phase)
 def run_multi_phase(arm):
