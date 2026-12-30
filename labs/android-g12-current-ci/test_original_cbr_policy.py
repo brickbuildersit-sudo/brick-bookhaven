@@ -1,11 +1,12 @@
 """Focused source-level guard regressions; no device or external requests."""
-import ast, pathlib, re, runpy, tempfile, unittest
+import ast, pathlib, re, runpy, tempfile, unittest, time, subprocess, types, hashlib, os
+import xml.etree.ElementTree as ET
 from xml.etree.ElementTree import Element
 HERE=pathlib.Path(__file__).parent
 P='org.brick.bookhaven.refactorcandidate'
 tree=ast.parse((HERE/'run-migration-pair.py').read_text(encoding='utf8'))
-funcs={'original_shelf_state','original_worker_rows','original_worker_witness','original_saf_visible','original_saf_overlap_guard','original_saf_target','original_saf_snapshot','original_saf_select','original_saf_tap'}
-module=ast.Module(body=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in funcs],type_ignores=[])
+funcs={'original_shelf_state','original_worker_rows','original_worker_witness','original_saf_visible','original_saf_overlap_guard','original_saf_target','original_saf_snapshot','original_saf_select','original_saf_tap','original_saf_commit','original_saf_media_index','original_saf_failure_capture'}
+module=ast.Module(body=[n for n in tree.body if (isinstance(n,ast.FunctionDef) and n.name in funcs) or (isinstance(n,ast.ClassDef) and n.name=="OriginalSafChanged")],type_ignores=[])
 class WitnessError(RuntimeError):pass
 def visible(ns,view,label):
     return [n for n in own(ns,view) if label in labels(n)]
@@ -29,10 +30,13 @@ def intersection(a,b):
     c=(max(a[0],b[0]),max(a[1],b[1]),min(a[2],b[2]),min(a[3],b[3]));return c if c[0]<c[2] and c[1]<c[3] else None
 def require(v,msg):
     if not v:raise RuntimeError(msg)
-scope={'DOC':DOC,'ORIGINAL_SAF_ROOT':('Descargas','Downloads'),'ORIGINAL_SAF_NAV':('Mostrar raíces','Show roots'),'ORIGINAL_SAF_FILE':('g12-h2-rar4.cbr',),'valid_bounds':bounds,'hit_intersection':intersection,'any_overlap':lambda a,b:bool(intersection(a,b)),'re':re,'P':P,'WitnessError':WitnessError,'graphic_visible_nodes':visible,'own_visible_nodes':own,'reader_labels':labels,'candidate_from_snapshot':target}
+scope={'time':time,'subprocess':subprocess,'req':require,'DOC':DOC,'ORIGINAL_SAF_ROOT':('Descargas','Downloads'),'ORIGINAL_SAF_NAV':('Mostrar raíces','Show roots'),'ORIGINAL_SAF_FILE':('g12-h2-rar4.cbr',),'valid_bounds':bounds,'hit_intersection':intersection,'any_overlap':lambda a,b:bool(intersection(a,b)),'re':re,'P':P,'WitnessError':WitnessError,'graphic_visible_nodes':visible,'own_visible_nodes':own,'reader_labels':labels,'candidate_from_snapshot':target}
 exec(compile(module,'actual_runner_functions','exec'),scope)
 actual_saf_tap=scope['original_saf_tap']
+BASE_SCOPE=scope.copy()
 class OriginalGuards(unittest.TestCase):
+    def setUp(self):
+        scope.clear();scope.update(BASE_SCOPE)
     def shelf(self,imported=False):
         return [node(x) for x in ('Colecciones','Todos','Libros','Cómics','Manuales','Abrir ficha de El búho de la luna',f'{2 if imported else 1} libros descargados','Importar desde dispositivo')]+([node('Abrir ficha de g12-h2-rar4')] if imported else [])
     def test_exact_fresh_and_imported(self):
@@ -119,11 +123,11 @@ class OriginalGuards(unittest.TestCase):
             def wait(pid,allowed,seconds):
                 if seq and seq[0] in allowed:return {'kind':seq.pop(0)}
                 return None
-            scope.update(original_saf_wait=wait,original_saf_tap=lambda pid,w:taps.append(w['kind']),mark=lambda _:None,req=require)
+            scope.update(original_saf_wait=wait,original_saf_tap=lambda pid,w,until=None:taps.append(w['kind']),mark=lambda _:None,req=require)
             scope['original_saf_select']('123')
             self.assertEqual(taps,expected)
         taps=[];seq=['SHOW_ROOTS']
-        scope.update(original_saf_wait=wait,original_saf_tap=lambda pid,w:taps.append(w['kind']))
+        scope.update(original_saf_wait=wait,original_saf_tap=lambda pid,w,until=None:taps.append(w['kind']))
         with self.assertRaises(RuntimeError):scope['original_saf_select']('123')
         self.assertEqual(taps,['SHOW_ROOTS'])
 
@@ -166,6 +170,76 @@ class OriginalGuards(unittest.TestCase):
         ns=self.picker();metadata=pick_node('850 B · Archivo · 30 dic.',bounds='[149,750][300,780]')
         ns[-2].append(metadata);ns.append(metadata)
         self.assertEqual(scope['original_saf_snapshot'](ns,(786,1704),DOC_OWNER)['kind'],'FILE')
+
+    def test_saf_async_preinput_changes_reacquire_no_stale_tap(self):
+        old=scope['original_saf_snapshot'](self.picker(file=False)[:-1],(786,1704),DOC_OWNER)
+        fresh=scope['original_saf_snapshot'](self.picker(file=False),(786,1704),DOC_OWNER)
+        self.assertEqual(old['kind'],'SHOW_ROOTS');self.assertEqual(fresh['kind'],'SHOW_ROOTS')
+        self.assertNotEqual(old,fresh)
+        taps=[];receipts=[]
+        def adb(*args):
+            if args[:2]==('shell','sha256sum'):return 'pin path'
+            if args[:2]==('shell','pidof'):return '123'
+            taps.append(args);return ''
+        scope.update(req=require,adb=adb,verify_prompt_isolation=lambda _:None,CBR_SPECS={'rar4':(None,None,None,'pin')},original_saf_observe=lambda _:fresh,original_saf_owner=lambda:DOC_OWNER,receipt=lambda *args:receipts.append(args),original_saf_wait=lambda *args:fresh,original_saf_tap=actual_saf_tap)
+        self.assertEqual(scope['original_saf_commit']('123',old,{'SHOW_ROOTS','FILE','DOWNLOADS_ROW'},15,time.monotonic()+30),'SHOW_ROOTS')
+        self.assertEqual(len(taps),1)
+        self.assertEqual(sum(x[0]=='original_saf_reobservations' for x in receipts),1)
+        # Repeated instability is bounded before action, and non-movement
+        # exceptions represent unsafe state or attempted input, never retry.
+        taps.clear();receipts.clear()
+        scope.update(original_saf_wait=lambda *args:old)
+        with self.assertRaises(RuntimeError):scope['original_saf_commit']('123',old,{'SHOW_ROOTS'},15,time.monotonic()+30)
+        self.assertEqual(taps,[]);self.assertEqual(len(receipts),3)
+        def fails_after_input(*args):
+            taps.append('attempted')
+            raise subprocess.CalledProcessError(1,'input')
+        scope.update(original_saf_tap=fails_after_input)
+        with self.assertRaises(subprocess.CalledProcessError):scope['original_saf_commit']('123',fresh,{'SHOW_ROOTS'},15,time.monotonic()+30)
+        self.assertEqual(taps,['attempted'])
+    def test_saf_final_owner_check_crosses_absolute_deadline_no_tap(self):
+        witness=scope['original_saf_snapshot'](self.picker(file=False),(786,1704),DOC_OWNER)
+        taps=[];elapsed=[99]
+        def adb(*args):
+            if args[:2]==('shell','sha256sum'):return 'pin path'
+            if args[:2]==('shell','pidof'):
+                elapsed[0]=100
+                return '123'
+            taps.append(args);return ''
+        scope.update(req=require,adb=adb,time=types.SimpleNamespace(monotonic=lambda:elapsed[0]),verify_prompt_isolation=lambda _:None,CBR_SPECS={'rar4':(None,None,None,'pin')},original_saf_observe=lambda _:witness,original_saf_owner=lambda:DOC_OWNER,receipt=lambda *args:None)
+        with self.assertRaisesRegex(RuntimeError,'final preinput deadline'):actual_saf_tap('123',witness,100)
+        self.assertEqual(taps,[])
+    def test_saf_media_index_no_raw_unrelated(self):
+        for raw,expected in (('No result found.','EXACT_NAME_NOT_INDEXED'),('Row: 0 _display_name=g12-h2-rar4.cbr','EXACT_NAME_INDEXED_ONCE'),('unexpected','MEDIA_INDEX_UNAVAILABLE_OR_AMBIGUOUS')):
+            def adb(*args,**kw):
+                self.assertIn("_display_name='g12-h2-rar4.cbr'",args[1]);return raw
+            scope.update(adb=adb)
+            self.assertEqual(scope['original_saf_media_index'](),expected)
+    def test_saf_diagnostic_scope_and_attempt_guard(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base=pathlib.Path(folder);receipts=[];captures=[];inventory=['g12-h2-rar4.cbr']
+            ns=self.picker(file=False)
+            def adb(*args,**kwargs):
+                if args[:2]==('shell','pm'):return 'package:'+P
+                if args[:2]==('shell','pidof'):return '123'
+                if args[:2]==('shell','sha256sum'):return 'pin path'
+                if args[:2]==('shell','ls'):return inventory[0]
+                if args[0]=='shell' and 'content query' in args[1]:return 'No result found.'
+                raise AssertionError(args)
+            def png(*args):captures.append(args);return b'\x89PNG\r\n\x1a\nsynthetic'
+            report={'steps':{'preflight':'PASS'}}
+            scope.update(a=types.SimpleNamespace(cbr_original=True,avd_name='BookHavenLabCI35',adb_port=5037,adb='adb',serial='emulator-5554'),report=report,deadline=time.monotonic()+80,report_file=base/'report.json',os=types.SimpleNamespace(environ={'GITHUB_ACTIONS':'true'},fsync=os.fsync),hashlib=hashlib,ET=ET,subprocess=subprocess,req=require,adb=adb,verify_prompt_isolation=lambda _:None,CBR_SPECS={'rar4':(None,None,None,'pin')},original_saf_owner=lambda:DOC_OWNER,nodes=lambda _:ns,viewport=lambda:(786,1704),receipt=lambda *args:receipts.append(args),bounded_output=png)
+            inventory[0]='unexpected';scope['original_saf_failure_capture']('123');self.assertEqual(captures,[])
+            inventory[0]='g12-h2-rar4.cbr';report['steps']['candidate_original_saf_file_input_started']='ATTEMPTED_NO_RETRY'
+            scope['original_saf_failure_capture']('123');self.assertEqual(captures,[])
+            del report['steps']['candidate_original_saf_file_input_started']
+            ns[:]=self.picker(file=False,drawer=True)
+            scope['original_saf_failure_capture']('123');self.assertEqual(captures,[])
+            ns[:]=self.picker(file=False)
+            scope['original_saf_failure_capture']('123');self.assertEqual(len(captures),1)
+            self.assertTrue((base/'failure-original-saf-reader.png').exists())
+            self.assertEqual(receipts[-1][2]['status'],'CAPTURED_SYNTHETIC_ONLY')
+
     def test_saf_moved_target_no_tap(self):
         ns=self.picker();witness=scope['original_saf_snapshot'](ns,(786,1704),DOC_OWNER)
         moved=self.picker();moved[-2].set('bounds','[48,449][384,888]')

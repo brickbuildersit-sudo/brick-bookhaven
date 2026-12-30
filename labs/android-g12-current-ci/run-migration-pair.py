@@ -1611,34 +1611,95 @@ def original_saf_wait(pid,allowed,seconds):
  if last is not None:receipt('original_saf_scope','last',last['counts'])
  return None
 
-def original_saf_tap(pid,witness):
+def original_saf_tap(pid,witness,until=None):
  req(witness is not None,'Original SAF exact target unavailable')
  verify_prompt_isolation('candidate')
  req(adb('shell','sha256sum','/sdcard/Download/g12-h2-rar4.cbr').split()[0]==CBR_SPECS['rar4'][3],'Original SAF pinned file changed')
  again=original_saf_observe(pid)
- req(witness==again and again['target'] is not None,'Original SAF target moved or scope changed')
+ if witness!=again or again['target'] is None:raise OriginalSafChanged('Original SAF target moved or scope changed')
  provider,rect=again['target']
  receipt('original_saf_scope',again['kind'],again['counts'])
+ if until is not None:req(time.monotonic()<until,'Original SAF preinput deadline exceeded')
+ if again['kind']=='FILE':set_step('candidate_original_saf_file_input_started','ATTEMPTED_NO_RETRY')
  req(original_saf_owner()==provider and adb('shell','pidof',P)==pid,'Original SAF owner changed before tap')
+ if until is not None:req(time.monotonic()<until,'Original SAF final preinput deadline exceeded')
  x,y,z,w=rect;adb('shell','input','tap',str((x+z)//2),str((y+w)//2))
 
+
+class OriginalSafChanged(RuntimeError):pass
+
+def original_saf_commit(pid,witness,allowed,seconds,end):
+ # A changed witness is explicitly NOT an input. Only the unique re-observed
+ # allowed action may get a new two-snapshot handshake. Never catch a failure
+ # after the adb input call or ambiguity/owner/hash/precondition errors.
+ until=min(end,time.monotonic()+seconds)
+ for attempt in range(3):
+  if witness is None:
+   remaining=until-time.monotonic()
+   if remaining<=0:break
+   witness=original_saf_wait(pid,allowed,remaining)
+  if witness is None or witness['kind'] not in allowed or time.monotonic()>=until:break
+  try:
+   original_saf_tap(pid,witness,until)
+   return witness['kind']
+  except OriginalSafChanged:
+   receipt('original_saf_reobservations',str(attempt+1),{'status':'STALE_PREINPUT_DISCARDED_NO_TAP','allowed_stage_actions':sorted(allowed)})
+   witness=None
+ raise RuntimeError('ORIGINAL_SAF_STABLE_PREINPUT_UNAVAILABLE')
+
+def original_saf_media_index():
+ # Query ONLY this synthetic filename, never list arbitrary media metadata.
+ try:
+  raw=adb('shell',"""content query --uri content://media/external/file --projection _display_name --where "_display_name='g12-h2-rar4.cbr'" """,timeout=8)
+  if raw=='No result found.':return 'EXACT_NAME_NOT_INDEXED'
+  if raw=='Row: 0 _display_name=g12-h2-rar4.cbr':return 'EXACT_NAME_INDEXED_ONCE'
+ except subprocess.SubprocessError:pass
+ return 'MEDIA_INDEX_UNAVAILABLE_OR_AMBIGUOUS'
+
+def original_saf_failure_capture(pid):
+ # Synthetic only: capture no account/profile or library contents. The exact
+ # GHA disposable candidate and known one-file Download inventory must hold.
+ if not a.cbr_original or report['steps'].get('candidate_original_saf_file_input_started') or report['steps'].get('preflight')!='PASS' or deadline-time.monotonic()<40:return
+ try:
+  req(os.environ.get('GITHUB_ACTIONS')=='true' and a.avd_name=='BookHavenLabCI35' and a.adb_port==5037,'Original picker diagnostic scope denied')
+  def current_scope():
+   verify_prompt_isolation('candidate')
+   req(adb('shell','pm','list','packages','bookhaven')=='package:'+P and adb('shell','pidof',P)==pid,'Original picker diagnostic app owner changed')
+   req(adb('shell','sha256sum','/sdcard/Download/g12-h2-rar4.cbr').split()[0]==CBR_SPECS['rar4'][3],'Original picker diagnostic fixture changed')
+   req(adb('shell','ls','-A','/sdcard/Download')=='g12-h2-rar4.cbr','Original picker diagnostic inventory not exact')
+   provider=original_saf_owner();ns=nodes({provider});view=viewport()
+   witness=original_saf_snapshot(ns,view,provider);known=witness['counts']
+   req(witness['kind'] in ('SHOW_ROOTS','FILE') and known['downloads_visible']==1 and known['downloads_actionable']==0 and known['show_roots_visible']==1 and known['show_roots_actionable']==1 and known['fixture_visible']<=1 and original_saf_owner()==provider,'Original picker diagnostic current Downloads scope unverified')
+   req(adb('shell','pidof',P)==pid,'Original picker diagnostic owner changed')
+   return provider,witness
+  before=current_scope()
+  receipt('original_saf_failure','media_index',{'status':original_saf_media_index()})
+  png=bounded_output([a.adb,'-P',str(a.adb_port),'-s',a.serial,'exec-out','screencap','-p'],15)
+  req(current_scope()==before,'Original picker diagnostic view changed')
+  req(png[:8]==b'\x89PNG\r\n\x1a\n' and len(png)<=8*1024*1024,'Invalid original picker diagnostic screenshot')
+  file=report_file.parent/'failure-original-saf-reader.png'
+  with file.open('xb') as f:f.write(png);f.flush();os.fsync(f.fileno())
+  receipt('original_saf_failure','screenshot',{'status':'CAPTURED_SYNTHETIC_ONLY','name':file.name,'sha256':hashlib.sha256(png).hexdigest(),'known_counts':before[1]['counts']})
+ except (RuntimeError,subprocess.SubprocessError,ET.ParseError,OSError):
+  receipt('original_saf_failure','screenshot',{'status':'NOT_RUN_SCOPE_UNAVAILABLE'})
+
 def original_saf_select(pid):
- # Initial direct row gets an observation-only readiness window. Never
- # tap a nonactionable Downloads title or reselect a file after input.
+ # Native picker has 120s request lifetime. Reserve margin for return;
+ # the overall CI deadline is also enforced on every ADB command.
+ end=time.monotonic()+100
  first=original_saf_wait(pid,{'FILE'},20)
- if first is None:
-  first=original_saf_wait(pid,{'FILE','SHOW_ROOTS','DOWNLOADS_ROW'},8)
-  req(first is not None,'ORIGINAL_SAF_INITIAL_SCOPE_UNAVAILABLE')
- if first['kind']=='SHOW_ROOTS':
-  original_saf_tap(pid,first)
+ if first is None:first=original_saf_wait(pid,{'FILE','SHOW_ROOTS','DOWNLOADS_ROW'},8)
+ req(first is not None,'ORIGINAL_SAF_INITIAL_SCOPE_UNAVAILABLE')
+ chosen=original_saf_commit(pid,first,{'FILE','SHOW_ROOTS','DOWNLOADS_ROW'},18,end)
+ if chosen=='SHOW_ROOTS':
   first=original_saf_wait(pid,{'FILE','DOWNLOADS_ROW'},15)
   req(first is not None,'ORIGINAL_SAF_DRAWER_DOWNLOADS_UNAVAILABLE')
- if first['kind']=='DOWNLOADS_ROW':
-  original_saf_tap(pid,first)
+  chosen=original_saf_commit(pid,first,{'FILE','DOWNLOADS_ROW'},15,end)
+ if chosen=='DOWNLOADS_ROW':
   first=original_saf_wait(pid,{'FILE'},25)
   req(first is not None,'ORIGINAL_SAF_FIXTURE_NOT_VISIBLE_IN_DOWNLOADS')
- req(first['kind']=='FILE','ORIGINAL_SAF_FILE_SCOPE_UNVERIFIED')
- original_saf_tap(pid,first)
+  chosen=original_saf_commit(pid,first,{'FILE'},15,end)
+ req(chosen=='FILE','ORIGINAL_SAF_FILE_SCOPE_UNVERIFIED')
  mark('candidate_original_saf_file_tapped_once')
 
 def original_cbr_flow():
@@ -1658,7 +1719,9 @@ def original_cbr_flow():
  prior=original_worker_log();req(not prior,'Unexpected existing native worker markers')
  checkpoint('ORIGINAL_EMPTY_SHELF_AND_WORKER_BASELINE')
  exact_owned_tap(lambda ns,view:original_shelf_state(ns,view,False),expected_pid=pid)
- original_saf_select(pid)
+ try:original_saf_select(pid)
+ except (RuntimeError,subprocess.SubprocessError,ET.ParseError):
+  original_saf_failure_capture(pid);raise
  observed_pref(lambda ns,view:original_shelf_state(ns,view,True),seconds=60)
  req(adb('shell','pidof',P)==pid and foreground({P}),'Original import owner changed')
  verify_prompt_isolation('candidate')
