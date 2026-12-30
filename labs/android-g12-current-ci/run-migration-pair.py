@@ -436,6 +436,12 @@ def runtime_failure():
     'Lector de g12-h2-new','Texto del libro','Lectura','Abriendo el libro…','El texto nativo no está disponible.',
     'No se pudo confirmar el contenido del libro.','No se pudo confirmar el registro de lectura.','No se pudo abrir el lector de forma segura.')
    expected=expected+reader_labels+GRAPHIC_LABELS
+   if a.cbr_original and out.get('saf_foreground'):
+    providers={n.get('package') for n in ns if n.get('package') in DOC}
+    if len(providers)==1:
+     provider=next(iter(providers))
+     try:out['original_saf_scope']=original_saf_snapshot(ns,view,provider)['counts']
+     except RuntimeError:out['original_saf_scope']={'status':'AMBIGUOUS_OR_UNAVAILABLE'}
    out['graphic_scope_counts']=graphic_scope_counts(ns,view)
    if a.cbr_derived:out['focused_library_counts']=focused_library_counts(ns,view)
    if prefs_only():out['preferences_scope_counts']={label:len(graphic_visible_nodes(ns,view,label)) for label in ('Conectar biblioteca original','Catálogo Drive','Conexión cancelada; no se envió la clave.','0 disponibles · 0 descargados','Mi Drive','Cerrar catálogo Drive','Sonido de la sala','Música de fondo','Tema musical','Claro','Sepia','Oscuro','Ocultar panel')}
@@ -1495,6 +1501,146 @@ def original_worker_error():
   receipt('original_failure','allowlisted_markers',[x for x in allowed if x in raw])
  except (RuntimeError, subprocess.SubprocessError):pass
 
+
+ORIGINAL_SAF_ROOT=('Descargas','Downloads')
+ORIGINAL_SAF_NAV=('Mostrar raíces','Show roots')
+ORIGINAL_SAF_FILE=('g12-h2-rar4.cbr',)
+
+def original_saf_visible(ns,view,provider,labels):
+ keys={x.casefold() for x in labels}
+ return [n for n in ns if n.get('package')==provider and n.get('visible-to-user','').casefold()!='false' and valid_bounds(n.get('bounds',''),view)
+  and any(n.get(k,'').strip().casefold() in keys for k in ('text','content-desc'))]
+
+
+def original_saf_overlap_guard(ns,view,provider,leaf,target,rect):
+ # Exact actual ancestry only. Foreign wrappers cannot confer permission,
+ # and a structural ancestor is not the same as a sibling/child control.
+ parents={c:n for n in ns for c in n};ancestors=set()
+ node=leaf
+ while node is not target:
+  if node is None or node.get('package')!=provider:raise RuntimeError('ORIGINAL_SAF_FOREIGN_TARGET_CHAIN')
+  node=parents.get(node)
+ if target.get('package')!=provider:raise RuntimeError('ORIGINAL_SAF_FOREIGN_TARGET_CHAIN')
+ node=parents.get(target)
+ while node is not None:
+  if node.get('package')!=provider:raise RuntimeError('ORIGINAL_SAF_FOREIGN_TARGET_CHAIN')
+  ancestors.add(node);node=parents.get(node)
+ structural={'android.view.ViewGroup','android.widget.FrameLayout','android.widget.LinearLayout','android.widget.RelativeLayout','android.widget.GridView','android.widget.ListView','androidx.recyclerview.widget.RecyclerView'}
+ for node in ns:
+  if node is target or node.get('visible-to-user','').casefold()=='false':continue
+  b=valid_bounds(node.get('bounds',''),view)
+  if not b or not any_overlap(rect,b):continue
+  if node.get('package')!=provider:raise RuntimeError('ORIGINAL_SAF_FOREIGN_OVERLAP')
+  actionable=any(node.get(k)=='true' for k in ('clickable','long-clickable','checkable'))
+  if not actionable:continue
+  structural_ancestor=node in ancestors and node.get('class') in structural and not node.get('text','').strip() and not node.get('content-desc','').strip() and node.get('long-clickable')!='true' and node.get('checkable')!='true'
+  if not structural_ancestor:raise RuntimeError('ORIGINAL_SAF_UNRELATED_ACTIONABLE_OVERLAP')
+
+def original_saf_target(ns,view,provider,labels,file=False):
+ hits=original_saf_visible(ns,view,provider,labels)
+ if not hits:return None,0
+ parents={c:n for n in ns for c in n};found={}
+ for leaf in hits:
+  if leaf.get('enabled')!='true':continue
+  target=leaf
+  while target is not None and target.get('clickable')!='true':
+   if target.get('package')!=provider:raise RuntimeError('ORIGINAL_SAF_FOREIGN_TARGET_CHAIN')
+   target=parents.get(target)
+  if target is not None and target.get('package')!=provider:raise RuntimeError('ORIGINAL_SAF_FOREIGN_TARGET_CHAIN')
+  if target is None or target.get('package')!=provider or target.get('visible-to-user','').casefold()=='false' or target.get('enabled')!='true':continue
+  rect=valid_bounds(target.get('bounds',''),view);labelrect=valid_bounds(leaf.get('bounds',''),view)
+  if not rect or not labelrect:continue
+  w,h=view;x,y,z,b=rect;bw=z-x;bh=b-y
+  if file:
+   # Same actual G14 shape: narrow bounded list row or grid card, not whole
+   # picker/grid ancestor. A different visible file cannot share/overlap it.
+   if not (bh*100<=h*35 and bw*bh*5<=w*h and (bh<=300 or bw*10<=w*6)):continue
+   if not (x<=labelrect[0]<labelrect[2]<=z and y<=labelrect[1]<labelrect[3]<=b):continue
+   book_suffixes=('.cbz','.pdf','.txt','.epub','.cbr')
+   identity={v.strip().casefold() for v in (leaf.get('text',''),leaf.get('content-desc','')) if v.strip().casefold().endswith(book_suffixes)}
+   if identity!={labels[0].casefold()}:raise RuntimeError('ORIGINAL_SAF_FIXTURE_IDENTITY_AMBIGUOUS')
+   others=[n for n in ns if n is not leaf and n.get('package')==provider and n.get('visible-to-user','').casefold()!='false'
+    and any(n.get(k,'').strip().casefold().endswith(book_suffixes) for k in ('text','content-desc'))]
+   if any(n in target.iter() or (valid_bounds(n.get('bounds',''),view) and any_overlap(rect,valid_bounds(n.get('bounds',''),view))) for n in others):continue
+   tap_rect=rect
+  else:
+   if bw*bh>=w*h//4:continue
+   tap_rect=hit_intersection(rect,labelrect)
+   if not tap_rect:continue
+  original_saf_overlap_guard(ns,view,provider,leaf,target,rect)
+  found[(provider,tap_rect)]=tap_rect
+ if len(found)>1 or file and len(hits)>1:raise RuntimeError('ORIGINAL_SAF_TARGET_AMBIGUOUS')
+ return next(iter(found),None),len(hits)
+
+def original_saf_snapshot(ns,view,provider):
+ if provider not in DOC:raise RuntimeError('ORIGINAL_SAF_PROVIDER_DENIED')
+ nav,n=original_saf_target(ns,view,provider,ORIGINAL_SAF_NAV)
+ root,r=original_saf_target(ns,view,provider,ORIGINAL_SAF_ROOT)
+ file,f=original_saf_target(ns,view,provider,ORIGINAL_SAF_FILE,file=True)
+ if f and file is None:raise RuntimeError('ORIGINAL_SAF_FIXTURE_VISIBLE_BUT_NOT_ADMISSIBLE')
+ counts={'show_roots_visible':n,'show_roots_actionable':int(nav is not None),'downloads_visible':r,'downloads_actionable':int(root is not None),'fixture_visible':f,'fixture_actionable':int(file is not None)}
+ # The nonactionable visible Downloads title identifies current directory.
+ # An actionable Downloads row in the root drawer is a navigation target,
+ # not permission to select any behind-drawer file.
+ if r==1 and root is None and nav is not None and file is not None:kind='FILE'
+ elif root is not None and file is None:kind='DOWNLOADS_ROW'
+ elif root is None and nav is not None and file is None:kind='SHOW_ROOTS'
+ else:kind='WAIT'
+ return {'kind':kind,'target':{'FILE':file,'DOWNLOADS_ROW':root,'SHOW_ROOTS':nav}.get(kind),'counts':counts}
+
+def original_saf_owner():
+ owners=[provider for provider in DOC if foreground({provider})]
+ if len(owners)!=1 or foreground({P}):raise WitnessError('ORIGINAL_SAF_OWNER_UNVERIFIED')
+ return owners[0]
+
+def original_saf_observe(pid):
+ provider=original_saf_owner()
+ req(adb('shell','pidof',P)==pid,'Original SAF app owner changed')
+ value=original_saf_snapshot(nodes({provider}),viewport(),provider)
+ req(original_saf_owner()==provider and adb('shell','pidof',P)==pid,'Original SAF owner changed')
+ return value
+
+def original_saf_wait(pid,allowed,seconds):
+ end=time.monotonic()+seconds;last=None
+ while time.monotonic()<end:
+  try:
+   last=original_saf_observe(pid)
+   if last['kind'] in allowed:return last
+  except (WitnessError,ET.ParseError,subprocess.SubprocessError):pass
+  time.sleep(.4)
+ if last is not None:receipt('original_saf_scope','last',last['counts'])
+ return None
+
+def original_saf_tap(pid,witness):
+ req(witness is not None,'Original SAF exact target unavailable')
+ verify_prompt_isolation('candidate')
+ req(adb('shell','sha256sum','/sdcard/Download/g12-h2-rar4.cbr').split()[0]==CBR_SPECS['rar4'][3],'Original SAF pinned file changed')
+ again=original_saf_observe(pid)
+ req(witness==again and again['target'] is not None,'Original SAF target moved or scope changed')
+ provider,rect=again['target']
+ receipt('original_saf_scope',again['kind'],again['counts'])
+ req(original_saf_owner()==provider and adb('shell','pidof',P)==pid,'Original SAF owner changed before tap')
+ x,y,z,w=rect;adb('shell','input','tap',str((x+z)//2),str((y+w)//2))
+
+def original_saf_select(pid):
+ # Initial direct row gets an observation-only readiness window. Never
+ # tap a nonactionable Downloads title or reselect a file after input.
+ first=original_saf_wait(pid,{'FILE'},20)
+ if first is None:
+  first=original_saf_wait(pid,{'FILE','SHOW_ROOTS','DOWNLOADS_ROW'},8)
+  req(first is not None,'ORIGINAL_SAF_INITIAL_SCOPE_UNAVAILABLE')
+ if first['kind']=='SHOW_ROOTS':
+  original_saf_tap(pid,first)
+  first=original_saf_wait(pid,{'FILE','DOWNLOADS_ROW'},15)
+  req(first is not None,'ORIGINAL_SAF_DRAWER_DOWNLOADS_UNAVAILABLE')
+ if first['kind']=='DOWNLOADS_ROW':
+  original_saf_tap(pid,first)
+  first=original_saf_wait(pid,{'FILE'},25)
+  req(first is not None,'ORIGINAL_SAF_FIXTURE_NOT_VISIBLE_IN_DOWNLOADS')
+ req(first['kind']=='FILE','ORIGINAL_SAF_FILE_SCOPE_UNVERIFIED')
+ original_saf_tap(pid,first)
+ mark('candidate_original_saf_file_tapped_once')
+
 def original_cbr_flow():
  begin_phase('candidate_original_startup')
  req(os.environ.get('GITHUB_ACTIONS')=='true' and a.avd_name=='BookHavenLabCI35' and a.adb_port==5037,'Original profile hosted only')
@@ -1512,11 +1658,7 @@ def original_cbr_flow():
  prior=original_worker_log();req(not prior,'Unexpected existing native worker markers')
  checkpoint('ORIGINAL_EMPTY_SHELF_AND_WORKER_BASELINE')
  exact_owned_tap(lambda ns,view:original_shelf_state(ns,view,False),expected_pid=pid)
- try:find('g12-h2-rar4.cbr',DOC,seconds=4)
- except LookupFailure as ex:
-  req('AMBIGUOUS_TARGET' not in ex.diagnostic['observations'] and foreground(DOC),'Original SAF target not uniquely verified')
-  click(['Mostrar raíces','Show roots'],DOC);click(['Descargas','Downloads'],DOC)
- click('g12-h2-rar4.cbr',DOC,seconds=12)
+ original_saf_select(pid)
  observed_pref(lambda ns,view:original_shelf_state(ns,view,True),seconds=60)
  req(adb('shell','pidof',P)==pid and foreground({P}),'Original import owner changed')
  verify_prompt_isolation('candidate')
