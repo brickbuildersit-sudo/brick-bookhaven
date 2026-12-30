@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """One exact G12 A->B migration smoke. UI evidence only, no private assets, network or production package."""
-import argparse, hashlib, json, pathlib, re, subprocess, time, xml.etree.ElementTree as ET
+import argparse, hashlib, json, pathlib, re, subprocess, time, uuid, xml.etree.ElementTree as ET
 from flow_evidence import foreground_allowed, valid_bounds, hit_intersection, KNOWN_SYSTEM_PACKAGES, provider_preflight_outputs
 P='org.brick.bookhaven.refactorcandidate'
 COMP=P+'/org.brick.bookhaven.r13.MainActivity'
@@ -21,23 +21,40 @@ def command(*args,timeout=45):
 def adb(*args,timeout=40):return command(a.adb,'-P',str(a.adb_port),'-s',a.serial,*args,timeout=timeout)
 def sha(p):return hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()
 def foreground(pkgs):
- return foreground_allowed(adb('shell',"dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity'"),pkgs)
+ try:return foreground_allowed(adb('shell',"dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity'"),pkgs)
+ except subprocess.CalledProcessError:return False
+class WitnessError(RuntimeError):
+ pass
+class LookupFailure(RuntimeError):
+ def __init__(self,labels,action,counts):
+  super().__init__('Expected exact label not verified: '+('/'.join(labels)))
+  self.diagnostic={'action_required':action,'observations':counts}
 def viewport():
  dims=re.findall(r'(\d+)x(\d+)',adb('shell','wm','size'));req(dims,'Viewport missing');return tuple(map(int,dims[-1]))
 def nodes(pkgs):
- req(foreground(pkgs),'Unexpected foreground')
- dump='/sdcard/g12-migration-unique.xml'
- adb('shell','uiautomator','dump',dump)
- req(foreground(pkgs),'Foreground changed during observation')
- x=ET.fromstring(adb('shell','cat',dump))
- return list(x.iter('node'))
+ if not foreground(pkgs):raise WitnessError('FOREGROUND_NOT_VERIFIED')
+ dump='/sdcard/g12-migration-'+uuid.uuid4().hex+'.xml'
+ # Existing G13/G14 approach: fresh exclusive XML receipt, never stale AX.
+ if adb('shell','test -e '+dump+' && echo PRESENT || true')!='':raise WitnessError('FRESH_DUMP_PATH_EXISTS')
+ try:
+  status=adb('shell','uiautomator','dump',dump,timeout=20)
+  if 'dumped to' not in status:raise WitnessError('FRESH_DUMP_NOT_CONFIRMED')
+  if not foreground(pkgs):raise WitnessError('FOREGROUND_CHANGED')
+  x=ET.fromstring(adb('shell','cat',dump,timeout=10))
+  if not foreground(pkgs):raise WitnessError('FOREGROUND_CHANGED')
+  return list(x.iter('node'))
+ finally:
+  try:adb('shell','rm','-f',dump,timeout=8)
+  except subprocess.SubprocessError:raise WitnessError('FRESH_DUMP_CLEANUP_UNVERIFIED')
 def candidate(labels,pkgs,action=True):
  labels={x.casefold() for x in labels}
  ns=nodes(pkgs);parents={c:n for n in ns for c in n}
- view=viewport();found={}
+ view=viewport();found={};exact=0
  for n in ns:
-  if n.get('package') not in pkgs or n.get('enabled','true')!='true':continue
+  if n.get('package') not in pkgs:continue
   if not ({n.get('text','').strip().casefold(),n.get('content-desc','').strip().casefold()}&labels):continue
+  exact+=1
+  if n.get('enabled','true')!='true':continue
   b=valid_bounds(n.get('bounds',''),view);target=n
   if not b:continue
   if action:
@@ -48,53 +65,62 @@ def candidate(labels,pkgs,action=True):
    b=hit_intersection(b,t)
    if not b:continue
   found[(target.get('package'),b)]=b
- req(len(found)==1,'Exact unique visible '+('/'.join(labels))+' absent/ambiguous')
+ if len(found)!=1:raise WitnessError('AMBIGUOUS_TARGET' if found else 'EXACT_LABEL_NOT_ACTIONABLE_OR_VISIBLE' if exact else 'EXACT_LABEL_ABSENT')
  return next(iter(found))
 def find(labels,pkgs={P},action=True,seconds=30):
  if isinstance(labels,str):labels=[labels]
- until=time.monotonic()+seconds
+ until=time.monotonic()+seconds;counts={}
  while time.monotonic()<until:
   try:return candidate(labels,pkgs,action)
-  except (RuntimeError,subprocess.SubprocessError,ET.ParseError):time.sleep(.5)
- raise RuntimeError('Expected exact label not verified: '+('/'.join(labels)))
+  except WitnessError as ex:reason=str(ex)
+  except ET.ParseError:reason='AX_PARSE_FAILED'
+  except subprocess.TimeoutExpired:reason='OBSERVATION_TIMEOUT'
+  except subprocess.SubprocessError:reason='ADB_OBSERVATION_FAILED'
+  except RuntimeError:reason='OTHER_WITNESS_FAILED'
+  counts[reason]=counts.get(reason,0)+1;time.sleep(.5)
+ raise LookupFailure(labels,action,counts)
 def click(labels,pkgs={P},seconds=25):
  if isinstance(labels,str):labels=[labels]
  first=find(labels,pkgs,seconds=seconds);second=find(labels,pkgs,seconds=4)
  req(first==second and foreground({second[0]}),'Target moved before input')
  x,y,z,w=second[1];adb('shell','input','tap',str((x+z)//2),str((y+w)//2))
 def visible(labels,seconds=25):return find(labels,action=False,seconds=seconds)
-def room_and_library():
- for label in ['Sala','Biblioteca','Ajustes']:find(label,seconds=35)
+def room_and_library(seconds=35):
+ # Same 60s cold readiness as current G12; retain exact actionable dock witnesses.
+ for label in ['Sala','Biblioteca','Ajustes']:find(label,seconds=seconds)
  click('Biblioteca');click('Luna del librero')
 def app_start():
- adb('shell','am','start','-W','-n',COMP)
+ out=adb('shell','am','start','-W','-n',COMP)
+ req(('Status: ok' in out or 'Complete' in out) and 'Error:' not in out,'Explicit activity launch failed')
  req(re.fullmatch(r'\d+',adb('shell','pidof',P)),'App PID absent')
 def installed_hash():
  lines=adb('shell','pm','path',P).splitlines();req(len(lines)==1 and re.fullmatch(r'package:/data/app/[^ ]+/base\.apk',lines[0]),'Installed exact APK path unavailable')
  return adb('shell','sha256sum',lines[0][8:]).split()[0]
 def mark(k):report['steps'][k]='PASS'
 
-def candidate_start_failure():
+def runtime_failure():
  """Bounded synthetic diagnostic; no raw AX labels, screenshots, app data or log lines leave runner."""
  out={}
  try:
-  pid=adb('shell','pidof',P)
+  pid=adb('shell','pidof '+P+' || true')
   out['pid_present']=bool(re.fullmatch(r'\d+',pid))
-  out['candidate_foreground']=foreground({P})
+  out['app_foreground']=foreground({P})
+  out['saf_foreground']=foreground(DOC)
  except Exception:
   out['process_observation']='UNAVAILABLE'
   pid=''
- if out.get('candidate_foreground'):
+ if out.get('app_foreground') or out.get('saf_foreground'):
   try:
-   ns=[n for n in nodes({P}) if n.get('package')==P]
-   expected=('Migrar biblioteca','Verificar y migrar','Sala','Biblioteca','Ajustes','Recuperar biblioteca','Confirmar biblioteca',
+   allowed={P} if out.get('app_foreground') else DOC
+   ns=[n for n in nodes(allowed) if n.get('package') in allowed]
+   expected=('Migrar biblioteca','Verificar y migrar','Sala','Biblioteca','Ajustes','Recuperar biblioteca','Confirmar biblioteca','Importar desde dispositivo','Luna del librero','Abrir ficha de g12-h2-new','Leer','Mostrar raíces','Show roots','Descargas','Downloads','g12-h2-new.txt',
     'No se pudo iniciar BookHaven de forma segura.','Biblioteca nativa no disponible. Tus datos se conservan.',
     'Biblioteca anterior dañada; se conserva intacta.','Biblioteca anterior requiere recuperación.','Autoridad de biblioteca inválida.',
     'Biblioteca nativa no confirmada.','Catálogo anterior inválido.','No se pudo confirmar la biblioteca. Tus datos se conservan.',
     'CATALOG_HOST_CLOSED','CATALOG_ACTIVATION_DENIED','CATALOG_COMMAND_DENIED','CATALOG_TIMEOUT')
    observed={n.get(k,'').strip() for n in ns for k in ('text','content-desc')}
    out['exact_known_labels']=[x for x in expected if x in observed]
-   out['candidate_ax_nodes']=len(ns)
+   out['allowed_ax_nodes']=len(ns)
    out['webview_nodes']=sum(n.get('class')=='android.webkit.WebView' for n in ns)
   except Exception:out['ax_observation']='UNAVAILABLE'
  if re.fullmatch(r'\d+',pid):
@@ -111,6 +137,7 @@ def candidate_start_failure():
  except Exception:out['crash_observation']='UNAVAILABLE'
  return out
 
+phase='preflight'
 try:
  req(a.serial.startswith('emulator-') and adb('shell','getprop','ro.kernel.qemu')=='1','Refuse non-AVD')
  req(adb('emu','avd','name').splitlines()[0].strip()==a.avd_name and a.avd_name in ('BookHavenLabCI35','BookHavenLab35PlayUser'),'Wrong AVD')
@@ -135,8 +162,9 @@ try:
  req(sha(a.fixture)==HASH,'Fixture hash mismatch')
  req(adb('shell','if [ -e '+REMOTE+' ]; then echo PRESENT; else echo ABSENT; fi')=='ABSENT','Existing fixture; refuse overwrite')
  adb('push',a.fixture,REMOTE);req(adb('shell','sha256sum',REMOTE).split()[0]==HASH,'Fixture changed');mark('preflight')
+ phase='base_startup'
  adb('install',A['apk'],timeout=90);req(installed_hash()==A['apk_sha256'],'Base install mismatch');report['runtime']='RUN';mark('base_installed');app_start()
- room_and_library();click('Importar desde dispositivo')
+ room_and_library(seconds=60);phase='base_import_read';click('Importar desde dispositivo')
  try:target=find(FIX,DOC,seconds=4)
  except RuntimeError:
   req(foreground(DOC),'Real SAF picker not resumed')
@@ -149,27 +177,28 @@ try:
  excerpt='Párrafo 1. '+'La luz ilumina el rincón de lectura. Un personaje descubre una página y continúa su camino. '*6
  visible(excerpt.strip(),seconds=12);mark('base_fixture_text')
  req(foreground({P}),'Base foreground changed before update');adb('shell','am','force-stop',P);req(not adb('shell','pidof '+P+' || true'),'Base PID survived')
+ phase='candidate_startup'
  adb('install','-r',B['apk'],timeout=90);req(installed_hash()==B['apk_sha256'],'Candidate update mismatch');mark('in_place_update')
- try:
-  app_start()
-  visible('Migrar biblioteca',seconds=30);mark('migration_prompt')
- except Exception:
-  report['candidate_start_diagnostic']=candidate_start_failure()
-  raise
- click('Verificar y migrar')
+ app_start()
+ visible('Migrar biblioteca',seconds=60);mark('migration_prompt')
+ phase='candidate_migration';click('Verificar y migrar')
  # Native confirmation only for the exact one-book synthetic migration and exact package.
  visible('Confirmar biblioteca',seconds=45)
  visible('Se verificaron los datos de 1 libro(s) en esta versión de prueba. ¿Confirmas migrar la biblioteca?',seconds=12)
  consent=[n for n in nodes({P}) if n.get('package')==P and n.get('class')=='android.widget.Button' and n.get('text')=='Confirmar']
  req(len(consent)==1,'Native consent button not verified');click('Confirmar');mark('native_synthetic_consent')
- room_and_library();find('Abrir ficha de g12-h2-new',seconds=45);mark('candidate_exact_shelf_title')
+ phase='candidate_read';room_and_library();find('Abrir ficha de g12-h2-new',seconds=45);mark('candidate_exact_shelf_title')
  click('Abrir ficha de g12-h2-new');click('Leer');visible(excerpt.strip(),seconds=12);mark('candidate_fixture_text')
+ phase='candidate_cold_restart'
  req(foreground({P}),'Candidate foreground changed before restart');old=adb('shell','pidof',P);adb('shell','am','force-stop',P);req(not adb('shell','pidof '+P+' || true'),'Candidate PID survived');app_start();req(adb('shell','pidof',P)!=old,'Candidate PID not changed')
  room_and_library();find('Abrir ficha de g12-h2-new',seconds=45);mark('candidate_cold_shelf_retained')
  click('Abrir ficha de g12-h2-new');click('Leer');visible(excerpt.strip(),seconds=12);mark('candidate_cold_fixture_text')
  report['status']='PASS_VISIBLE_TXT_MIGRATION_SMOKE'
 except Exception as ex:
- report['status']='FAIL_OR_NOT_RUN';report['stop']=str(ex)[:240]
+ report['status']='FAIL_OR_NOT_RUN';report['stop']=str(ex)[:240];report['failure_phase']=phase
+ if isinstance(ex,LookupFailure):report['failed_lookup']=ex.diagnostic
+ if report['steps'].get('preflight')=='PASS':
+  report['failure_diagnostic']=runtime_failure()
 finally:
  report['not_proven']='native ledger/hash proof, other formats, exact anchor/collection/cover/preferences, cancel/quota, full G12/G13/G17 and physical device tests'
  report_file.parent.mkdir(parents=True,exist_ok=True)
