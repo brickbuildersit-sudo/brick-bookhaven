@@ -88,8 +88,20 @@ const fixturePins={
  'new.pdf':[946,'449c6bcbbb36d5da66da51c5ec3b5f9c94d6a8a82cfeec52d86b884ff0338496'],
  'new.txt':[10519,'799e45afabd1656d81a11d2e780d776f5452ba9e1c0b02fa90847f44222e9e46']
 };
-async function common(root,rev,dir){
+const cbrPins={'small4.cbr':[850,'ea39ef567139853449f2f9723beff8be452b04f0c9ed1e786e4753c9b3fc2a26'],'small5.cbr':[816,'e27b86896cd781b2a045565b9f4ba03d9d77463171d967a9067277b974d5120d']};
+export function cbrFixtures(dir){
+  const out=new Map();
+  for(const [name,[size,digest]] of Object.entries(cbrPins)){
+    const file=path.join(dir,name),stat=fs.lstatSync(file);
+    req(stat.isFile()&&!stat.isSymbolicLink()&&stat.size===size,'CBR fixture type/size mismatch');
+    const bytes=fs.readFileSync(file);req(sha(bytes)===digest,'CBR fixture pin mismatch');
+    add(out,'external-fixtures/'+name,bytes);
+  }
+  return out;
+}
+async function common(root,rev,dir,cbrDir){
   const common=vendor(root,rev,dir);
+  if(cbrDir)for(const [name,{data}] of cbrFixtures(cbrDir))add(common,name,data);
   const fixtureModule='labs/native-durable-media/game-vertical/mock-native-authority.mjs';
   req(fs.readFileSync(path.join(root,fixtureModule)).equals(read(root,rev,fixtureModule)),'fixture generator differs from pinned revision');
   const {makeFixtures}=await import(pathToFileURL(path.join(root,fixtureModule)));
@@ -114,11 +126,11 @@ async function common(root,rev,dir){
 }
 function inventory(map){return Object.fromEntries([...map.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([n,{data,source,gitBlob}])=>[n,{bytes:data.length,sha256:sha(data),...(source?{source,gitBlob}:{})}]))}
 function write(dir,map){for(const [n,{data}] of map){const p=path.join(dir,...n.split('/'));fs.mkdirSync(path.dirname(p),{recursive:true});fs.writeFileSync(p,data,{flag:'wx'})}}
-export async function stage({root,rev,dir,out}){
+export async function stage({root,rev,dir,out,cbrDir}){
   root=fs.realpathSync(root);dir=fs.realpathSync(dir);out=path.resolve(out);
   req(/^[a-f0-9]{40}$/.test(rev)&&git(root,'rev-parse','HEAD').toString().trim()===rev,'explicit exact HEAD required');
   req(path.dirname(out)===root&&!fs.existsSync(out)&&!dir.startsWith(out+path.sep),'fresh direct child of isolated root required');
-  const a=source(root,BASE,'base'),b=source(root,rev,'candidate'),shared=await common(root,rev,dir);
+  const a=source(root,BASE,'base'),b=source(root,rev,'candidate'),shared=await common(root,rev,dir,cbrDir);
   const inv=inventory(shared);
   for(const [arm,src,r,versionCode] of [['base',a,BASE,7001],['candidate',b,rev,7002]]){
     for(const n of shared.keys())req(!src.has(n),'common/source collision '+n);
@@ -130,5 +142,5 @@ export async function stage({root,rev,dir,out}){
   console.log(JSON.stringify({status:'PASS_SOURCE_STAGE',runtime:'NOT_RUN',base:BASE,candidate:rev,package:PKG,versionCodes:[7001,7002],sourceFiles:[a.size,b.size],commonFiles:shared.size,commonDigest:sha(JSON.stringify(inv))},null,2));
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
- const [root,rev,dir,out]=process.argv.slice(2);if(!out)throw Error('Usage: node stage-migration-pair.mjs REPO EXACT_HEAD VERIFIED_PUBLIC_VENDOR NEW_OUTPUT_CHILD');await stage({root,rev,dir,out});
+ const [root,rev,dir,out,cbrDir,...extra]=process.argv.slice(2);if(!out||extra.length)throw Error('Usage: node stage-migration-pair.mjs REPO EXACT_HEAD VERIFIED_PUBLIC_VENDOR NEW_OUTPUT_CHILD [VERIFIED_SMALL_CBR_FIXTURES]');await stage({root,rev,dir,out,cbrDir});
 }

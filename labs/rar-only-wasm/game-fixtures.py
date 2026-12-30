@@ -1,5 +1,6 @@
 """Original CBR fixtures for actual game parser/reader comparison. No personal data."""
 import hashlib,json,pathlib,struct,sys,zlib
+if len(sys.argv) not in (2,3) or (len(sys.argv)==3 and sys.argv[2]!='--small-only'):raise SystemExit('Usage: game-fixtures.py NEW_OUTPUT [--small-only]')
 out=pathlib.Path(sys.argv[1]);out.mkdir(parents=True,exist_ok=False)
 def rh4(kind,flags,body):
     hdr=struct.pack('<BHH',kind,flags,7+len(body))+body;return struct.pack('<H',zlib.crc32(hdr)&0xffff)+hdr
@@ -38,5 +39,6 @@ def make(name,title,version,colors,large=False,hostile=None):
     if hostile=='duplicate':entries.append(('pages/1.png',png((0,0,0))))
     write(path,version,entries)
     return {'name':name,'title':title,'version':version,'size':path.stat().st_size,'hash':sha(path.read_bytes()),'pages':[{ 'name':n,'hash':sha(b),'width':100,'height':150} for n,b in sorted(images)],'hostile':hostile}
-rows=[make('small4.cbr','QA RAR4',4,[(30,100,200),(20,60,30)]),make('small5.cbr','QA RAR5',5,[(100,40,10),(70,90,20)]),make('a/same.cbr','QA same title',4,[(201,35,80),(90,100,80)],True),make('b/same.cbr','QA same title',5,[(25,111,210),(60,80,90)],True),make('bad-path.cbr','QA bad path',4,[(20,20,20),(30,30,30)],hostile='traversal'),make('bad-dupe.cbr','QA bad duplicate',5,[(20,20,20),(30,30,30)],hostile='duplicate')]
+rows=[make('small4.cbr','QA RAR4',4,[(30,100,200),(20,60,30)]),make('small5.cbr','QA RAR5',5,[(100,40,10),(70,90,20)])]
+if len(sys.argv)==2:rows += [make('a/same.cbr','QA same title',4,[(201,35,80),(90,100,80)],True),make('b/same.cbr','QA same title',5,[(25,111,210),(60,80,90)],True),make('bad-path.cbr','QA bad path',4,[(20,20,20),(30,30,30)],hostile='traversal'),make('bad-dupe.cbr','QA bad duplicate',5,[(20,20,20),(30,30,30)],hostile='duplicate')]
 (out/'manifest.json').write_text(json.dumps(rows,indent=2));print([(r['name'],r['size'],r['version']) for r in rows])

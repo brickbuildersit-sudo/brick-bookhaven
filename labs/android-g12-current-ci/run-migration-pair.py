@@ -12,8 +12,11 @@ p=argparse.ArgumentParser()
 for field in ('adb','serial','avd-name','aapt2','apksigner','build','fixture','report'):p.add_argument('--'+field,required=True)
 p.add_argument('--adb-port',type=int,required=True)
 p.add_argument('--multi-format',action='store_true')
+p.add_argument('--preferences',action='store_true')
+p.add_argument('--cbr-derived',choices=('rar4','rar5'))
 a=p.parse_args()
-report={'scope':'Actual exact synthetic A->B '+('four-format library case' if a.multi_format else 'local TXT smoke')+'; not full migration or release certification','runtime':'NOT_RUN','steps':{}}
+if a.multi_format and (a.preferences or a.cbr_derived):p.error('Four-format profile cannot combine focused modes')
+report={'scope':'Actual exact synthetic A->B '+('four-format library case' if a.multi_format else 'focused offline preferences + legacy DERIVED CBR '+a.cbr_derived if a.preferences and a.cbr_derived else 'legacy DERIVED CBR '+a.cbr_derived if a.cbr_derived else 'focused offline preferences and Drive prompt cancel' if a.preferences else 'local TXT smoke')+'; not full migration or release certification','runtime':'NOT_RUN','steps':{}}
 report_file=pathlib.Path(a.report)
 partial_file=report_file.with_name(report_file.stem+'.partial.json')
 started=time.monotonic()
@@ -320,7 +323,7 @@ def capture_reader_failure(prefix,title='g12-h2-new',arm='candidate',graphic=Non
   req(arm in ('base','candidate'),'Invalid synthetic arm')
   expected_apk=A['apk_sha256'] if arm=='base' else B['apk_sha256']
   req(sha(a.fixture)==HASH and installed_hash()==expected_apk,'Synthetic fixture/APK changed')
-  if a.multi_format:verify_multi_fixture_pins()
+  if a.multi_format or a.cbr_derived:verify_multi_fixture_pins()
   req(adb('shell','settings','get','global','airplane_mode_on')=='1' and adb('shell','settings','get','global','wifi_on')=='0','Isolation changed')
   pid=adb('shell','pidof',P);req(re.fullmatch(r'\d+',pid) and foreground({P}),'Own foreground/PID unverified')
   def scope_verified():
@@ -335,9 +338,9 @@ def capture_reader_failure(prefix,title='g12-h2-new',arm='candidate',graphic=Non
   req(foreground({P}) and adb('shell','pidof',P)==pid and installed_hash()==expected_apk,'Capture ownership changed')
   req(scope_verified(),'Reader scope changed after capture')
   req(png[:8]==b'\x89PNG\r\n\x1a\n' and len(png)<=8*1024*1024,'Invalid screenshot')
-  allowed=prefix in ('candidate','candidate_cold') or (a.multi_format and prefix in MULTI_PNG_KEYS)
+  allowed=prefix in MULTI_PNG_KEYS if a.cbr_derived else prefix in ('candidate','candidate_cold') or (a.multi_format and prefix in MULTI_PNG_KEYS)
   req(allowed,'Invalid screenshot phase')
-  if a.multi_format:
+  if a.multi_format or a.cbr_derived:
    total=sum(x.get('status')=='CAPTURED_SYNTHETIC_ONLY' for k in ('reader_failure_png','graphic_visual') for x in report.get(k,{}).values())
    req(total<16,'Synthetic screenshot budget exceeded')
   file=report_file.parent/('failure-'+prefix+'-reader.png');file.parent.mkdir(parents=True,exist_ok=True)
@@ -451,12 +454,23 @@ MULTI_SPECS={
  'pdf':('new.pdf','g12-h2-pdf.pdf','new PDF fixture','449c6bcbbb36d5da66da51c5ec3b5f9c94d6a8a82cfeec52d86b884ff0338496'),
  'cbz':('g12.cbz','g12-h2-cbz.cbz','g12-h2-cbz','1f150aaaf14152b846943346239b1dc0304db2bfd0da4bbc81fbbc1204f7d2c1'),
  'epub':('new.epub','g12-h2-epub.epub','QA EPUB reflow','b4c26049c630d218404daea27f7fa4ff80df5b2b449f29e875725cb1c1e9d1fc')}
+CBR_SPECS={
+ 'rar4':('small4.cbr','g12-h2-rar4.cbr','QA RAR4','ea39ef567139853449f2f9723beff8be452b04f0c9ed1e786e4753c9b3fc2a26'),
+ 'rar5':('small5.cbr','g12-h2-rar5.cbr','QA RAR5','e27b86896cd781b2a045565b9f4ba03d9d77463171d967a9067277b974d5120d')}
+CBR_EXPECTED={
+ 'rar4':{'bytes':850,'page_sha256':['37eed28940b433845816a745f20a0145b5c98790c756412040a4a542059896cd','209b2260737cdcae9ec5d2eceab778fce55c13c4892261d08416064286c44fbc'],'page_rgb':[[30,100,200],[20,60,30]]},
+ 'rar5':{'bytes':816,'page_sha256':['a0b464ac6188175acc7841b89f0df413408d5728df869becda812dfe5af9c9e8','ca706b820666084fafc3329eb7271c912f435d02789a2b4dfb86317498eb5521'],'page_rgb':[[100,40,10],[70,90,20]]}}
+if a.cbr_derived:
+ MULTI_SPECS={**({'txt':MULTI_SPECS['txt']} if a.preferences else {}),a.cbr_derived:CBR_SPECS[a.cbr_derived]}
 MULTI_PHASES=('base','candidate','candidate_cold')
-MULTI_PNG_KEYS={f'{phase}-{kind}' for phase in MULTI_PHASES for kind in ('txt','epub')}|{f'{phase}-{kind}-p{page}' for phase in MULTI_PHASES for kind in ('pdf','cbz') for page in (1,2)}
+MULTI_PNG_KEYS={f'{phase}-{kind}' for phase in MULTI_PHASES for kind in ('txt','epub') if kind in MULTI_SPECS}|{f'{phase}-{kind}-p{page}' for phase in MULTI_PHASES for kind in ('pdf','cbz','rar4','rar5') if kind in MULTI_SPECS for page in (1,2)}
 COLLECTION='H2QA'
 def fixture_path(kind):return pathlib.Path(a.fixture).parent/MULTI_SPECS[kind][0]
 def verify_multi_fixture_pins():
- for kind,(_,_,_,digest) in MULTI_SPECS.items():req(sha(fixture_path(kind))==digest,'Synthetic '+kind+' fixture changed')
+ for kind,(_,_,_,digest) in MULTI_SPECS.items():
+  source=fixture_path(kind)
+  if kind in CBR_EXPECTED:req(source.is_file() and not source.is_symlink() and source.stat().st_size==CBR_EXPECTED[kind]['bytes'],'Synthetic CBR type/size mismatch')
+  req(sha(source)==digest,'Synthetic '+kind+' fixture changed')
 def stage_multi_fixtures():
  verify_multi_fixture_pins()
  for kind,(_,name,_,digest) in MULTI_SPECS.items():
@@ -465,6 +479,7 @@ def stage_multi_fixtures():
   adb('push',str(fixture_path(kind)),remote)
   req(adb('shell','sha256sum',remote).split()[0]==digest,'Pushed synthetic fixture differs')
  report['fixture_pins']={kind:spec[3] for kind,spec in MULTI_SPECS.items()}
+ if a.cbr_derived:report['expected_cbr_pages']=CBR_EXPECTED[a.cbr_derived]
 def fixture_text(kind):
  if kind=='txt':
   body=fixture_path('txt').read_text(encoding='utf8')
@@ -671,12 +686,198 @@ def read_multi_kind(phase,kind):
   elif phase=='candidate':
    click('Página anterior');capture_graphic_page(phase,kind,1)
    click('Página siguiente');wait_grouped(['Página 2 / 2','Página 2'],seconds=45,action=False);mark(phase+'_'+kind+'_page2_restored')
-  if kind=='pdf' and phase!='base':mark(phase+'_pdf_page2_progress_retained')
+  if (kind=='pdf' or kind in CBR_EXPECTED) and phase!='base':mark(phase+'_'+kind+'_page2_progress_retained')
  if not (phase=='candidate_cold' and kind=='epub'):leave_reader_to_room(kind,phase)
 def run_multi_phase(arm):
- for kind in ('txt','pdf','cbz','epub'):
+ for kind in ((a.cbr_derived,) if a.cbr_derived else ('txt','pdf','cbz','epub')):
   begin_phase(arm+'_'+kind);read_multi_kind(arm,kind)
   receipt('completed_routes',arm+'_'+kind,{'status':'OBSERVATIONS_COMPLETE'})
+
+# Optional focused route: exact A/B package, single TXT, no credential input,
+# no network grants, no historical marker/probe bindings.
+class PreferenceUnavailable(RuntimeError):pass
+preference_baseline={}
+def own_visible_nodes(ns,view):
+ return [n for n in ns if n.get('package')==P and n.get('visible-to-user','').strip().casefold()!='false' and valid_bounds(n.get('bounds',''),view)]
+def exact_pref_node(ns,view,label,klass=None):
+ hits=[n for n in own_visible_nodes(ns,view) if label.casefold() in {n.get(k,'').strip().casefold() for k in ('text','content-desc')} and (klass is None or n.get('class')==klass)]
+ if len(hits)!=1:raise PreferenceUnavailable('EXACT_PREFERENCE_NODE_UNAVAILABLE')
+ return hits[0]
+def checkbox_value(ns,view):
+ n=exact_pref_node(ns,view,'Música de fondo','android.widget.CheckBox')
+ if n.get('checkable')!='true' or n.get('checked') not in ('true','false'):raise PreferenceUnavailable('CHECKED_STATE_UNAVAILABLE')
+ return n.get('checked')=='true'
+def observed_pref(read,seconds=15,expected=None):
+ until=time.monotonic()+seconds;last=None
+ while time.monotonic()<until:
+  try:
+   last=read(nodes({P}),viewport())
+   if expected is None or last==expected:return last
+  except (PreferenceUnavailable,WitnessError,ET.ParseError,subprocess.SubprocessError):pass
+  time.sleep(.4)
+ if last is not None:raise RuntimeError('PREFERENCE_STATE_CONTRADICTION')
+ raise PreferenceUnavailable('PREFERENCE_STATE_UNAVAILABLE')
+def native_dialog_cancel_target(ns,view):
+ # Native AlertDialog with the exact unfilled password prompt; no positive tap.
+ exact_pref_node(ns,view,'Conectar biblioteca original')
+ exact_pref_node(ns,view,'Introduce tu clave existente. Se envía únicamente al servidor original de Bookhaven mediante HTTPS. No se guarda ni se comparte con la interfaz.')
+ negative=exact_pref_node(ns,view,'Cancelar','android.widget.Button')
+ positive=exact_pref_node(ns,view,'Conectar','android.widget.Button')
+ fields=[n for n in own_visible_nodes(ns,view) if n.get('class')=='android.widget.EditText' and n.get('password')=='true']
+ if len(fields)!=1 or fields[0].get('text','').strip() not in ('','Clave original de Bookhaven'):raise PreferenceUnavailable('EMPTY_PASSWORD_UNVERIFIED')
+ if negative.get('resource-id','') not in ('','android:id/button2') or positive.get('resource-id','') not in ('','android:id/button1') or negative.get('enabled')!='true' or negative.get('clickable')!='true':raise PreferenceUnavailable('NATIVE_DIALOG_BUTTON_UNVERIFIED')
+ cancel=valid_bounds(negative.get('bounds',''),view);confirm=valid_bounds(positive.get('bounds',''),view)
+ if not cancel or not confirm:raise PreferenceUnavailable('NATIVE_DIALOG_BUTTON_BOUNDS_UNVERIFIED')
+ # hit_intersection intentionally admits only >=8px targets; for safety
+ # reject even a one-pixel overlap, while allowing disjoint edge-touch.
+ x,y=(cancel[0]+cancel[2])//2,(cancel[1]+cancel[3])//2
+ overlaps=max(cancel[0],confirm[0])<min(cancel[2],confirm[2]) and max(cancel[1],confirm[1])<min(cancel[3],confirm[3])
+ if overlaps or confirm[0]<=x<confirm[2] and confirm[1]<=y<confirm[3]:raise PreferenceUnavailable('NATIVE_DIALOG_BUTTON_BOUNDS_OVERLAP')
+ return cancel
+def exact_owned_tap(read):
+ pid=adb('shell','pidof',P);req(re.fullmatch(r'\d+',pid) and foreground({P}),'Own input target absent')
+ target=read(nodes({P}),viewport());again=read(nodes({P}),viewport())
+ req(target==again and foreground({P}) and adb('shell','pidof',P)==pid,'Target changed before input')
+ x,y,z,w=again;adb('shell','input','tap',str((x+z)//2),str((y+w)//2))
+def verify_prompt_isolation(arm):
+ expected=A if arm=='base' else B
+ req(installed_hash()==expected['apk_sha256'],'Drive prompt APK changed')
+ counts=adb('shell',"dumpsys account | grep -E '^ *Accounts: [0-9]+$'").splitlines()
+ req(counts and all(re.fullmatch(r'\s*Accounts: 0',x) for x in counts),'Drive prompt account scope changed')
+ req(adb('shell','settings','get','global','airplane_mode_on')=='1' and adb('shell','settings','get','global','wifi_on')=='0' and adb('shell','settings','get','global','mobile_data')=='0','Drive prompt isolation changed')
+def drive_prompt_cancel(arm):
+ verify_prompt_isolation(arm)
+ click('Importar desde Drive')
+ observed_pref(native_dialog_cancel_target,seconds=25)
+ exact_owned_tap(native_dialog_cancel_target)
+ def closed(ns,view):
+  if any('Conectar biblioteca original' in reader_labels(n) for n in own_visible_nodes(ns,view)):raise PreferenceUnavailable('DIALOG_STILL_VISIBLE')
+  labels=['Abrir ficha de g12-h2-new']+(['Abrir ficha de '+CBR_SPECS[a.cbr_derived][2]] if a.cbr_derived else [])
+  targets=[candidate_from_snapshot([label],{P},True,ns,view) for label in labels]
+  req(len(set(targets))==len(targets),'Ambiguous shelf after native cancel')
+  return True
+ observed_pref(closed,seconds=35,expected=True)
+ verify_prompt_isolation(arm)
+ mark(arm+'_drive_empty_prompt_cancel_shelf_retained')
+def settings_scope():
+ wait_grouped(['Sala','Biblioteca','Ajustes'],seconds=35);click('Ajustes')
+ visible('Sonido de la sala',seconds=25)
+def track_popup(ns,view):
+ parents={c:p for p in ns for c in p};rows={}
+ for label in ('Herbs on the Windowsill','The Snow Queen'):
+  n=exact_pref_node(ns,view,label,'android.widget.CheckedTextView')
+  parent=parents.get(n)
+  while parent is not None and parent.get('class')!='android.widget.ListView':parent=parents.get(parent)
+  bounds=valid_bounds(n.get('bounds',''),view);pb=valid_bounds(parent.get('bounds',''),view) if parent is not None else None
+  if parent is None or parent.get('package')!=P or parent.get('visible-to-user','').casefold()=='false' or not pb or hit_intersection(bounds,pb)!=bounds or n.get('enabled')!='true' or n.get('checkable')!='true' or n.get('checked') not in ('true','false'):raise PreferenceUnavailable('NATIVE_TRACK_POPUP_UNVERIFIED')
+  rows[label]=(bounds,n.get('checked')=='true')
+ if sum(v[1] for v in rows.values())!=1 or len({v[0] for v in rows.values()})!=2:raise PreferenceUnavailable('TRACK_SELECTION_UNVERIFIED')
+ return rows
+def track_value():
+ click('Tema musical')
+ rows=observed_pref(track_popup,seconds=15)
+ return next(k for k,v in rows.items() if v[1])
+def dismiss_track_popup():
+ # Reversible Back only when the exact native options are still in scope.
+ observed_pref(track_popup,seconds=10);own_back(adb('shell','pidof',P))
+ visible('Sonido de la sala',seconds=20)
+def track_preference(arm):
+ try:find('Tema musical',seconds=12)
+ except LookupFailure:
+  set_step(arm+'_track','NOT_RUN_AX_CONTROL_UNAVAILABLE');return
+ selected=track_value()
+ if arm=='base':
+  req(selected=='Herbs on the Windowsill','Unexpected fresh A track')
+  if selected!='The Snow Queen':
+   exact_owned_tap(lambda ns,view:track_popup(ns,view)['The Snow Queen'][0])
+   visible('Sonido de la sala',seconds=20)
+   selected=track_value()
+  req(selected=='The Snow Queen','Track selection did not persist')
+  preference_baseline['track']=selected
+ elif 'track' in preference_baseline: req(selected==preference_baseline['track'],'Track migration mismatch')
+ else:
+  dismiss_track_popup();set_step(arm+'_track','NOT_RUN_BASE_WITNESS_MISSING');return
+ dismiss_track_popup();mark(arm+'_track')
+def native_music_state(raw,uid,pid):
+ # Only exact owner MediaPlayer + USAGE_GAME lines, no raw dumps persisted.
+ matches=[]
+ for line in raw.splitlines():
+  owner=re.search(r'\bu/pid:\s*(\d+)/(\d+)\b',line)
+  state=re.search(r'\bstate:\s*(started|paused|stopped)\b',line)
+  if owner and state and owner.groups()==(uid,pid) and re.search(r'\btype:\s*android\.media\.MediaPlayer\b',line) and re.search(r'\busage=USAGE_GAME\b',line):matches.append(state.group(1))
+ return matches[0] if len(matches)==1 else None
+def native_audio_observation(arm,enabled):
+ try:
+  owner=re.fullmatch(r'package:'+re.escape(P)+r' uid:(\d+)',adb('shell','pm','list','packages','-U',P).strip())
+  pid=adb('shell','pidof',P)
+  if not owner or not re.fullmatch(r'\d+',pid) or not foreground({P}):raise PreferenceUnavailable('MEDIA_OWNER_UNVERIFIED')
+  state=native_music_state(adb('shell','dumpsys','audio',timeout=8),owner.group(1),pid)
+  if state is None or not foreground({P}) or adb('shell','pidof',P)!=pid:raise PreferenceUnavailable('MEDIA_STATE_UNVERIFIED')
+  receipt('native_music_observation',arm,{'status':'OBSERVED_OWNER_STATE','state':state,'expected_enabled':enabled,'acoustic':'NOT_RUN'})
+ except (PreferenceUnavailable,subprocess.SubprocessError):set_step(arm+'_native_music','NOT_RUN_SYSTEM_WITNESS_UNAVAILABLE')
+def music_preference(arm):
+ settings_scope()
+ try:enabled=observed_pref(checkbox_value,seconds=15)
+ except PreferenceUnavailable:
+  set_step(arm+'_music_checkbox','NOT_RUN_AX_CHECKED_UNAVAILABLE');enabled=None
+ if enabled is not None:
+  if arm=='base':
+   req(enabled is True,'Unexpected fresh A music state');click('Música de fondo');observed_pref(checkbox_value,expected=False)
+   preference_baseline['music']=False;mark(arm+'_music_checkbox');native_audio_observation(arm,False)
+  elif 'music' in preference_baseline and (arm!='candidate_cold' or report['steps'].get('candidate_music_enabled')=='PASS'):
+   expected=arm=='candidate_cold'
+   req(enabled==expected,'Music preference did not survive update/restart')
+   mark(arm+'_music_checkbox')
+   if arm=='candidate':
+    click('Música de fondo');observed_pref(checkbox_value,expected=True);mark('candidate_music_enabled')
+   native_audio_observation(arm,True)
+  else:set_step(arm+'_music_checkbox','NOT_RUN_BASE_WITNESS_MISSING')
+ track_preference(arm)
+ # Return only from witnessed settings; no coordinate scrolling or private state read.
+ visible('Sonido de la sala',seconds=15);own_back(adb('shell','pidof',P));wait_grouped(['Sala','Biblioteca','Ajustes'])
+def theme_value(ns,view):
+ selected=[]
+ for name in ('Claro','Sepia','Oscuro'):
+  n=exact_pref_node(ns,view,name)
+  if n.get('checkable')=='true' and n.get('checked') in ('true','false'):on=n.get('checked')=='true'
+  elif n.get('selected') in ('true','false'):on=n.get('selected')=='true'
+  else:raise PreferenceUnavailable('THEME_SELECTION_UNVERIFIED')
+  if on:selected.append(name)
+ if len(selected)!=1:raise PreferenceUnavailable('THEME_SELECTION_UNVERIFIED')
+ return selected[0]
+def reader_preferences(arm):
+ room_and_library();click('Abrir ficha de g12-h2-new');click('Leer')
+ expected,unused=fixture_text('txt')
+ if arm=='base':verify_frozen_text('base-prefs',MULTI_SPECS['txt'][2],expected)
+ else:
+  visible('Texto del libro',seconds=45)
+  region,scope=exact_reader_region(nodes({P}),viewport(),MULTI_SPECS['txt'][2]);req(region is not None and scope['reader_scope_verified'],'Reader scope unverified')
+ mark(arm+'_prefs_reader_opened')
+ try:find('Ajustes de lectura',seconds=4)
+ except LookupFailure as ex:
+  req('AMBIGUOUS_TARGET' not in ex.diagnostic['observations'],'Ambiguous reader settings control')
+  reader_center_tap(MULTI_SPECS['txt'][2],arm,expected)
+ click('Ajustes de lectura')
+ try:value=observed_pref(theme_value,seconds=12)
+ except PreferenceUnavailable:set_step(arm+'_reader_theme','NOT_RUN_AX_SELECTED_UNAVAILABLE')
+ else:
+  if arm=='base':
+   req(value=='Sepia','Unexpected fresh A reader theme');click('Oscuro');observed_pref(theme_value,expected='Oscuro')
+   preference_baseline['theme']='Oscuro';mark(arm+'_reader_theme')
+  elif 'theme' in preference_baseline:
+   req(value==preference_baseline['theme'],'Reader theme migration mismatch');mark(arm+'_reader_theme')
+  else:set_step(arm+'_reader_theme','NOT_RUN_BASE_WITNESS_MISSING')
+ # UIAutomator XML does not establish a numeric range value. No guessed drag.
+ set_step(arm+'_reader_slider','NOT_RUN_NO_EXACT_RANGE_VALUE_ORACLE')
+ click('Ocultar panel')
+ if arm!='candidate_cold':leave_reader_to_room('txt',arm)
+def run_preferences_phase(arm,library_open=False):
+ begin_phase(arm+'_drive_prompt_cancel')
+ if not library_open:room_and_library()
+ drive_prompt_cancel(arm);leave_library()
+ begin_phase(arm+'_music_preferences');music_preference(arm)
+ begin_phase(arm+'_reader_preferences');reader_preferences(arm)
+ receipt('completed_routes',arm+'_preferences',{'status':'OBSERVATIONS_COMPLETE'})
 
 try:
  begin_phase('preflight')
@@ -703,7 +904,7 @@ try:
  report['exact_inputs']={arm:{k:v[k] for k in ('revision','apk_sha256','package','versionCode','signer')} for arm,v in [('base',A),('candidate',B)]};checkpoint('PAIR_VERIFIED')
  req('package:'+P not in adb('shell','pm','list','packages',P).splitlines(),'Existing candidate package; refuse overwrite or clear')
  req(sha(a.fixture)==HASH,'Fixture hash mismatch')
- if a.multi_format:stage_multi_fixtures()
+ if a.multi_format or a.cbr_derived:stage_multi_fixtures()
  else:
   req(adb('shell','if [ -e '+REMOTE+' ]; then echo PRESENT; else echo ABSENT; fi')=='ABSENT','Existing fixture; refuse overwrite')
   adb('push',a.fixture,REMOTE);req(adb('shell','sha256sum',REMOTE).split()[0]==HASH,'Fixture changed')
@@ -711,10 +912,12 @@ try:
  begin_phase('base_startup')
  adb('install',A['apk'],timeout=90);req(installed_hash()==A['apk_sha256'],'Base install mismatch');report['runtime']='RUN';mark('base_installed');app_start()
  room_and_library(seconds=60);begin_phase('base_import_read')
- if a.multi_format:
+ if a.multi_format or a.cbr_derived:
   for kind in MULTI_SPECS:import_multi_fixture(kind)
   leave_library();run_multi_phase('base')
-  begin_phase('base_optional_collection');move_cbz_to_collection()
+  if a.multi_format:
+   begin_phase('base_optional_collection');move_cbz_to_collection()
+  elif a.preferences:run_preferences_phase('base')
  else:
   click('Importar desde dispositivo')
   try:target=find(FIX,DOC,seconds=4)
@@ -723,10 +926,12 @@ try:
    click(['Mostrar raíces','Show roots'],DOC);click(['Descargas','Downloads'],DOC)
   click(FIX,DOC,seconds=12)
   find('Abrir ficha de g12-h2-new',seconds=45);mark('base_exact_saf_book_visible')
-  # Verify opening and actual fixture text once; do not create progress through direct state edits.
-  click('Abrir ficha de g12-h2-new');click('Leer');mark('base_reader_opened')
-  excerpt='Párrafo 1. '+'La luz ilumina el rincón de lectura. Un personaje descubre una página y continúa su camino. '*6
-  visible(excerpt.strip(),seconds=12);mark('base_fixture_text')
+  if a.preferences:run_preferences_phase('base',library_open=True)
+  else:
+   # Verify opening and actual fixture text once; do not create progress through direct state edits.
+   click('Abrir ficha de g12-h2-new');click('Leer');mark('base_reader_opened')
+   excerpt='Párrafo 1. '+'La luz ilumina el rincón de lectura. Un personaje descubre una página y continúa su camino. '*6
+   visible(excerpt.strip(),seconds=12);mark('base_fixture_text')
  req(foreground({P}),'Base foreground changed before update');adb('shell','am','force-stop',P);req(not adb('shell','pidof '+P+' || true'),'Base PID survived')
  begin_phase('candidate_startup')
  adb('install','-r',B['apk'],timeout=90);req(installed_hash()==B['apk_sha256'],'Candidate update mismatch');mark('in_place_update')
@@ -735,23 +940,39 @@ try:
  begin_phase('candidate_migration');click('Verificar y migrar')
  # Native confirmation only for the exact synthetic import count and package.
  visible('Confirmar biblioteca',seconds=45)
- count=4 if a.multi_format else 1
+ count=len(MULTI_SPECS) if a.multi_format or a.cbr_derived else 1
+ req(count==(4 if a.multi_format else 2 if a.preferences and a.cbr_derived else 1),'Unexpected active fixture count')
  visible(f'Se verificaron los datos de {count} libro(s) en esta versión de prueba. ¿Confirmas migrar la biblioteca?',seconds=12)
  native_positive(nodes({P}));click('Confirmar');report['verified_consent_count']=count;mark('native_synthetic_consent')
  begin_phase('candidate_read')
- if a.multi_format:run_multi_phase('candidate')
+ if a.multi_format or a.cbr_derived:
+  run_multi_phase('candidate')
+  if a.preferences:run_preferences_phase('candidate')
+ elif a.preferences:run_preferences_phase('candidate')
  else:
   room_and_library();find('Abrir ficha de g12-h2-new',seconds=45);mark('candidate_exact_shelf_title')
   candidate_exact=read_candidate_fixture('candidate',excerpt)
  begin_phase('candidate_cold_restart')
  req(foreground({P}),'Candidate foreground changed before restart');old=adb('shell','pidof',P);adb('shell','am','force-stop',P);req(not adb('shell','pidof '+P+' || true'),'Candidate PID survived');app_start();req(adb('shell','pidof',P)!=old,'Candidate PID not changed')
- if a.multi_format:
+ if a.cbr_derived:
+  run_multi_phase('candidate_cold')
+  if a.preferences:
+   run_preferences_phase('candidate_cold')
+   required=[arm+'_'+key for arm in MULTI_PHASES for key in ('drive_empty_prompt_cancel_shelf_retained','music_checkbox','track','reader_theme')]
+   report['preferences_status']='PASS_FOCUSED_PREFERENCES' if all(report['steps'].get(key)=='PASS' for key in required) and report['steps'].get('candidate_music_enabled')=='PASS' else 'PARTIAL_FOCUSED_PREFERENCES'
+  report['visual_review']='PENDING_INDEPENDENT_QA'
+  report['status']='VISUAL_REVIEW_PENDING'
+ elif a.multi_format:
   run_multi_phase('candidate_cold')
   exact=all(report['steps'].get(f'{phase}_{kind}_text')=='PASS' for phase in MULTI_PHASES for kind in ('txt','epub'))
   report['machine_ax']='PASS_EXACT_TEXT_ONLY' if exact else 'NOT_PASS'
   report['visual_review']='PENDING_INDEPENDENT_QA'
   if collection_confirmed:report['collection']['status']='CONFIRMED_BASE_AND_B_COLD_ROUTE'
   report['status']='VISUAL_REVIEW_PENDING'
+ elif a.preferences:
+  run_preferences_phase('candidate_cold')
+  required=[arm+'_'+key for arm in MULTI_PHASES for key in ('drive_empty_prompt_cancel_shelf_retained','music_checkbox','track','reader_theme')]
+  report['status']='PASS_FOCUSED_PREFERENCES' if all(report['steps'].get(key)=='PASS' for key in required) and report['steps'].get('candidate_music_enabled')=='PASS' else 'PARTIAL_FOCUSED_PREFERENCES'
  else:
   room_and_library();find('Abrir ficha de g12-h2-new',seconds=45);mark('candidate_cold_shelf_retained')
   cold_exact=read_candidate_fixture('candidate_cold',excerpt,force_visual=not candidate_exact)
@@ -772,8 +993,8 @@ except Exception as ex:
   try:report['failure_diagnostic']=runtime_failure()
   except DeadlineExceeded:report['failure_diagnostic']={'status':'DEADLINE_EXCEEDED'}
 finally:
- report['not_proven']='native ledger/hash proof, '+('CBR/Drive/audio NOT_RUN, cover/preferences and cancel/quota' if a.multi_format else 'other formats, exact anchor/collection/cover/preferences, cancel/quota')+', full G12/G13/G17 and physical device tests'
+ report['not_proven']='native ledger/hash proof, '+('fresh ORIGINAL CBR/JNI, DERIVED native ledger and page-byte receipt, other RAR variant, positive Drive/session/transfer, acoustic/ducking, TTS, numeric slider, collection/cover/quota' if a.cbr_derived and a.preferences else 'fresh ORIGINAL CBR/JNI, DERIVED native ledger and page-byte receipt, other RAR variant, Drive/audio, collection/cover/preferences and cancel/quota' if a.cbr_derived else 'CBR/Drive/audio NOT_RUN, cover/preferences and cancel/quota' if a.multi_format else 'positive Drive/session/transfer, acoustic/ducking, TTS, numeric slider, other formats, collection/cover/quota' if a.preferences else 'other formats, exact anchor/collection/cover/preferences, cancel/quota')+', full G12/G13/G17 and physical device tests'
  report['elapsed_seconds']=round(time.monotonic()-started,2)
  atomic_report(report_file,report)
  print(json.dumps(report,ensure_ascii=True),flush=True)
-if report['status']!='PASS_VISIBLE_TXT_MIGRATION_SMOKE':raise SystemExit(1)
+if report['status'] not in ('PASS_VISIBLE_TXT_MIGRATION_SMOKE','PASS_FOCUSED_PREFERENCES'):raise SystemExit(1)
