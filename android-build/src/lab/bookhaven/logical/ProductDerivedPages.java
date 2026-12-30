@@ -8,15 +8,15 @@ import org.json.*;
 import lab.bookhaven.MediaLab;
 import static lab.bookhaven.logical.LogicalRepository.*;
 
-/** Exact CBZ decoded-page provenance; original archive bytes are never reconstructed. */
+/** Exact CBZ / graphical EPUB decoded-page provenance; original archives are never reconstructed. */
 final class ProductDerivedPages {
     static final int WINDOW=512*1024;
-    final NativeBlobPort.DerivedReadPermit permit;final JSONArray pages;final long offset,size;
+    final NativeBlobPort.DerivedReadPermit permit;final JSONArray pages;final long offset,size;final String format;
     private final NativeBlobPort blobs;
     ProductDerivedPages(NativeBlobPort blobs,Book book,NativeBlobPort.DerivedReadPermit permit)throws IOException,JSONException{
         this.blobs=blobs;this.permit=permit;ProductLegacyDerivedV2.Header verified=permit.header();JSONObject header=verified.descriptor;
-        require(permit.matches(book.id,book.incarnation,book.refs.get("source"))&&"cbz".equals(book.format)&&"decoded-pages".equals(header.getString("profile")),"Derived CBZ permit/profile");
-        pages=canonicalPages(header.getJSONArray("pages"));offset=verified.payloadOffset;size=permit.ref.size-offset;
+        require(permit.matches(book.id,book.incarnation,book.refs.get("source"))&&Arrays.asList("cbz","epub").contains(book.format)&&"decoded-pages".equals(header.getString("profile"))&&book.format.equals(header.getString("format")),"Derived graphic permit/profile");
+        format=book.format;pages=canonicalPages(header.getJSONArray("pages"));offset=verified.payloadOffset;size=permit.ref.size-offset;
         require(size>0&&size<=400L*1024*1024,"Derived CBZ payload bound");verifyGraphic(book,pages.length());
     }
     private static void require(boolean ok,String label)throws IOException{if(!ok)throw new IOException(label);}
@@ -27,9 +27,12 @@ final class ProductDerivedPages {
     }
     private static void verifyGraphic(Book book,int count)throws IOException,JSONException{
         JSONObject record=new JSONObject(book.readerRecord);require(book.page==0&&record.length()==(record.has("graphic")?1:0),"Derived CBZ reader profile");
-        if(record.has("graphic"))ReaderDelta.merge("{}","cbz",0,"graphic",record.getJSONObject("graphic"),count);
+        if(record.has("graphic")){
+            if("epub".equals(book.format))ReaderDelta.mergeFixedEpub("{}",0,count,record.getJSONObject("graphic"));
+            else ReaderDelta.merge("{}","cbz",0,"graphic",record.getJSONObject("graphic"),count);
+        }
     }
-    boolean same(ProductDerivedPages other){return other!=null&&size==other.size&&pages.toString().equals(other.pages.toString());}
+    boolean same(ProductDerivedPages other){return other!=null&&format.equals(other.format)&&size==other.size&&pages.toString().equals(other.pages.toString());}
     static final class Envelope{
         final long size;final String sha;final MediaLab.Source source;
         Envelope(long size,String sha,MediaLab.Source source){this.size=size;this.sha=sha;this.source=source;}
@@ -42,7 +45,7 @@ final class ProductDerivedPages {
         require(proof.size==total&&!revoked.getAsBoolean(),"Derived CBZ rebind interrupted");return new Envelope(total,proof.rawSha,source);
     }
     private byte[] prefix(String raw,String key,UUID entry,UUID incarnation)throws IOException{
-        try{JSONObject h=new JSONObject().put("version",2).put("representation","legacy-derived-v2").put("entryId",entry.toString()).put("incarnation",incarnation.toString()).put("format","cbz").put("historicalHash",raw).put("profile","decoded-pages").put("legacyKey",key).put("pages",pages);
+        try{JSONObject h=new JSONObject().put("version",2).put("representation","legacy-derived-v2").put("entryId",entry.toString()).put("incarnation",incarnation.toString()).put("format",format).put("historicalHash",raw).put("profile","decoded-pages").put("legacyKey",key).put("pages",pages);
             byte[] desc=h.toString().getBytes(StandardCharsets.UTF_8);require(desc.length<=1024*1024,"Derived CBZ header bound");ByteArrayOutputStream out=new ByteArrayOutputStream(desc.length+8);DataOutputStream wire=new DataOutputStream(out);wire.writeInt(0x42484c32);wire.writeInt(desc.length);wire.write(desc);wire.flush();return out.toByteArray();
         }catch(JSONException e){throw new IOException("Derived CBZ rebind header",e);}
     }

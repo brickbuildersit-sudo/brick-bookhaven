@@ -64,6 +64,9 @@ public final class ProductCatalogPort implements ProductCatalogTransport {
         JSONObject metadata=new JSONObject(b.legacyMetadata);
         // Exact initial catalog identity/dedup fields; large details remain separate.
         JSONObject summary=new JSONObject();for(String key:Arrays.asList("contentHash","driveId","driveIds","collectionPath","metadata","author","sourceName","language","coverFront","coverBack","coverFrontKind","coverBackKind","coverFrontColor","coverBackColor"))if(metadata.has(key))summary.put(key,metadata.get(key));
+        if("epub".equals(b.format)&&b.representation==Representation.LEGACY_DERIVED_V2){
+            String hint=ProductDerivedTxtRestore.epubProfileHint(metadata);if(hint!=null)summary.put("derivedProfile",hint);
+        }
         JSONObject progress=metadata.optJSONObject("legacyShelfProgress");
         if(progress!=null&&!progress.isNull("bookmark"))summary.put("legacyBookmark",integer(progress.get("bookmark"),Integer.MAX_VALUE));
         if(summary.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length>8192)throw new JSONException("Catalog summary bound");
@@ -110,12 +113,13 @@ public final class ProductCatalogPort implements ProductCatalogTransport {
     private JSONObject importAcknowledgment(ProductCatalogMutations.ImportResult result,JSONArray args)throws Exception{
         JSONObject ack=new JSONObject().put("revision",authority.status().revision).put("duplicate",result.duplicate).put("book",bookProjection(result.book));
         ProductDerivedTxtRestore.Prepared p=result.derived;
-        if(p!=null)ack.put("derivedRebind",new JSONObject().put("kind","legacy-derived-"+result.book.format+"-rebind").put("origin",str(args.get(1))).put("receipt",str(args.get(2))).put("generation",integer(args.get(3),ProductCatalogWindow.MAX_SAFE)).put("op",p.record.op.toString()).put("oldEntry",p.record.oldEntry.toString()).put("oldIncarnation",p.record.oldIncarnation.toString()).put("rawSha",p.rawSha).put("rawSize",p.rawSize));
+        if(p!=null)ack.put("derivedRebind",new JSONObject().put("kind","legacy-derived-"+derivedAckFormat(result.book,p.graphic)+"-rebind").put("origin",str(args.get(1))).put("receipt",str(args.get(2))).put("generation",integer(args.get(3),ProductCatalogWindow.MAX_SAFE)).put("op",p.record.op.toString()).put("oldEntry",p.record.oldEntry.toString()).put("oldIncarnation",p.record.oldIncarnation.toString()).put("rawSha",p.rawSha).put("rawSize",p.rawSize));
         ProductDerivedTxtRestore.Duplicate d=result.derivedDuplicate;
-        if(d!=null)ack.put("derivedDuplicate",new JSONObject().put("kind","legacy-derived-"+result.book.format+"-duplicate").put("origin",str(args.get(1))).put("receipt",str(args.get(2))).put("generation",integer(args.get(3),ProductCatalogWindow.MAX_SAFE)).put("op",d.operation.toString()).put("rootEntry",d.rootEntry.toString()).put("rootIncarnation",d.rootIncarnation.toString()).put("rawSha",d.rawSha).put("rawSize",d.rawSize));
+        if(d!=null)ack.put("derivedDuplicate",new JSONObject().put("kind","legacy-derived-"+derivedAckFormat(result.book,d.graphic)+"-duplicate").put("origin",str(args.get(1))).put("receipt",str(args.get(2))).put("generation",integer(args.get(3),ProductCatalogWindow.MAX_SAFE)).put("op",d.operation.toString()).put("rootEntry",d.rootEntry.toString()).put("rootIncarnation",d.rootIncarnation.toString()).put("rawSha",d.rawSha).put("rawSize",d.rawSize));
         if(result.embedded!=null)ack.put("embeddedCover",embeddedAcknowledgment(result.embedded));
         return ack;
     }
+    private static String derivedAckFormat(Book book,boolean graphic){return "epub".equals(book.format)&&graphic?"epub-graphic":book.format;}
     private static JSONObject embeddedAcknowledgment(ProductCatalogMutations.EmbeddedResult result)throws JSONException{
         JSONObject ack=new JSONObject().put("status",result.status);
         if(result.receipt!=null){

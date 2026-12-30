@@ -37,14 +37,31 @@ final class ProductDerivedTxtRestore {
         Payload(JSONObject header,byte[] body,ProductDerivedPages pages,String raw,String key){this.header=header;this.body=body;this.pages=pages;this.raw=raw;this.key=key;}
         boolean same(Payload other){return raw.equals(other.raw)&&key.equals(other.key)&&(pages==null?other.pages==null&&Arrays.equals(body,other.body):pages.same(other.pages));}
     }
+    static String epubProfileHint(JSONObject metadata){
+        boolean comic=!metadata.isNull("comicKey"),text=!metadata.isNull("textKey");
+        if(comic==text)return null;
+        return comic?"decoded-pages":"semantic-text";
+    }
+    static boolean verifiedEpubGraphic(Book book,JSONObject header)throws IOException{
+        try{
+            JSONObject metadata=new JSONObject(book.legacyMetadata);String type=header.getString("profile");boolean graphic="decoded-pages".equals(type);
+            need("epub".equals(book.format)&&type.equals(epubProfileHint(metadata))&&header.getString("legacyKey").equals(metadata.getString(graphic?"comicKey":"textKey"))&&header.getString("historicalHash").equals(metadata.getString("contentHash")),"Derived EPUB profile/key mismatch");
+            return graphic;
+        }catch(JSONException failure){throw new IOException("Derived EPUB profile/key",failure);}
+    }
+    private static boolean graphical(Book b,JSONObject header)throws IOException,JSONException{
+        return "epub".equals(b.format)?verifiedEpubGraphic(b,header):"decoded-pages".equals(header.getString("profile"));
+    }
     private Payload payload(Book b)throws IOException{
-        need(profile(b),"Derived rebind source profile");boolean cbz="cbz".equals(b.format);
-        NativeBlobPort.DerivedReadPermit permit=cbz?blobs.verifyDerivedRead(b):null;
-        ProductLegacyDerivedV2.Header h=cbz?permit.header():blobs.verifyProductDerived(b);
+        need(profile(b),"Derived rebind source profile");
+        boolean needsPermit="cbz".equals(b.format)||"epub".equals(b.format);
+        NativeBlobPort.DerivedReadPermit permit=needsPermit?blobs.verifyDerivedRead(b):null;
+        ProductLegacyDerivedV2.Header h=needsPermit?permit.header():blobs.verifyProductDerived(b);
         try{
             JSONObject j=h.descriptor;String raw=j.getString("historicalHash"),key=j.getString("legacyKey");
-            need(raw.matches("[a-f0-9]{64}")&&raw.equals(field(b,"contentHash"))&&key.equals(field(b,cbz?"comicKey":"textKey")),"Derived historical identity");
-            if(cbz)return new Payload(j,null,new ProductDerivedPages(blobs,b,permit),raw,key);
+            boolean graphic=graphical(b,j);
+            need(raw.matches("[a-f0-9]{64}")&&raw.equals(field(b,"contentHash"))&&key.equals(field(b,graphic?"comicKey":"textKey")),"Derived historical identity");
+            if(graphic){need(permit!=null,"Derived graphic permit");return new Payload(j,null,new ProductDerivedPages(blobs,b,permit),raw,key);}
             need("semantic-text".equals(j.getString("profile")),"Derived reflow profile");int size=j.getInt("size");need(size>0&&size<=8*1024*1024,"Derived TXT bound");
             byte[] body=readPayload(b.refs.get("source"),h.payloadOffset,size);need(CatalogTranscriptStore.digest(body).equals(j.getString("sha")),"Derived TXT payload changed");verifyReader(b,body);return new Payload(j,body,null,raw,key);
         }catch(JSONException e){throw new IOException("Derived payload",e);}
@@ -122,7 +139,7 @@ final class ProductDerivedTxtRestore {
     private Payload proven(State s,Book old,Lineage lineage)throws IOException{
         Payload p=payload(old);Book root=lineage.root;ProductMigrationJournal.Witness w=journal.read();
         need(w!=null&&"ACTIVE".equals(w.phase)&&w.export.equals(s.exportDigest),"Derived TXT migration authority");ProductLegacyHistory history=journal.inventory(s.exportDigest);need(history!=null,"Derived TXT inventory absent");
-        UUID[] expected=history.uniqueDerivedRoot(old.format,p.raw,p.key);need(root.id.equals(expected[0])&&root.incarnation.equals(expected[1]),"Derived TXT root mismatch");
+        UUID[] expected=history.uniqueDerivedRoot(old.format,p.raw,p.key,p.pages!=null);need(root.id.equals(expected[0])&&root.incarnation.equals(expected[1]),"Derived TXT root mismatch");
         if(!root.id.equals(old.id)){Payload original=payload(root);need(original.same(p),"Derived TXT ancestry payload changed");}return p;
     }
     private static ProductDerivedPages.Envelope rebound(Payload p,UUID entry,UUID incarnation,java.util.function.BooleanSupplier revoked)throws IOException{
@@ -141,12 +158,12 @@ final class ProductDerivedTxtRestore {
         }
     }
     static final class Prepared{
-        final Book book;final ProductDerivedPages.Envelope envelope;final RestoreRecord record;final Witness witness;final String rawSha;final long rawSize;
-        Prepared(Book b,ProductDerivedPages.Envelope envelope,RestoreRecord r,Witness w,SourceProof raw){book=b;this.envelope=envelope;record=r;witness=w;rawSha=raw.rawSha;rawSize=raw.size;}
+        final Book book;final ProductDerivedPages.Envelope envelope;final RestoreRecord record;final Witness witness;final String rawSha;final long rawSize;final boolean graphic;
+        Prepared(Book b,ProductDerivedPages.Envelope envelope,RestoreRecord r,Witness w,SourceProof raw,boolean graphic){book=b;this.envelope=envelope;record=r;witness=w;rawSha=raw.rawSha;rawSize=raw.size;this.graphic=graphic;}
     }
     static final class Duplicate{
-        final UUID operation,rootEntry,rootIncarnation;final String rawSha;final long rawSize;
-        Duplicate(UUID operation,Book root,SourceProof raw){this.operation=operation;rootEntry=root.id;rootIncarnation=root.incarnation;rawSha=raw.rawSha;rawSize=raw.size;}
+        final UUID operation,rootEntry,rootIncarnation;final String rawSha;final long rawSize;final boolean graphic;
+        Duplicate(UUID operation,Book root,SourceProof raw,boolean graphic){this.operation=operation;rootEntry=root.id;rootIncarnation=root.incarnation;rawSha=raw.rawSha;rawSize=raw.size;this.graphic=graphic;}
     }
     private static long rawLimit(String format){return "txt".equals(format)?1000000:"epub".equals(format)?25L*1024*1024:SourceProof.LEGACY_LIMIT;}
     private void verifyDuplicateLineage(State s,Lineage lineage,Payload current,List<Book> retired,ProductCatalogMutations.AbandonedImportProof abandoned)throws IOException{
@@ -167,18 +184,18 @@ final class ProductDerivedTxtRestore {
         need(admitted.representation==Representation.ORIGINAL&&current.format.equals(admitted.format)&&admitted.refs.size()==1&&p.raw.equals(raw.sha)&&p.raw.equals(field(admitted,"contentHash"))&&raw.size<=rawLimit(current.format),"Derived duplicate raw fingerprint");
         SourceProof proof;try(InputStream in=source.consume(raw.id).open()){proof=SourceProof.read(in,raw.size,revoked);}
         need(proof.size==raw.size&&proof.rawSha.equals(p.raw)&&!revoked.getAsBoolean(),"Derived duplicate admission changed");
-        return new Duplicate(source.operation(),chain.root,proof);
+        return new Duplicate(source.operation(),chain.root,proof,p.pages!=null);
     }
     Prepared prepare(State s,Book old,Book admitted,ProductCatalogMutations.ClaimedOriginal source,java.util.function.BooleanSupplier revoked)throws IOException{
         Payload p=proven(s,old);Receipt removed=removal(s,store,old);Ref raw=admitted.refs.get("source");
         need(admitted.representation==Representation.ORIGINAL&&old.format.equals(admitted.format)&&admitted.refs.size()==1&&p.raw.equals(raw.sha)&&p.raw.equals(field(admitted,"contentHash")),"Derived TXT incoming fingerprint");
-        if("cbz".equals(old.format))need(raw.size<=SourceProof.LEGACY_LIMIT,"Derived CBZ needs historical full SHA, not chunk fingerprint");
+        need(raw.size<=rawLimit(old.format),"Derived raw admission bound");
         SourceProof proof;try(InputStream in=source.consume(raw.id).open()){proof=SourceProof.read(in,raw.size,revoked);}
         need(proof.size==raw.size&&p.raw.equals(proof.rawSha)&&!revoked.getAsBoolean(),"Derived TXT raw admission changed");
         ProductDerivedPages.Envelope envelope=rebound(p,admitted.id,admitted.incarnation,revoked);Ref ref=new Ref(UUID.randomUUID(),envelope.sha,KIND,envelope.size);
         Book next=new Book(admitted.id,admitted.incarnation,old.title,old.format,old.aliases,old.collections,old.page,old.readerRecord,restoredMetadata(old),Collections.singletonMap("source",ref));
         LogicalRepository.distinctRestore(s,next,ref);RestoreRecord r=new RestoreRecord(source.operation(),removed.op,old.id,old.incarnation,next.id,next.incarnation,ref.id,s.revision,ref.sha,KIND,ref.size,false);
-        return new Prepared(next,envelope,r,new Witness(s.revision,r,old,next,Purpose.BEGIN),proof);
+        return new Prepared(next,envelope,r,new Witness(s.revision,r,old,next,Purpose.BEGIN),proof,p.pages!=null);
     }
     Witness recheck(State s,RestoreRecord r,Book next,boolean complete,java.util.function.BooleanSupplier revoked)throws IOException{
         Book old=s.retired.get(r.oldEntry);need(profile(old)&&sameRestored(old,next)&&KIND.equals(r.kind)&&!r.done&&old.incarnation.equals(r.oldIncarnation),"Derived TXT pending owner");

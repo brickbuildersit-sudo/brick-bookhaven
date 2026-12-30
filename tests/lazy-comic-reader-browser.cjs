@@ -46,6 +46,73 @@ const {chromium}=require('playwright');
   await page.evaluate(async()=>{const h=await qa.make();qa.metrics.delay=true;qa.mount(h);});
   await page.waitForFunction(()=>qa.metrics.active>0);await page.evaluate(()=>qa.close());await page.waitForFunction(()=>qa.metrics.aborted>0&&qa.metrics.active===0);
   const metrics=await page.evaluate(()=>qa.metrics);assert(metrics.max<=3);assert.equal(metrics.live,0);assert.equal(metrics.closed,3);assert(metrics.aborted>0);
-  assert.deepEqual(errors,[]);assert.deepEqual(outside,[]);console.log(JSON.stringify({admission,metrics,errors,outside,status:'PASS actual reader UI, synthetic source; not native or full game gate'}));
+  const fixed=await page.evaluate(async()=>{
+   const {zipSync,strToU8}=await import('/prototype/vendor/fflate/index.mjs');
+   const {inspectNativeEpub}=await import('/prototype/local-books.mjs');
+   const {packDerivedPages}=await import('/prototype/product-derived-media.mjs');
+   const {hashProductBlob}=await import('/prototype/product-sha256-stream.mjs');
+   const {createNativeProductRepository}=await import('/prototype/product-catalog-repository.mjs');
+   const {createNativeCoverLoader}=await import('/prototype/product-native-cover-loader.mjs');
+   const {storedReader}=await import('/prototype/book-formats.mjs');
+   const {mountComicReader}=await import('/prototype/comic-reader.mjs');
+   const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+   async function image(color){const c=document.createElement('canvas');c.width=100;c.height=150;const ctx=c.getContext('2d');ctx.fillStyle=color;ctx.fillRect(0,0,100,150);return new Uint8Array(await (await new Promise(resolve=>c.toBlob(resolve))).arrayBuffer());}
+   const first=await image('#123456'),second=await image('#987654'),decoy=await image('#aabbcc');
+   const raw=zipSync({'mimetype':strToU8('application/epub+zip'),'META-INF/container.xml':strToU8('<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>'),
+    'content.opf':strToU8('<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata><meta property="rendition:layout">pre-paginated</meta></metadata><manifest><item id="one" href="pages/1.png" media-type="image/png"/><item id="two" href="pages/2.png" media-type="image/png"/><item id="cover" href="different.png" media-type="image/png" properties="cover-image"/></manifest><spine><itemref idref="one"/><itemref idref="two"/></spine></package>'),
+    'pages/1.png':first,'pages/2.png':second,'different.png':decoy});
+   const inspected=await inspectNativeEpub({size:raw.length,read:async(o,n)=>raw.slice(o,o+n),close(){}},{title:'Fixed QA'});
+   if(inspected.kind!=='graphic'||inspected.reader.pages.length!==2)throw Error('Pinned fixed EPUB did not resolve graphic profile');
+   const pages=[await inspected.reader.getPage(0),await inspected.reader.getPage(1)];await inspected.reader.close();
+   const entry=id(21),incarnation=id(22),media=id(23),legacyKey=id(24),rawSha=await hashProductBlob(new Blob([raw]));
+   const asset=await packDerivedPages({format:'epub',entryId:entry,incarnation,comicKey:legacyKey,contentHash:rawSha},pages);
+   const bytes=new Uint8Array(await asset.blob.arrayBuffer()),base=8+new DataView(bytes.buffer).getUint32(4);
+   const counters={open:0,close:0,payloadReads:0,graphicSaves:0};let opened=null;
+   const row={id:entry,incarnation,format:'epub',title:'Fixed QA',page:0,collections:[],aliases:[],representation:'LEGACY_DERIVED_V2',source:{id:media,kind:asset.kind,sha:asset.sha,size:asset.size},summary:{contentHash:rawSha,derivedProfile:'decoded-pages',metadata:{pages:2,direction:'ltr'}}};
+   const host={async call(name,...args){switch(name){
+    case 'catalogStatus':return {mode:'ACTIVE',revision:3,pending:0,books:1};
+    case 'catalogList':return {revision:3,nextOffset:-1,books:[row]};
+    case 'catalogLegacyDemo':case 'catalogLegacyRoomPreferences':return null;
+    case 'catalogBookMetadata':return {metadata:JSON.stringify({contentHash:rawSha,comicKey:legacyKey,metadata:row.summary.metadata})};
+    case 'catalogOpenDerived':if(opened||args.join(',')!==[3,entry,incarnation,media].join(','))throw Error('Wrong/overlapping source owner');opened=id(100+ ++counters.open);return {handle:opened,revision:3,sha:asset.sha,size:asset.size};
+    case 'catalogCloseSource':if(args[0]!==opened)throw Error('Wrong close owner');opened=null;counters.close++;return {closed:true};
+    default:throw Error('Unexpected native call '+name);
+   }},async readRange({purpose,handle,revision,offset,count}){
+    if(purpose!=='derived'||revision!==3||handle!==opened)throw Error('Wrong range owner');
+    if(offset>=base)counters.payloadReads++;return bytes.slice(offset,offset+count);
+   }};
+   const repo=await createNativeProductRepository({host,state:{mode:'ACTIVE',revision:3},storage:{getItem:()=>null,setItem:()=>{throw Error('Browser library write');}}});
+   const book=repo.initial.books.find(b=>b.entryId===entry);
+   if(book.comicKey||book.textKey)throw Error('Guessed graphical EPUB key before descriptor');
+   for(const invalid of [undefined,'unknown']){
+    row.summary.derivedProfile=invalid;
+    try{await createNativeProductRepository({host,state:{mode:'ACTIVE',revision:3},storage:{getItem:()=>null,setItem:()=>{throw Error('Browser library write');}}});throw Error('Accepted unproved EPUB projection');}
+    catch(error){if(error.message==='Accepted unproved EPUB projection')throw error;}
+   }
+   row.summary.derivedProfile='semantic-text';
+   const wrong=await createNativeProductRepository({host,state:{mode:'ACTIVE',revision:3},storage:{getItem:()=>null,setItem:()=>{throw Error('Browser library write');}}}),wrongBook=wrong.initial.books.find(b=>b.entryId===entry);
+   try{await wrong.hydrateBook(wrongBook);throw Error('Accepted mismatched EPUB profile');}catch(error){if(error.message==='Accepted mismatched EPUB profile')throw error;}
+   if(wrongBook.comicKey||counters.open!==counters.close)throw Error('Wrong profile mounted or leaked source');
+   row.summary.derivedProfile='decoded-pages';
+   const cover=await createNativeCoverLoader(repo)(book);
+   if(cover?.provenance!=='native-derived-epub-first-page'||cover.manual||cover.color!=='#123456')throw Error('Wrong fixed EPUB cover (OPF image is not first page)');
+   await repo.hydrateBook(book);
+   if(storedReader(book)!=='graphic'||book.comicKey!==media||book.textKey||book.textUnavailable)throw Error('Fixed EPUB did not route to graphic reader');
+   const comic=await repo.openComic(book.comicKey),countBefore=counters.payloadReads;
+   try{await comic.getPage(0,{maxBytes:1});throw Error('Accepted cap');}catch(e){if(e.message==='Accepted cap')throw e;}
+   if(counters.payloadReads!==countBefore)throw Error('Cover cap read a page before denying');
+   await comic.close();
+   const storage={graphic:()=>null,saveGraphic:(_book,record)=>{counters.graphicSaves++;window.epubQA.lastGraphic=record;return true;},motion:()=>false};
+   window.epubQA={book,repo,counters,cover:cover.color,reader:mountComicReader(document.querySelector('#reader'),book,{readerStorage:storage,documentPorts:{getComic:key=>repo.openComic(key)}})};
+   return {profile:book.derivedProfile,cover:cover.color,firstHash:await hashProductBlob(pages[0].blob),secondHash:await hashProductBlob(pages[1].blob)};
+  });
+  await ready();
+  const pixel=async()=>page.locator('.cr2-page img').evaluate(img=>{const c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;const x=c.getContext('2d');x.drawImage(img,0,0);return [...x.getImageData(0,0,1,1).data];});
+  const firstPixel=await pixel();assert.deepEqual(firstPixel,[18,52,86,255]);
+  await click('Página siguiente');const secondPixel=await pixel();assert.deepEqual(secondPixel,[152,118,84,255]);
+  assert.equal(await page.evaluate(()=>epubQA.lastGraphic.index),1);
+  await page.evaluate(()=>epubQA.reader.destroy());await page.waitForFunction(()=>epubQA.counters.open===epubQA.counters.close);
+  const graphicCounters=await page.evaluate(()=>epubQA.counters);
+  assert.deepEqual(errors,[]);assert.deepEqual(outside,[]);console.log(JSON.stringify({admission,metrics,fixedEpub:{...fixed,firstPixel,secondPixel,counters:graphicCounters},errors,outside,status:'PASS actual reader UI, synthetic source; not native or full game gate'}));
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

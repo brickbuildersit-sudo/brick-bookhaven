@@ -492,6 +492,7 @@ public final class ProductSingleSourceRestoreTest {
         ProductDerivedTxtRestore.Duplicate proof=result.derivedDuplicate;
         require(result.duplicate&&result.derived==null&&proof!=null&&result.book.id.equals(live.id)&&result.book.incarnation.equals(live.incarnation),"Derived duplicate ACK owner");
         require(proof.operation.equals(incoming.op)&&proof.rootEntry.equals(root.id)&&proof.rootIncarnation.equals(root.incarnation)&&proof.rawSha.equals(incoming.book.refs.get("source").sha)&&proof.rawSize==incoming.bytes.length,"Derived duplicate raw/root ACK");
+        require(proof.graphic==("cbz".equals(live.format)||"epub".equals(live.format)&&!new JSONObject(live.legacyMetadata).isNull("comicKey")),"Derived duplicate ACK profile");
         State after=s.state();
         require(before.revision==after.revision&&rows.equals(Codec.digestBooks(after.books))&&retired.equals(Codec.digestBooks(after.retired))&&after.pending.isEmpty(),"Derived duplicate changed rows/revision");
         require(incoming.consumed&&incoming.closed&&!s.blobs.verify(incoming.book.refs.get("source"))&&s.store.receipt(incoming.op)==null&&s.store.restore(incoming.op)==null,"Derived duplicate created authority or reused admission");
@@ -719,21 +720,31 @@ public final class ProductSingleSourceRestoreTest {
     }
     private static final class LegacyCbzSeed{
         final Book book;final JSONObject legacy,withoutCover;final byte[] raw,envelope,cover;final byte[][] pages;
-        LegacyCbzSeed(boolean wrongHeader,boolean wrongPage,boolean wrongReader)throws Exception{
+        LegacyCbzSeed(boolean wrongHeader,boolean wrongPage,boolean wrongReader)throws Exception{this("cbz",wrongHeader,wrongPage,wrongReader,0);}
+        LegacyCbzSeed(String format,boolean wrongHeader,boolean wrongPage,boolean wrongReader,int keyMode)throws Exception{
             pages=new byte[][]{png(0xff123456),png(0xff987654)};ByteArrayOutputStream archive=new ByteArrayOutputStream();try(ZipOutputStream zip=new ZipOutputStream(archive)){
+                if("epub".equals(format))fixedEpubPackage(zip);
                 zipBytes(zip,"pages/2.png",pages[1]);zipBytes(zip,"pages/1.png",pages[0]);
             }raw=archive.toByteArray();cover=jpeg(0xff123456);String rawSha=CatalogTranscriptStore.digest(raw);UUID entry=UUID.randomUUID(),inc=UUID.randomUUID(),key=UUID.randomUUID(),coverKey=UUID.randomUUID();
-            withoutCover=new JSONObject().put("entryId",entry.toString()).put("incarnation",inc.toString()).put("title","Migrated QA CBZ").put("format","cbz").put("contentHash",rawSha).put("comicKey",key.toString()).put("metadata",new JSONObject().put("pages",2).put("direction","rtl")).put("legacyShelfProgress",new JSONObject().put("position",0).put("bookmark",1).put("pdfPage",JSONObject.NULL));
+            withoutCover=new JSONObject().put("entryId",entry.toString()).put("incarnation",inc.toString()).put("title","Migrated QA "+format.toUpperCase(Locale.ROOT)).put("format",format).put("contentHash",rawSha).put("comicKey",key.toString()).put("metadata",new JSONObject().put("pages",2).put("direction","rtl")).put("legacyShelfProgress",new JSONObject().put("position",0).put("bookmark",1).put("pdfPage",JSONObject.NULL));
+            if(keyMode==1)withoutCover.put("textKey",UUID.randomUUID().toString());
+            if(keyMode==2)withoutCover.put("comicKey",UUID.randomUUID().toString());
             legacy=new JSONObject(withoutCover.toString()).put("coverFront",coverKey.toString()).put("coverFrontKind","embedded").put("coverFrontColor","#123456");
             JSONArray rows=new JSONArray();long offset=0;for(int i=0;i<pages.length;i++){
                 String pageSha=wrongPage&&i==0?String.join("",Collections.nCopies(64,"f")):CatalogTranscriptStore.digest(pages[i]);rows.put(new JSONObject().put("ordinal",i+1).put("name","pages/"+(i+1)+".png").put("width",100).put("height",150).put("mime","image/png").put("offset",offset).put("size",pages[i].length).put("sha",pageSha));offset+=pages[i].length;
             }
-            byte[] descriptor=utf8(new JSONObject().put("version",2).put("representation","legacy-derived-v2").put("entryId",(wrongHeader?UUID.randomUUID():entry).toString()).put("incarnation",inc.toString()).put("format","cbz").put("historicalHash",rawSha).put("profile","decoded-pages").put("legacyKey",key.toString()).put("pages",rows));
+            byte[] descriptor=utf8(new JSONObject().put("version",2).put("representation","legacy-derived-v2").put("entryId",(wrongHeader?UUID.randomUUID():entry).toString()).put("incarnation",inc.toString()).put("format",format).put("historicalHash",rawSha).put("profile","decoded-pages").put("legacyKey",key.toString()).put("pages",rows));
             ByteArrayOutputStream out=new ByteArrayOutputStream();DataOutputStream wire=new DataOutputStream(out);wire.writeInt(0x42484c32);wire.writeInt(descriptor.length);wire.write(descriptor);for(byte[] page:pages)wire.write(page);wire.flush();envelope=out.toByteArray();
             Map<String,Ref> refs=new TreeMap<>();refs.put("source",new Ref(UUID.randomUUID(),CatalogTranscriptStore.digest(envelope),ProductLegacyDerivedV2.KIND,envelope.length));refs.put("coverFront",new Ref(UUID.randomUUID(),CatalogTranscriptStore.digest(cover),"image/jpeg",cover.length));
             String reader=wrongReader?new JSONObject().put("graphic",graphic(2,"rtl")).toString():"{}";
-            book=new Book(entry,inc,"Migrated QA CBZ","cbz",Arrays.asList(rawSha,key.toString()),Collections.emptyList(),0,reader,legacy.toString(),refs);
+            book=new Book(entry,inc,"Migrated QA "+format.toUpperCase(Locale.ROOT),format,Arrays.asList(rawSha,key.toString()),Collections.emptyList(),0,reader,legacy.toString(),refs);
         }
+    }
+    private static void fixedEpubPackage(ZipOutputStream zip)throws Exception{
+        zipEntry(zip,"mimetype","application/epub+zip");
+        zipEntry(zip,"META-INF/container.xml","<container xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles><rootfile full-path=\"content.opf\"/></rootfiles></container>");
+        zipEntry(zip,"content.opf","<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\"><metadata><meta property=\"rendition:layout\">pre-paginated</meta></metadata><manifest><item id=\"one\" href=\"pages/1.png\" media-type=\"image/png\"/><item id=\"two\" href=\"pages/2.png\" media-type=\"image/png\"/><item id=\"cover\" href=\"different.png\" media-type=\"image/png\" properties=\"cover-image\"/></manifest><spine><itemref idref=\"one\"/><itemref idref=\"two\"/></spine></package>");
+        zipBytes(zip,"different.png",png(0xffaabbcc)); // baseline graphical cover is first spine page, not OPF cover
     }
     private static JSONObject graphic(int index,String mode)throws JSONException{return new JSONObject().put("index",index).put("mode",mode).put("double",false).put("brightness",.9).put("margin",false);}
     private static void seedLegacyCbz(Session s,LegacyCbzSeed seed)throws Exception{
@@ -753,7 +764,7 @@ public final class ProductSingleSourceRestoreTest {
         s.mutations.move(s.state().revision,book.id,book.incarnation,Collections.singletonList(new JSONObject().put("id","cbz"+index).put("title","Coleccion QA "+index).toString()));return s.live(book.id);
     }
     private static void verifyCbzPages(Session s,Book book,LegacyCbzSeed seed)throws Exception{
-        NativeBlobPort.DerivedReadPermit permit=s.blobs.verifyDerivedRead(book);ProductLegacyDerivedV2.Header verified=permit.header();JSONArray rows=verified.descriptor.getJSONArray("pages");require(rows.length()==2,"CBZ page count changed");
+        NativeBlobPort.DerivedReadPermit permit=s.blobs.verifyDerivedRead(book);ProductLegacyDerivedV2.Header verified=permit.header();JSONArray rows=verified.descriptor.getJSONArray("pages");require(rows.length()==2&&verified.descriptor.getString("format").equals(seed.book.format),"Derived graphic page count/profile changed");
         try(VerifiedRangeReader reader=s.blobs.openVerifiedDerivedRead(permit)){
             for(int i=0;i<rows.length();i++){JSONObject page=rows.getJSONObject(i);byte[] actual=new byte[page.getInt("size")];try(InputStream in=reader.range(verified.payloadOffset+page.getLong("offset"),actual.length)){new DataInputStream(in).readFully(actual);}
                 require(page.getInt("ordinal")==i+1&&page.getString("name").equals("pages/"+(i+1)+".png")&&page.getInt("width")==100&&page.getInt("height")==150&&"image/png".equals(page.getString("mime"))&&Arrays.equals(seed.pages[i],actual),"CBZ ordered decoded page proof changed");}
@@ -786,6 +797,52 @@ public final class ProductSingleSourceRestoreTest {
             Book next=s.mutations.recoverComplete(pending.revision,retry.op);assertCbzRestored(s,latest,retry,next,latestRemoval,seed);
             assertDerivedDuplicate(s,next,issueCbz(s,"duplicate-after-abandon.cbz",seed.raw),seed.book);
             Receipt sourceOnlyRemoval=remove(s,next);Selected sourceOnly=issueCbz(s,"source-only.cbz",seed.raw);Book restored=s.importSelected(sourceOnly).book;assertCbzRestored(s,next,sourceOnly,restored,sourceOnlyRemoval,seed);
+        }
+    }
+    private static void assertGraphicEpubResult(ProductCatalogMutations.ImportResult result){
+        require(result.derived!=null&&result.derived.graphic&&result.embedded==null&&!result.duplicate,"Graphical EPUB source-only typed result");
+    }
+    private static void denyGraphicEpubText(Session s,Book book)throws Exception{
+        long rev=s.state().revision;String before=book.readerRecord;
+        denied(()->s.mutations.progress(rev,UUID.randomUUID(),book.id,book.incarnation,0,"text",new JSONObject().put("anchor",anchor(0)),2));
+        denied(()->s.mutations.progress(rev,UUID.randomUUID(),book.id,book.incarnation,1,"page",JSONObject.NULL,2));
+        require(s.state().revision==rev&&s.live(book.id).readerRecord.equals(before),"Graphical EPUB accepted incompatible reader");
+    }
+    private static void graphicalEpubTimeline(Path parent)throws Exception{
+        Path root=Files.createTempDirectory(parent,"derived-graphic-epub-");LegacyCbzSeed seed=new LegacyCbzSeed("epub",false,false,false,0);
+        Path rawFile=root.resolve("qa-source.epub");Files.write(rawFile,seed.raw,StandardOpenOption.CREATE_NEW);require(ProductOriginalPolicy.validate(rawFile,"epub",()->false)==2,"Fixed EPUB source page proof");
+        Book latest;Receipt latestRemoval;Selected retry;
+        try(Session s=new Session(root,false)){
+            seedLegacyCbz(s,seed);Book old=advanceCbz(s,s.live(seed.book.id),1,"rtl");verifyCbzPages(s,old,seed);denyGraphicEpubText(s,old);
+            assertDerivedDuplicate(s,old,s.admission.issueEpub("duplicate-root.epub",seed.raw),seed.book);
+            Receipt first=remove(s,old);Selected one=s.admission.issueEpub("renamed-fixed.epub",seed.raw);
+            ProductCatalogMutations.ImportResult restored=s.importSelected(one);assertGraphicEpubResult(restored);Book next=restored.book;assertCbzRestored(s,old,one,next,first,seed);
+            require(ProductCatalogPort.bookProjection(next).getJSONObject("summary").getString("derivedProfile").equals("decoded-pages"),"Graphical EPUB projection profile");
+            denyGraphicEpubText(s,next);latest=advanceCbz(s,assignCover(s,next,"coverFront",0xff112233),0,"vertical");
+            assertDerivedDuplicate(s,latest,s.admission.issueEpub("duplicate-covered.epub",seed.raw),seed.book);latestRemoval=remove(s,latest);
+            Selected interrupted=s.admission.issueEpub("interrupted-fixed.epub",seed.raw);s.fault.mediaChunk=true;denied(()->s.importSelected(interrupted));
+            State pending=s.state();require(pending.pending.containsKey(interrupted.op)&&!s.blobs.verify(pending.pending.get(interrupted.op).refs.get("source")),"Expected incomplete graphic EPUB");
+            s.mutations.abandonIncomplete(pending.revision,interrupted.op);
+            require(s.store.restorationForRemoval(latestRemoval.op)==null,"Abandoned EPUB consumed removal");
+            retry=s.admission.issueEpub("cold-fixed.epub",seed.raw);s.fault.beforeRows=2;denied(()->s.importSelected(retry));
+        }
+        try(Session s=new Session(root,false)){
+            State pending=s.state();denyGenericDerivedPublication(s,pending,s.store.restore(retry.op),pending.pending.get(retry.op));
+            Book next=s.mutations.recoverComplete(pending.revision,retry.op);assertCbzRestored(s,latest,retry,next,latestRemoval,seed);
+            denyGraphicEpubText(s,next);assertDerivedDuplicate(s,next,s.admission.issueEpub("duplicate-cold.epub",seed.raw),seed.book);
+        }
+    }
+    private static void denyGraphicalEpub(Path parent,int mode)throws Exception{
+        Path root=Files.createTempDirectory(parent,"deny-graphic-epub-");LegacyCbzSeed seed=new LegacyCbzSeed("epub",mode==0,mode==1,mode==2,mode==3?1:mode==4?2:0);
+        try(Session s=new Session(root,false)){
+            if(mode<2){denied(()->seedLegacyCbz(s,seed));require(s.state().mode==Mode.SHADOW,"Wrong graphic EPUB header/page activated");return;}
+            if(mode==5)seed.legacy.put("textKey",UUID.randomUUID().toString()); // ambiguous immutable inventory only
+            seedLegacyCbz(s,seed);Book old=s.live(seed.book.id);long revision=s.state().revision;
+            if(mode==3||mode==4){long readRevision=revision;denied(()->s.authority.openDerived(readRevision,old.id,old.incarnation,old.refs.get("source").id));}
+            denied(()->s.importSelected(s.admission.issueEpub("denied-fixed.epub",seed.raw)));
+            require(s.state().revision==revision&&s.state().pending.isEmpty(),"Unverified graphical EPUB duplicate changed state");
+            remove(s,old);revision=s.state().revision;denied(()->s.importSelected(s.admission.issueEpub("denied-rebind.epub",seed.raw)));
+            require(s.state().revision==revision&&s.state().books.isEmpty()&&s.state().pending.isEmpty(),"Unverified graphical EPUB rebind changed state");
         }
     }
     private static void denyDerivedCbz(Path parent,int mode)throws Exception{
@@ -831,7 +888,7 @@ public final class ProductSingleSourceRestoreTest {
     }
     public static void main(String[] args)throws Exception{
         require(args.length==1&&args[0].startsWith("/data/local/tmp/bh-legacy-history-"),"Disposable Android root required");
-        largeDerivedProof(Paths.get(args[0]));derivedRangeOwnerContract(Paths.get(args[0]));restoreTimeline(Paths.get(args[0]));coverTimeline(Paths.get(args[0]));cacheOnlyPdfTimeline(Paths.get(args[0]));for(int mode=0;mode<6;mode++)preparedPdfTimeline(Paths.get(args[0]),mode);missingPdfHistory(Paths.get(args[0]));derivedTxtTimeline(Paths.get(args[0]));derivedEpubTimeline(Paths.get(args[0]));ProductEpubCoverNativeTest.extraction(Paths.get(args[0]));for(int mode=0;mode<8;mode++)epubEmbeddedTimeline(Paths.get(args[0]),mode);derivedCbzTimeline(Paths.get(args[0]));for(int mode=0;mode<3;mode++)denyDerivedCbz(Paths.get(args[0]),mode);denyDerivedEpub(Paths.get(args[0]),"../outside.xhtml",false);denyDerivedEpub(Paths.get(args[0]),"https://external.invalid/a.xhtml",false);denyDerivedEpub(Paths.get(args[0]),null,true);derivedDifferentBytes(Paths.get(args[0]));for(int mode=0;mode<3;mode++)derivedDuplicateAmbiguity(Paths.get(args[0]),mode);for(int mode=0;mode<3;mode++)deniedDerivedRoot(Paths.get(args[0]),mode);ambiguousTimeline(Paths.get(args[0]));wrongDigestTimeline(Paths.get(args[0]));
+        largeDerivedProof(Paths.get(args[0]));derivedRangeOwnerContract(Paths.get(args[0]));restoreTimeline(Paths.get(args[0]));coverTimeline(Paths.get(args[0]));cacheOnlyPdfTimeline(Paths.get(args[0]));for(int mode=0;mode<6;mode++)preparedPdfTimeline(Paths.get(args[0]),mode);missingPdfHistory(Paths.get(args[0]));derivedTxtTimeline(Paths.get(args[0]));derivedEpubTimeline(Paths.get(args[0]));ProductEpubCoverNativeTest.extraction(Paths.get(args[0]));for(int mode=0;mode<8;mode++)epubEmbeddedTimeline(Paths.get(args[0]),mode);derivedCbzTimeline(Paths.get(args[0]));graphicalEpubTimeline(Paths.get(args[0]));for(int mode=0;mode<6;mode++)denyGraphicalEpub(Paths.get(args[0]),mode);for(int mode=0;mode<3;mode++)denyDerivedCbz(Paths.get(args[0]),mode);denyDerivedEpub(Paths.get(args[0]),"../outside.xhtml",false);denyDerivedEpub(Paths.get(args[0]),"https://external.invalid/a.xhtml",false);denyDerivedEpub(Paths.get(args[0]),null,true);derivedDifferentBytes(Paths.get(args[0]));for(int mode=0;mode<3;mode++)derivedDuplicateAmbiguity(Paths.get(args[0]),mode);for(int mode=0;mode<3;mode++)deniedDerivedRoot(Paths.get(args[0]),mode);ambiguousTimeline(Paths.get(args[0]));wrongDigestTimeline(Paths.get(args[0]));
         System.out.println("PASS ProductSingleSourceRestore: actual SQLite/vault; two cycles, exact latest reader, abandon/cold retry and typed recovery");
     }
 }

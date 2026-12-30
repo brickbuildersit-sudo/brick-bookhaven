@@ -55,20 +55,43 @@ const collectionValue=value=>{
 };
 const collectionWire=path=>path.map(p=>{ensure(p&&typeof p.id==='string'&&typeof p.title==='string','Colección inválida.');return JSON.stringify({id:p.id,title:p.title});});
 function loadRoomPreferences(storage){try{return settingsOnly(JSON.parse(storage.getItem(PREFS_KEY)||'{}'));}catch{return {};}}
+function epubDerivedProfile(value){
+ ensure(value==='semantic-text'||value==='decoded-pages','Perfil EPUB histórico no confirmado.');
+ return value;
+}
+function initialReaderKey(book,row,key){
+ if(row.format==='pdf')book.pdfKey=key;
+ else if(['cbz','cbr'].includes(row.format))book.comicKey=key;
+ else if(row.format==='epub'&&row.representation==='LEGACY_DERIVED_V2')book.derivedProfile=epubDerivedProfile(row.summary?.derivedProfile);
+ else book.textKey=key;
+}
 function projectRow(row){
  ensure(UUID.test(row.id)&&UUID.test(row.incarnation)&&row.source&&UUID.test(row.source.id)&&typeof row.title==='string'&&['txt','pdf','cbz','cbr','epub'].includes(row.format),'Proyección nativa inválida.');
  const key=row.source.id,book={entryId:row.id,id:row.id,incarnation:row.incarnation,title:row.title,format:row.format,identityVersion:1,collectionPathOverride:(row.collections||[]).map(collectionValue),source:row.source,representation:row.representation,page:row.page};
  if(row.summary&&typeof row.summary==='object')for(const field of ['contentHash','driveId','driveIds','collectionPath','metadata','author','sourceName','language','coverFront','coverBack','coverFrontKind','coverBackKind','coverFrontColor','coverBackColor','legacyBookmark'])if(Object.hasOwn(row.summary,field))book[field]=row.summary[field];
  book.nativeAliases=Array.isArray(row.aliases)?[...row.aliases]:[];
- if(row.format==='pdf')book.pdfKey=key;
- else if(['cbz','cbr'].includes(row.format))book.comicKey=key;
- else book.textKey=key;
+ initialReaderKey(book,row,key);
  return book;
 }
 /** Actual ACTIVE native repository. No browser catalog writes. The game must use its
  * explicit typed operations rather than the old generic projection/import mutations. */
 async function hydrateNativeEpub(book,range){
  const source=await range(book);try{const {inspectNativeEpub}=await import('./local-books.mjs');const value=await inspectNativeEpub(source,book,{metadataOnly:true});Object.assign(book,{title:value.record.title,content:value.record.content,structure:value.record.structure,metadata:value.record.metadata,warnings:value.record.warnings});if(value.kind==='graphic'){book.comicKey=book.source.id;delete book.textKey;}}finally{await source.close();}
+}
+async function hydrateDerivedTextOrEpub(book,range){
+ const expected=book.format==='epub'?epubDerivedProfile(book.derivedProfile):'semantic-text';
+ const source=await range(book);let value;
+ try{
+  const {openDerivedMedia}=await import('./product-derived-media.mjs');value=await openDerivedMedia(source,book);
+  ensure(value.profile===expected,'Perfil histórico del contenido no confirmado.');
+  if(value.profile==='decoded-pages'){
+   ensure(book.format==='epub'&&book.derivedProfile==='decoded-pages'&&Array.isArray(value.pages),'Perfil gráfico EPUB no confirmado.');
+   book.comicKey=book.source.id;delete book.textKey;book.content='';delete book.structure;delete book.textUnavailable;
+  }else{
+   ensure(value.profile==='semantic-text'&&typeof value.content==='string','Perfil de texto histórico no confirmado.');
+   book.textKey=book.source.id;delete book.comicKey;book.content=value.content;book.structure=value.structure;
+  }
+ }finally{if(value)await value.close();else await source.close();}
 }
 async function readNativeCover(host,b,rev,rear,{signal}={}){
  const role=rear?'coverBack':'coverFront';if(!b[role])return null;
@@ -84,9 +107,11 @@ function validateLegacyRoomPreferences(legacyPrefs,legacyDemo){
   (legacyPrefs.selectedEntryId===null||typeof legacyPrefs.selectedEntryId==='string'&&UUID.test(legacyPrefs.selectedEntryId)),'Preferencias historicas invalidas.');
  ensure(legacyDemo===null||legacyPrefs!==null,'Cuento historico inconsistente.');
 }
+ function graphicEpubAck(book){return book?.format==='epub'&&epubDerivedProfile(book.summary?.derivedProfile)==='decoded-pages';}
+ function derivedAckFormat(book){return graphicEpubAck(book)?'epub-graphic':book.format;}
  function verifyDerivedRebind(r,origin,receipt,generation,before){
   const proof=r.derivedRebind,book=r.book;
-  ensure(['txt','epub','cbz'].includes(book?.format)&&proof?.kind===`legacy-derived-${book.format}-rebind`&&proof.origin===origin&&proof.receipt===receipt&&proof.generation===generation&&UUID.test(proof.op),'Recibo histórico nativo inválido.');
+  ensure(['txt','epub','cbz'].includes(book?.format)&&proof?.kind===`legacy-derived-${derivedAckFormat(book)}-rebind`&&proof.origin===origin&&proof.receipt===receipt&&proof.generation===generation&&UUID.test(proof.op),'Recibo histórico nativo inválido.');
   ensure(r.duplicate===false&&r.revision===verifiedRebindRevision(r,before)&&book?.representation==='LEGACY_DERIVED_V2','Restauración histórica no confirmada.');
   verifyDerivedOwner(proof,book);
   verifyDerivedHashes(proof,book);
@@ -108,6 +133,7 @@ function validateLegacyRoomPreferences(legacyPrefs,legacyDemo){
  function verifiedRebindRevision(r,before){
   const cover=r.embeddedCover,book=r.book;
   if(book?.format!=='epub'){ensure(cover===undefined,'Recibo de portada incompatible.');return before+2;}
+  if(graphicEpubAck(book)){ensure(cover===undefined&&!book.summary?.coverFront&&!book.summary?.coverBack,'Portada gráfica inesperada.');return before+2;}
   ensure(cover&&['NONE','UNAVAILABLE','COMMITTED'].includes(cover.status),'Estado de portada no confirmado.');
   if(cover.status==='COMMITTED')return verifyEmbeddedCommit(r,before);
   ensure(Object.keys(cover).length===1&&!book.summary?.coverFront&&!book.summary?.coverBack,'Portada no confirmada.');
@@ -117,17 +143,20 @@ function validateLegacyRoomPreferences(legacyPrefs,legacyDemo){
   ensure(UUID.test(proof.oldEntry)&&UUID.test(proof.oldIncarnation)&&UUID.test(book.id)&&UUID.test(book.incarnation)&&new Set([proof.oldEntry,proof.oldIncarnation,book.id,book.incarnation,book.source?.id]).size===5,'Identidad histórica no confirmada.');
  }
  function rebindRawLimit(format){return format==='txt'?1_000_000:format==='epub'?25*1024*1024:64*1024*1024;}
+ function derivedEnvelopeLimit(book){return book.format==='cbz'||graphicEpubAck(book)?401*1024*1024:9*1024*1024+8;}
  function verifyDerivedHashes(proof,book){
   const sha=/^[a-f0-9]{64}$/;
-  ensure(UUID.test(book.source?.id)&&book.source?.kind==='application/x-bh-legacy-v2'&&sha.test(book.source.sha)&&Number.isSafeInteger(book.source.size)&&book.source.size>0&&book.source.size<=(book.format==='cbz'?401*1024*1024:9*1024*1024+8),'Fuente histórica no confirmada.');
+  ensure(UUID.test(book.source?.id)&&book.source?.kind==='application/x-bh-legacy-v2'&&sha.test(book.source.sha)&&Number.isSafeInteger(book.source.size)&&book.source.size>0&&book.source.size<=derivedEnvelopeLimit(book),'Fuente histórica no confirmada.');
   ensure(sha.test(proof.rawSha)&&proof.rawSha===book.summary?.contentHash&&proof.rawSha!==book.source.sha&&Number.isSafeInteger(proof.rawSize)&&proof.rawSize>0&&proof.rawSize<=rebindRawLimit(book.format),'Huella histórica no confirmada.');
  }
  function verifyDerivedProjection(reply,book,proof=reply.derivedRebind){
   ensure(book?.entryId===reply.book.id&&book.incarnation===reply.book.incarnation&&book.representation==='LEGACY_DERIVED_V2'&&book.format===reply.book.format&&book.contentHash===proof.rawSha,'Proyección histórica no confirmada.');
+  if(book.format==='epub')ensure(epubDerivedProfile(book.derivedProfile)===epubDerivedProfile(reply.book.summary?.derivedProfile),'Perfil EPUB histórico no confirmado.');
   ensure(['id','size','sha','kind'].every(field=>book.source[field]!=null&&book.source[field]===reply.book.source[field]),'Contenido histórico no confirmado.');
  }
  function verifyEmbeddedProjection(reply,book){
   if(reply.book.format!=='epub')return;
+  if(graphicEpubAck(reply.book)){ensure(!book.coverFront&&!book.coverBack,'Portada gráfica inesperada.');return;}
   if(reply.embeddedCover.status==='COMMITTED'){
    ensure(book.coverFront===reply.embeddedCover.ref.id&&book.coverFrontKind==='embedded'&&book.coverFrontColor===reply.book.summary.coverFrontColor&&!book.coverBack,'Portada integrada no proyectada.');
   }else ensure(!book.coverFront&&!book.coverBack,'Portada inesperada.');
@@ -141,7 +170,7 @@ function validateLegacyRoomPreferences(legacyPrefs,legacyDemo){
  function verifyDerivedDuplicate(r,origin,receipt,generation,revision,books){
   const proof=r.derivedDuplicate,book=r.book;
   ensure(r.derivedRebind===undefined&&r.embeddedCover===undefined&&r.duplicate===true&&r.revision===revision&&book?.representation==='LEGACY_DERIVED_V2','Duplicado histórico sin confirmar.');
-  ensure(['txt','epub','cbz'].includes(book.format)&&proof?.kind===`legacy-derived-${book.format}-duplicate`&&proof.origin===origin&&proof.receipt===receipt&&proof.generation===generation&&UUID.test(proof.op),'Recibo histórico inválido.');
+  ensure(['txt','epub','cbz'].includes(book.format)&&proof?.kind===`legacy-derived-${derivedAckFormat(book)}-duplicate`&&proof.origin===origin&&proof.receipt===receipt&&proof.generation===generation&&UUID.test(proof.op),'Recibo histórico inválido.');
   verifyDuplicateRoot(proof,book);
   verifyDerivedHashes(proof,book);
   const b=books.find(row=>row.entryId===book.id&&row.incarnation===book.incarnation);
@@ -273,7 +302,7 @@ export async function createNativeProductRepository({host,state,storage}){
    // Derived/EPUB require their actual typed adapter; do not show fabricated empty content.
    if(book.format==='epub'&&book.representation==='ORIGINAL')await hydrateNativeEpub(book,nativeRange);
    if(['txt','epub'].includes(book.format)&&book.representation==='LEGACY_DERIVED_V2'){
-    const source=await nativeRange(book);try{const {openDerivedMedia}=await import('./product-derived-media.mjs');const value=await openDerivedMedia(source,book);book.content=value.content;book.structure=value.structure;}finally{await source.close();}
+    await hydrateDerivedTextOrEpub(book,nativeRange);
    }
    if(['txt','epub'].includes(book.format)&&typeof book.content!=='string')book.textUnavailable=true;
    return book;
@@ -291,7 +320,7 @@ export async function createNativeProductRepository({host,state,storage}){
    }
    const source=await nativeRange(book);
    try{
-    if(book.representation==='LEGACY_DERIVED_V2'){await bookMetadata(book);const {openDerivedMedia}=await import('./product-derived-media.mjs');return await openDerivedMedia(source,book);}
+    if(book.representation==='LEGACY_DERIVED_V2'){await bookMetadata(book);const {openDerivedMedia}=await import('./product-derived-media.mjs');const value=await openDerivedMedia(source,book);ensure(value.profile==='decoded-pages'&&Array.isArray(value.pages),'Perfil gráfico histórico no confirmado.');return value;}
     if(book.format==='epub'){const {inspectNativeEpub}=await import('./local-books.mjs');const result=await inspectNativeEpub(source,book);ensure(result.kind==='graphic'&&result.reader,'EPUB gráfico no disponible.');return result.reader;}
     if(book.format==='cbz'){const {openComicZipIndex}=await import('./comic-library.mjs');const opened=await openComicZipIndex(source,book.title+'.cbz',{fuseAdmission:true});return {...opened,close(){opened.close();void source.close();}};}
     throw Error('Lector nativo de formato no disponible.');

@@ -165,7 +165,7 @@ public final class ProductCatalogMutations {
         ingestRebound(p);
         if(!authority.documentCurrent())throw new IOException("Derived TXT restore interrupted");
         Book live=commitDerivedTxt(p.record);
-        if(!"epub".equals(live.format))return new ImportResult(live,false,p);
+        if(!"epub".equals(live.format)||p.graphic)return new ImportResult(live,false,p);
         return finishEmbeddedEpub(live,p,raw);
     }
     static final class EmbeddedResult{
@@ -375,8 +375,13 @@ public final class ProductCatalogMutations {
             if(ProductPreparedHistory.VERIFIED.equals(historical.kind))new ProductPreparedHistory(store).validateNext(authority.status(),book,page,exactPageCount,next);
             return next;
         }
+        if("epub".equals(book.format)&&book.representation==Representation.LEGACY_DERIVED_V2)verifyDerivedEpubReaderKind(book,page,kind);
         if("epub".equals(book.format)&&"graphic".equals(kind))return ReaderDelta.mergeFixedEpub(book.readerRecord,page,exactPageCount,delta);
         return ReaderDelta.merge(book.readerRecord,book.format,page,kind,delta,exactPageCount);
+    }
+    private void verifyDerivedEpubReaderKind(Book book,int page,String kind)throws IOException{
+        boolean graphic=ProductDerivedTxtRestore.verifiedEpubGraphic(book,blobs.verifyProductDerived(book).descriptor);
+        if(graphic&&(page!=0||"text".equals(kind))||!graphic&&"graphic".equals(kind))throw new IOException("Derived EPUB reader profile mismatch");
     }
     public Receipt progress(long revision,UUID op,UUID entry,UUID incarnation,int page,String kind,Object delta,int exactPageCount)throws IOException,JSONException{
         State state=writable(revision);Book book=state.books.get(entry);

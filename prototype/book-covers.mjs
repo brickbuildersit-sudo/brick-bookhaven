@@ -158,6 +158,11 @@ function assignedCoverFor(book,rear){
   const assigned=rear?(legacyRear?null:book?.coverBack):(legacyFront?null:book?.coverFront);
   return assigned;
 }
+function nativeCoverAltText(loaded,book,rear){
+ if(loaded.provenance==='native-derived-epub-first-page')return 'Primera página del EPUB gráfico';
+ if(loaded.provenance==='native-epub-embedded')return 'Portada integrada del EPUB';
+ return coverAltText(book,rear,loaded.manual);
+}
 function coverAltText(book,rear,manual){
   return manual?(rear?(book.coverBackKind==='pdf-back-cover'?'Contraportada del PDF':'Contraportada asignada'):(book.coverFrontKind==='embedded'?'Portada integrada del EPUB':book.coverFrontKind==='pdf-page'?'Primera página del PDF':'Portada asignada')):(rear?'Contraportada del PDF':'Primera página del PDF');
 }
@@ -199,7 +204,7 @@ export function mountBookCovers(parent,book,{rear=false,loader}={}){
     if(!active||!wrapper.isConnected)return;
     if(typeof color==='string'&&/^#[0-9a-f]{6}$/i.test(color)){wrapper.style.backgroundColor=color;wrapper.style.setProperty('--cover-matte',color);}
     const picture=document.createElement('img');picture.className=rear?'book-cover-rear':'book-cover-front';
-    picture.alt=loaded.provenance==='native-epub-embedded'?'Portada integrada del EPUB':coverAltText(book,rear,loaded.manual);picture.decoding='async';
+    picture.alt=nativeCoverAltText(loaded,book,rear);picture.decoding='async';
     url=URL.createObjectURL(art);
     const revoke=()=>{if(url)URL.revokeObjectURL(url);url=null;};
     picture.onload=()=>{revoke();if(active&&wrapper.isConnected)wrapper.hidden=false;};

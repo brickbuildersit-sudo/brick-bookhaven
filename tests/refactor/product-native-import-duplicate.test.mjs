@@ -64,7 +64,7 @@ test('derived import rejects absent, spoofed raw identity, receipt, old owner re
 });
 
 test('typed EPUB reflow rebind has an explicit format-specific ACK and raw source range',async()=>{
- const epub={...derived,format:'epub'},proof={...rebind.derivedRebind,kind:'legacy-derived-epub-rebind',rawSize:2_000_000},ack={...rebind,book:epub,derivedRebind:proof,embeddedCover:{status:'NONE'}};
+ const epub={...derived,format:'epub',summary:{...derived.summary,derivedProfile:'semantic-text'}},proof={...rebind.derivedRebind,kind:'legacy-derived-epub-rebind',rawSize:2_000_000},ack={...rebind,book:epub,derivedRebind:proof,embeddedCover:{status:'NONE'}};
  const repo=await derivedRepository(ack,epub),reply=await repo.importNativeReceipt('saf',id(4),1);
  assert.equal(reply.derivedRebind.kind,'legacy-derived-epub-rebind');assert.equal(repo.initial.books.find(b=>b.entryId===epub.id).format,'epub');
  for(const invalid of [{...ack,derivedRebind:{...proof,kind:'legacy-derived-txt-rebind'}},{...ack,derivedRebind:{...proof,rawSize:25*1024*1024+1}},{...ack,book:{...epub,format:'cbz'}}]){
@@ -95,7 +95,7 @@ function derivedDuplicateHost(book){
 }
 test('typed derived duplicate ACK keeps exact existing source and selection for all proved profiles',async()=>{
  for(const format of ['txt','epub','cbz']){
-  const book={...derived,format};const f=derivedDuplicateHost(book),repo=await repository(f);
+  const book={...derived,format,...(format==='epub'?{summary:{...derived.summary,derivedProfile:'semantic-text'}}:{})};const f=derivedDuplicateHost(book),repo=await repository(f);
   const existing=repo.initial.books.find(b=>b.entryId===book.id);
   const ui=createNativeLibraryUi({repository:repo,replaceBooks:()=>assert.fail('No replacement'),changed:()=>assert.fail('No selection change')});
   const result=await ui.importReceipt('saf',id(4),1);
@@ -118,7 +118,7 @@ test('typed derived duplicates reject spoofed receipt, historical fingerprint, r
 });
 
 test('EPUB embedded cover uses separate exact receipt/revision, warning keeps source proper',async()=>{
- const epub={...derived,format:'epub'},proof={...rebind.derivedRebind,kind:'legacy-derived-epub-rebind'};
+ const epub={...derived,format:'epub',summary:{...derived.summary,derivedProfile:'semantic-text'}},proof={...rebind.derivedRebind,kind:'legacy-derived-epub-rebind'};
  const img={id:id(14),kind:'image/jpeg',sha:'c'.repeat(64),size:500};
  const covered={...epub,summary:{...epub.summary,coverFront:img.id,coverFrontKind:'embedded',coverFrontColor:'#2a2a2a'}};
  const receipt={kind:'cover',operation:id(15),before:5,revision:6,entry:epub.id,incarnation:epub.incarnation,digest:'d'.repeat(64)};
@@ -135,4 +135,40 @@ test('EPUB embedded cover uses separate exact receipt/revision, warning keeps so
   const denied=await derivedRepository(invalid,covered);await assert.rejects(denied.importNativeReceipt('saf',id(4),1));
  }
  const missingProjection=await derivedRepository(ack,{...covered,summary:{...covered.summary,coverFront:id(99)}});await assert.rejects(missingProjection.importNativeReceipt('saf',id(4),1));
+});
+
+test('graphical EPUB typed rebind accepts exact decoded profile without OPF cover receipt',async()=>{
+ const epub={...derived,format:'epub',source:{...derived.source,size:150*1024*1024},summary:{...derived.summary,derivedProfile:'decoded-pages'}};
+ const proof={...rebind.derivedRebind,kind:'legacy-derived-epub-graphic-rebind',rawSize:25*1024*1024};
+ const ack={...rebind,book:epub,derivedRebind:proof};
+ const repo=await derivedRepository(ack,epub);await repo.importNativeReceipt('saf',id(4),1);
+ const projected=repo.initial.books.find(b=>b.entryId===epub.id);assert.equal(projected.derivedProfile,'decoded-pages');assert.equal(projected.comicKey,undefined,'No guessed graphic key before hydration');
+ for(const invalid of [{...ack,derivedRebind:{...proof,kind:'legacy-derived-epub-rebind'}},{...ack,derivedRebind:{...proof,rawSize:25*1024*1024+1}},{...ack,book:{...epub,source:{...epub.source,size:401*1024*1024+1}}},{...ack,embeddedCover:{status:'NONE'}},{...ack,book:{...epub,summary:{...epub.summary,derivedProfile:'semantic-text'}}},{...ack,book:{...epub,summary:{...epub.summary,coverFront:id(14)}}}]){
+  const denied=await derivedRepository(invalid,epub);await assert.rejects(denied.importNativeReceipt('saf',id(4),1));
+ }
+ const wrongProjection=await derivedRepository(ack,{...epub,summary:{...epub.summary,derivedProfile:'semantic-text'}});await assert.rejects(wrongProjection.importNativeReceipt('saf',id(4),1));
+});
+test('graphical EPUB exact duplicate uses distinct no-op profile ACK',async()=>{
+ const epub={...derived,format:'epub',source:{...derived.source,size:140*1024*1024},summary:{...derived.summary,derivedProfile:'decoded-pages'}};
+ const f=derivedDuplicateHost(epub),repo=await repository(f);
+ const correct={...f.proof,kind:'legacy-derived-epub-graphic-duplicate',rawSize:25*1024*1024};
+ f.setResponse({...f.good,derivedDuplicate:correct});
+ const reply=await repo.importNativeReceipt('saf',id(4),1);assert.equal(reply.duplicate,true);assert.equal(repo.revision,3);
+ for(const invalid of [{...f.good,derivedDuplicate:{...correct,kind:'legacy-derived-epub-duplicate'}},{...f.good,derivedDuplicate:{...correct,rawSize:25*1024*1024+1}},{...f.good,derivedDuplicate:correct,embeddedCover:{status:'NONE'}},{...f.good,derivedDuplicate:correct,book:{...epub,summary:{...epub.summary,derivedProfile:'semantic-text'}}}]){
+  f.setResponse(invalid);await assert.rejects(repo.importNativeReceipt('saf',id(4),1));
+ }
+ assert.equal(f.calls.filter(x=>x==='catalogStatus').length,1);
+});
+
+test('derived EPUB rejects missing or unknown profile in initial projection, rebind, duplicate or refreshed row',async()=>{
+ for(const invalid of [undefined,'unknown']){
+  const bad={...derived,format:'epub',summary:{...derived.summary,derivedProfile:invalid}};
+  await assert.rejects(repository(derivedDuplicateHost(bad)),/Perfil EPUB histórico/);
+  const good={...derived,format:'epub',summary:{...derived.summary,derivedProfile:'semantic-text'}};
+  const proof={...rebind.derivedRebind,kind:'legacy-derived-epub-rebind'};
+  const ack={...rebind,book:good,derivedRebind:proof,embeddedCover:{status:'NONE'}};
+  const invalidAck=await derivedRepository({...ack,book:bad},good);await assert.rejects(invalidAck.importNativeReceipt('saf',id(4),1));
+  const invalidProjection=await derivedRepository(ack,bad);await assert.rejects(invalidProjection.importNativeReceipt('saf',id(4),1));
+  const f=derivedDuplicateHost(good),repo=await repository(f);f.setResponse({...f.good,book:bad});await assert.rejects(repo.importNativeReceipt('saf',id(4),1));
+ }
 });

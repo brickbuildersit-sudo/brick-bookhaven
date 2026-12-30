@@ -43,19 +43,23 @@ async function readEpubCover(repository,book,rear,signal){
   return {blob:image,color:null,manual:false,provenance:'native-epub-embedded'};
   }catch{assertCurrent(repository,revision,signal);return null;}finally{await source.close();}
 }
-function normalizedCbzCover(result){
- return blob(result?.blob)&&result.blob.type==='image/jpeg'&&result.blob.size<=350*1024?{blob:result.blob,color:color(result.color),manual:false,provenance:'native-derived-cbz-first-page'}:null;
+function normalizedGraphicCover(result,format){
+ return blob(result?.blob)&&result.blob.type==='image/jpeg'&&result.blob.size<=350*1024?{blob:result.blob,color:color(result.color),manual:false,provenance:'native-derived-'+format+'-first-page'}:null;
 }
-async function readDerivedCbzCover(repository,book,rear,signal,normalize){
- if(rear||book.format!=='cbz'||book.representation!=='LEGACY_DERIVED_V2'||book.comicKey!==book.source.id)return null;
+function derivedGraphicCoverEligible(book){
+ return book.representation==='LEGACY_DERIVED_V2'&&(book.format==='cbz'&&book.comicKey===book.source.id||book.format==='epub'&&book.derivedProfile==='decoded-pages');
+}
+async function readDerivedGraphicCover(repository,book,rear,signal,normalize){
+ if(rear||!derivedGraphicCoverEligible(book))return null;
  const revision=repository.revision;let comic,source;
  try{
   assertCurrent(repository,revision,signal);source=await repository.nativeRange(book);assertCurrent(repository,revision,signal);
   comic=await openDerivedMedia(source,book,{signal});assertCurrent(repository,revision,signal);
+  if(comic.profile!=='decoded-pages')return null;
   const page=await comic.getPage(0,{signal,maxBytes:5*1024*1024});assertCurrent(repository,revision,signal);
   if(!blob(page?.blob)||page.blob.size>5*1024*1024||page.width*page.height>25e6)return null;
   const result=await normalize(page.blob);assertCurrent(repository,revision,signal);
-  return normalizedCbzCover(result);
+  return normalizedGraphicCover(result,book.format);
  }catch{assertCurrent(repository,revision,signal);return null;}finally{if(comic)await comic.close();else await source?.close();}
 }
 async function readCover(repository,book,rear,signal,render,normalize){
@@ -68,7 +72,7 @@ async function readCover(repository,book,rear,signal,render,normalize){
   const embedded=!rear&&book.format==='epub'&&book.coverFrontKind==='embedded';
   return {blob:value,color:color(book[role+'Color']),manual:!embedded,provenance:embedded?'native-epub-embedded':'native-assigned'};
  }
- if(book.format==='cbz')return readDerivedCbzCover(repository,book,rear,signal,normalize);
+ if(derivedGraphicCoverEligible(book))return readDerivedGraphicCover(repository,book,rear,signal,normalize);
  return book.format==='epub'?readEpubCover(repository,book,rear,signal):readPdfCover(repository,book,rear,signal,render);
 }
 

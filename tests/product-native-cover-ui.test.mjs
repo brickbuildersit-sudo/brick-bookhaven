@@ -96,13 +96,13 @@ test('assigned EPUB source read denial has no embedded fallback',async()=>{
  assert.equal(await createNativeCoverLoader(repo)(book({format:'epub',coverFront:id(4),coverFrontKind:'assigned'})),null);assert.deepEqual(calls,[]);
 });
 
-async function derivedCbzCoverFixture({oversize=false,corrupt=false}={}){
+async function derivedCbzCoverFixture({oversize=false,corrupt=false,format='cbz'}={}){
  const {packDerivedPages}=await import('../prototype/product-derived-media.mjs');
  const rawSha='a'.repeat(64),first=new Blob([oversize?new Uint8Array(5*1024*1024+1):'first page'],{type:'image/png'}),second=new Blob(['second page'],{type:'image/png'});
- const b=book({format:'cbz',representation:'LEGACY_DERIVED_V2',comicKey:id(3),contentHash:rawSha});
+ const b=book({format,representation:'LEGACY_DERIVED_V2',comicKey:id(3),contentHash:rawSha});
  const packed=await packDerivedPages(b,[{blob:first,width:100,height:150,name:'pages/1.png'},{blob:second,width:100,height:150,name:'pages/2.png'}],{verifyImage:async()=>{}});
  const bytes=new Uint8Array(await packed.blob.arrayBuffer()),base=8+new DataView(bytes.buffer).getUint32(4);if(corrupt)bytes[base]^=1;
- b.source={id:id(3),sha:packed.sha,size:packed.size};let closed=0;const ranges=[];
+ b.source={id:id(3),sha:packed.sha,size:packed.size};if(format==='epub'){delete b.comicKey;b.derivedProfile='decoded-pages';}let closed=0;const ranges=[];
  const repo={nativeAuthority:true,revision:1,readCover:async()=>assert.fail('No old cover ref'),nativeRange:async owner=>{assert.equal(owner.entryId,b.entryId);assert.equal(owner.incarnation,b.incarnation);assert.deepEqual(owner.source,b.source);return {size:bytes.length,read:async(offset,n)=>{ranges.push([offset,n]);return bytes.slice(offset,offset+n);},close:async()=>{closed++;}};}};
  return {repo,b,first,base,ranges,closed:()=>closed};
 }
@@ -118,4 +118,17 @@ test('derived CBZ cover denies oversized page before payload read, bad hash, sta
  const forged=await derivedCbzCoverFixture();assert.equal(await createNativeCoverLoader(forged.repo,{normalize:async()=>assert.fail('Forged owner normalized')})({...forged.b,entryId:id(99)}),null);assert.equal(forged.ranges.length,0);
  const f=await derivedCbzCoverFixture();const stale=createNativeCoverLoader(f.repo,{normalize:async()=>{f.repo.revision++;return {blob:image,color:'#123456'};}});await assert.rejects(stale(f.b),/obsoleta/);assert.equal(f.closed(),1);
  f.repo.readCover=async()=>null;assert.equal(await stale({...f.b,coverFront:id(5),coverFrontKind:'assigned'}),null);assert.equal(f.closed(),1);
+});
+
+test('graphical EPUB cover uses verified first decoded page even before hydrate, never OPF/rear/manual fallback',async()=>{
+ const f=await derivedCbzCoverFixture({format:'epub'});let normalized=0;
+ const load=createNativeCoverLoader(f.repo,{normalize:async input=>{normalized++;assert.deepEqual(new Uint8Array(await input.arrayBuffer()),new Uint8Array(await f.first.arrayBuffer()));return {blob:image,color:'#123456'};}});
+ assert.equal(f.b.comicKey,undefined);assert.deepEqual(await load(f.b),{blob:image,color:'#123456',manual:false,provenance:'native-derived-epub-first-page'});
+ assert.equal(await load(f.b,{rear:true}),null);assert.equal(normalized,1);assert.equal(f.closed(),1);
+ f.repo.readCover=async()=>null;assert.equal(await load({...f.b,coverFront:id(5),coverFrontKind:'assigned'}),null);assert.equal(f.closed(),1);
+ for(const options of [{oversize:true},{corrupt:true}]){
+  const denied=await derivedCbzCoverFixture({...options,format:'epub'});
+  assert.equal(await createNativeCoverLoader(denied.repo,{normalize:async()=>assert.fail('Unverified image')})(denied.b),null);
+  assert.equal(denied.closed(),1);if(options.oversize)assert.ok(denied.ranges.every(([offset])=>offset<denied.base));
+ }
 });
