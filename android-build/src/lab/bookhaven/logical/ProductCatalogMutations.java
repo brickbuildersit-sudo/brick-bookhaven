@@ -40,9 +40,10 @@ public final class ProductCatalogMutations {
         State s=checkedWritable(revision);authority.invalidateOwnerLeases(invalidateTranscript);return s;
     }
     public static final class ImportResult {
-        final Book book;final boolean duplicate;final ProductDerivedTxtRestore.Prepared derived;
-        ImportResult(Book book,boolean duplicate){this(book,duplicate,null);}
-        ImportResult(Book book,boolean duplicate,ProductDerivedTxtRestore.Prepared derived){this.book=book;this.duplicate=duplicate;this.derived=derived;}
+        final Book book;final boolean duplicate;final ProductDerivedTxtRestore.Prepared derived;final ProductDerivedTxtRestore.Duplicate derivedDuplicate;
+        ImportResult(Book book,boolean duplicate){this(book,duplicate,null,null);}
+        ImportResult(Book book,boolean duplicate,ProductDerivedTxtRestore.Prepared derived){this(book,duplicate,derived,null);}
+        ImportResult(Book book,boolean duplicate,ProductDerivedTxtRestore.Prepared derived,ProductDerivedTxtRestore.Duplicate derivedDuplicate){this.book=book;this.duplicate=duplicate;this.derived=derived;this.derivedDuplicate=derivedDuplicate;}
     }
     public ImportResult importOriginal(long revision,String origin,UUID receipt,long generation)throws IOException{
         State old=checkedWritable(revision);
@@ -50,10 +51,19 @@ public final class ProductCatalogMutations {
         try(ClaimedOriginal source=admission.claim(origin,receipt,generation)){
             Book admitted=source.book();boolean cbr=validateClaim(source,admitted);verifyHistoricalAdmissionIdentity(admitted);
             ImportMatch match=matchOriginal(old,admitted,this::abandonedRetry);
-            if(match.live!=null){verifyDuplicate(source,admitted,match.live);return new ImportResult(match.live,true);}
+            if(match.live!=null)return duplicateImport(old,match,source,admitted);
             if(!match.retired.isEmpty())return restoreOriginal(revision,old,admitted,source,match.retired);
             return importNew(revision,old,admitted,source,cbr);
         }
+    }
+    private ImportResult duplicateImport(State state,ImportMatch match,ClaimedOriginal source,Book admitted)throws IOException{
+        if(match.live.representation==Representation.ORIGINAL){verifyDuplicate(source,admitted,match.live);return new ImportResult(match.live,true);}
+        authority.requireIdleDerivedProof();
+        ProductDerivedTxtRestore.Duplicate proof=derivedTxt.duplicate(state,match.live,admitted,source,match.retired,this::abandonedRetry,()->!authority.documentCurrent());
+        State current=checkedWritable(state.revision);authority.requireIdleDerivedProof();
+        Book live=current.books.get(match.live.id);
+        if(live==null||!Codec.digestBooks(Collections.singletonMap(live.id,live)).equals(Codec.digestBooks(Collections.singletonMap(match.live.id,match.live))))throw new IOException("Derived duplicate owner changed");
+        return new ImportResult(live,true,null,proof);
     }
     private static void verifyHistoricalAdmissionIdentity(Book b)throws IOException{
         if(!ProductDerivedTxtRestore.textFormat(b.format)&&!("cbz".equals(b.format)&&b.refs.get("source").size<=SourceProof.LEGACY_LIMIT))return;
@@ -176,9 +186,12 @@ public final class ProductCatalogMutations {
     }
     private static boolean matchingDerivedHistory(Book existing,Book incoming)throws IOException{
         if(existing.representation==Representation.ORIGINAL||!existing.format.equals(incoming.format))return false;
-        try{String hash=new JSONObject(incoming.legacyMetadata).optString("contentHash");
-            return !hash.isEmpty()&&(hash.equals(new JSONObject(existing.legacyMetadata).optString("contentHash"))||(ProductDerivedTxtRestore.rebindFormat(existing.format)&&existing.aliases.contains(hash)));
+        try{String hash=new JSONObject(incoming.legacyMetadata).optString("contentHash"),raw=incoming.refs.get("source").sha;
+            return matchesHistoricalHash(existing,hash)||matchesHistoricalHash(existing,raw);
         }catch(JSONException failure){throw new IOException("Historical source metadata",failure);}
+    }
+    private static boolean matchesHistoricalHash(Book existing,String hash)throws JSONException{
+        return !hash.isEmpty()&&(hash.equals(new JSONObject(existing.legacyMetadata).optString("contentHash"))||(ProductDerivedTxtRestore.rebindFormat(existing.format)&&existing.aliases.contains(hash)));
     }
     interface AbandonedImportProof {boolean retry(Book retired,long revision)throws IOException;}
     static final class ImportMatch{
@@ -188,13 +201,12 @@ public final class ProductCatalogMutations {
     static ImportMatch matchOriginal(State state,Book incoming,AbandonedImportProof abandoned)throws IOException{
         Book found=null;
         for(Book live:state.books.values()){
-            if(matchingDerivedHistory(live,incoming))throw new IOException("Historical source reconciliation required");
-            if(!exactOriginal(live,incoming))continue;
+            if(!matchingDerivedHistory(live,incoming)&&!exactOriginal(live,incoming))continue;
             if(found!=null)throw new IOException("Ambiguous live source");found=live;
         }
         List<Book> retired=new ArrayList<>();
-        if(found==null)for(Book row:state.retired.values()){
-            if((exactOriginal(row,incoming)||matchingDerivedHistory(row,incoming))&&!abandoned.retry(row,state.revision))retired.add(row);
+        if(found==null||found.representation!=Representation.ORIGINAL)for(Book row:state.retired.values()){
+            if((exactOriginal(row,incoming)||matchingDerivedHistory(row,incoming))&&(found!=null||!abandoned.retry(row,state.revision)))retired.add(row);
         }return new ImportMatch(found,retired);
     }
     private void verifyDuplicate(ClaimedOriginal source,Book admitted,Book existing)throws IOException{

@@ -100,9 +100,31 @@ function validateLegacyRoomPreferences(legacyPrefs,legacyDemo){
   ensure(UUID.test(book.source?.id)&&book.source?.kind==='application/x-bh-legacy-v2'&&sha.test(book.source.sha)&&Number.isSafeInteger(book.source.size)&&book.source.size>0&&book.source.size<=(book.format==='cbz'?401*1024*1024:9*1024*1024+8),'Fuente histórica no confirmada.');
   ensure(sha.test(proof.rawSha)&&proof.rawSha===book.summary?.contentHash&&proof.rawSha!==book.source.sha&&Number.isSafeInteger(proof.rawSize)&&proof.rawSize>0&&proof.rawSize<=rebindRawLimit(book.format),'Huella histórica no confirmada.');
  }
- function verifyDerivedProjection(reply,book){
-  ensure(book?.entryId===reply.book.id&&book.incarnation===reply.book.incarnation&&book.representation==='LEGACY_DERIVED_V2'&&book.format===reply.book.format&&book.contentHash===reply.derivedRebind.rawSha,'Proyección histórica no confirmada.');
+ function verifyDerivedProjection(reply,book,proof=reply.derivedRebind){
+  ensure(book?.entryId===reply.book.id&&book.incarnation===reply.book.incarnation&&book.representation==='LEGACY_DERIVED_V2'&&book.format===reply.book.format&&book.contentHash===proof.rawSha,'Proyección histórica no confirmada.');
   ensure(['id','size','sha','kind'].every(field=>book.source[field]!=null&&book.source[field]===reply.book.source[field]),'Contenido histórico no confirmado.');
+ }
+ function verifyDuplicateRoot(proof,book){
+  ensure(UUID.test(proof.rootEntry)&&UUID.test(proof.rootIncarnation)&&proof.rootEntry!==proof.rootIncarnation,'Raíz histórica inválida.');
+  if(proof.rootEntry===book.id||proof.rootIncarnation===book.incarnation){
+   ensure(proof.rootEntry===book.id&&proof.rootIncarnation===book.incarnation,'Raíz histórica incoherente.');
+  }else verifyDerivedOwner({oldEntry:proof.rootEntry,oldIncarnation:proof.rootIncarnation},book);
+ }
+ function verifyDerivedDuplicate(r,origin,receipt,generation,revision,books){
+  const proof=r.derivedDuplicate,book=r.book;
+  ensure(r.derivedRebind===undefined&&r.duplicate===true&&r.revision===revision&&book?.representation==='LEGACY_DERIVED_V2','Duplicado histórico sin confirmar.');
+  ensure(['txt','epub','cbz'].includes(book.format)&&proof?.kind===`legacy-derived-${book.format}-duplicate`&&proof.origin===origin&&proof.receipt===receipt&&proof.generation===generation&&UUID.test(proof.op),'Recibo histórico inválido.');
+  verifyDuplicateRoot(proof,book);
+  verifyDerivedHashes(proof,book);
+  const b=books.find(row=>row.entryId===book.id&&row.incarnation===book.incarnation);
+  verifyDerivedProjection(r,b,proof);
+  return r;
+ }
+ function duplicateResponse(reply){return reply?.duplicate===true||reply?.derivedDuplicate!==undefined;}
+ function verifyImportDuplicate(r,origin,receipt,generation,revision,books){
+  if(r.derivedDuplicate!==undefined||r.book?.representation==='LEGACY_DERIVED_V2')return verifyDerivedDuplicate(r,origin,receipt,generation,revision,books);
+  ensure(r.derivedRebind===undefined,'Recibo histórico incompatible.');
+  return verifyDuplicateAck(r,revision,books);
  }
  function verifyDuplicateAck(r,revision,books){
   ensure(r.revision===revision,'Recibo de duplicado obsoleto.');
@@ -200,11 +222,11 @@ export async function createNativeProductRepository({host,state,storage}){
  async function mutate(op,args){const r=await host.call(op,revision,...args);ensure(Number.isSafeInteger(r?.revision)&&r.revision>revision,'Mutación nativa sin confirmar.');await refresh();return r;}
  async function importReceipt(origin,receipt,generation){
   const before=revision,r=await host.call('catalogImport',revision,origin,receipt,generation);
+  if(duplicateResponse(r))return verifyImportDuplicate(r,origin,receipt,generation,revision,books);
   if(r?.derivedRebind!==undefined||r?.book?.representation==='LEGACY_DERIVED_V2'){
    verifyDerivedRebind(r,origin,receipt,generation,before);await refresh();
    ensure(revision===r.revision,'Revisión histórica no confirmada.');verifyDerivedProjection(r,books.find(row=>row.entryId===r.book.id));return r;
   }
-  if(r?.duplicate===true)return verifyDuplicateAck(r,revision,books);
   ensure((r?.duplicate===false||r?.duplicate===undefined)&&Number.isSafeInteger(r.revision)&&r.revision>revision,'Mutación nativa sin confirmar.');
   await refresh();ensure(books.find(row=>row.entryId===r.book?.id)?.representation!=='LEGACY_DERIVED_V2','Falta el recibo histórico nativo.');return r;
  }

@@ -28,6 +28,9 @@ public final class ProductCatalogAuthority implements AutoCloseable {
     }
     private boolean live(){return !revoked&&hostCurrent.getAsBoolean();}
     boolean documentCurrent(){return live();}
+    void requireIdleDerivedProof()throws IOException{
+        synchronized(delivery){check();if(opened!=null)throw new IOException("Derived duplicate proof busy");}
+    }
     private void check()throws IOException{if(!live())throw new IOException("Catalog document revoked");}
     public State status()throws IOException{check();State state=store.read();journal.reconcile(state);check();return state;}
     NormalizedStateStore nativeStore(){return store;}

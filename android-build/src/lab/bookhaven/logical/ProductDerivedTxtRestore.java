@@ -109,13 +109,18 @@ final class ProductDerivedTxtRestore {
         need(r.done&&KIND.equals(r.kind)&&r.oldEntry.equals(ancestor.id)&&r.oldIncarnation.equals(ancestor.incarnation)&&r.removal.equals(rm.op),"Derived TXT ancestry receipt");
         need(r.newEntry.equals(child.id)&&r.newIncarnation.equals(child.incarnation)&&r.media.equals(ref.id)&&r.sha.equals(ref.sha)&&r.size==ref.size&&rm.after<=r.before&&r.before<=s.revision-2,"Derived TXT ancestry chronology/source");
     }
-    private Book root(State s,Book leaf)throws IOException{
-        Set<UUID> seen=new HashSet<>();Book current=leaf;
-        for(;;){need(seen.add(current.id)&&seen.size()<=MAX_BOOKS,"Derived TXT ancestry cycle/bound");RestoreRecord link=store.restorationForEntry(current.id);if(link==null)return current;
-            Book ancestor=s.retired.get(link.oldEntry);need(profile(ancestor)&&ancestor.format.equals(current.format),"Derived TXT ancestor missing");edge(s,store,current,ancestor,link);current=ancestor;}
+    private static final class Lineage{
+        final Book root;final Map<UUID,Book> ancestors;
+        Lineage(Book root,Map<UUID,Book> ancestors){this.root=root;this.ancestors=ancestors;}
     }
-    private Payload proven(State s,Book old)throws IOException{
-        Payload p=payload(old);Book root=root(s,old);ProductMigrationJournal.Witness w=journal.read();
+    private Lineage lineage(State s,Book leaf)throws IOException{
+        Set<UUID> seen=new HashSet<>();Book current=leaf;Map<UUID,Book> ancestors=new LinkedHashMap<>();
+        for(;;){need(seen.add(current.id)&&seen.size()<=MAX_BOOKS,"Derived TXT ancestry cycle/bound");RestoreRecord link=store.restorationForEntry(current.id);if(link==null)return new Lineage(current,ancestors);
+            Book ancestor=s.retired.get(link.oldEntry);need(profile(ancestor)&&ancestor.format.equals(current.format),"Derived TXT ancestor missing");edge(s,store,current,ancestor,link);ancestors.put(ancestor.id,ancestor);current=ancestor;}
+    }
+    private Payload proven(State s,Book old)throws IOException{return proven(s,old,lineage(s,old));}
+    private Payload proven(State s,Book old,Lineage lineage)throws IOException{
+        Payload p=payload(old);Book root=lineage.root;ProductMigrationJournal.Witness w=journal.read();
         need(w!=null&&"ACTIVE".equals(w.phase)&&w.export.equals(s.exportDigest),"Derived TXT migration authority");ProductLegacyHistory history=journal.inventory(s.exportDigest);need(history!=null,"Derived TXT inventory absent");
         UUID[] expected=history.uniqueDerivedRoot(old.format,p.raw,p.key);need(root.id.equals(expected[0])&&root.incarnation.equals(expected[1]),"Derived TXT root mismatch");
         if(!root.id.equals(old.id)){Payload original=payload(root);need(original.same(p),"Derived TXT ancestry payload changed");}return p;
@@ -138,6 +143,31 @@ final class ProductDerivedTxtRestore {
     static final class Prepared{
         final Book book;final ProductDerivedPages.Envelope envelope;final RestoreRecord record;final Witness witness;final String rawSha;final long rawSize;
         Prepared(Book b,ProductDerivedPages.Envelope envelope,RestoreRecord r,Witness w,SourceProof raw){book=b;this.envelope=envelope;record=r;witness=w;rawSha=raw.rawSha;rawSize=raw.size;}
+    }
+    static final class Duplicate{
+        final UUID operation,rootEntry,rootIncarnation;final String rawSha;final long rawSize;
+        Duplicate(UUID operation,Book root,SourceProof raw){this.operation=operation;rootEntry=root.id;rootIncarnation=root.incarnation;rawSha=raw.rawSha;rawSize=raw.size;}
+    }
+    private static long rawLimit(String format){return "txt".equals(format)?1000000:"epub".equals(format)?25L*1024*1024:SourceProof.LEGACY_LIMIT;}
+    private void verifyDuplicateLineage(State s,Lineage lineage,Payload current,List<Book> retired,ProductCatalogMutations.AbandonedImportProof abandoned)throws IOException{
+        for(Book candidate:retired)if(!lineage.ancestors.containsKey(candidate.id)&&!abandoned.retry(candidate,s.revision))throw new IOException("Ambiguous derived live history");
+        for(Book previous:lineage.ancestors.values())if(!previous.id.equals(lineage.root.id))need(payload(previous).same(current),"Derived duplicate ancestor payload changed");
+    }
+    private void verifyDuplicateCovers(Book current)throws IOException{
+        if("cbz".equals(current.format)){
+            restoredMetadata(current); // validate exact metadata/slots without changing them
+            for(Map.Entry<String,Ref> slot:current.refs.entrySet())if(!"source".equals(slot.getKey()))need(blobs.verify(slot.getValue()),"Derived duplicate cover unavailable");
+        }
+    }
+    Duplicate duplicate(State s,Book current,Book admitted,ProductCatalogMutations.ClaimedOriginal source,List<Book> retired,ProductCatalogMutations.AbandonedImportProof abandoned,java.util.function.BooleanSupplier revoked)throws IOException{
+        need(s.books.get(current.id)==current&&profile(current),"Derived duplicate live owner");
+        Lineage chain=lineage(s,current);Payload p=proven(s,current,chain);
+        verifyDuplicateLineage(s,chain,p,retired,abandoned);verifyDuplicateCovers(current);
+        Ref raw=admitted.refs.get("source");
+        need(admitted.representation==Representation.ORIGINAL&&current.format.equals(admitted.format)&&admitted.refs.size()==1&&p.raw.equals(raw.sha)&&p.raw.equals(field(admitted,"contentHash"))&&raw.size<=rawLimit(current.format),"Derived duplicate raw fingerprint");
+        SourceProof proof;try(InputStream in=source.consume(raw.id).open()){proof=SourceProof.read(in,raw.size,revoked);}
+        need(proof.size==raw.size&&proof.rawSha.equals(p.raw)&&!revoked.getAsBoolean(),"Derived duplicate admission changed");
+        return new Duplicate(source.operation(),chain.root,proof);
     }
     Prepared prepare(State s,Book old,Book admitted,ProductCatalogMutations.ClaimedOriginal source,java.util.function.BooleanSupplier revoked)throws IOException{
         Payload p=proven(s,old);Receipt removed=removal(s,store,old);Ref raw=admitted.refs.get("source");

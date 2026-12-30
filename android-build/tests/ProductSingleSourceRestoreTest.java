@@ -485,13 +485,58 @@ public final class ProductSingleSourceRestoreTest {
         require(after.revision==pending.revision&&row!=null&&after.books.isEmpty()&&still!=null&&!still.done&&still.same(intent)&&s.store.receipt(forged.op)==null,"Generic derived publication changed authority");
         require(Codec.digestBooks(Collections.singletonMap(row.id,row)).equals(Codec.digestBooks(Collections.singletonMap(staged.id,staged))),"Generic derived mutation changed pending row");
     }
+    private static void assertDerivedDuplicate(Session s,Book live,Selected incoming,Book root)throws Exception{
+        State before=s.state();String rows=Codec.digestBooks(before.books),retired=Codec.digestBooks(before.retired);
+        ProductCatalogMutations.ImportResult result=s.importSelected(incoming);
+        ProductDerivedTxtRestore.Duplicate proof=result.derivedDuplicate;
+        require(result.duplicate&&result.derived==null&&proof!=null&&result.book.id.equals(live.id)&&result.book.incarnation.equals(live.incarnation),"Derived duplicate ACK owner");
+        require(proof.operation.equals(incoming.op)&&proof.rootEntry.equals(root.id)&&proof.rootIncarnation.equals(root.incarnation)&&proof.rawSha.equals(incoming.book.refs.get("source").sha)&&proof.rawSize==incoming.bytes.length,"Derived duplicate raw/root ACK");
+        State after=s.state();
+        require(before.revision==after.revision&&rows.equals(Codec.digestBooks(after.books))&&retired.equals(Codec.digestBooks(after.retired))&&after.pending.isEmpty(),"Derived duplicate changed rows/revision");
+        require(incoming.consumed&&incoming.closed&&!s.blobs.verify(incoming.book.refs.get("source"))&&s.store.receipt(incoming.op)==null&&s.store.restore(incoming.op)==null,"Derived duplicate created authority or reused admission");
+    }
+    private static void denyBusyDerivedDuplicate(Session s,Book live,Selected incoming)throws Exception{
+        long revision=s.state().revision;Ref ref=live.refs.get("source");
+        UUID handle=s.authority.openDerived(revision,live.id,live.incarnation,ref.id);
+        try{
+            denied(()->s.importSelected(incoming));require(s.state().revision==revision&&!incoming.consumed&&incoming.closed,"Busy derived duplicate consumed source or changed revision");
+            ProductCatalogWindow w=s.authority.readWindow("derived",handle,revision,0,3);
+            require(Arrays.equals(w.payload(),new byte[]{0x42,0x48,0x4c}),"Busy duplicate revoked existing reader");s.authority.retireWindow(w);
+        }finally{s.authority.closeOriginal(handle);}
+    }
+    private static void denyForgedDerivedDuplicate(Session s,Selected incoming)throws Exception{
+        incoming.bytes[0]^=1;State before=s.state();String rows=Codec.digestBooks(before.books);
+        denied(()->s.importSelected(incoming));require(s.state().revision==before.revision&&s.state().pending.isEmpty()&&rows.equals(Codec.digestBooks(s.state().books)),"Forged raw duplicate changed authority");
+        require(!s.blobs.verify(incoming.book.refs.get("source")),"Forged raw duplicate ingested");
+    }
+    private static void derivedDuplicateAmbiguity(Path parent,int mode)throws Exception{
+        Path root=Files.createTempDirectory(parent,"derived-duplicate-ambiguity-");LegacyTxtSeed first=new LegacyTxtSeed();
+        try(Session s=new Session(root,false)){
+            if(mode==0){first.oldMetadata.remove("contentHash");seedLegacyTxt(s,first);}
+            else{LegacyTxtSeed other=new LegacyTxtSeed();seedLegacyTxt(s,first,other);if(mode==2)remove(s,s.live(other.book.id));}
+            long revision=s.state().revision;String rows=Codec.digestBooks(s.state().books);
+            denied(()->s.importSelected(s.admission.issue("ambiguous-duplicate.txt",RAW,false)));
+            require(s.state().revision==revision&&rows.equals(Codec.digestBooks(s.state().books))&&s.state().pending.isEmpty(),"Unproven derived duplicate changed authority");
+        }
+    }
+    private static void derivedDifferentBytes(Path parent)throws Exception{
+        Path root=Files.createTempDirectory(parent,"derived-different-bytes-");LegacyTxtSeed seed=new LegacyTxtSeed();
+        try(Session s=new Session(root,false)){
+            seedLegacyTxt(s,seed);byte[] different=RAW.clone();different[0]^=1;
+            Selected incoming=s.admission.issue("distinct.txt",different,false);ProductCatalogMutations.ImportResult result=s.importSelected(incoming);
+            require(!result.duplicate&&result.derivedDuplicate==null&&result.book.representation==Representation.ORIGINAL&&s.state().books.size()==2,"Different raw bytes incorrectly deduplicated");
+        }
+    }
     /** RED under current product: same migrated TXT synthetic raw SHA is rejected on reimport. */
     private static void derivedTxtTimeline(Path parent)throws Exception{
         Path root=Files.createTempDirectory(parent,"derived-txt-restore-");LegacyTxtSeed seed=new LegacyTxtSeed();Book latest;Receipt latestRemoval;Selected recovery;
         try(Session s=new Session(root,false)){
-            seedLegacyTxt(s,seed);denyGenericDerivedSourceRewrite(s,s.live(seed.book.id));Book old=advance(s,s.live(seed.book.id),1);denyDerivedRetirement(s,old);Receipt removed=remove(s,old);denySecondDerivedRemoval(s,old,removed);denyGenericDerivedInsert(s,old);
+            seedLegacyTxt(s,seed);denyGenericDerivedSourceRewrite(s,s.live(seed.book.id));Book old=advance(s,s.live(seed.book.id),1);
+            denyBusyDerivedDuplicate(s,old,s.admission.issue("busy.txt",RAW,false));denyForgedDerivedDuplicate(s,s.admission.issue("forged.txt",RAW,false));
+            assertDerivedDuplicate(s,old,s.admission.issue("duplicate-root.txt",RAW,false),seed.book);denyDerivedRetirement(s,old);Receipt removed=remove(s,old);denySecondDerivedRemoval(s,old,removed);denyGenericDerivedInsert(s,old);
             Selected altered=s.admission.issue("altered.txt",RAW,false);altered.bytes[0]^=1;long rev=s.state().revision;denied(()->s.importSelected(altered));require(s.state().revision==rev&&s.state().pending.isEmpty(),"Altered raw changed authority");
             Selected first=s.admission.issue("renamed.txt",RAW,false);Book next=s.importSelected(first).book;assertDerivedRestored(s,old,first,next,removed);
+            assertDerivedDuplicate(s,next,s.admission.issue("duplicate-rebound.txt",RAW,false),seed.book);
             latest=advance(s,next,2);latestRemoval=remove(s,latest);
             Selected interrupted=s.admission.issue("abandoned-derived.txt",RAW,false);s.fault.afterCommit=true;denied(()->s.importSelected(interrupted));State incomplete=s.state();
             require(incomplete.pending.containsKey(interrupted.op)&&!s.blobs.verify(incomplete.pending.get(interrupted.op).refs.get("source")),"Expected derived admission committed before copy crash");
@@ -508,6 +553,7 @@ public final class ProductSingleSourceRestoreTest {
             denied(()->s.store.compareAndSetRestore(pending.revision,pending.next(pending.mode,pending.exportDigest,live,Collections.emptyMap()),intent.completed()));
             Book next=s.mutations.recoverComplete(s.state().revision,recovery.op);assertDerivedRestored(s,latest,recovery,next,latestRemoval);
             require(s.store.restorationForRemoval(latestRemoval.op).done&&s.state().pending.isEmpty(),"Derived recovery receipt not consumed exactly once");
+            assertDerivedDuplicate(s,next,s.admission.issue("duplicate-after-abandon.txt",RAW,false),seed.book);
         }
     }
     private static void deniedDerivedRoot(Path parent,int mode)throws Exception{
@@ -546,9 +592,11 @@ public final class ProductSingleSourceRestoreTest {
         Path root=Files.createTempDirectory(parent,"derived-epub-restore-");byte[] raw=epubFixture();Path rawFile=root.resolve("qa-source.epub");Files.write(rawFile,raw,StandardOpenOption.CREATE_NEW);ProductOriginalPolicy.validate(rawFile,"epub",()->false);
         LegacyTxtSeed seed=new LegacyTxtSeed("epub",raw,legacyEpubStructure(null),false);Book latest;Receipt removed;Selected retry;
         try(Session s=new Session(root,false)){
-            seedLegacyTxt(s,seed);Book old=advanceEpub(s,s.live(seed.book.id),1);Receipt first=remove(s,old);
+            seedLegacyTxt(s,seed);Book old=advanceEpub(s,s.live(seed.book.id),1);
+            assertDerivedDuplicate(s,old,s.admission.issueEpub("duplicate-root.epub",raw),seed.book);Receipt first=remove(s,old);
             Selected altered=s.admission.issueEpub("altered.epub",raw);altered.bytes[0]^=1;long revision=s.state().revision;denied(()->s.importSelected(altered));require(s.state().revision==revision&&s.state().pending.isEmpty(),"Altered EPUB changed authority");
             Selected selected=s.admission.issueEpub("renamed.epub",raw);Book next=s.importSelected(selected).book;assertDerivedRestored(s,old,selected,next,first);
+            assertDerivedDuplicate(s,next,s.admission.issueEpub("duplicate-rebound.epub",raw),seed.book);
             // Keep the old annotation prefix while advancing the second cycle.
             JSONObject text=new JSONObject(next.readerRecord).getJSONObject("text");JSONArray marks=text.getJSONArray("marks");marks.put(anchor(2));text.put("marks",marks).put("anchor",anchor(2));
             s.mutations.progress(s.state().revision,UUID.randomUUID(),next.id,next.incarnation,2,"text",text,1200);
@@ -678,10 +726,12 @@ public final class ProductSingleSourceRestoreTest {
     private static void derivedCbzTimeline(Path parent)throws Exception{
         Path root=Files.createTempDirectory(parent,"derived-cbz-restore-");LegacyCbzSeed seed=new LegacyCbzSeed(false,false,false);Path rawFile=root.resolve("qa-source.cbz");Files.write(rawFile,seed.raw,StandardOpenOption.CREATE_NEW);ProductOriginalPolicy.validate(rawFile,"cbz",()->false);Book latest;Receipt latestRemoval;Selected retry;
         try(Session s=new Session(root,false)){
-            seedLegacyCbz(s,seed);Book old=advanceCbz(s,s.live(seed.book.id),1,"rtl");denyDerivedRetirement(s,old);Receipt first=remove(s,old);
+            seedLegacyCbz(s,seed);Book old=advanceCbz(s,s.live(seed.book.id),1,"rtl");
+            assertDerivedDuplicate(s,old,issueCbz(s,"duplicate-root.cbz",seed.raw),seed.book);denyDerivedRetirement(s,old);Receipt first=remove(s,old);
             Selected changed=issueCbz(s,"altered.cbz",seed.raw);changed.bytes[0]^=1;long rev=s.state().revision;denied(()->s.importSelected(changed));require(s.state().revision==rev,"Changed CBZ raw altered authority");
             Selected one=issueCbz(s,"renamed.cbz",seed.raw);Book next=s.importSelected(one).book;assertCbzRestored(s,old,one,next,first,seed);
-            latest=advanceCbz(s,assignCover(s,assignCover(s,next,"coverFront",0xff123456),"coverBack",0xffabcdef),0,"vertical");latestRemoval=remove(s,latest);
+            latest=advanceCbz(s,assignCover(s,assignCover(s,next,"coverFront",0xff123456),"coverBack",0xffabcdef),0,"vertical");
+            assertDerivedDuplicate(s,latest,issueCbz(s,"duplicate-covered.cbz",seed.raw),seed.book);latestRemoval=remove(s,latest);
             Selected interrupted=issueCbz(s,"stream-interrupted.cbz",seed.raw);s.fault.mediaChunk=true;denied(()->s.importSelected(interrupted));State pending=s.state();require(pending.pending.containsKey(interrupted.op)&&!s.blobs.verify(pending.pending.get(interrupted.op).refs.get("source")),"Expected incomplete CBZ ingest");
             verifyCbzPages(s,latest,seed); // reopening exact old generation proves prior streaming lease released
             s.mutations.abandonIncomplete(pending.revision,interrupted.op);require(s.store.restorationForRemoval(latestRemoval.op)==null,"Abandoned CBZ consumed removal");
@@ -690,6 +740,7 @@ public final class ProductSingleSourceRestoreTest {
         try(Session s=new Session(root,false)){
             State pending=s.state();denyGenericDerivedPublication(s,pending,s.store.restore(retry.op),pending.pending.get(retry.op));
             Book next=s.mutations.recoverComplete(pending.revision,retry.op);assertCbzRestored(s,latest,retry,next,latestRemoval,seed);
+            assertDerivedDuplicate(s,next,issueCbz(s,"duplicate-after-abandon.cbz",seed.raw),seed.book);
             Receipt sourceOnlyRemoval=remove(s,next);Selected sourceOnly=issueCbz(s,"source-only.cbz",seed.raw);Book restored=s.importSelected(sourceOnly).book;assertCbzRestored(s,next,sourceOnly,restored,sourceOnlyRemoval,seed);
         }
     }
@@ -736,7 +787,7 @@ public final class ProductSingleSourceRestoreTest {
     }
     public static void main(String[] args)throws Exception{
         require(args.length==1&&args[0].startsWith("/data/local/tmp/bh-legacy-history-"),"Disposable Android root required");
-        largeDerivedProof(Paths.get(args[0]));derivedRangeOwnerContract(Paths.get(args[0]));restoreTimeline(Paths.get(args[0]));coverTimeline(Paths.get(args[0]));cacheOnlyPdfTimeline(Paths.get(args[0]));for(int mode=0;mode<6;mode++)preparedPdfTimeline(Paths.get(args[0]),mode);missingPdfHistory(Paths.get(args[0]));derivedTxtTimeline(Paths.get(args[0]));derivedEpubTimeline(Paths.get(args[0]));derivedCbzTimeline(Paths.get(args[0]));for(int mode=0;mode<3;mode++)denyDerivedCbz(Paths.get(args[0]),mode);denyDerivedEpub(Paths.get(args[0]),"../outside.xhtml",false);denyDerivedEpub(Paths.get(args[0]),"https://external.invalid/a.xhtml",false);denyDerivedEpub(Paths.get(args[0]),null,true);for(int mode=0;mode<3;mode++)deniedDerivedRoot(Paths.get(args[0]),mode);ambiguousTimeline(Paths.get(args[0]));wrongDigestTimeline(Paths.get(args[0]));
+        largeDerivedProof(Paths.get(args[0]));derivedRangeOwnerContract(Paths.get(args[0]));restoreTimeline(Paths.get(args[0]));coverTimeline(Paths.get(args[0]));cacheOnlyPdfTimeline(Paths.get(args[0]));for(int mode=0;mode<6;mode++)preparedPdfTimeline(Paths.get(args[0]),mode);missingPdfHistory(Paths.get(args[0]));derivedTxtTimeline(Paths.get(args[0]));derivedEpubTimeline(Paths.get(args[0]));derivedCbzTimeline(Paths.get(args[0]));for(int mode=0;mode<3;mode++)denyDerivedCbz(Paths.get(args[0]),mode);denyDerivedEpub(Paths.get(args[0]),"../outside.xhtml",false);denyDerivedEpub(Paths.get(args[0]),"https://external.invalid/a.xhtml",false);denyDerivedEpub(Paths.get(args[0]),null,true);derivedDifferentBytes(Paths.get(args[0]));for(int mode=0;mode<3;mode++)derivedDuplicateAmbiguity(Paths.get(args[0]),mode);for(int mode=0;mode<3;mode++)deniedDerivedRoot(Paths.get(args[0]),mode);ambiguousTimeline(Paths.get(args[0]));wrongDigestTimeline(Paths.get(args[0]));
         System.out.println("PASS ProductSingleSourceRestore: actual SQLite/vault; two cycles, exact latest reader, abandon/cold retry and typed recovery");
     }
 }

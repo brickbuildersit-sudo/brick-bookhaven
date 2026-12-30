@@ -80,3 +80,39 @@ test('CBZ decoded rebind ACK accepts large derived envelope but only full-SHA hi
   const denied=await derivedRepository(invalid,cbz);await assert.rejects(denied.importNativeReceipt('saf',id(4),1));
  }
 });
+
+function derivedDuplicateHost(book){
+ const calls=[];const proof={kind:`legacy-derived-${book.format}-duplicate`,origin:'saf',receipt:id(4),generation:1,op:id(13),rootEntry:id(1),rootIncarnation:id(2),rawSha:'a'.repeat(64),rawSize:10};
+ const good={revision:3,duplicate:true,book,derivedDuplicate:proof};let response=good;
+ const host={readRange:()=>assert.fail('No source access for duplicate'),call:async(op,...args)=>{calls.push(op);switch(op){
+  case 'catalogStatus':return {mode:'ACTIVE',revision:3,pending:0,books:1};
+  case 'catalogList':return {revision:3,nextOffset:-1,books:[book]};
+  case 'catalogLegacyDemo':case 'catalogLegacyRoomPreferences':return null;
+  case 'catalogImport':assert.deepEqual(args,[3,'saf',id(4),1]);return response;
+  default:throw Error(op);
+ }}};
+ return {host,calls,good,proof,setResponse:r=>{response=r;}};
+}
+test('typed derived duplicate ACK keeps exact existing source and selection for all proved profiles',async()=>{
+ for(const format of ['txt','epub','cbz']){
+  const book={...derived,format};const f=derivedDuplicateHost(book),repo=await repository(f);
+  const existing=repo.initial.books.find(b=>b.entryId===book.id);
+  const ui=createNativeLibraryUi({repository:repo,replaceBooks:()=>assert.fail('No replacement'),changed:()=>assert.fail('No selection change')});
+  const result=await ui.importReceipt('saf',id(4),1);
+  assert.equal(result.duplicate,true);assert.equal(result.entryId,existing.entryId);assert.equal(result.source.sha,book.source.sha);
+  assert.equal(result.contentHash,f.proof.rawSha);assert.equal(repo.revision,3);assert.equal(f.calls.filter(x=>x==='catalogStatus').length,1);
+  assert.equal(existing.duplicate,undefined);
+  f.setResponse({...f.good,derivedDuplicate:{...f.proof,rootEntry:book.id,rootIncarnation:book.incarnation}});
+  await repo.importNativeReceipt('saf',id(4),1); // unchanged original migration root
+ }
+});
+test('typed derived duplicates reject spoofed receipt, historical fingerprint, root and existing envelope',async()=>{
+ const f=derivedDuplicateHost(derived),repo=await repository(f),{good,proof}=f;
+ const {derivedDuplicate,...missing}=good;
+ const badProofs=[{kind:'legacy-derived-cbr-duplicate'},{origin:'drive'},{receipt:id(99)},{generation:2},{op:'invalid'},{rootEntry:derived.id},{rootIncarnation:derived.incarnation},{rootEntry:id(2)},{rootEntry:derived.source.id},{rawSha:derived.source.sha},{rawSize:0},{rawSize:1_000_001}];
+ for(const response of [missing,{...good,revision:4},{...good,duplicate:false},{...good,derivedRebind:rebind.derivedRebind},...badProofs.map(p=>({...good,derivedDuplicate:{...proof,...p}})),
+  {...good,book:{...derived,incarnation:id(99)}},{...good,book:{...derived,source:{...derived.source,id:id(99)}}},{...good,book:{...derived,source:{...derived.source,sha:'c'.repeat(64)}}},{...good,book:{...derived,source:{...derived.source,size:902}}},{...good,book:{...derived,summary:{contentHash:'c'.repeat(64)}}}]){
+  f.setResponse(response);await assert.rejects(repo.importNativeReceipt('saf',id(4),1));
+ }
+ assert.equal(repo.revision,3);assert.equal(f.calls.filter(x=>x==='catalogStatus').length,1);
+});
