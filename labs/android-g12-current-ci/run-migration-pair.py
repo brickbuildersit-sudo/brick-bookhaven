@@ -429,6 +429,7 @@ def runtime_failure():
    expected=expected+reader_labels+GRAPHIC_LABELS
    out['graphic_scope_counts']=graphic_scope_counts(ns,view)
    if a.cbr_derived:out['focused_library_counts']=focused_library_counts(ns,view)
+   if prefs_only():out['preferences_scope_counts']={label:len(graphic_visible_nodes(ns,view,label)) for label in ('Conectar biblioteca original','Catálogo Drive','Conexión cancelada; no se envió la clave.','0 disponibles · 0 descargados','Mi Drive','Cerrar catálogo Drive','Sonido de la sala','Música de fondo','Tema musical','Claro','Sepia','Oscuro','Ocultar panel')}
    observed={n.get(k,'').strip() for n in ns for k in ('text','content-desc')}
    out['known_reader_nodes']=[{'label':lab,'enabled':n.get('enabled')=='true','clickable':n.get('clickable')=='true',
     'visible_bounds':bool(valid_bounds(n.get('bounds',''),view))}
@@ -1022,7 +1023,127 @@ def verify_prompt_isolation(arm):
  counts=adb('shell',"dumpsys account | grep -E '^ *Accounts: [0-9]+$'").splitlines()
  req(counts and all(re.fullmatch(r'\s*Accounts: 0',x) for x in counts),'Drive prompt account scope changed')
  req(adb('shell','settings','get','global','airplane_mode_on')=='1' and adb('shell','settings','get','global','wifi_on')=='0' and adb('shell','settings','get','global','mobile_data')=='0','Drive prompt isolation changed')
+def prefs_only():return a.preferences and not a.cbr_derived and not a.multi_format
+def no_native_prompt(ns,view):
+ hits=[n for n in own_visible_nodes(ns,view) if n.get('class')=='android.widget.EditText' and n.get('password')=='true' or n.get('resource-id','') in ('android:id/button1','android:id/button2')]
+ if hits or graphic_visible_nodes(ns,view,'Conectar biblioteca original'):raise PreferenceUnavailable('NATIVE_PROMPT_STILL_VISIBLE')
+def drive_web_refusal_scope(ns,view):
+ no_native_prompt(ns,view)
+ # Actual A/B web dialog persists after native dismissal; underlying shelf is inert.
+ roots=graphic_visible_nodes(ns,view,'Catálogo Drive')
+ required=[exact_pref_node(ns,view,label) for label in ('Conexión cancelada; no se envió la clave.','0 disponibles · 0 descargados','Mi Drive','Cerrar catálogo Drive')]
+ close=candidate_from_snapshot(['Cerrar catálogo Drive'],{P},True,ns,view)[1]
+ controls=[]
+ for label in ('Buscar en catálogo','Actualizar catálogo Drive','Descargar seleccionados'):
+  node=exact_pref_node(ns,view,label);rect=valid_bounds(node.get('bounds',''),view)
+  if not rect:raise PreferenceUnavailable('DRIVE_WEB_CONTROL_BOUNDS_UNVERIFIED')
+  if label=='Descargar seleccionados' and node.get('enabled')!='false':raise PreferenceUnavailable('DRIVE_DOWNLOAD_NOT_DISABLED')
+  controls.append(rect);required.append(node)
+ scopes=[root for root in roots if all(node is not root and node in set(root.iter('node')) for node in required)]
+ if len(scopes)!=1:raise PreferenceUnavailable('DRIVE_WEB_CATALOG_SCOPE_UNVERIFIED')
+ if any(any_overlap(close,other) for other in controls):raise PreferenceUnavailable('DRIVE_WEB_CLOSE_OVERLAP')
+ return close
+def drive_local_shelf_scope(ns,view):
+ no_native_prompt(ns,view)
+ if any(graphic_visible_nodes(ns,view,label) for label in ('Catálogo Drive','Cerrar catálogo Drive','Conexión cancelada; no se envió la clave.','Descargar seleccionados')):raise PreferenceUnavailable('DRIVE_WEB_CATALOG_STILL_VISIBLE')
+ candidate_from_snapshot(['Abrir ficha de g12-h2-new'],{P},True,ns,view)
+ return True
+def prefs_drive_cancel(arm):
+ req(prefs_only() and arm in ('base','candidate'),'Unadmitted preference Drive route')
+ verify_prompt_isolation(arm);req(sha(a.fixture)==HASH,'Preference fixture changed')
+ pid=adb('shell','pidof',P);req(re.fullmatch(r'\d+',pid) and foreground({P}),'Drive owner unavailable')
+ exact_owned_tap(lambda ns,view:candidate_from_snapshot(['Importar desde Drive'],{P},True,ns,view)[1],expected_pid=pid)
+ observed_pref(native_dialog_cancel_target,seconds=25)
+ exact_owned_tap(native_dialog_cancel_target,expected_pid=pid)
+ receipt('drive_cancel_route',arm,{'status':'NATIVE_NEGATIVE_TAPPED'})
+ observed_pref(drive_web_refusal_scope,seconds=35)
+ verify_prompt_isolation(arm);req(foreground({P}) and adb('shell','pidof',P)==pid,'Drive owner changed')
+ mark(arm+'_drive_web_refusal_verified')
+ exact_owned_tap(drive_web_refusal_scope,expected_pid=pid)
+ observed_pref(drive_local_shelf_scope,seconds=35,expected=True)
+ verify_prompt_isolation(arm);req(foreground({P}) and adb('shell','pidof',P)==pid,'Drive owner changed')
+ mark(arm+'_drive_empty_prompt_cancel_shelf_retained')
+def prefs_music_visual_scope(ns,view):
+ no_native_prompt(ns,view)
+ exact_pref_node(ns,view,'Sonido de la sala')
+ controls=[exact_pref_node(ns,view,x) for x in ('Música de fondo','Tema musical')]
+ bounds=[valid_bounds(n.get('bounds',''),view) for n in controls]
+ if any_overlap(*bounds):raise PreferenceUnavailable('MUSIC_SETTINGS_SCOPE_OVERLAP')
+ return tuple(bounds)
+def prefs_theme_scope(ns,view):
+ no_native_prompt(ns,view)
+ exact_pref_node(ns,view,'Lector de g12-h2-new')
+ exact_pref_node(ns,view,'Tamaño de letra')
+ labels=('Claro','Sepia','Oscuro','Ocultar panel')
+ rects={label:candidate_from_snapshot([label],{P},True,ns,view)[1] for label in labels}
+ if any(any_overlap(v,w) for i,v in enumerate(rects.values()) for w in tuple(rects.values())[i+1:]):raise PreferenceUnavailable('THEME_SETTINGS_SCOPE_OVERLAP')
+ return rects
+PREFS_VISUAL_KEYS={arm+'-music' for arm in MULTI_PHASES}|{'base-theme-before','base-theme-after','candidate-theme','candidate_cold-theme'}
+def capture_prefs_visual(arm,key,scope):
+ if not prefs_only() or key not in PREFS_VISUAL_KEYS or not key.startswith(arm+'-') or os.environ.get('GITHUB_ACTIONS')!='true' or a.avd_name!='BookHavenLabCI35' or report['steps'].get('preflight')!='PASS':return {'status':'NOT_RUN'}
+ apk_arm='base' if arm=='base' else 'candidate'
+ try:
+  req(sha(a.fixture)==HASH,'Preference fixture changed');verify_prompt_isolation(apk_arm)
+  pid=adb('shell','pidof',P);req(re.fullmatch(r'\d+',pid) and foreground({P}),'Preference capture owner unavailable')
+  first=scope(nodes({P}),viewport())
+  png=bounded_output([a.adb,'-P',str(a.adb_port),'-s',a.serial,'exec-out','screencap','-p'],15)
+  verify_prompt_isolation(apk_arm)
+  req(foreground({P}) and adb('shell','pidof',P)==pid and scope(nodes({P}),viewport())==first and foreground({P}) and adb('shell','pidof',P)==pid,'Preference capture scope changed')
+  req(png[:8]==b'\x89PNG\r\n\x1a\n' and len(png)<=8*1024*1024,'Invalid screenshot')
+  req(len(report.get('preference_visual',{}))<len(PREFS_VISUAL_KEYS),'Preference screenshot budget exceeded')
+  file=report_file.parent/('failure-'+key+'-reader.png');file.parent.mkdir(parents=True,exist_ok=True)
+  with file.open('xb') as f:f.write(png);f.flush();os.fsync(f.fileno())
+  return {'status':'CAPTURED_SYNTHETIC_ONLY','name':file.name,'sha256':hashlib.sha256(png).hexdigest()}
+ except (RuntimeError,subprocess.SubprocessError,ET.ParseError,OSError):return {'status':'NOT_RUN_SCOPE_UNAVAILABLE'}
+def prefs_visual(arm,key,scope):
+ result=capture_prefs_visual(arm,key,scope);receipt('preference_visual',key,result)
+ return result['status']=='CAPTURED_SYNTHETIC_ONLY'
+def prefs_music_only(arm,enabled):
+ if enabled is None:
+  prefs_visual(arm,arm+'-music',prefs_music_visual_scope)
+  return
+ if arm=='base':
+  req(enabled is True,'Unexpected fresh A music state')
+  def checked_target(ns,view):
+   prefs_music_visual_scope(ns,view)
+   if checkbox_value(ns,view) is not True:raise PreferenceUnavailable('MUSIC_INITIAL_CHECKED_UNVERIFIED')
+   return candidate_from_snapshot(['Música de fondo'],{P},True,ns,view)[1]
+  exact_owned_tap(checked_target)
+  observed_pref(checkbox_value,expected=False);preference_baseline['music']=False;mark(arm+'_music_checkbox')
+ elif 'music' in preference_baseline:
+  req(enabled==False,'Music preference did not survive update/restart');mark(arm+'_music_checkbox')
+ else:
+  set_step(arm+'_music_checkbox','NOT_RUN_BASE_WITNESS_MISSING')
+ if 'music' in preference_baseline:native_audio_observation(arm,False)
+def prefs_theme_only(arm):
+ try:scope=observed_pref(prefs_theme_scope,seconds=15)
+ except PreferenceUnavailable:
+  set_step(arm+'_reader_theme','NOT_RUN_EXACT_THEME_SCOPE_UNAVAILABLE');return
+ try:value=observed_pref(theme_value,seconds=12)
+ except PreferenceUnavailable:value=None
+ if arm=='base':
+  if value is not None:req(value=='Sepia','Unexpected fresh A reader theme')
+  if value is None and not prefs_visual(arm,'base-theme-before',prefs_theme_scope):
+   set_step(arm+'_reader_theme','NOT_RUN_PREACTION_VISUAL_UNAVAILABLE');return
+  # Explicit value setter, never a toggle, same exact pane and distinct controls.
+  exact_owned_tap(lambda ns,view:prefs_theme_scope(ns,view)['Oscuro'])
+  try:observed_pref(theme_value,seconds=12,expected='Oscuro')
+  except PreferenceUnavailable:after_machine=False
+  else:after_machine=True
+  if value is not None and after_machine:preference_baseline['theme']='Oscuro';mark(arm+'_reader_theme')
+  else:
+   captured=prefs_visual(arm,'base-theme-after',prefs_theme_scope)
+   preference_baseline['theme_visual_target']='Oscuro'
+   set_step(arm+'_reader_theme','VISUAL_REVIEW_PENDING' if captured else 'NOT_RUN_POSTACTION_VISUAL_UNAVAILABLE')
+ elif 'theme' in preference_baseline and value is not None:
+  req(value==preference_baseline['theme'],'Reader theme migration mismatch');mark(arm+'_reader_theme')
+ elif 'theme' in preference_baseline or 'theme_visual_target' in preference_baseline:
+  if value is not None:req(value=='Oscuro','Reader theme migration mismatch')
+  captured=prefs_visual(arm,arm+'-theme',prefs_theme_scope)
+  set_step(arm+'_reader_theme','VISUAL_REVIEW_PENDING' if captured else 'NOT_RUN_POSTACTION_VISUAL_UNAVAILABLE')
+ else:set_step(arm+'_reader_theme','NOT_RUN_BASE_WITNESS_MISSING')
 def drive_prompt_cancel(arm):
+ if prefs_only():return prefs_drive_cancel(arm)
  verify_prompt_isolation(arm)
  click('Importar desde Drive')
  observed_pref(native_dialog_cancel_target,seconds=25)
@@ -1102,7 +1223,8 @@ def music_preference(arm):
  try:enabled=observed_pref(checkbox_value,seconds=15)
  except PreferenceUnavailable:
   set_step(arm+'_music_checkbox','NOT_RUN_AX_CHECKED_UNAVAILABLE');enabled=None
- if enabled is not None:
+ if prefs_only():prefs_music_only(arm,enabled)
+ elif enabled is not None:
   if arm=='base':
    req(enabled is True,'Unexpected fresh A music state');click('Música de fondo');observed_pref(checkbox_value,expected=False)
    preference_baseline['music']=False;mark(arm+'_music_checkbox');native_audio_observation(arm,False)
@@ -1129,31 +1251,47 @@ def theme_value(ns,view):
  return selected[0]
 def reader_preferences(arm):
  open_grouped_book('txt');click('Abrir ficha de g12-h2-new');click('Leer')
- expected,unused=fixture_text('txt')
- if arm=='base':verify_frozen_text('base-prefs',MULTI_SPECS['txt'][2],expected)
+ expected,body=fixture_text('txt')
+ if arm=='base':
+  verify_frozen_text('base-prefs',MULTI_SPECS['txt'][2],expected)
+  if prefs_only():mark(arm+'_prefs_exact_txt')
  else:
   visible('Texto del libro',seconds=45)
   region,scope=exact_reader_region(nodes({P}),viewport(),MULTI_SPECS['txt'][2]);req(region is not None and scope['reader_scope_verified'],'Reader scope unverified')
+  if prefs_only():
+   exact=verify_reader_text(arm,expected,title=MULTI_SPECS['txt'][2],fixture=body)
+   set_step(arm+'_prefs_exact_txt','PASS' if exact else 'VISUAL_REVIEW_PENDING')
  mark(arm+'_prefs_reader_opened')
  try:find('Ajustes de lectura',seconds=4)
  except LookupFailure as ex:
   req('AMBIGUOUS_TARGET' not in ex.diagnostic['observations'],'Ambiguous reader settings control')
   reader_center_tap(MULTI_SPECS['txt'][2],arm,expected)
  click('Ajustes de lectura')
- try:value=observed_pref(theme_value,seconds=12)
- except PreferenceUnavailable:set_step(arm+'_reader_theme','NOT_RUN_AX_SELECTED_UNAVAILABLE')
+ if prefs_only():prefs_theme_only(arm)
  else:
-  if arm=='base':
-   req(value=='Sepia','Unexpected fresh A reader theme');click('Oscuro');observed_pref(theme_value,expected='Oscuro')
-   preference_baseline['theme']='Oscuro';mark(arm+'_reader_theme')
-  elif 'theme' in preference_baseline:
-   req(value==preference_baseline['theme'],'Reader theme migration mismatch');mark(arm+'_reader_theme')
-  else:set_step(arm+'_reader_theme','NOT_RUN_BASE_WITNESS_MISSING')
+  try:value=observed_pref(theme_value,seconds=12)
+  except PreferenceUnavailable:set_step(arm+'_reader_theme','NOT_RUN_AX_SELECTED_UNAVAILABLE')
+  else:
+   if arm=='base':
+    req(value=='Sepia','Unexpected fresh A reader theme');click('Oscuro');observed_pref(theme_value,expected='Oscuro')
+    preference_baseline['theme']='Oscuro';mark(arm+'_reader_theme')
+   elif 'theme' in preference_baseline:
+    req(value==preference_baseline['theme'],'Reader theme migration mismatch');mark(arm+'_reader_theme')
+   else:set_step(arm+'_reader_theme','NOT_RUN_BASE_WITNESS_MISSING')
  # UIAutomator XML does not establish a numeric range value. No guessed drag.
  set_step(arm+'_reader_slider','NOT_RUN_NO_EXACT_RANGE_VALUE_ORACLE')
  click('Ocultar panel')
+ if prefs_only():txt_bookmark(arm,expected,create=arm=='base')
  if arm!='candidate_cold':leave_reader_to_room('txt',arm)
 def run_preferences_phase(arm,library_open=False):
+ if prefs_only():
+  if library_open:leave_library()
+  begin_phase(arm+'_music_preferences');music_preference(arm)
+  begin_phase(arm+'_reader_preferences');reader_preferences(arm)
+  if arm!='candidate_cold':
+   begin_phase(arm+'_drive_prompt_cancel');room_and_library();drive_prompt_cancel(arm);leave_library()
+  else:set_step(arm+'_drive_empty_prompt_cancel_shelf_retained','NOT_RUN_REPEAT_NOT_REQUIRED')
+  receipt('completed_routes',arm+'_preferences',{'status':'OBSERVATIONS_COMPLETE'});return
  if a.cbr_derived and arm=='base':
   # Preserve independent reversible preference evidence before a CBR read
   # can fail; the library starts in the room after the two SAF imports.
@@ -1295,8 +1433,11 @@ try:
   report['status']='VISUAL_REVIEW_PENDING'
  elif a.preferences:
   run_preferences_phase('candidate_cold')
-  required=[arm+'_'+key for arm in MULTI_PHASES for key in ('drive_empty_prompt_cancel_shelf_retained','music_checkbox','track','reader_theme')]
-  report['status']='PASS_FOCUSED_PREFERENCES' if all(report['steps'].get(key)=='PASS' for key in required) and report['steps'].get('candidate_music_enabled')=='PASS' else 'PARTIAL_FOCUSED_PREFERENCES'
+  required=[arm+'_'+key for arm in MULTI_PHASES for key in ('music_checkbox','track','reader_theme','prefs_exact_txt','txt_explicit_bookmark')]+[arm+'_drive_empty_prompt_cancel_shelf_retained' for arm in ('base','candidate')]
+  report['preferences_status']='PASS_FOCUSED_PREFERENCES' if all(report['steps'].get(key)=='PASS' for key in required) else 'PARTIAL_FOCUSED_PREFERENCES'
+  pending=any(report['steps'].get(key)=='VISUAL_REVIEW_PENDING' for key in required) or any(x.get('status')=='CAPTURED_SYNTHETIC_ONLY' for x in report.get('preference_visual',{}).values())
+  if pending:report['visual_review']='PENDING_INDEPENDENT_QA'
+  report['status']='VISUAL_REVIEW_PENDING' if pending else report['preferences_status']
  else:
   room_and_library();find('Abrir ficha de g12-h2-new',seconds=45);mark('candidate_cold_shelf_retained')
   cold_exact=read_candidate_fixture('candidate_cold',excerpt,force_visual=not candidate_exact)

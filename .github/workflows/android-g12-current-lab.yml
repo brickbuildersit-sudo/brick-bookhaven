@@ -69,7 +69,7 @@ jobs:
   migration-pair:
     if: github.ref == 'refs/heads/refactor/nexo-h1'
     env:
-      BH_MIGRATION_PROFILE: ${{ github.ref == 'refs/heads/refactor/nexo-h1' && contains(github.event.head_commit.message, '[qa-focused-prefs-cbr-rar4]') && contains(github.event.head_commit.message, '[qa-focused-cbr-rar4]') && 'ambiguous' || github.ref == 'refs/heads/refactor/nexo-h1' && contains(github.event.head_commit.message, '[qa-focused-prefs-cbr-rar4]') && 'prefs-cbr-rar4' || github.ref == 'refs/heads/refactor/nexo-h1' && contains(github.event.head_commit.message, '[qa-focused-cbr-rar4]') && 'cbr-rar4' || 'multi-format' }}
+      BH_MIGRATION_PROFILE: ${{ github.ref == 'refs/heads/refactor/nexo-h1' && contains(github.event.head_commit.message, '[qa-focused-prefs]') && (contains(github.event.head_commit.message, '[qa-focused-prefs-cbr-rar4]') || contains(github.event.head_commit.message, '[qa-focused-cbr-rar4]')) && 'ambiguous' || github.ref == 'refs/heads/refactor/nexo-h1' && contains(github.event.head_commit.message, '[qa-focused-prefs-cbr-rar4]') && contains(github.event.head_commit.message, '[qa-focused-cbr-rar4]') && 'ambiguous' || github.ref == 'refs/heads/refactor/nexo-h1' && contains(github.event.head_commit.message, '[qa-focused-prefs-cbr-rar4]') && 'prefs-cbr-rar4' || github.ref == 'refs/heads/refactor/nexo-h1' && contains(github.event.head_commit.message, '[qa-focused-cbr-rar4]') && 'cbr-rar4' || github.ref == 'refs/heads/refactor/nexo-h1' && contains(github.event.head_commit.message, '[qa-focused-prefs]') && 'prefs-only' || 'multi-format' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -100,18 +100,17 @@ jobs:
           test "$GITHUB_EVENT_NAME" = push
           test "$GITHUB_REF" = refs/heads/refactor/nexo-h1
           message=$(git log -1 --format=%B)
+          marker_hits=$(printf '%s\n' "$message" | grep -Fio -e '[qa-focused-prefs]' -e '[qa-focused-prefs-cbr-rar4]' -e '[qa-focused-cbr-rar4]' || true)
           stage_args=()
           case "${BH_MIGRATION_PROFILE:?}" in
-            multi-format)
-              if printf '%s\n' "$message" | grep -Fi -e '[qa-focused-prefs-cbr-rar4]' -e '[qa-focused-cbr-rar4]' >/dev/null; then exit 1; fi
-              ;;
+            multi-format) test -z "$marker_hits" ;;
+            prefs-only) test "$marker_hits" = '[qa-focused-prefs]' ;;
             prefs-cbr-rar4|cbr-rar4)
               case "$BH_MIGRATION_PROFILE" in
-                prefs-cbr-rar4) marker='[qa-focused-prefs-cbr-rar4]'; other='[qa-focused-cbr-rar4]' ;;
-                cbr-rar4) marker='[qa-focused-cbr-rar4]'; other='[qa-focused-prefs-cbr-rar4]' ;;
+                prefs-cbr-rar4) marker='[qa-focused-prefs-cbr-rar4]' ;;
+                cbr-rar4) marker='[qa-focused-cbr-rar4]' ;;
               esac
-              printf '%s\n' "$message" | grep -F -- "$marker" >/dev/null
-              if printf '%s\n' "$message" | grep -Fi -- "$other" >/dev/null; then exit 1; fi
+              test "$marker_hits" = "$marker"
               fixtures="$R/focused-cbr"
               test ! -e "$fixtures"
               python labs/rar-only-wasm/game-fixtures.py "$fixtures" --small-only
