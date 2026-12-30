@@ -2,7 +2,7 @@
 """Compile real tracked native sources against pinned SDK, synthetic assets only.
 No signing, networking, private resources, release APK, or app execution.
 """
-import argparse, hashlib, json, os, pathlib, shutil, subprocess, tempfile, time, zipfile
+import argparse, hashlib, json, os, pathlib, runpy, shutil, subprocess, tempfile, time, zipfile
 from collections import Counter
 from datetime import datetime, timezone
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -18,7 +18,11 @@ def file_sha(path):
     with path.open('rb') as f: return hashlib.file_digest(f,'sha256').hexdigest()
 def run(*args,cwd=None):
     env = {**os.environ, 'TZ':'UTC','LC_ALL':'C.UTF-8','SOURCE_DATE_EPOCH':str(EPOCH)}
-    return subprocess.check_output([str(x) for x in args], cwd=cwd, env=env, stderr=subprocess.STDOUT)
+    try:
+        return subprocess.check_output([str(x) for x in args], cwd=cwd, env=env, stderr=subprocess.STDOUT)
+    except subprocess.CalledProcessError as error:
+        print(error.output.decode('utf-8', errors='replace'), flush=True)
+        raise
 def zip_bytes(file):
     with zipfile.ZipFile(file) as z:
         names = [x.filename for x in z.infolist() if not x.is_dir()]
@@ -41,6 +45,40 @@ def copy_tracked(prefix, dst):
         # Lab only requires native Java and resources XML (no private image assets).
         if rel.suffix not in ('.java','.xml'): continue
         target=dst/rel;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(src.read_bytes())
+def prepare_maven(directory, cache, tc, bt):
+    # Use the canonical verifier for all 28 pinned Maven artifacts, including
+    # non-runtime compile metadata. Re-verify independently in each build root.
+    verifier=runpy.run_path(str(ROOT/'tools/android-verify-classpath.py'))
+    manifest=json.loads(verifier['verify'](verifier['LOCK'],verifier['LOCK_SHA']).read_text())
+    (tc/'maven').mkdir()
+    for item in manifest['artifacts']:
+        name=item['file']
+        if pathlib.Path(name).name!=name: raise ValueError('invalid Maven member')
+        shutil.copyfile(cache/'maven'/name,tc/'maven'/name)
+    jars=directory/'maven-jars'
+    verified=verifier['closure'](tc,jars)
+    runtime=[]; flats=[]
+    for item in manifest['artifacts']:
+        if not item['runtime']: continue
+        artifact=tc/'maven'/item['file']
+        if artifact.suffix=='.jar':
+            runtime.append(artifact);continue
+        if artifact.suffix!='.aar': raise ValueError('unexpected runtime artifact')
+        runtime.append(jars/(artifact.stem+'-classes.jar'))
+        resources=directory/'maven-res'/artifact.stem
+        for itemname,data in zip_bytes(artifact).items():
+            if not itemname.startswith('res/'):continue
+            relative=pathlib.PurePosixPath(itemname)
+            if relative.is_absolute() or '..' in relative.parts or '\\' in itemname:raise ValueError('unsafe AAR resource')
+            target=resources.joinpath(*relative.parts[1:])
+            target.parent.mkdir(parents=True,exist_ok=True)
+            target.write_bytes(data)
+        if resources.exists():
+            flat=directory/(artifact.stem+'.flat.zip')
+            run(bt/'aapt2','compile','--dir',resources,'-o',flat,cwd=directory)
+            flats.append(flat)
+    return verified['classpath'],runtime,flats,{'lock_sha256':verifier['LOCK_SHA'],'verified_artifacts':verified['verified'],'runtime_jars':[p.name for p in runtime]}
+
 def compile_once(directory, cache, java):
     # Re-extract from pinned archives every time, never trust unpacked directories.
     tc=directory/'toolchain';tc.mkdir()
@@ -50,6 +88,7 @@ def compile_once(directory, cache, java):
         if name.endswith('.zip'): run('unzip','-q',src,'-d',tc)
         else: shutil.copyfile(src,tc/name)
     bt=tc/'android-15'; jar=tc/'android-35/android.jar'; ecj=tc/'ecj-3.40.0.jar'
+    classpath,runtime,flats,maven_evidence=prepare_maven(directory,cache,tc,bt)
     copy_tracked('android-build/src',directory/'src')
     copy_tracked('android-build/res',directory/'res')
     drawable=directory/'res/drawable';drawable.mkdir()
@@ -62,15 +101,15 @@ def compile_once(directory, cache, java):
     assets=directory/'assets/prototype';assets.mkdir(parents=True)
     (assets/'index.html').write_text('<!doctype html><title>BookHaven Synthetic Lab</title><p>Native compilation fixture; no app or private content.</p>')
     (assets/'qa-bytes.txt').write_text('synthetic lab fixture\n')
-    (directory/'classes').mkdir();(directory/'dex').mkdir()
+    (directory/'classes').mkdir();(directory/'dex').mkdir();(directory/'gen').mkdir()
     # Relative source paths preserve identical compiler source metadata across two roots.
     run(bt/'aapt2','compile','--dir','res','-o','res.zip',cwd=directory)
-    run(bt/'aapt2','link','--manifest','AndroidManifest.xml','-I',jar,'--min-sdk-version','26','--target-sdk-version','35','--version-code','1','--version-name','0.0.0-lab','--no-auto-version','-A','assets','-o','resources.apk','res.zip',cwd=directory)
-    sources=sorted(p.relative_to(directory).as_posix() for p in (directory/'src').rglob('*.java'))
+    run(bt/'aapt2','link','--manifest','AndroidManifest.xml','-I',jar,'--min-sdk-version','26','--target-sdk-version','35','--version-code','1','--version-name','0.0.0-lab','--no-auto-version','--auto-add-overlay','--java','gen','--extra-packages','androidx.core','-A','assets','-o','resources.apk',*flats,'res.zip',cwd=directory)
+    sources=sorted(p.relative_to(directory).as_posix() for root in ('src','gen') for p in (directory/root).rglob('*.java'))
     if not sources: raise ValueError('empty native source tree')
-    run(java,'-jar',ecj,'-8','-encoding','UTF-8','-proc:none','-nowarn','-classpath',jar,'-d','classes',*sources,cwd=directory)
+    run(java,'-jar',ecj,'-8','-encoding','UTF-8','-proc:none','-nowarn','-classpath',classpath,'-d','classes',*sources,cwd=directory)
     write_zip(directory/'classes.jar',{p.relative_to(directory/'classes').as_posix():p.read_bytes() for p in (directory/'classes').rglob('*.class')})
-    run(bt/'d8','--min-api','26','--lib',jar,'--output','dex','classes.jar',cwd=directory)
+    run(bt/'d8','--min-api','26','--lib',jar,'--output','dex','classes.jar',*runtime,cwd=directory)
     files=zip_bytes(directory/'resources.apk')
     files.update({p.name:p.read_bytes() for p in (directory/'dex').glob('classes*.dex')})
     # Repackage *all* entries in deterministic order/mode/timestamp, then align.
@@ -85,7 +124,7 @@ def compile_once(directory, cache, java):
     if {k:v for k,v in final.items() if k.startswith('assets/')}!=expected: raise ValueError('asset set mismatch')
     if not final['classes.dex'].startswith(b'dex\n'):raise ValueError('missing DEX')
     if any(k.startswith('META-INF/') for k in final):raise ValueError('unexpected signature metadata')
-    return {'apk_sha256':file_sha(directory/'aligned.apk'),'entries':{n:sha(v) for n,v in sorted(final.items())},'native_sources':len(sources)}
+    return {'apk_sha256':file_sha(directory/'aligned.apk'),'entries':{n:sha(v) for n,v in sorted(final.items())},'native_sources':len(sources),'maven':maven_evidence}
 def main():
     p=argparse.ArgumentParser();p.add_argument('--cache',type=pathlib.Path,required=True);p.add_argument('--report',type=pathlib.Path,required=True);p.add_argument('--java',default='java');p.add_argument('--java-runtime',required=True);args=p.parse_args()
     cache=args.cache.resolve();java=shutil.which(args.java)

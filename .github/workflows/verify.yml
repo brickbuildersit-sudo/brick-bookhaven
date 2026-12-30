@@ -19,7 +19,13 @@ jobs:
           node-version: '24.24.0'
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Reconstruct pinned public test vendor
+        run: |
+          bash tools/fetch-public-build-inputs.sh "$RUNNER_TEMP/bh-source-cache" vendor
+          python3 tools/restore-public-vendor.py --cache "$RUNNER_TEMP/bh-source-cache" --out "$RUNNER_TEMP/bh-source-vendor"
       - run: npm run verify
+        env:
+          BOOKHAVEN_TEST_VENDOR: ${{ runner.temp }}/bh-source-vendor
       - run: npm run audit:deps
       - run: npm run sbom:deps --silent > "$RUNNER_TEMP/bookhaven-npm-sbom.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

@@ -23,7 +23,9 @@ jobs:
         with:
           python-version: '3.12.12'
       - name: Fetch pinned public inputs (no private data or signing)
-        run: bash tools/fetch-public-build-inputs.sh "$RUNNER_TEMP/bh-public-cache"
+        run: |
+          bash tools/fetch-public-build-inputs.sh "$RUNNER_TEMP/bh-public-cache"
+          python android-build/lab/g17-webkit/fetch-deps.py "$RUNNER_TEMP/bh-public-cache/maven"
       - name: Compare two independent unsigned native lab APKs
         run: |
           mkdir -p "$RUNNER_TEMP/bh-evidence"
