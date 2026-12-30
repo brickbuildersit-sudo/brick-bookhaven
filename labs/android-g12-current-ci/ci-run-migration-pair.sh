@@ -1,6 +1,18 @@
 #!/bin/bash
 set -euo pipefail
 test "$GITHUB_ACTIONS" = true
+case "${BH_MIGRATION_PROFILE:?}" in
+  multi-format) profile_args=(--multi-format) ;;
+  prefs-cbr-rar4)
+    test "$GITHUB_EVENT_NAME" = push
+    test "$GITHUB_REF" = refs/heads/refactor/nexo-h1
+    test "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" = "$GITHUB_SHA"
+    git -C "$GITHUB_WORKSPACE" log -1 --format=%B | grep -F -- '[qa-focused-prefs-cbr-rar4]' >/dev/null
+    profile_args=(--preferences --cbr-derived rar4)
+    ;;
+  *) echo 'Invalid migration profile' >&2; exit 1 ;;
+esac
+printf 'Synthetic migration profile: %s\n' "$BH_MIGRATION_PROFILE"
 [[ "$ANDROID_SERIAL" =~ ^emulator-[0-9]+$ ]]
 A=(adb -P 5037 -s "$ANDROID_SERIAL")
 test "$("${A[@]}" emu avd name | head -1 | tr -d '\r')" = BookHavenLabCI35
@@ -43,4 +55,4 @@ printf '%s\n' '{"status":"PASS","scope":"actual Android SQLite/vault typed singl
 "${A[@]}" shell rm -f "$remote"
 "${A[@]}" shell rm -rf "$remote_root"
 trap - EXIT
-python labs/android-g12-current-ci/run-migration-pair.py --adb "$(command -v adb)" --adb-port 5037 --serial "$ANDROID_SERIAL" --avd-name BookHavenLabCI35 --aapt2 "$R/sdk/android-15/aapt2" --apksigner "$R/sdk/android-15/apksigner" --build "$GITHUB_WORKSPACE/h2-migration-build/G12-migration-build.json" --fixture "$GITHUB_WORKSPACE/h2-migration-stage/base/external-fixtures/new.txt" --report "$R/evidence/runtime-migration.json" --multi-format
+python labs/android-g12-current-ci/run-migration-pair.py --adb "$(command -v adb)" --adb-port 5037 --serial "$ANDROID_SERIAL" --avd-name BookHavenLabCI35 --aapt2 "$R/sdk/android-15/aapt2" --apksigner "$R/sdk/android-15/apksigner" --build "$GITHUB_WORKSPACE/h2-migration-build/G12-migration-build.json" --fixture "$GITHUB_WORKSPACE/h2-migration-stage/base/external-fixtures/new.txt" --report "$R/evidence/runtime-migration.json" "${profile_args[@]}"
