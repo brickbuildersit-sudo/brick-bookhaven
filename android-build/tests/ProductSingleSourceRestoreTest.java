@@ -5,6 +5,8 @@ import android.graphics.Bitmap;
 import android.graphics.pdf.PdfDocument;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.nio.channels.FileChannel;
+import java.security.MessageDigest;
 import java.nio.file.*;
 import java.util.*;
 import java.util.zip.*;
@@ -433,6 +435,56 @@ public final class ProductSingleSourceRestoreTest {
             require(s.state().revision==revision&&s.state().pending.isEmpty()&&s.state().books.isEmpty(),"Unsafe EPUB sourceRef changed authority");
         }
     }
+    private static String sparseDigest(long length,long middle)throws Exception{
+        MessageDigest hash=MessageDigest.getInstance("SHA-256");byte[] buffer=new byte[64*1024];
+        for(long at=0;at<length;){int n=(int)Math.min(length-at,buffer.length);Arrays.fill(buffer,(byte)0);
+            if(at==0)buffer[0]=0x41;if(at<=middle&&middle<at+n)buffer[(int)(middle-at)]=0x55;if(at<=length-1&&length-1<at+n)buffer[(int)(length-1-at)]=0x7e;hash.update(buffer,0,n);at+=n;}
+        StringBuilder hex=new StringBuilder();for(byte b:hash.digest())hex.append(String.format(Locale.ROOT,"%02x",b&255));return hex.toString();
+    }
+    private static void expectRangeDenial(Checked action,String message)throws Exception{
+        try{action.run();throw new AssertionError("Unsafe range accepted");}catch(IOException expected){require(message.equals(expected.getMessage()),"Unexpected range denial: "+expected.getMessage());}
+    }
+    /** Direct bounded streaming proof: sparse fixture, NOT a claim to large graphic runtime. */
+    private static void largeDerivedProof(Path parent)throws Exception{
+        Path root=Files.createTempDirectory(parent,"large-derived-proof-");Path file=root.resolve("sparse-proof.bin");long size=SourceProof.SOURCE_LIMIT+17L,middle=size/2;
+        try(RandomAccessFile out=new RandomAccessFile(file.toFile(),"rw")){out.setLength(size);out.seek(0);out.write(0x41);out.seek(middle);out.write(0x55);out.seek(size-1);out.write(0x7e);}
+        String sha=sparseDigest(size,middle);FileChannel raw=FileChannel.open(file,StandardOpenOption.READ);int[] releases={0};
+        expectRangeDenial(()->new VerifiedRangeReader(raw,()->releases[0]++,sha,size,()->false),"Source size");
+        require(!raw.isOpen()&&releases[0]==1,"Raw failed-cap reader leaked its lease/channel");
+        try(InputStream in=Files.newInputStream(file)){SourceProof proof=SourceProof.readVerifiedDerived(in,size,()->false);require(proof.size==size&&sha.equals(proof.rawSha),"Large derived bounded digest mismatch");}
+        InputStream forbidden=new InputStream(){public int read(){throw new AssertionError("Oversize proof read data");}};
+        expectRangeDenial(()->SourceProof.readVerifiedDerived(forbidden,ProductLegacyDerivedV2.MAX_SIZE+1,()->false),"Source limit");
+        expectRangeDenial(()->SourceProof.read(forbidden,SourceProof.SOURCE_LIMIT+1L,()->false),"Source limit");
+        try(InputStream in=Files.newInputStream(file)){expectRangeDenial(()->SourceProof.readVerifiedDerived(in,size,()->true),"Source owner revoked");}
+        try(RandomAccessFile in=new RandomAccessFile(file.toFile(),"r")){require(in.read()==0x41,"Sparse first marker");in.seek(middle);require(in.read()==0x55,"Sparse middle marker");in.seek(size-1);require(in.read()==0x7e,"Sparse final marker");}
+        // Exact disposable test file only, no recursive deletion; no media/catalog data is involved.
+        Files.delete(file);
+        System.out.println("PASS derived-only source proof above 120MiB; raw denied; streaming SHA exact (not large graphic runtime)");
+    }
+    private static void verifyTypedRange(Session s,Book book,byte[] bytes)throws Exception{
+        long revision=s.state().revision;Ref ref=book.refs.get("source");
+        denied(()->s.authority.openDerived(revision,UUID.randomUUID(),book.incarnation,ref.id));
+        denied(()->s.authority.openDerived(revision,book.id,UUID.randomUUID(),ref.id));
+        denied(()->s.authority.openDerived(revision,book.id,book.incarnation,UUID.randomUUID()));
+        denied(()->s.authority.openOriginal(revision,book.id,book.incarnation,ref.id));
+        Book wrong=new Book(UUID.randomUUID(),book.incarnation,book.title,book.format,book.aliases,book.collections,book.page,book.readerRecord,book.legacyMetadata,book.refs);
+        denied(()->s.blobs.verifyDerivedRead(wrong));denied(()->s.blobs.openVerifiedDerivedRead(null));
+        UUID handle=s.authority.openDerived(revision,book.id,book.incarnation,ref.id);
+        for(int offset:new int[]{0,bytes.length/2,bytes.length-3}){
+            ProductCatalogWindow w=s.authority.readWindow("derived",handle,revision,offset,3);require(Arrays.equals(w.payload(),Arrays.copyOfRange(bytes,offset,offset+3)),"Typed derived range bytes changed");
+            require(s.authority.deliverWindow(w,()->{}),"Current typed window denied");
+        }
+        denied(()->s.authority.readWindow("derived",handle,revision,0,ProductCatalogWindow.MAX_WINDOW+1));denied(()->s.authority.readWindow("derived",handle,revision,bytes.length,1));
+        s.authority.closeOriginal(handle);denied(()->s.authority.readWindow("derived",handle,revision,0,1));
+        UUID cancel=s.authority.openDerived(revision,book.id,book.incarnation,ref.id);ProductCatalogWindow pending=s.authority.readWindow("derived",cancel,revision,0,3);
+        s.authority.revokeDocument();require(!s.authority.deliverWindow(pending,()->{throw new AssertionError("Revoked derived window delivered");}),"Revoked derived window accepted");
+        denied(()->s.authority.readWindow("derived",cancel,revision,0,1));
+    }
+    private static void derivedRangeOwnerContract(Path parent)throws Exception{
+        Path root=Files.createTempDirectory(parent,"typed-derived-range-");LegacyTxtSeed seed=new LegacyTxtSeed();
+        try(Session s=new Session(root,false)){seedLegacyTxt(s,seed);verifyTypedRange(s,s.live(seed.book.id),seed.envelope);}
+        System.out.println("PASS actual small BHL2 owner-bound range first/middle/last, close/revoke, wrong owner/ref/bounds denied");
+    }
     /** Seed two already-existing exact-copy owners in disposable state to model ambiguous retirements. */
     private static void ambiguousTimeline(Path parent)throws Exception{
         Path root=Files.createTempDirectory(parent,"ambiguous-restore-");
@@ -469,7 +521,7 @@ public final class ProductSingleSourceRestoreTest {
     }
     public static void main(String[] args)throws Exception{
         require(args.length==1&&args[0].startsWith("/data/local/tmp/bh-legacy-history-"),"Disposable Android root required");
-        restoreTimeline(Paths.get(args[0]));coverTimeline(Paths.get(args[0]));cacheOnlyPdfTimeline(Paths.get(args[0]));derivedTxtTimeline(Paths.get(args[0]));derivedEpubTimeline(Paths.get(args[0]));denyDerivedEpub(Paths.get(args[0]),"../outside.xhtml",false);denyDerivedEpub(Paths.get(args[0]),"https://external.invalid/a.xhtml",false);denyDerivedEpub(Paths.get(args[0]),null,true);for(int mode=0;mode<3;mode++)deniedDerivedRoot(Paths.get(args[0]),mode);ambiguousTimeline(Paths.get(args[0]));wrongDigestTimeline(Paths.get(args[0]));
+        largeDerivedProof(Paths.get(args[0]));derivedRangeOwnerContract(Paths.get(args[0]));restoreTimeline(Paths.get(args[0]));coverTimeline(Paths.get(args[0]));cacheOnlyPdfTimeline(Paths.get(args[0]));derivedTxtTimeline(Paths.get(args[0]));derivedEpubTimeline(Paths.get(args[0]));denyDerivedEpub(Paths.get(args[0]),"../outside.xhtml",false);denyDerivedEpub(Paths.get(args[0]),"https://external.invalid/a.xhtml",false);denyDerivedEpub(Paths.get(args[0]),null,true);for(int mode=0;mode<3;mode++)deniedDerivedRoot(Paths.get(args[0]),mode);ambiguousTimeline(Paths.get(args[0]));wrongDigestTimeline(Paths.get(args[0]));
         System.out.println("PASS ProductSingleSourceRestore: actual SQLite/vault; two cycles, exact latest reader, abandon/cold retry and typed recovery");
     }
 }

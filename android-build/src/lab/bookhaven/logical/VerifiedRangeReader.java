@@ -16,10 +16,17 @@ final class VerifiedRangeReader implements SourceRangeSession.WindowReader {
     private boolean closed,transferred;
     private Window active;
     VerifiedRangeReader(FileChannel file,AutoCloseable lease,String sha,long size,BooleanSupplier revoked)throws IOException{
+        this(file,lease,sha,size,revoked,false);
+    }
+    static VerifiedRangeReader forDerived(FileChannel file,AutoCloseable lease,NativeBlobPort.DerivedReadPermit permit,BooleanSupplier revoked)throws IOException{
+        return new VerifiedRangeReader(file,lease,permit.ref.sha,permit.ref.size,revoked,true);
+    }
+    private VerifiedRangeReader(FileChannel file,AutoCloseable lease,String sha,long size,BooleanSupplier revoked,boolean derived)throws IOException{
         this.file=Objects.requireNonNull(file);this.lease=Objects.requireNonNull(lease);this.revoked=Objects.requireNonNull(revoked);
         try{
             if(file.size()!=size||size<1)throw new IOException("Source size");
-            file.position(0);proof=SourceProof.read(Channels.newInputStream(file),SourceProof.SOURCE_LIMIT,revoked);
+            file.position(0);InputStream input=Channels.newInputStream(file);
+            proof=derived?SourceProof.readVerifiedDerived(input,size,revoked):SourceProof.read(input,SourceProof.SOURCE_LIMIT,revoked);
             if(!proof.rawSha.equals(sha)||proof.size!=size||file.size()!=size)throw new IOException("Source digest");
         }catch(IOException|RuntimeException failure){try{close();}catch(IOException ignored){}throw failure;}
     }

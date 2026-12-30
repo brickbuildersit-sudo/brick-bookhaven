@@ -70,8 +70,9 @@ public final class ProductCatalogAuthority implements AutoCloseable {
         Book book=admit(owner);Ref ref=book.refs.get("source");
         if("original".equals(purpose)){if(book.representation!=Representation.ORIGINAL||"cbr".equals(book.format))throw new IOException("Original reader capability unavailable");}
         else if(!"derived".equals(purpose)||book.representation!=Representation.LEGACY_DERIVED_V2||!ProductLegacyDerivedV2.KIND.equals(ref.kind))throw new IOException("Derived reader capability unavailable");
-        if("derived".equals(purpose))blobs.verifyProductDerived(book);
-        closeSourceInternal();VerifiedRangeReader reader=blobs.openVerifiedRead(ref);SourceRangeSession session=new SourceRangeSession(owner,reader,o->current(o,book,ref),System::nanoTime);
+        NativeBlobPort.DerivedReadPermit permit="derived".equals(purpose)?blobs.verifyDerivedRead(book):null;
+        if(permit!=null&&!permit.matches(owner.entry,owner.incarnation,ref))throw new IOException("Derived read permit owner mismatch");
+        closeSourceInternal();VerifiedRangeReader reader=permit==null?blobs.openVerifiedRead(ref):blobs.openVerifiedDerivedRead(permit);SourceRangeSession session=new SourceRangeSession(owner,reader,o->current(o,book,ref),System::nanoTime);
         OpenSource next=new OpenSource(purpose,"source",owner,book,ref,session);
         try { synchronized(delivery){check();if(!current(owner,book,ref))throw new IOException("Source revoked");opened=next;}return next.handle; }
         catch(IOException|RuntimeException failure){session.close();throw failure;}

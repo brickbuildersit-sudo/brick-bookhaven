@@ -123,7 +123,20 @@ public final class NativeBlobPort implements Blobs {
     }
     /** Explicit long-lived verified lease for the bounded experimental source profile.
      * No caller can use this path without generation lease protection enabled. */
-    VerifiedRangeReader openVerifiedRead(Ref ref)throws IOException{
+    static final class DerivedReadPermit{
+        final Ref ref;final UUID entry,incarnation;
+        private DerivedReadPermit(Book book){ref=book.refs.get("source");entry=book.id;incarnation=book.incarnation;}
+        boolean matches(UUID entry,UUID incarnation,Ref source){return this.entry.equals(entry)&&this.incarnation.equals(incarnation)&&ref.equals(source);}
+    }
+    DerivedReadPermit verifyDerivedRead(Book book)throws IOException{
+        verifyProductDerived(book);return new DerivedReadPermit(book);
+    }
+    VerifiedRangeReader openVerifiedDerivedRead(DerivedReadPermit permit)throws IOException{
+        if(permit==null||!ProductLegacyDerivedV2.KIND.equals(permit.ref.kind))throw new IOException("Derived read permit required");
+        return openVerifiedRead(permit.ref,permit);
+    }
+    VerifiedRangeReader openVerifiedRead(Ref ref)throws IOException{return openVerifiedRead(ref,null);}
+    private VerifiedRangeReader openVerifiedRead(Ref ref,DerivedReadPermit permit)throws IOException{
         supported(ref);if(!leaseProtection)throw new IOException("Verified generation lease required");
         return MediaLab.locked(root,()->{
             MediaLab.Entry e=db.entry(ref.id);if(!exact(e,ref)||db.intentionallyCollected(e))throw new IOException("No exact readable media");
@@ -131,7 +144,7 @@ public final class NativeBlobPort implements Blobs {
             if(!Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS)||Files.size(p)!=ref.size)throw new IOException("Missing file");
             GenerationLease lease=GenerationLease.acquire(root,e.generation,true);
             FileChannel ch;try{ch=FileChannel.open(p,StandardOpenOption.READ,LinkOption.NOFOLLOW_LINKS);}catch(IOException|RuntimeException failure){lease.close();throw failure;}
-            return new VerifiedRangeReader(ch,lease,ref.sha,ref.size,cancelled);
+            return permit==null?new VerifiedRangeReader(ch,lease,ref.sha,ref.size,cancelled):VerifiedRangeReader.forDerived(ch,lease,permit,cancelled);
         });
     }
     /** Same generation vault authority; physical PDF proof and range lease are native-only. */

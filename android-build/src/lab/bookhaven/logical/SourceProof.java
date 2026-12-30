@@ -24,7 +24,14 @@ final class SourceProof {
         return "sha256-chunks-v1:"+size+":"+hex(sha().digest(descriptor.getBytes(StandardCharsets.UTF_8)));
     }
     static SourceProof read(InputStream in,long max,BooleanSupplier revoked)throws IOException{
-        if(max<1||max>SOURCE_LIMIT)throw new IOException("Source limit");
+        return readBounded(in,max,SOURCE_LIMIT,revoked);
+    }
+    /** Only for a native-verified immutable derived envelope; not original source admission. */
+    static SourceProof readVerifiedDerived(InputStream in,long max,BooleanSupplier revoked)throws IOException{
+        return readBounded(in,max,ProductLegacyDerivedV2.MAX_SIZE,revoked);
+    }
+    private static SourceProof readBounded(InputStream in,long max,long cap,BooleanSupplier revoked)throws IOException{
+        if(max<1||max>cap)throw new IOException("Source limit");
         MessageDigest raw=sha(),chunk=sha();List<String> chunks=new ArrayList<>();
         byte[] buffer=new byte[64*1024];long size=0;int used=0;
         for(;;){
