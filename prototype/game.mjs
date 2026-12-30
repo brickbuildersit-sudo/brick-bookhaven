@@ -20,7 +20,7 @@ import {openProductLibrary} from './product-library-bootstrap.mjs';
 import {startProductCandidate} from './product-catalog-startup.mjs';
 import {createNativeLibraryUi} from './product-native-library-ui.mjs';
 import {createNativeCoverLoader} from './product-native-cover-loader.mjs';
-import {createNativeReaderStorage} from './product-native-reader-storage.mjs';
+import {createNativeReaderStorage,prepareNativeReaderOpening} from './product-native-reader-storage.mjs';
 import {createNativeTranscriptPort} from './native-transcript-port.mjs';
 import {createLocalImportBatch} from './library-batch.mjs';
 import {roomAudio,addSoundSettings} from './sound-runtime.mjs';
@@ -298,10 +298,10 @@ function needsLegacyReader(current){return !current.content?.trim()||current.tex
 function activeReaderTarget(target,current){
  return target.isConnected&&!$('sheet').hidden&&$('sheet').dataset.panel==='reader-v2'&&books[bookIndex]===current;
 }
-async function openSelectedGraphic(current,audio){
+async function openSelectedGraphic(current,audio,readerStorage){
  const anchor=nativeAuthority?null:legacyPdfAnchor(current);
  if(anchor)try{applyLegacyPdfAnchor(current,await loadBookStructure(current.textKey),anchor);}catch{}
- if(books[bookIndex]===current)await openGraphic(current,{audio});
+ if(books[bookIndex]===current)return openGraphic(current,{audio,readerStorage});return false;
 }
 function updateReaderAnchor(target,current,a){
  if(!activeReaderTarget(target,current))return;
@@ -309,30 +309,59 @@ function updateReaderAnchor(target,current,a){
  page=clamp(Math.floor((block.offset+(a.offset||0))/Math.max(1,current.structure.length)*pages().length),0,pages().length-1);
  try{save();meta();}catch{}
 }
-async function openReflowReader(current,audio){
+async function openReflowReader(current,audio,readerStorage){
  const target=sheet(audio?'Audiolibro':'Lectura');$('sheet').dataset.panel='reader-v2';target.append(el('p','Abriendo el libro…','readerfoot'));
  if(!nativeAuthority&&needsReaderStructure(current))try{current.structure=await loadBookStructure(current.textKey);}catch{}
  if(!activeReaderTarget(target,current))return;
  current.structure ||= documentFromText(current.content,current.format);
- const readerStorage=nativeAuthority?await createNativeReaderStorage(libraryRepository,current,{notify:msg}):undefined;
- if(!activeReaderTarget(target,current))return;target.replaceChildren();
- localPlayer=mountReaderV2(target,current,current.structure,{audio,readerStorage,onClose:()=>$('close').click(),onPdf:current.pdfKey?()=>openGraphic(current):null,onAnchor:a=>updateReaderAnchor(target,current,a)});
+ if(!activeReaderTarget(target,current))return false;target.replaceChildren();
+ localPlayer=mountReaderV2(target,current,current.structure,{audio,readerStorage,onClose:()=>$('close').click(),onPdf:current.pdfKey?()=>openGraphic(current):null,onAnchor:a=>updateReaderAnchor(target,current,a)});return true;
 }
-async function openReader(audio=false){
- const current=books[bookIndex];if(storedReader(current)==='graphic')return openSelectedGraphic(current,audio);
+const readerFailures={CONTENT_DENIED:'No se pudo confirmar el contenido del libro.',RECORD_DENIED:'No se pudo confirmar el registro de lectura.',OPEN_DENIED:'No se pudo abrir el lector de forma segura.',TEXT_UNAVAILABLE:'El texto nativo no está disponible.'};
+function showReaderOpenFailure(status){
+ const message=readerFailures[status];if(!message)return;
+ if($('sheet').hidden){msg(message);return;}
+ const body=$('sheetBody'),alert=body.querySelector('[data-reader-open-failure]')||el('p',null,'readerfoot');
+ alert.dataset.readerOpenFailure='true';alert.setAttribute('role','alert');alert.textContent=message;body.prepend(alert);
+}
+function openProjectedReader(current,audio,readerStorage){
+ if(storedReader(current)==='graphic')return openSelectedGraphic(current,audio,readerStorage);
  if(needsLegacyReader(current)){
-  if(nativeAuthority&&current.entryId){msg('El texto nativo no está disponible.');return;}
-  if(current.pdfKey){openPdf();return;}openReaderLegacy(audio);return;
+  if(nativeAuthority&&current.entryId){showReaderOpenFailure('TEXT_UNAVAILABLE');return false;}
+  if(current.pdfKey){openPdf();return true;}openReaderLegacy(audio);return true;
  }
- return openReflowReader(current,audio);
+ return openReflowReader(current,audio,readerStorage);
 }
-async function openGraphic(current,{audio=false,pageAt=null}={}){
+let readerOpenEpoch=0;
+async function openReader(audio=false,readerStorage){
+ const current=books[bookIndex],epoch=++readerOpenEpoch,nav=libraryNavEpoch;
+ const owns=()=>epoch===readerOpenEpoch&&books[bookIndex]===current;
+ const beforeOpen=()=>owns()&&nav===libraryNavEpoch;
+ try{
+  if(nativeAuthority&&!readerStorage){
+   const prepared=await prepareNativeReaderOpening(libraryRepository,current,{current:beforeOpen,hydrate:false,notify:msg});
+   if(prepared.status!=='READY'){if(beforeOpen())showReaderOpenFailure(prepared.status);return false;}
+   readerStorage=prepared.storage;
+  }
+  if(!beforeOpen())return false;
+  return await openProjectedReader(current,audio,readerStorage);
+ }catch(error){
+  if(!nativeAuthority)throw error;
+  if(owns()&&nav===libraryNavEpoch)showReaderOpenFailure('OPEN_DENIED');
+  else if(owns()&&nav+1===libraryNavEpoch&&$('sheet').dataset.panel==='reader-v2'){
+   // A failed synchronous renderer may have appended partial controls.
+   $('sheetBody').replaceChildren();showReaderOpenFailure('OPEN_DENIED');
+  }
+  return false;
+ }
+}
+async function openGraphic(current,{audio=false,pageAt=null,readerStorage}={}){
  if(!books.includes(current))return;
  const target=sheet('PDF original');$('sheet').dataset.panel='reader-v2';
- const readerStorage=nativeAuthority?await createNativeReaderStorage(libraryRepository,current,{notify:msg}):undefined;
- if(!activeReaderTarget(target,current))return;
+ if(nativeAuthority&&!readerStorage)readerStorage=await createNativeReaderStorage(libraryRepository,current,{notify:msg});
+ if(!activeReaderTarget(target,current))return false;
  const documentPorts=nativeAuthority?{getComic:key=>libraryRepository.openComic(key),getPdf:nativeTranscript.descriptor,openPdf:nativeTranscript.openPdf,getPreparation:nativeTranscript.getPreparation,prepare:nativeTranscript.prepare}:undefined;
- localPlayer=mountComicReader(target,current,{readerStorage,documentPorts,initialPage:pageAt??pdfPositions[current.pdfKey]??null,showAudioHint:audio,onClose:()=>$('close').click(),onPrepared:(meta,page)=>openPreparedPdf(current,meta,page),onProgress:(i,total)=>{if(!books.includes(current))return;if(current.pdfKey)pdfPositions[current.pdfKey]=i+1;try{save();}catch{}}});
+ localPlayer=mountComicReader(target,current,{readerStorage,documentPorts,initialPage:pageAt??pdfPositions[current.pdfKey]??null,showAudioHint:audio,onClose:()=>$('close').click(),onPrepared:(meta,page)=>openPreparedPdf(current,meta,page),onProgress:(i,total)=>{if(!books.includes(current))return;if(current.pdfKey)pdfPositions[current.pdfKey]=i+1;try{save();}catch{}}});return true;
 }
 async function openPreparedPdf(current,meta,sourcePage){
  if(books[bookIndex]!==current)return;
@@ -368,16 +397,39 @@ function story(){
   img.onclick=()=>toggle.click();
   button('Volver a leer',()=>openReader(),tools);
 }
+async function preflightBookSelection(selected,current){
+ if(!nativeAuthority){await libraryRepository.hydrateBook(selected);return {status:'READY'};}
+ const prepared=await prepareNativeReaderOpening(libraryRepository,selected,{current,notify:msg});
+ if(prepared.status==='READY'&&storedReader(selected)!=='graphic'&&selected.entryId&&needsLegacyReader(selected))return {status:'TEXT_UNAVAILABLE'};
+ return prepared;
+}
+function selectReaderBook(index){
+ const previous={index:bookIndex,page,position:positions[bookIndex]};
+ if(bookIndex!==index){positions[bookIndex]=page;bookIndex=index;page=positions[index]??0;}
+ return previous;
+}
+function restoreReaderSelection(previous){
+ bookIndex=previous.index;page=previous.page;
+ if(previous.position===undefined)delete positions[bookIndex];else positions[bookIndex]=previous.position;
+ meta();
+}
 let bookSelectionEpoch=0;
 async function useBook(index,audio=false){
   const selected=books[index],request=++bookSelectionEpoch,nav=libraryNavEpoch;
   if(!selected)return;
-  await libraryRepository.hydrateBook(selected);
-  if(request!==bookSelectionEpoch||nav!==libraryNavEpoch||!books.includes(selected))return;
+  const current=()=>request===bookSelectionEpoch&&nav===libraryNavEpoch&&books.includes(selected);
+  const prepared=await preflightBookSelection(selected,current);
+  if(!current())return;
+  if(prepared.status!=='READY'){showReaderOpenFailure(prepared.status);return;}
   index=books.indexOf(selected);
   readerReturnLibrary=$('sheetTitle').textContent==='Biblioteca'&&!$('sheet').hidden;
-  if(bookIndex!==index){positions[bookIndex]=page;bookIndex=index;page=positions[index]??0;}
-  save();meta();openReader(audio);
+  const previous=selectReaderBook(index);
+  if(!nativeAuthority){save();meta();return openReader(audio);}
+  const opened=await openReader(audio,prepared.storage);
+  if(request!==bookSelectionEpoch||books[bookIndex]!==selected||libraryNavEpoch>nav+1)return;
+  if(opened){save();meta();return;}
+  // Do not persist a selection/position on an unconfirmed reader open.
+  restoreReaderSelection(previous);
 }
 const getLibraryState=()=>({...packState(),books,bookIndex,page,positions,pdfPositions,bookmarks,chispas,removedProgress});
 function applyLibraryState(next){

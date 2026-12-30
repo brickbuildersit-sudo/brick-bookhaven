@@ -65,3 +65,37 @@ test('preexisting demo is projected with live native books; bookmarks persist se
  await replay.removeBook(replay.initial.books[1]);assert.equal(mutations,1);assert.deepEqual(replay.initial.books.map(b=>b.title),[demo.title,'QA2']);assert.deepEqual(replay.initial.bookmarks,{0:3});
  assert.equal(map.get('bookhaven-lab-state'),'original');assert.equal(map.get('bookhaven.reader.v2'),'untouched');
 });
+
+test('native reader preflight opens exact derived TXT and denies content/record before selection; stale does not adopt',async()=>{
+ const {createNativeProductRepository}=await import('../../prototype/product-catalog-repository.mjs');
+ const {prepareNativeReaderOpening}=await import('../../prototype/product-native-reader-storage.mjs');
+ const {packDerivedText}=await import('../../prototype/product-derived-media.mjs');
+ const {readLocalBook}=await import('../../prototype/local-books.mjs');
+ const id='12345678-1234-1234-1234-123456789abc',incarnation='12345678-1234-1234-1234-123456789abd',media='12345678-1234-1234-1234-123456789abe';
+ const fixture=new File(['Primera pagina original sintetica.\n\nSegunda pagina original sintetica.'],'legacy-h2.txt',{type:'text/plain'});
+ const {content,structure,...record}=await readLocalBook(fixture);
+ const contentHash=Buffer.from(await crypto.subtle.digest('SHA-256',await fixture.arrayBuffer())).toString('hex');
+ const legacy={...record,entryId:id,incarnation,textKey:media,contentHash};
+ const asset=await packDerivedText(legacy,content,structure);
+ const row={id,incarnation,title:legacy.title,format:'txt',page:0,collections:[],representation:'LEGACY_DERIVED_V2',source:{id:media,sha:asset.sha,size:asset.size},summary:{contentHash}};
+ const handle='12345678-1234-1234-1234-123456789abf',calls=[];let deny='',current=true,closes=0;
+ const host={readRange:async({purpose,handle:h,offset,count,revision})=>{assert.deepEqual([purpose,h,revision],['derived',handle,3]);calls.push('range');if(deny==='range')throw Error('CATALOG_DENIED');return new Uint8Array(await asset.blob.slice(offset,offset+count).arrayBuffer());},call:async(op,...args)=>{
+  calls.push(op);switch(op){
+  case 'catalogStatus':return {mode:'ACTIVE',revision:3,pending:0,books:1};
+  case 'catalogList':return {revision:3,nextOffset:-1,books:[row]};
+  case 'catalogLegacyDemo':return null;
+  case 'catalogLegacyRoomPreferences':return null;
+  case 'catalogBookMetadata':return {metadata:JSON.stringify(legacy)};
+  case 'catalogOpenDerived':assert.deepEqual(args,[3,id,incarnation,media]);return {handle,revision:3,sha:asset.sha,size:asset.size};
+  case 'catalogCloseSource':assert.equal(args[0],handle);closes++;return {closed:true};
+  case 'catalogReaderRecord':if(deny==='record')throw Error('CATALOG_DENIED');return {page:0,readerRecord:JSON.stringify({text:{marks:[{block:structure.blocks[0].id,offset:0}]}})};
+  default:throw Error(op);
+ }}};
+ const repo=await createNativeProductRepository({host,state:{mode:'ACTIVE',revision:3},storage:{getItem:()=>null,setItem(){throw Error('No old writes');}}});
+ const book=repo.initial.books[0],preferences={preferences:()=>({}),saveOptions:()=>true,motion:()=>true};
+ const options={current:()=>current,preferences};
+ deny='range';assert.deepEqual(await prepareNativeReaderOpening(repo,book,options),{status:'CONTENT_DENIED'});assert.equal(calls.includes('catalogReaderRecord'),false);assert.equal(closes,1);
+ deny='record';assert.deepEqual(await prepareNativeReaderOpening(repo,book,options),{status:'RECORD_DENIED'});assert.equal(closes,2);
+ const readCount=calls.filter(x=>x==='range').length;current=false;assert.deepEqual(await prepareNativeReaderOpening(repo,book,options),{status:'STALE'});assert.equal(calls.filter(x=>x==='range').length,readCount);
+ current=true;deny='';const ready=await prepareNativeReaderOpening(repo,book,options);assert.equal(ready.status,'READY');assert.equal(book.content,content);assert.deepEqual(book.structure,structure);assert.deepEqual(ready.storage.text(),{marks:[{block:structure.blocks[0].id,offset:0}]});assert.equal(closes,3);
+});

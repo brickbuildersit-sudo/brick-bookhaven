@@ -104,6 +104,13 @@ def installed_hash():
  lines=adb('shell','pm','path',P).splitlines();req(len(lines)==1 and re.fullmatch(r'package:/data/app/[^ ]+/base\.apk',lines[0]),'Installed exact APK path unavailable')
  return adb('shell','sha256sum',lines[0][8:]).split()[0]
 def mark(k):report['steps'][k]='PASS'
+def read_candidate_fixture(prefix,excerpt):
+ # Each exact actionable tap uses two fresh app-owned AX receipts. Entered reader
+ # is witnessed separately from the tap and exact full synthetic text.
+ click('Abrir ficha de g12-h2-new');mark(prefix+'_ficha_tapped')
+ click('Leer');mark(prefix+'_read_tapped')
+ visible('Texto del libro',seconds=45);mark(prefix+'_reader_body')
+ visible(excerpt.strip(),seconds=12);mark(prefix+'_fixture_text')
 
 def runtime_failure():
  """Bounded synthetic diagnostic; no raw AX labels, screenshots, app data or log lines leave runner."""
@@ -119,13 +126,20 @@ def runtime_failure():
  if out.get('app_foreground') or out.get('saf_foreground'):
   try:
    allowed={P} if out.get('app_foreground') else DOC
-   ns=[n for n in nodes(allowed) if n.get('package') in allowed]
+   ns=[n for n in nodes(allowed) if n.get('package') in allowed];view=viewport()
    expected=('Migrar biblioteca','Verificar y migrar','Sala','Biblioteca','Ajustes','Recuperar biblioteca','Confirmar biblioteca','Importar desde dispositivo','Luna del librero','Abrir ficha de g12-h2-new','Leer','Mostrar raíces','Show roots','Descargas','Downloads','g12-h2-new.txt',
     'No se pudo iniciar BookHaven de forma segura.','Biblioteca nativa no disponible. Tus datos se conservan.',
     'Biblioteca anterior dañada; se conserva intacta.','Biblioteca anterior requiere recuperación.','Autoridad de biblioteca inválida.',
     'Biblioteca nativa no confirmada.','Catálogo anterior inválido.','No se pudo confirmar la biblioteca. Tus datos se conservan.',
     'CATALOG_HOST_CLOSED','CATALOG_ACTIVATION_DENIED','CATALOG_COMMAND_DENIED','CATALOG_TIMEOUT')
+   reader_labels=('Girar g12-h2-new con flechas; también puedes deslizar.','Desliza para girar','g12-h2-new','Leer',
+    'Lector de g12-h2-new','Texto del libro','Lectura','Abriendo el libro…','El texto nativo no está disponible.',
+    'No se pudo confirmar el contenido del libro.','No se pudo confirmar el registro de lectura.','No se pudo abrir el lector de forma segura.')
+   expected=expected+reader_labels
    observed={n.get(k,'').strip() for n in ns for k in ('text','content-desc')}
+   out['known_reader_nodes']=[{'label':lab,'enabled':n.get('enabled')=='true','clickable':n.get('clickable')=='true',
+    'visible_bounds':bool(valid_bounds(n.get('bounds',''),view))}
+    for n in ns if n.get('package')==P for lab in reader_labels if lab in (n.get('text','').strip(),n.get('content-desc','').strip())]
    out['exact_known_labels']=[x for x in expected if x in observed]
    out['allowed_ax_nodes']=len(ns)
    out['webview_nodes']=sum(n.get('class')=='android.webkit.WebView' for n in ns)
@@ -138,7 +152,8 @@ def runtime_failure():
   try:
    raw=adb('logcat','-d','--pid='+pid,'-t','400')
    fixed=('MediaLab.java','ProductCatalogHost.java','NormalizedStateStore.java','IOException','CATALOG_ACTIVATION_DENIED',
-    'CATALOG_HOST_CLOSED','CATALOG_COMMAND_DENIED','CATALOG_TIMEOUT','Uncaught TypeError','Uncaught SyntaxError','Uncaught ReferenceError',
+    'CATALOG_HOST_CLOSED','CATALOG_COMMAND_DENIED','CATALOG_TIMEOUT','CATALOG_DENIED','CATALOG_REVOKED','CATALOG_REPLY_LIMIT',
+    'CATALOG_WINDOW_CORRELATION','CATALOG_FRAME_HEADER','CATALOG_FRAME_SIZE','Uncaught (in promise) Error','Uncaught TypeError','Uncaught SyntaxError','Uncaught ReferenceError',
     'Failed to load module script','Failed to fetch','FATAL EXCEPTION','net::ERR_')
    out['known_process_log_markers']=[x for x in fixed if x in raw]
   except Exception:out['process_log_observation']='UNAVAILABLE'
@@ -198,11 +213,11 @@ try:
  visible('Se verificaron los datos de 1 libro(s) en esta versión de prueba. ¿Confirmas migrar la biblioteca?',seconds=12)
  native_positive(nodes({P}));click('Confirmar');mark('native_synthetic_consent')
  phase='candidate_read';room_and_library();find('Abrir ficha de g12-h2-new',seconds=45);mark('candidate_exact_shelf_title')
- click('Abrir ficha de g12-h2-new');click('Leer');visible(excerpt.strip(),seconds=12);mark('candidate_fixture_text')
+ read_candidate_fixture('candidate',excerpt)
  phase='candidate_cold_restart'
  req(foreground({P}),'Candidate foreground changed before restart');old=adb('shell','pidof',P);adb('shell','am','force-stop',P);req(not adb('shell','pidof '+P+' || true'),'Candidate PID survived');app_start();req(adb('shell','pidof',P)!=old,'Candidate PID not changed')
  room_and_library();find('Abrir ficha de g12-h2-new',seconds=45);mark('candidate_cold_shelf_retained')
- click('Abrir ficha de g12-h2-new');click('Leer');visible(excerpt.strip(),seconds=12);mark('candidate_cold_fixture_text')
+ read_candidate_fixture('candidate_cold',excerpt)
  report['status']='PASS_VISIBLE_TXT_MIGRATION_SMOKE'
 except Exception as ex:
  report['status']='FAIL_OR_NOT_RUN';report['stop']=str(ex)[:240];report['failure_phase']=phase
