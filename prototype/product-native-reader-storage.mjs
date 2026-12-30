@@ -15,7 +15,8 @@ export async function createNativeReaderStorage(repository,book,{notify=()=>{},p
   tail=ack;return ack;
  }
  return Object.freeze({text:()=>read('text'),graphic:()=>read('graphic'),
-  saveText:(_book,value)=>save('text',value,typeof pageForText==='function'?pageForText():initial.page||0),
+  preparedRestore:initial.preparedRestore,preparedAnchorPage:initial.preparedAnchorPage,
+  saveText:(_book,value)=>initial.preparedRestore==='UNRESOLVED'?Promise.resolve(false):save('text',value,typeof pageForText==='function'?pageForText():initial.page||0),
   saveGraphic:(_book,value)=>save('graphic',value,book.pdfKey?value.index+1:0),
   preferences:preferences.preferences,saveOptions:preferences.saveOptions,motion:preferences.motion,flush:()=>tail});
 }

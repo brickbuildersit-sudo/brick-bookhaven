@@ -256,7 +256,7 @@ export async function createNativeProductRepository({host,state,storage}){
   importNativeReceipt:(origin,receipt,generation)=>serial(()=>importReceipt(origin,receipt,generation)),
   moveBook:(book,collections)=>serial(()=>{const b=assertBook(book);return mutate('catalogMove',[b.entryId,b.incarnation,collectionWire(collections)]);}),
   removeBook:book=>serial(()=>{const b=assertBook(book);return mutate('catalogRemove',[crypto.randomUUID(),b.entryId,b.incarnation]);}),
-  readReaderRecord:async book=>{if(ownsDemo(book))return demoReader();const b=assertBook(book);const r=await host.call('catalogReaderRecord',revision,b.entryId,b.incarnation);return {page:r.page,record:JSON.parse(r.readerRecord)};},
+  readReaderRecord:async book=>{if(ownsDemo(book))return demoReader();const b=assertBook(book);const r=await host.call('catalogReaderRecord',revision,b.entryId,b.incarnation);const record={page:r.page,record:JSON.parse(r.readerRecord)};return r.preparedRestore?{...record,preparedRestore:r.preparedRestore,preparedAnchorPage:r.preparedAnchorPage}:record;},
   saveReaderRecord:(book,page,kind,delta)=>serial(()=>{if(ownsDemo(book)){ensure(kind==='text','Registro del cuento invalido.');storage.setItem(DEMO_READER_KEY,JSON.stringify(delta));return true;}const b=assertBook(book);return mutate('catalogProgress',[crypto.randomUUID(),b.entryId,b.incarnation,page,{kind,delta}]);}),
   persistProjection:async getState=>{
    // Room prefs separate from authoritative catalog and reader record. Explicit native

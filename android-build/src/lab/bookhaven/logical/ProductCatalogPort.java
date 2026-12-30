@@ -85,9 +85,17 @@ public final class ProductCatalogPort implements ProductCatalogTransport {
             case "catalogOpenCover":{arity(args,4);long rev=integer(args.get(0),ProductCatalogWindow.MAX_SAFE);ProductCatalogAuthority.CoverLease cover=authority.openCover(rev,uuid(args.get(1)),uuid(args.get(2)),str(args.get(3)));return new JSONObject().put("handle",cover.handle.toString()).put("revision",rev).put("size",cover.ref.size).put("sha",cover.ref.sha).put("kind",cover.ref.kind);}
             case "catalogCloseSource":arity(args,1);authority.closeOriginal(uuid(args.get(0)));return new JSONObject().put("closed",true);
             case "catalogBookMetadata":{arity(args,3);Book b=ownedBook(args);return new JSONObject().put("metadata",b.legacyMetadata);}
-            case "catalogReaderRecord":{arity(args,3);Book b=ownedBook(args);return new JSONObject().put("readerRecord",b.readerRecord).put("page",b.page);}
+            case "catalogReaderRecord":{arity(args,3);return readerRecord(ownedBook(args));}
             default:throw new IOException("Catalog read denied");
         }
+    }
+    private JSONObject readerRecord(Book book)throws IOException,JSONException{
+        JSONObject result=new JSONObject().put("readerRecord",book.readerRecord).put("page",book.page);
+        if(mutations!=null&&pageProof!=null){
+            ProductPreparedHistory.Status status=mutations.preparedHistory(book,pageProof);
+            result.put("preparedRestore",status.kind).put("preparedAnchorPage",status.anchorPage);
+        }
+        return result;
     }
     private Object legacyRead(String operation,JSONArray args)throws IOException,JSONException{
         arity(args,0);State s=authority.status();if(s.mode!=Mode.ACTIVE)throw new IOException("Inactive legacy inventory");

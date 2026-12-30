@@ -17,6 +17,7 @@ public final class StreamingPageValidator {
     private String activeChapter;private boolean narrable;
     private static final Set<String> KINDS=new HashSet<>(Arrays.asList("heading","paragraph","note","annotation","page-number","running-header","running-footer"));
     private final MessageDigest headings,chapters;
+    private final Map<String,Integer> requiredOffsets;
     public static final class Result {
         public final int page,regions,blocks,annotations,length,maxRetainedChars;
         public final String extraction,language;
@@ -26,7 +27,10 @@ public final class StreamingPageValidator {
             this.page=page;this.regions=regions;this.blocks=blocks;this.annotations=annotations;this.length=length;this.maxRetainedChars=maxRetainedChars;this.extraction=extraction;this.language=language;this.confidence=confidence;this.narrable=narrable;
         }
     }
-    private StreamingPageValidator(InputStream bytes)throws IOException{
+    private StreamingPageValidator(InputStream bytes,Map<String,Integer> offsets)throws IOException{
+        require(offsets!=null&&offsets.size()<=131,"Historical offset bound");
+        requiredOffsets=new HashMap<>(offsets);
+        for(Integer offset:requiredOffsets.values())require(offset!=null&&offset>=0&&offset<=1000000,"Historical offset");
         CharsetDecoder utf8=StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT);
         reader=new BufferedReader(new InputStreamReader(bytes,utf8),8192);
         try{headings=MessageDigest.getInstance("SHA-256");chapters=MessageDigest.getInstance("SHA-256");}catch(NoSuchAlgorithmException e){throw new IOException(e);}
@@ -100,6 +104,8 @@ public final class StreamingPageValidator {
         require(blocks<blockBound,"Derived block bound");want('{');field("id");String id=text(32);require(id.equals("p"+originalPage+"-b"+blocks),"Block identity");
         next("kind");String kind=text(20);require(KINDS.contains(kind),"Block kind");
         next("text");String value=text("annotation".equals(kind)?MAX_ANNOTATION_CHARS:bodyBound);require(nonblank(value),"Blank block");
+        Integer required=requiredOffsets.remove(id);
+        require(required==null||required<=value.length()&&!"page-number".equals(kind)&&!"running-header".equals(kind),"Historical offset or visible block");
         acceptBody(kind,value,bodyBound);
         next("sourcePage");require(number()==originalPage,"Block page");
         next("chapter");String chapter=nullable(32);
@@ -125,9 +131,13 @@ public final class StreamingPageValidator {
         int bodyBound=bodyBound(header.extraction,header.regions),blockBound=("native".equals(header.extraction)?1:header.regions+1)*MAX_WORDS+header.regions+MAX_ANNOTATIONS;
         parseBlocks(originalPage,bodyBound,blockBound);parseChapters(bodyBound);
         next("length");require(number()==length,"Logical page length");want('}');space();require(peek()==-1,"Trailing JSON");
+        require(requiredOffsets.isEmpty(),"Historical block absent");
         return new Result(originalPage,header.regions,blocks,annotations,length,maxRetained,header.extraction,header.language,header.confidence,narrable);
     }
     public static Result validate(InputStream input,int physicalPage)throws IOException{
-        require(input!=null,"Page stream required");return new StreamingPageValidator(input).parse(physicalPage);
+        return validate(input,physicalPage,Collections.emptyMap());
+    }
+    public static Result validate(InputStream input,int physicalPage,Map<String,Integer> offsets)throws IOException{
+        require(input!=null,"Page stream required");return new StreamingPageValidator(input,offsets).parse(physicalPage);
     }
 }

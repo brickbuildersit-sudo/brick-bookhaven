@@ -284,14 +284,21 @@ public final class ProductCatalogMutations {
         Receipt request=new Receipt(op,entry,incarnation,revision,Codec.digestBooks(Collections.singletonMap(entry,book)),"remove");
         return repository().removeReceipt(request); // retain native media; no deletion authority
     }
+    ProductPreparedHistory.Status preparedHistory(Book book,ProductCatalogPort.NativePageProof proof)throws IOException{
+        return new ProductPreparedHistory(store).status(authority.status(),book,proof);
+    }
     private String mergeReader(Book book,long revision,int page,String kind,Object delta,int exactPageCount)throws IOException,JSONException{
         if("pdf".equals(book.format)&&"text".equals(kind)){
+            ProductPreparedHistory.Status historical=preparedHistory(book,b->exactPageCount);
+            if(!historical.writable())throw new IOException("Historical prepared position unresolved");
             Ref ref=book.refs.get("source");CatalogTranscriptStore transcripts=store.transcript2();
             CatalogTranscriptStore.Owner owner=new CatalogTranscriptStore.Owner(revision,book.id,book.incarnation,ref.id,ref.sha,ref.size,exactPageCount);
             CatalogTranscriptStore.Head head=transcripts.metadata(owner);
             if(head==null||page<1||page>head.done)throw new IOException("Prepared PDF source page unavailable");
             transcripts.read(owner,head.epoch,page); // parser+seal+chain, exact current physical source page
-            return ReaderDelta.mergePreparedPdf(book.readerRecord,page,exactPageCount,delta);
+            String next=ReaderDelta.mergePreparedPdf(book.readerRecord,page,exactPageCount,delta);
+            if(ProductPreparedHistory.VERIFIED.equals(historical.kind))new ProductPreparedHistory(store).validateNext(authority.status(),book,page,exactPageCount,next);
+            return next;
         }
         if("epub".equals(book.format)&&"graphic".equals(kind))return ReaderDelta.mergeFixedEpub(book.readerRecord,page,exactPageCount,delta);
         return ReaderDelta.merge(book.readerRecord,book.format,page,kind,delta,exactPageCount);

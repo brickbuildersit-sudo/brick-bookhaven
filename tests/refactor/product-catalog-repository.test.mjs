@@ -183,3 +183,36 @@ test('legacy demo keeps its nonzero slot, exact bytes and markers without insert
  assert.equal(cold.initial.bookIndex,1);assert.equal(cold.initial.books.filter(b=>!b.format).length,1);assert.equal(cold.initial.books[1].content,legacy.content);
  assert.equal(map.get('bookhaven-lab-state'),'exact old shelf');assert.equal(map.get('bookhaven.reader.v2'),'exact old reader');assert.deepEqual(writes,['bookhaven.native-room-prefs.v1']);
 });
+
+test('unresolved historical PDF never opens text or saves while original graphic path remains writable',async()=>{
+ const {createNativeReaderStorage}=await import('../../prototype/product-native-reader-storage.mjs');
+ const {mountPreparedPdfReader}=await import('../../prototype/pdf-prepared-reader.mjs');
+ const old={anchor:{block:'p1-b0',offset:2},marks:[{block:'p1-b0',offset:1}]};
+ const saved=[];const book={pdfKey:'qa'};
+ const storage=await createNativeReaderStorage({readReaderRecord:async()=>({page:2,record:{text:old},preparedRestore:'UNRESOLVED',preparedAnchorPage:0}),saveReaderRecord:async(...args)=>{saved.push(args);return true;}},book,{preferences:{}});
+ let oldDoc=globalThis.document,opened=0,original=0;
+ const create=()=>({children:[],append(...items){this.children.push(...items);},remove(){this.removed=true;}});
+ globalThis.document={createElement:create};
+ try{
+  const target=create(),view=mountPreparedPdfReader(target,book,{total:2},{page:2,audio:true,readerStorage:storage,preparedPagePorts:{getPage:()=>{opened++;throw Error('must not open');}},onOriginal:page=>{original=page;}});
+  assert.equal(view.snapshot().unresolved,true);assert.equal(opened,0);
+  assert.match(target.children[0].children[0].textContent,/posición anterior/);
+  target.children[0].children[1].onclick();assert.equal(original,2);
+  assert.equal(await storage.saveText(book,{anchor:{block:'p2-b0',offset:0}}),false);assert.equal(saved.length,0);
+  assert.equal(await storage.saveGraphic(book,{index:1}),true);assert.deepEqual(storage.text(),old);
+  assert.equal(saved.length,1);assert.equal(saved[0][2],'graphic');view.destroy();assert.equal(target.children[0].removed,true);
+ }finally{globalThis.document=oldDoc;}
+});
+
+test('verified PDF restoration starts at the proved historical source page rather than graphic page',async()=>{
+ const {mountPreparedPdfReader}=await import('../../prototype/pdf-prepared-reader.mjs');
+ let oldDoc=globalThis.document,opened=[];
+ const create=()=>({children:[],append(...items){this.children.push(...items);},replaceChildren(...items){this.children=items;},remove(){}});
+ globalThis.document={createElement:create};
+ try{
+  const target=create();
+  const view=mountPreparedPdfReader(target,{pdfKey:'qa'},{total:2,textPages:[1,2]},{page:2,readerStorage:{preparedRestore:'VERIFIED',preparedAnchorPage:1,text:()=>({anchor:{block:'p1-b0',offset:2}})},preparedPagePorts:{getPage:async(_key,page)=>{opened.push(page);throw Error('Stop before UI mount');}}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(view.snapshot().page,1);assert.deepEqual(opened,[1]);view.destroy();
+ }finally{globalThis.document=oldDoc;}
+});

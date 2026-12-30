@@ -238,10 +238,140 @@ public final class ProductSingleSourceRestoreTest {
             require(head!=null&&head.done==0&&s.store.hasTranscriptHistory(old),"Old cache-only transcript head absent");
             require(!new JSONObject(old.readerRecord).has("text"),"Expected no text annotations");
             Book textRecord=new Book(old.id,old.incarnation,old.title,old.format,old.aliases,old.collections,old.page,new JSONObject().put("text",new JSONObject().put("anchor",anchor(1))).toString(),old.legacyMetadata,old.refs);
-            require(!LogicalRepository.restorableOriginal(textRecord),"Unverified PDF text anchor became restorable");
+            require(LogicalRepository.restorableOriginal(textRecord),"PDF source restore must retain historical text even before proof");
             Receipt receipt=remove(s,old);Selected fresh=s.admission.issuePdf("new.pdf",bytes);Book next=s.importSelected(fresh).book;restored(old,fresh,next);
             require(s.store.hasTranscriptHistory(old)&&!s.store.hasTranscriptHistory(next)&&transcript.metadata(transcriptOwner(s,next))==null,"Old transcript leaked to fresh owner");
             denied(()->transcript.metadata(transcriptOwner(s,old)));require(s.store.restorationForRemoval(receipt.op).done,"Cache-only PDF removal not consumed");
+        }
+    }
+    private static byte[] twoPagePdf()throws IOException{
+        PdfDocument document=new PdfDocument();try{
+            for(int i=1;i<=2;i++){PdfDocument.Page page=document.startPage(new PdfDocument.PageInfo.Builder(100,150,i).create());page.getCanvas().drawColor(0xffabcdef+i);document.finishPage(page);}
+            ByteArrayOutputStream out=new ByteArrayOutputStream();document.writeTo(out);return out.toByteArray();
+        }finally{document.close();}
+    }
+    private static JSONObject pdfAnchor(int offset)throws JSONException{return new JSONObject().put("block","p1-b0").put("offset",offset);}
+    private static JSONObject pdfText(int offset)throws JSONException{
+        return new JSONObject().put("anchor",pdfAnchor(offset)).put("audio",pdfAnchor(2)).put("marks",new JSONArray().put(pdfAnchor(1)))
+            .put("notes",new JSONArray().put(new JSONObject().put("block","p1-b0").put("start",1).put("end",4).put("text","QA").put("created",123)))
+            .put("magic",new JSONObject().put("page",pdfAnchor(2)).put("index",3)).put("languageOverride","es");
+    }
+    private static JSONObject pdfGraphic()throws JSONException{
+        return new JSONObject().put("index",1).put("mode","ltr").put("double",false).put("brightness",0.9).put("margin",false).put("graphic",true);
+    }
+    private static CatalogTranscriptStore.Owner twoPageOwner(Session s,Book book)throws IOException{
+        Ref ref=book.refs.get("source");return new CatalogTranscriptStore.Owner(s.state().revision,book.id,book.incarnation,ref.id,ref.sha,ref.size,2);
+    }
+    private static void sealPdfPage(Session s,Book book,String value)throws Exception{
+        CatalogTranscriptStore t=s.store.transcript2();CatalogTranscriptStore.Owner o=twoPageOwner(s,book);CatalogTranscriptStore.Head h=t.open(o,"es");
+        JSONObject block=new JSONObject().put("id","p1-b0").put("kind","paragraph").put("text",value).put("sourcePage",1).put("chapter",JSONObject.NULL).put("offset",0).put("sourceRef",JSONObject.NULL);
+        byte[] bytes=utf8(new JSONObject().put("version",1).put("format","pdf").put("sourcePage",1).put("language","es").put("extraction","native").put("ocrConfidence",JSONObject.NULL).put("ocrRegions",0)
+            .put("blocks",new JSONArray().put(block)).put("chapters",new JSONArray()).put("length",value.length()+2));
+        String hash=CatalogTranscriptStore.digest(bytes);CatalogTranscriptStore.Begin b=t.begin(o,h.epoch,1,bytes.length,hash);
+        t.push(o,h.epoch,b.token,0,bytes,hash);t.seal(o,h.epoch,b.token,"es");
+    }
+    private static void pdfHistoricalStatus(Session s,Book book,String kind,int page)throws Exception{
+        ProductPreparedHistory.Status status=s.mutations.preparedHistory(book,b->2);
+        require(status.kind.equals(kind)&&status.anchorPage==page,"Unexpected historical prepared status "+status.kind);
+    }
+    private static void denyPdfText(Session s,Book book)throws Exception{
+        long revision=s.state().revision;
+        denied(()->s.mutations.progress(revision,UUID.randomUUID(),book.id,book.incarnation,1,"text",pdfText(3),2));
+        require(s.state().revision==revision&&s.live(book.id).readerRecord.equals(book.readerRecord),"Unresolved text mutated historical record");
+    }
+    private static void resetIntermediatePdf(Session s,Book book)throws Exception{
+        CatalogTranscriptStore t=s.store.transcript2();CatalogTranscriptStore.Owner owner=twoPageOwner(s,book);
+        CatalogTranscriptStore.Head head=t.open(owner,"es");byte[] bytes="incomplete".getBytes(StandardCharsets.UTF_8);
+        t.begin(owner,head.epoch,1,bytes.length,CatalogTranscriptStore.digest(bytes));
+        require(t.resetIncomplete(owner,head.epoch)==head.epoch+1,"Intermediate prepared reset not witnessed");
+    }
+    private static void deniedPreparedDelta(Session s,Book book,JSONObject delta)throws Exception{
+        long revision=s.state().revision;
+        denied(()->s.mutations.progress(revision,UUID.randomUUID(),book.id,book.incarnation,1,"text",delta,2));
+        require(s.state().revision==revision&&s.live(book.id).readerRecord.equals(book.readerRecord),"Invalid prepared delta changed authority");
+    }
+    private static JSONObject badPdfAnchor(String block,int offset)throws JSONException{return new JSONObject().put("block",block).put("offset",offset);}
+    private static JSONObject badPdfNote(String block,int end)throws JSONException{
+        return new JSONObject().put("block",block).put("start",0).put("end",end).put("text","QA").put("created",456);
+    }
+    private static void denyRestoredPreparedDeltas(Session s,Book book)throws Exception{
+        for(JSONObject invalid:Arrays.asList(badPdfAnchor("p999-b0",0),badPdfAnchor("p1-b999",0),badPdfAnchor("p1-b0",999999))){
+            deniedPreparedDelta(s,book,pdfText(3).put("anchor",invalid));deniedPreparedDelta(s,book,pdfText(3).put("audio",invalid));
+            JSONObject mark=pdfText(3);mark.getJSONArray("marks").put(invalid);deniedPreparedDelta(s,book,mark);
+            deniedPreparedDelta(s,book,pdfText(3).put("magic",new JSONObject().put("page",invalid).put("index",1)));
+        }
+        for(JSONObject invalid:Arrays.asList(badPdfNote("p999-b0",1),badPdfNote("p1-b999",1),badPdfNote("p1-b0",999999))){
+            JSONObject note=pdfText(3);note.getJSONArray("notes").put(invalid);deniedPreparedDelta(s,book,note);
+        }
+    }
+    private static void preparedPdfTimeline(Path parent,int mode)throws Exception{
+        Path root=Files.createTempDirectory(parent,"pdf-history-restore-");byte[] raw=twoPagePdf();
+        Book old,intermediate,next;Receipt removed;
+        try(Session s=new Session(root,mode!=2)){
+            Book first=mode==2?seedMissingPdfText(s,raw,1000):s.importSelected(s.admission.issuePdf("old.pdf",raw)).book;
+            sealPdfPage(s,first,"Texto sintetico de prueba.");
+            if(mode!=2)s.mutations.progress(s.state().revision,UUID.randomUUID(),first.id,first.incarnation,1,"text",pdfText(2),2);
+            old=s.live(first.id);removed=remove(s,old);Selected fresh=s.admission.issuePdf("fresh.pdf",raw);
+            intermediate=s.importSelected(fresh).book;restored(old,fresh,intermediate);
+            pdfHistoricalStatus(s,intermediate,ProductPreparedHistory.UNRESOLVED,0);denyPdfText(s,intermediate);
+            s.mutations.progress(s.state().revision,UUID.randomUUID(),intermediate.id,intermediate.incarnation,2,"graphic",pdfGraphic(),2);
+            intermediate=s.live(intermediate.id);
+            require(intermediate.page==2&&ReaderDelta.canonical(new JSONObject(intermediate.readerRecord).get("text")).equals(ReaderDelta.canonical(new JSONObject(old.readerRecord).get("text"))),"Graphic path lost historical text");
+            if(mode==1||mode==3){
+                sealPdfPage(s,intermediate,"Texto sintetico distinto.");
+                pdfHistoricalStatus(s,intermediate,ProductPreparedHistory.UNRESOLVED,0);denyPdfText(s,intermediate);
+            }
+            if(mode==4){resetIntermediatePdf(s,intermediate);pdfHistoricalStatus(s,intermediate,ProductPreparedHistory.UNRESOLVED,0);}
+            if(mode==5){
+                sealPdfPage(s,intermediate,"Texto sintetico de prueba.");pdfHistoricalStatus(s,intermediate,ProductPreparedHistory.VERIFIED,1);
+                s.mutations.progress(s.state().revision,UUID.randomUUID(),intermediate.id,intermediate.incarnation,1,"text",pdfText(3),2);
+                intermediate=s.live(intermediate.id);
+            }
+            remove(s,intermediate);Selected again=s.admission.issuePdf("again.pdf",raw);next=s.importSelected(again).book;restored(intermediate,again,next);
+            pdfHistoricalStatus(s,next,ProductPreparedHistory.UNRESOLVED,0);denyPdfText(s,next);
+        }
+        try(Session s=new Session(root,false)){
+            next=s.live(next.id);require(s.store.removalForOwner(old.id,old.incarnation).matches(removed)&&s.state().retired.get(old.id).readerRecord.equals(old.readerRecord),"Historical retirement changed");
+            require(!s.store.hasTranscriptHistory(next),"Fresh owner inherited retired transcript");
+            sealPdfPage(s,next,mode==1?"Texto sintetico distinto.":"Texto sintetico de prueba.");
+            if(mode==1||mode==2||mode==5){pdfHistoricalStatus(s,next,ProductPreparedHistory.UNRESOLVED,0);denyPdfText(s,next);return;}
+            pdfHistoricalStatus(s,next,ProductPreparedHistory.VERIFIED,1);
+            require(next.page==2,"Historical anchor status moved graphic page");
+            denyRestoredPreparedDeltas(s,next);
+            s.mutations.progress(s.state().revision,UUID.randomUUID(),next.id,next.incarnation,1,"text",pdfText(3),2);
+            require(new JSONObject(s.live(next.id).readerRecord).getJSONObject("text").getJSONObject("anchor").getInt("offset")==3,"Fresh exact proof did not unlock text");
+            denied(()->s.store.transcript2().metadata(twoPageOwner(s,old)));
+        }
+    }
+    private static Book seedMissingPdfText(Session s,byte[] raw,int offset)throws Exception{
+        Selected fixture=new Selected("legacy.pdf",raw,false,"pdf");Book base=fixture.book;
+        JSONObject history=pdfText(offset);
+        JSONObject metadata=new JSONObject(base.legacyMetadata).put("entryId",base.id.toString()).put("incarnation",base.incarnation.toString()).put("title",base.title).put("format",base.format).put("pdfKey",UUID.randomUUID().toString());
+        Book old=new Book(base.id,base.incarnation,base.title,base.format,base.aliases,base.collections,1,new JSONObject().put("text",history).toString(),metadata.toString(),base.refs);
+        LegacyExport export=new LegacyExport(Collections.singletonList(old));
+        JSONObject shelf=new JSONObject().put("books",new JSONArray().put(metadata)).put("bookIndex",0);
+        byte[] inventory=utf8(new JSONObject().put("bookhaven-lab-state",shelf.toString()).put("bookhaven-lab-state-recovery-v1",JSONObject.NULL).put("bookhaven.reader.v2",new JSONObject().put("entry:"+old.id,history).toString()).put("bookhaven.comic.reader.v1",JSONObject.NULL));
+        ProductMigrationJournal journal=s.store.productMigrationJournal();LogicalRepository repository=new LogicalRepository(s.store,s.blobs,(t,o,m)->{throw new IOException("No native copy claim");});
+        ProductCatalogMigration migration=new ProductCatalogMigration(s.store,s.blobs,repository,journal);String browser=CatalogTranscriptStore.digest(inventory);
+        migration.begin(browser,EXPECT,export);journal.saveInventory(export.digest,inventory);migration.stage(export.digest,old.refs.get("source").id,()->new ByteArrayInputStream(raw));
+        migration.cutover(export.digest,new ProductCatalogMigration.NativeCutoverGuard(){
+            public boolean browserFrozenAndCurrent(String digest){return browser.equals(digest);}
+            public boolean completeDerivedProof(String digest,String expectation)throws IOException{
+                try{State state=s.store.read();journal.inventory(digest).verifyLive(state);return export.digest.equals(digest)&&EXPECT.equals(expectation)&&state.books.get(old.id).readerRecord.equals(old.readerRecord);}catch(JSONException e){throw new IOException(e);}
+            }
+            public boolean authorized(){return true;}
+        });
+        return s.live(old.id);
+    }
+    private static void missingPdfHistory(Path parent)throws Exception{
+        Path root=Files.createTempDirectory(parent,"pdf-missing-history-");byte[] raw=twoPagePdf();
+        try(Session s=new Session(root,false)){
+            Book old=seedMissingPdfText(s,raw,2);require(!s.store.hasTranscriptHistory(old),"Missing-history fixture has old cache");
+            remove(s,old);Selected fresh=s.admission.issuePdf("fresh.pdf",raw);Book next=s.importSelected(fresh).book;restored(old,fresh,next);
+            sealPdfPage(s,next,"Texto sintetico de prueba.");
+            pdfHistoricalStatus(s,next,ProductPreparedHistory.UNRESOLVED,0);denyPdfText(s,next);
+            s.mutations.progress(s.state().revision,UUID.randomUUID(),next.id,next.incarnation,2,"graphic",pdfGraphic(),2);
+            require(s.live(next.id).page==2&&ReaderDelta.canonical(new JSONObject(s.live(next.id).readerRecord).get("text")).equals(ReaderDelta.canonical(new JSONObject(old.readerRecord).get("text"))),"Missing old witness altered text");
         }
     }
     private static byte[] utf8(JSONObject object){return object.toString().getBytes(StandardCharsets.UTF_8);}
@@ -606,7 +736,7 @@ public final class ProductSingleSourceRestoreTest {
     }
     public static void main(String[] args)throws Exception{
         require(args.length==1&&args[0].startsWith("/data/local/tmp/bh-legacy-history-"),"Disposable Android root required");
-        largeDerivedProof(Paths.get(args[0]));derivedRangeOwnerContract(Paths.get(args[0]));restoreTimeline(Paths.get(args[0]));coverTimeline(Paths.get(args[0]));cacheOnlyPdfTimeline(Paths.get(args[0]));derivedTxtTimeline(Paths.get(args[0]));derivedEpubTimeline(Paths.get(args[0]));derivedCbzTimeline(Paths.get(args[0]));for(int mode=0;mode<3;mode++)denyDerivedCbz(Paths.get(args[0]),mode);denyDerivedEpub(Paths.get(args[0]),"../outside.xhtml",false);denyDerivedEpub(Paths.get(args[0]),"https://external.invalid/a.xhtml",false);denyDerivedEpub(Paths.get(args[0]),null,true);for(int mode=0;mode<3;mode++)deniedDerivedRoot(Paths.get(args[0]),mode);ambiguousTimeline(Paths.get(args[0]));wrongDigestTimeline(Paths.get(args[0]));
+        largeDerivedProof(Paths.get(args[0]));derivedRangeOwnerContract(Paths.get(args[0]));restoreTimeline(Paths.get(args[0]));coverTimeline(Paths.get(args[0]));cacheOnlyPdfTimeline(Paths.get(args[0]));for(int mode=0;mode<6;mode++)preparedPdfTimeline(Paths.get(args[0]),mode);missingPdfHistory(Paths.get(args[0]));derivedTxtTimeline(Paths.get(args[0]));derivedEpubTimeline(Paths.get(args[0]));derivedCbzTimeline(Paths.get(args[0]));for(int mode=0;mode<3;mode++)denyDerivedCbz(Paths.get(args[0]),mode);denyDerivedEpub(Paths.get(args[0]),"../outside.xhtml",false);denyDerivedEpub(Paths.get(args[0]),"https://external.invalid/a.xhtml",false);denyDerivedEpub(Paths.get(args[0]),null,true);for(int mode=0;mode<3;mode++)deniedDerivedRoot(Paths.get(args[0]),mode);ambiguousTimeline(Paths.get(args[0]));wrongDigestTimeline(Paths.get(args[0]));
         System.out.println("PASS ProductSingleSourceRestore: actual SQLite/vault; two cycles, exact latest reader, abandon/cold retry and typed recovery");
     }
 }

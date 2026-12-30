@@ -176,9 +176,6 @@ public final class LogicalRepository {
     static boolean restorableOriginal(Book old)throws IOException{
         if(old.representation!=Representation.ORIGINAL||"cbr".equals(old.format))return false;
         for(String role:old.refs.keySet())if(!Arrays.asList("source","coverFront","coverBack").contains(role))return false;
-        if("pdf".equals(old.format))try{
-            return !new JSONObject(old.readerRecord).has("text"); // a fresh prepared page must prove old text anchors first
-        }catch(JSONException failure){throw new IOException("Retired PDF record unavailable",failure);}
         return true;
     }
     static String restoredMetadata(Book old)throws IOException{

@@ -188,11 +188,12 @@ final class CatalogTranscriptStore {
         return tx(o,()->pushLocked(o,epoch,token,index,data,hash));
     }
     private final class Chunks extends InputStream {
-        final Owner o;final boolean sealed;final int page,epoch;final long total;final String expected;final MessageDigest digest;
+        final Owner o;final boolean sealed;final int page,epoch;final long total;final String expected;final MessageDigest digest;final Guard readGuard;
         long seen;int index,at;byte[] data;boolean verified;
-        Chunks(Owner o,boolean sealed,int page,int epoch,long total,String expected)throws IOException{this.o=o;this.sealed=sealed;this.page=page;this.epoch=epoch;this.total=total;this.expected=expected;digest=sha();}
+        Chunks(Owner o,boolean sealed,int page,int epoch,long total,String expected)throws IOException{this(o,sealed,page,epoch,total,expected,guard);}
+        Chunks(Owner o,boolean sealed,int page,int epoch,long total,String expected,Guard readGuard)throws IOException{this.o=o;this.sealed=sealed;this.page=page;this.epoch=epoch;this.total=total;this.expected=expected;this.readGuard=readGuard;digest=sha();}
         private boolean next()throws IOException{
-            guard.admit(o);current(o,epoch);
+            readGuard.admit(o);current(o,epoch);
             if(seen==total){if(!verified){if(!expected.equals(hex(digest.digest())))throw new IOException("Transcript full digest");verified=true;}return false;}
             String sql="SELECT digest,data FROM "+P+(sealed?"sealed":"chunks")+" WHERE "+K+(sealed?" AND page=? AND idx=?":" AND idx=?");
             try(Cursor c=db.rawQuery(sql,sealed?o.key(page,index):o.key(index))){
@@ -263,9 +264,9 @@ final class CatalogTranscriptStore {
         return page(o,s.page);
     }
     Seal seal(Owner o,int epoch,String token,String detected)throws IOException{o.writable();if(!language(detected))throw new IOException("Detected language");return tx(o,()->sealLocked(o,epoch,token,detected));}
-    private StreamingPageValidator.Result parseSealed(Owner o,int epoch,Seal s)throws IOException{
-        try(Chunks in=new Chunks(o,true,s.page,epoch,s.total,s.digest)){
-            StreamingPageValidator.Result p=StreamingPageValidator.validate(in,s.page);
+    private StreamingPageValidator.Result parseSealed(Owner o,int epoch,Seal s,Guard reader,Map<String,Integer> offsets)throws IOException{
+        try(Chunks in=new Chunks(o,true,s.page,epoch,s.total,s.digest,reader)){
+            StreamingPageValidator.Result p=StreamingPageValidator.validate(in,s.page,offsets);
             if(!in.verified)throw new IOException("Read integrity");return p;
         }
     }
@@ -280,14 +281,56 @@ final class CatalogTranscriptStore {
         if(s.page==h.done&&(!h.receipt.equals(s.receipt)||!totals.matches(h)||!h.detected.equals(s.detected)||!h.language.equals(s.language)))throw new IOException("Transcript head witness");
     }
     private Seal readLocked(Owner o,int epoch,int number)throws IOException{
+        return readLocked(o,epoch,number,guard,Collections.emptyMap());
+    }
+    private Seal readLocked(Owner o,int epoch,int number,Guard reader,Map<String,Integer> offsets)throws IOException{
         Head h=current(o,epoch);Seal s=page(o,number);
         if(s==null||number>h.done)throw new IOException("Unsealed transcript");
-        StreamingPageValidator.Result p=parseSealed(o,epoch,s);
+        StreamingPageValidator.Result p=parseSealed(o,epoch,s,reader,offsets);
         Seal prev=number==1?null:page(o,number-1);
         if(number>1&&prev==null)throw new IOException("Missing prior witness");
         Totals totals=Totals.after(prev,p,s.total);
         validatePayload(s,p);validateChain(o,s,prev,totals);validateHead(h,s,totals);
         return s;
+    }
+    /** Internal restore witness only: old owner admitted by exact retained row/receipt
+     * before this call on the serial catalog queue. No old payload leaves the store. */
+    boolean matchingHistoricalPages(Owner active,Owner retired,Map<Integer,Map<String,Integer>> pages)throws IOException{
+        if(active.entry.equals(retired.entry)||active.revision!=retired.revision||active.shadowExport!=null||retired.shadowExport!=null||!active.sha.equals(retired.sha)||active.size!=retired.size||active.pages!=retired.pages||pages.isEmpty()||pages.size()>131)throw new IOException("Historical transcript owner");
+        return tx(active,()->compareHistorical(active,retired,pages));
+    }
+    private void verifyRetiredSource(Owner o)throws IOException{
+        String sql="SELECT 1 FROM entries e JOIN refs r ON r.entry_id=e.entry_id AND r.slot='source' JOIN media m ON m.media_id=r.media_id JOIN removal_receipts rm ON rm.entry_id=e.entry_id AND rm.incarnation=e.incarnation WHERE e.entry_id=? AND e.incarnation=? AND e.phase='RETIRED' AND e.format='pdf' AND m.media_id=? AND m.kind='pdf' AND m.sha256=? AND m.size=?";
+        try(Cursor c=db.rawQuery(sql,new String[]{o.entry.toString(),o.incarnation.toString(),o.source.toString(),o.sha,Long.toString(o.size)})){
+            if(!c.moveToFirst()||c.moveToNext())throw new IOException("Historical retired source admission");
+        }
+    }
+    private boolean compareHistorical(Owner active,Owner retired,Map<Integer,Map<String,Integer>> pages)throws IOException{
+        verifyRetiredSource(retired);
+        Head current=head(active),old=head(retired);
+        if(current==null||old==null)return false;
+        // Private callback bound to this single exact owner and active revision.
+        Guard retiredRead=o->{if(o!=retired)throw new IOException("Historical transcript scope");guard.admit(active);};
+        for(Map.Entry<Integer,Map<String,Integer>> item:pages.entrySet()){
+            int page=item.getKey();
+            if(page<1||page>active.pages||page>current.done||page>old.done)return false;
+            Seal before=readLocked(retired,old.epoch,page,retiredRead,item.getValue());
+            Seal after=readLocked(active,current.epoch,page,guard,item.getValue());
+            if(!before.digest.equals(after.digest))return false;
+        }
+        return true;
+    }
+    boolean proveCurrentOffsets(Owner active,Map<Integer,Map<String,Integer>> pages)throws IOException{
+        if(pages.isEmpty()||pages.size()>131)return false;
+        return tx(active,()->verifyCurrentOffsets(active,pages));
+    }
+    private boolean verifyCurrentOffsets(Owner active,Map<Integer,Map<String,Integer>> pages)throws IOException{
+        Head current=head(active);if(current==null)return false;
+        for(Map.Entry<Integer,Map<String,Integer>> item:pages.entrySet()){
+            int page=item.getKey();if(page<1||page>active.pages||page>current.done)return false;
+            readLocked(active,current.epoch,page,guard,item.getValue());
+        }
+        return true;
     }
     Seal read(Owner o,int epoch,int page)throws IOException{if(page<1||page>o.pages)throw new IOException("Source page");return tx(o,()->readLocked(o,epoch,page));}
     byte[] readChunk(Owner o,int epoch,int page,int idx,String receipt)throws IOException{
