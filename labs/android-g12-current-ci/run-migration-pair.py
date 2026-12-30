@@ -1572,18 +1572,105 @@ def original_saf_target(ns,view,provider,labels,file=False):
  if len(found)>1 or file and len(hits)>1:raise RuntimeError('ORIGINAL_SAF_TARGET_AMBIGUOUS')
  return next(iter(found),None),len(hits)
 
+
+def original_saf_drawer_snapshot(ns,view,provider):
+ # Exact f906d99 screenshot: drawer is OPEN, Recent selected, Downloads is
+ # a ListView item (not a nonactionable current-directory title). AOSP
+ # RootsFragment 4ecb25a6...:173-175 wires roots_list OnItemClickListener;
+ # item.open() then closes drawer (108-115). drawer_layout/item_root source:
+ # 223d2fc64...:1605-1680, 3460-3544. Runtime resource/structure is mandatory;
+ # no static screenshot coordinates or assumed Google provider internals.
+ def visible(n):return n.get('package')==provider and n.get('visible-to-user','').casefold()!='false' and valid_bounds(n.get('bounds',''),view)
+ def owned_id(n,name):return n.get('resource-id') in {p+':id/'+name for p in DOC}
+ def ids(name):return [n for n in ns if visible(n) and owned_id(n,name)]
+ def box(n):return valid_bounds(n.get('bounds',''),view)
+ def contained(inner,outer):return inner and outer and outer[0]<=inner[0]<inner[2]<=outer[2] and outer[1]<=inner[1]<inner[3]<=outer[3]
+ head=original_saf_visible(ns,view,provider,('Open from',))
+ drawer=ids('drawer_roots');roots=ids('roots_list')
+ if not head and not drawer and not roots:return None
+ if len(head)!=1 or len(drawer)!=1 or len(roots)!=1:raise WitnessError('ORIGINAL_SAF_DRAWER_STRUCTURE_UNAVAILABLE')
+ drawer,roots,head=drawer[0],roots[0],head[0]
+ layouts=ids('drawer_layout');toolbars=ids('roots_toolbar')
+ parents={child:parent for parent in ns for child in parent}
+ if len(layouts)!=1 or len(toolbars)!=1:raise WitnessError('ORIGINAL_SAF_DRAWER_LAYOUT_UNAVAILABLE')
+ layout,toolbar=layouts[0],toolbars[0]
+ # AndroidX 69729156...:199-201,2354-2357 and older support 791503f...:2286
+ # publish these exact accessibility class names; resource ID alone is not
+ # modality. Generic FrameLayout/ViewGroup is never a DrawerLayout proof.
+ if layout.get('class') not in ('androidx.drawerlayout.widget.DrawerLayout','android.support.v4.widget.DrawerLayout'):raise WitnessError('ORIGINAL_SAF_DRAWER_MODAL_ROLE_UNAVAILABLE')
+ modal=set(drawer.iter('node'));root_nodes=set(roots.iter('node'))
+ if parents.get(drawer) is not layout or roots not in modal or toolbar not in modal or head not in set(toolbar.iter('node')) or head in root_nodes:raise RuntimeError('ORIGINAL_SAF_DRAWER_OWNERSHIP_UNVERIFIED')
+ def visible_modal_chain(node):
+  while node is not layout:
+   parent=parents.get(node)
+   if not visible(node) or node.get('enabled')=='false' or parent is None or not visible(parent) or parent.get('enabled')=='false' or not contained(box(node),box(parent)):raise RuntimeError('ORIGINAL_SAF_DRAWER_INVISIBLE_MODAL_CHAIN')
+   node=parent
+  if not visible(layout) or layout.get('enabled')=='false':raise RuntimeError('ORIGINAL_SAF_DRAWER_INVISIBLE_MODAL_CHAIN')
+ visible_modal_chain(head);visible_modal_chain(roots)
+ if roots.get('class') not in ('android.widget.ListView','com.android.documentsui.sidebar.RootsList') or roots.get('enabled')!='true':raise WitnessError('ORIGINAL_SAF_ROOT_LIST_ROLE_UNAVAILABLE')
+ # Exact DrawerLayout sibling (the content behind the modal scrim only).
+ under=[n for n in layout if n is not drawer]
+ if len(under)!=1 or under[0].get('package')!=provider or under[0].get('class') not in ('androidx.coordinatorlayout.widget.CoordinatorLayout','android.view.ViewGroup','android.widget.FrameLayout'):raise WitnessError('ORIGINAL_SAF_DRAWER_CONTENT_SCOPE_UNAVAILABLE')
+ behind=set(under[0].iter('node'))
+ if any(n.get('package')!=provider for n in modal):raise RuntimeError('ORIGINAL_SAF_DRAWER_FOREIGN_SUBTREE')
+ db,lb,hb=box(drawer),box(roots),box(head)
+ if not contained(db,box(layout)) or not contained(lb,db) or not contained(hb,db) or hb[3]>lb[1] or db[2]-db[0]>=view[0]:raise RuntimeError('ORIGINAL_SAF_DRAWER_BOUNDS_UNVERIFIED')
+ # Four known roots from the independently inspected disposable screenshot;
+ # list-item selection is supported by actual RootsFragment item click,
+ # even if RootItemView itself exposes clickable=false in UiAutomator.
+ names=('Recent','Documents','Downloads','sdk_gphone64_x86_64')
+ title_nodes=[n for n in root_nodes if visible(n) and n.get('resource-id')=='android:id/title']
+ if len(title_nodes)!=len(names) or {n.get('text','').strip() for n in title_nodes}!=set(names):raise RuntimeError('ORIGINAL_SAF_DRAWER_ROOT_IDENTITIES_UNVERIFIED')
+ rows={}
+ for name in names:
+  title=next(n for n in title_nodes if n.get('text','').strip()==name)
+  visible_modal_chain(title)
+  row=title
+  while parents.get(row) is not roots:
+   row=parents.get(row)
+   if row is None or row not in root_nodes:raise RuntimeError('ORIGINAL_SAF_DRAWER_ROW_UNVERIFIED')
+  rb,tb=box(row),box(title)
+  if row is title or row.get('class') not in ('android.widget.LinearLayout','android.view.ViewGroup','com.android.documentsui.sidebar.RootItemView') or row.get('enabled')!='true' or title.get('enabled')!='true' or title.get('class')!='android.widget.TextView':raise WitnessError('ORIGINAL_SAF_DRAWER_ROW_ROLE_UNAVAILABLE')
+  if not contained(rb,lb) or not contained(tb,rb) or (rb[2]-rb[0])*(rb[3]-rb[1])>=view[0]*view[1]//4:raise RuntimeError('ORIGINAL_SAF_DRAWER_ROW_BOUNDS_UNVERIFIED')
+  if [n for n in row.iter('node') if n in title_nodes]!=[title]:raise RuntimeError('ORIGINAL_SAF_DRAWER_MIXED_ROW')
+  rows[name]=(row,title,rb,tb)
+ for i,name in enumerate(names):
+  for sibling in names[i+1:]:
+   if rows[name][2][3]>rows[sibling][2][1] or any_overlap(rows[name][2],rows[sibling][2]):raise RuntimeError('ORIGINAL_SAF_DRAWER_ROWS_OVERLAP')
+ row,title,rb,tb=rows['Downloads'];ancestors=set();cursor=parents.get(row)
+ while cursor is not None:
+  if cursor.get('package')!=provider:raise RuntimeError('ORIGINAL_SAF_DRAWER_FOREIGN_ANCESTOR')
+  ancestors.add(cursor);cursor=parents.get(cursor)
+ for n in ns:
+  if n is row or n.get('visible-to-user','').casefold()=='false':continue
+  b=box(n)
+  if not b or not any_overlap(rb,b):continue
+  if n.get('package')!=provider:raise RuntimeError('ORIGINAL_SAF_DRAWER_FOREIGN_OVERLAP')
+  if n in behind:continue # proven sibling beneath verified modal drawer
+  if not any(n.get(k)=='true' for k in ('clickable','long-clickable','checkable')):continue
+  # Exact structural ancestors may dispatch list events; no unrelated or
+  # child control is ignored, nor a labelled/semantic ancestor.
+  if n in ancestors and (n in (roots,drawer,layout) or n.get('class') in ('android.widget.FrameLayout','android.widget.LinearLayout','android.view.ViewGroup','androidx.coordinatorlayout.widget.CoordinatorLayout')) and not n.get('text','').strip() and not n.get('content-desc','').strip() and n.get('checkable')!='true' and (n is roots or n.get('long-clickable')!='true'):continue
+  raise RuntimeError('ORIGINAL_SAF_DRAWER_ACTIONABLE_OVERLAP')
+ counts={'drawer_open':1,'root_list_verified':1,'known_root_rows':4,'downloads_row_verified':1,'downloads_visible':1,'downloads_actionable':1,'show_roots_visible':0,'show_roots_actionable':0,'fixture_visible':0,'fixture_actionable':0}
+ # Tap inside exact enabled title inside its real row, not the list parent.
+ # Compare the full modal witness across two fresh observations.
+ return {'kind':'DOWNLOADS_ROW','target':(provider,tb),'counts':counts,'drawer_geometry':{'layout_role':layout.get('class'),'drawer':db,'list':lb,'header':hb,'rows':[rows[n][2:] for n in names]}}
+
 def original_saf_snapshot(ns,view,provider):
  if provider not in DOC:raise RuntimeError('ORIGINAL_SAF_PROVIDER_DENIED')
+ drawer=original_saf_drawer_snapshot(ns,view,provider)
+ if drawer is not None:return drawer
  nav,n=original_saf_target(ns,view,provider,ORIGINAL_SAF_NAV)
  root,r=original_saf_target(ns,view,provider,ORIGINAL_SAF_ROOT)
  file,f=original_saf_target(ns,view,provider,ORIGINAL_SAF_FILE,file=True)
  if f and file is None:raise RuntimeError('ORIGINAL_SAF_FIXTURE_VISIBLE_BUT_NOT_ADMISSIBLE')
- counts={'show_roots_visible':n,'show_roots_actionable':int(nav is not None),'downloads_visible':r,'downloads_actionable':int(root is not None),'fixture_visible':f,'fixture_actionable':int(file is not None)}
+ counts={'drawer_open':0,'show_roots_visible':n,'show_roots_actionable':int(nav is not None),'downloads_visible':r,'downloads_actionable':int(root is not None),'fixture_visible':f,'fixture_actionable':int(file is not None)}
  # The nonactionable visible Downloads title identifies current directory.
  # An actionable Downloads row in the root drawer is a navigation target,
  # not permission to select any behind-drawer file.
  if r==1 and root is None and nav is not None and file is not None:kind='FILE'
- elif root is not None and file is None:kind='DOWNLOADS_ROW'
+ elif root is not None:raise WitnessError('ORIGINAL_SAF_UNVERIFIED_DRAWER_ROW')
  elif root is None and nav is not None and file is None:kind='SHOW_ROOTS'
  else:kind='WAIT'
  return {'kind':kind,'target':{'FILE':file,'DOWNLOADS_ROW':root,'SHOW_ROOTS':nav}.get(kind),'counts':counts}
@@ -1669,7 +1756,9 @@ def original_saf_failure_capture(pid):
    req(adb('shell','ls','-A','/sdcard/Download')=='g12-h2-rar4.cbr','Original picker diagnostic inventory not exact')
    provider=original_saf_owner();ns=nodes({provider});view=viewport()
    witness=original_saf_snapshot(ns,view,provider);known=witness['counts']
-   req(witness['kind'] in ('SHOW_ROOTS','FILE') and known['downloads_visible']==1 and known['downloads_actionable']==0 and known['show_roots_visible']==1 and known['show_roots_actionable']==1 and known['fixture_visible']<=1 and original_saf_owner()==provider,'Original picker diagnostic current Downloads scope unverified')
+   current=witness['kind'] in ('SHOW_ROOTS','FILE') and known['downloads_visible']==1 and known['downloads_actionable']==0 and known['show_roots_visible']==1 and known['show_roots_actionable']==1 and known['fixture_visible']<=1 and known['drawer_open']==0
+   opened=witness['kind']=='DOWNLOADS_ROW' and known['drawer_open']==1 and known['root_list_verified']==1 and known['known_root_rows']==4
+   req((current or opened) and original_saf_owner()==provider,'Original picker diagnostic current directory or modal drawer scope unverified')
    req(adb('shell','pidof',P)==pid,'Original picker diagnostic owner changed')
    return provider,witness
   before=current_scope()
@@ -1687,7 +1776,7 @@ def original_saf_select(pid):
  # Native picker has 120s request lifetime. Reserve margin for return;
  # the overall CI deadline is also enforced on every ADB command.
  end=time.monotonic()+100
- first=original_saf_wait(pid,{'FILE'},20)
+ first=original_saf_wait(pid,{'FILE','DOWNLOADS_ROW'},20)
  if first is None:first=original_saf_wait(pid,{'FILE','SHOW_ROOTS','DOWNLOADS_ROW'},8)
  req(first is not None,'ORIGINAL_SAF_INITIAL_SCOPE_UNAVAILABLE')
  chosen=original_saf_commit(pid,first,{'FILE','SHOW_ROOTS','DOWNLOADS_ROW'},18,end)
