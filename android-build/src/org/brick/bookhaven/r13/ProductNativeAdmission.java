@@ -126,6 +126,19 @@ final class ProductNativeAdmission implements ProductCatalogMutations.NativeAdmi
     }
     private static final class ClaimedCbr extends Claimed implements ProductCatalogMutations.ClaimedCbr {
         ClaimedCbr(Receipt receipt){super(receipt);}
+        @Override public CbrPack.Index proveDerivedPack(Book admitted)throws IOException{
+            Ref raw=admitted.refs.get("source"),pack=admitted.refs.get("comicPages");
+            if(closed||!consumedRaw(raw.id)||!admitted.id.equals(receipt.book.id)||!admitted.incarnation.equals(receipt.book.incarnation)||!admitted.refs.equals(receipt.book.refs))
+                throw new IOException("Derived CBR receipt owner");
+            try{
+                org.json.JSONObject metadata=new org.json.JSONObject(admitted.legacyMetadata);
+                try(InputStream stream=consume(pack.id).open()){
+                    CbrPack.Index index=CbrPack.verifyPrepared(stream,receipt.pack.built,new CbrPack.Source(raw.sha,raw.size),pack.sha,metadata.getString("cbrIndexSha"),pack.size,()->!closed&&receipt.live());
+                    if(index.pages.size()!=metadata.getInt("cbrPageCount")||!receipt.live())throw new IOException("Derived CBR page count/receipt");
+                    return index;
+                }
+            }catch(org.json.JSONException e){throw new IOException("Derived CBR receipt metadata",e);}
+        }
         public void verifyPack(Book pending)throws IOException{
             if(closed||!receipt.live()||!pending.id.equals(receipt.book.id)||!pending.incarnation.equals(receipt.book.incarnation)||!pending.refs.equals(receipt.book.refs))throw new IOException("Pack receipt owner");
             Ref source=pending.refs.get("source"),pack=pending.refs.get("comicPages");CbrPack.Built result=CbrPack.recover(receipt.pack.file,new CbrPack.Source(source.sha,source.size),pack.sha,receipt.pack.built.index.digest);

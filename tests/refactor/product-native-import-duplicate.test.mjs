@@ -94,7 +94,7 @@ function derivedDuplicateHost(book){
  return {host,calls,good,proof,setResponse:r=>{response=r;}};
 }
 test('typed derived duplicate ACK keeps exact existing source and selection for all proved profiles',async()=>{
- for(const format of ['txt','epub','cbz']){
+ for(const format of ['txt','epub','cbz','cbr']){
   const book={...derived,format,...(format==='epub'?{summary:{...derived.summary,derivedProfile:'semantic-text'}}:{})};const f=derivedDuplicateHost(book),repo=await repository(f);
   const existing=repo.initial.books.find(b=>b.entryId===book.id);
   const ui=createNativeLibraryUi({repository:repo,replaceBooks:()=>assert.fail('No replacement'),changed:()=>assert.fail('No selection change')});
@@ -171,4 +171,22 @@ test('derived EPUB rejects missing or unknown profile in initial projection, reb
   const invalidProjection=await derivedRepository(ack,bad);await assert.rejects(invalidProjection.importNativeReceipt('saf',id(4),1));
   const f=derivedDuplicateHost(good),repo=await repository(f);f.setResponse({...f.good,book:bad});await assert.rejects(repo.importNativeReceipt('saf',id(4),1));
  }
+});
+
+test('typed CBR historical rebind uses exact raw/derived limits and source-only cover projection',async()=>{
+ const cbr={...derived,format:'cbr',page:0,source:{...derived.source,size:150*1024*1024}},proof={...rebind.derivedRebind,kind:'legacy-derived-cbr-rebind',rawSize:64*1024*1024},ack={...rebind,book:cbr,derivedRebind:proof};
+ const repo=await derivedRepository(ack,cbr);await repo.importNativeReceipt('saf',id(4),1);
+ const book=repo.initial.books.find(b=>b.entryId===cbr.id);assert.equal(book.comicKey,cbr.source.id);assert.equal(book.coverFront,undefined);assert.equal(repo.revision,5);
+ for(const invalid of [{...ack,derivedRebind:{...proof,kind:'legacy-derived-cbz-rebind'}},{...ack,derivedRebind:{...proof,rawSize:6}},{...ack,derivedRebind:{...proof,rawSize:64*1024*1024+1}},
+  {...ack,book:{...cbr,source:{...cbr.source,size:401*1024*1024+1}}},{...ack,book:{...cbr,summary:{...cbr.summary,coverBack:id(14)}}},{...ack,embeddedCover:{status:'NONE'}}]){
+  const denied=await derivedRepository(invalid,cbr);await assert.rejects(denied.importNativeReceipt('saf',id(4),1));
+ }
+ const wrong=await derivedRepository(ack,{...cbr,summary:{...cbr.summary,coverBack:id(14)}});await assert.rejects(wrong.importNativeReceipt('saf',id(4),1),/Portada CBR/);
+});
+test('derived CBR duplicate ACK cannot change existing cover, raw fingerprint or format',async()=>{
+ const book={...derived,format:'cbr',source:{...derived.source,size:140*1024*1024},summary:{...derived.summary,coverFront:id(14),coverFrontKind:'assigned',coverFrontColor:'#123456'}};
+ const f=derivedDuplicateHost(book),repo=await repository(f),reply=await repo.importNativeReceipt('saf',id(4),1);assert.equal(reply.duplicate,true);
+ for(const invalid of [{...f.good,derivedDuplicate:{...f.proof,kind:'legacy-derived-cbz-duplicate'}},{...f.good,derivedDuplicate:{...f.proof,rawSize:64*1024*1024+1}},
+  {...f.good,derivedDuplicate:{...f.proof,rawSha:'c'.repeat(64)}},{...f.good,book:{...book,summary:{...book.summary,coverFront:id(99)}}}]){f.setResponse(invalid);await assert.rejects(repo.importNativeReceipt('saf',id(4),1));}
+ assert.equal(repo.revision,3);assert.equal(f.calls.filter(x=>x==='catalogStatus').length,1);assert.equal(repo.initial.books.find(b=>b.entryId===book.id).coverFront,id(14));
 });

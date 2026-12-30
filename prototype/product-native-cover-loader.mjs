@@ -47,7 +47,7 @@ function normalizedGraphicCover(result,format){
  return blob(result?.blob)&&result.blob.type==='image/jpeg'&&result.blob.size<=350*1024?{blob:result.blob,color:color(result.color),manual:false,provenance:'native-derived-'+format+'-first-page'}:null;
 }
 function derivedGraphicCoverEligible(book){
- return book.representation==='LEGACY_DERIVED_V2'&&(book.format==='cbz'&&book.comicKey===book.source.id||book.format==='epub'&&book.derivedProfile==='decoded-pages');
+ return book.representation==='LEGACY_DERIVED_V2'&&(['cbz','cbr'].includes(book.format)&&book.comicKey===book.source.id||book.format==='epub'&&book.derivedProfile==='decoded-pages');
 }
 async function readDerivedGraphicCover(repository,book,rear,signal,normalize){
  if(rear||!derivedGraphicCoverEligible(book))return null;

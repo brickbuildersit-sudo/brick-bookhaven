@@ -6,21 +6,21 @@ import java.util.*;
 import org.json.*;
 import static lab.bookhaven.logical.LogicalRepository.*;
 
-/** Native-only TXT/EPUB reflow and CBZ decoded-page legacy rebind. Original archives are never reconstructed. */
+/** Native-only TXT/EPUB reflow and CBZ/CBR decoded-page legacy rebind. Original archives are never reconstructed. */
 final class ProductDerivedTxtRestore {
     static final String KIND=ProductLegacyDerivedV2.KIND;
     private final NormalizedStateStore store;private final NativeBlobPort blobs;private final ProductMigrationJournal journal;
     ProductDerivedTxtRestore(NormalizedStateStore store,NativeBlobPort blobs,ProductMigrationJournal journal){this.store=store;this.blobs=blobs;this.journal=journal;}
     static void need(boolean ok,String reason)throws IOException{if(!ok)throw new IOException(reason);}
     static boolean textFormat(String format){return "txt".equals(format)||"epub".equals(format);}
-    static boolean rebindFormat(String format){return textFormat(format)||"cbz".equals(format);}
+    static boolean rebindFormat(String format){return textFormat(format)||"cbz".equals(format)||"cbr".equals(format);}
     static boolean profile(Book b){
         if(b==null||b.representation!=Representation.LEGACY_DERIVED_V2)return false;
         if("txt".equals(b.format))return b.refs.size()==1;
-        return ("epub".equals(b.format)||"cbz".equals(b.format))&&Arrays.asList("source","coverFront","coverBack").containsAll(b.refs.keySet());
+        return ("epub".equals(b.format)||"cbz".equals(b.format)||"cbr".equals(b.format))&&Arrays.asList("source","coverFront","coverBack").containsAll(b.refs.keySet());
     }
     private static String restoredMetadata(Book old)throws IOException{
-        if(!"cbz".equals(old.format)&&!"epub".equals(old.format))return old.legacyMetadata;
+        if(!"cbz".equals(old.format)&&!"epub".equals(old.format)&&!"cbr".equals(old.format))return old.legacyMetadata;
         if(old.refs.size()==1)try{
             JSONObject m=new JSONObject(old.legacyMetadata);for(String role:Arrays.asList("coverFront","coverBack"))need(!m.has(role)&&!m.has(role+"Kind")&&!m.has(role+"Color"),"Unbound retired derived cover metadata");
         }catch(JSONException e){throw new IOException("Retired derived cover metadata",e);}
@@ -52,14 +52,21 @@ final class ProductDerivedTxtRestore {
     private static boolean graphical(Book b,JSONObject header)throws IOException,JSONException{
         return "epub".equals(b.format)?verifiedEpubGraphic(b,header):"decoded-pages".equals(header.getString("profile"));
     }
+    private static void verifyCbrKey(Book b,JSONObject header)throws IOException,JSONException{
+        JSONObject metadata=new JSONObject(b.legacyMetadata);
+        need("decoded-pages".equals(header.getString("profile"))&&metadata.isNull("textKey")
+            &&header.getString("legacyKey").equals(metadata.getString("comicKey"))&&header.getString("historicalHash").equals(metadata.getString("contentHash")),
+            "Derived CBR profile/key mismatch");
+    }
     private Payload payload(Book b)throws IOException{
         need(profile(b),"Derived rebind source profile");
-        boolean needsPermit="cbz".equals(b.format)||"epub".equals(b.format);
+        boolean needsPermit="cbz".equals(b.format)||"epub".equals(b.format)||"cbr".equals(b.format);
         NativeBlobPort.DerivedReadPermit permit=needsPermit?blobs.verifyDerivedRead(b):null;
         ProductLegacyDerivedV2.Header h=needsPermit?permit.header():blobs.verifyProductDerived(b);
         try{
             JSONObject j=h.descriptor;String raw=j.getString("historicalHash"),key=j.getString("legacyKey");
             boolean graphic=graphical(b,j);
+            if("cbr".equals(b.format))verifyCbrKey(b,j);
             need(raw.matches("[a-f0-9]{64}")&&raw.equals(field(b,"contentHash"))&&key.equals(field(b,graphic?"comicKey":"textKey")),"Derived historical identity");
             if(graphic){need(permit!=null,"Derived graphic permit");return new Payload(j,null,new ProductDerivedPages(blobs,b,permit),raw,key);}
             need("semantic-text".equals(j.getString("profile")),"Derived reflow profile");int size=j.getInt("size");need(size>0&&size<=8*1024*1024,"Derived TXT bound");
@@ -171,7 +178,7 @@ final class ProductDerivedTxtRestore {
         for(Book previous:lineage.ancestors.values())if(!previous.id.equals(lineage.root.id))need(payload(previous).same(current),"Derived duplicate ancestor payload changed");
     }
     private void verifyDuplicateCovers(Book current)throws IOException{
-        if("cbz".equals(current.format)||"epub".equals(current.format)){
+        if("cbz".equals(current.format)||"epub".equals(current.format)||"cbr".equals(current.format)){
             restoredMetadata(current); // validate exact metadata/slots without changing them
             for(Map.Entry<String,Ref> slot:current.refs.entrySet())if(!"source".equals(slot.getKey()))need(blobs.verify(slot.getValue()),"Derived duplicate cover unavailable");
         }
@@ -180,18 +187,30 @@ final class ProductDerivedTxtRestore {
         need(s.books.get(current.id)==current&&profile(current),"Derived duplicate live owner");
         Lineage chain=lineage(s,current);Payload p=proven(s,current,chain);
         verifyDuplicateLineage(s,chain,p,retired,abandoned);verifyDuplicateCovers(current);
-        Ref raw=admitted.refs.get("source");
-        need(admitted.representation==Representation.ORIGINAL&&current.format.equals(admitted.format)&&admitted.refs.size()==1&&p.raw.equals(raw.sha)&&p.raw.equals(field(admitted,"contentHash"))&&raw.size<=rawLimit(current.format),"Derived duplicate raw fingerprint");
-        SourceProof proof;try(InputStream in=source.consume(raw.id).open()){proof=SourceProof.read(in,raw.size,revoked);}
-        need(proof.size==raw.size&&proof.rawSha.equals(p.raw)&&!revoked.getAsBoolean(),"Derived duplicate admission changed");
+        SourceProof proof=verifyRawClaim(current,p,admitted,source,revoked);
         return new Duplicate(source.operation(),chain.root,proof,p.pages!=null);
     }
-    Prepared prepare(State s,Book old,Book admitted,ProductCatalogMutations.ClaimedOriginal source,java.util.function.BooleanSupplier revoked)throws IOException{
-        Payload p=proven(s,old);Receipt removed=removal(s,store,old);Ref raw=admitted.refs.get("source");
-        need(admitted.representation==Representation.ORIGINAL&&old.format.equals(admitted.format)&&admitted.refs.size()==1&&p.raw.equals(raw.sha)&&p.raw.equals(field(admitted,"contentHash")),"Derived TXT incoming fingerprint");
-        need(raw.size<=rawLimit(old.format),"Derived raw admission bound");
+    private SourceProof verifyRawClaim(Book historical,Payload p,Book admitted,ProductCatalogMutations.ClaimedOriginal source,java.util.function.BooleanSupplier revoked)throws IOException{
+        Ref raw=admitted.refs.get("source");boolean cbr="cbr".equals(historical.format);
+        need(admitted.representation==Representation.ORIGINAL&&historical.format.equals(admitted.format)&&admitted.refs.size()==(cbr?2:1)
+            &&p.raw.equals(raw.sha)&&p.raw.equals(field(admitted,"contentHash"))&&raw.size<=rawLimit(historical.format),"Derived incoming raw fingerprint");
+        if(cbr){need(source instanceof ProductCatalogMutations.ClaimedCbr&&p.pages!=null,"Derived CBR native pack capability");ProductCbrRestore.fresh(admitted);}
         SourceProof proof;try(InputStream in=source.consume(raw.id).open()){proof=SourceProof.read(in,raw.size,revoked);}
-        need(proof.size==raw.size&&p.raw.equals(proof.rawSha)&&!revoked.getAsBoolean(),"Derived TXT raw admission changed");
+        need(proof.size==raw.size&&p.raw.equals(proof.rawSha)&&!revoked.getAsBoolean(),"Derived raw admission changed");
+        if(cbr)verifyIncomingCbr(p,admitted,(ProductCatalogMutations.ClaimedCbr)source);
+        need(!revoked.getAsBoolean(),"Derived admission revoked");return proof;
+    }
+    private static void verifyIncomingCbr(Payload p,Book admitted,ProductCatalogMutations.ClaimedCbr source)throws IOException{
+        CbrPack.Index index=source.proveDerivedPack(admitted);
+        p.pages.verifyCbr(index,admitted.refs.get("source"),admitted.refs.get("comicPages"));
+        try{
+            JSONObject metadata=new JSONObject(admitted.legacyMetadata);
+            need(index.digest.equals(metadata.getString("cbrIndexSha"))&&index.pages.size()==metadata.getInt("cbrPageCount"),"Derived CBR native index metadata");
+        }catch(JSONException e){throw new IOException("Derived CBR native index metadata",e);}
+    }
+    Prepared prepare(State s,Book old,Book admitted,ProductCatalogMutations.ClaimedOriginal source,java.util.function.BooleanSupplier revoked)throws IOException{
+        Payload p=proven(s,old);Receipt removed=removal(s,store,old);
+        SourceProof proof=verifyRawClaim(old,p,admitted,source,revoked);
         ProductDerivedPages.Envelope envelope=rebound(p,admitted.id,admitted.incarnation,revoked);Ref ref=new Ref(UUID.randomUUID(),envelope.sha,KIND,envelope.size);
         Book next=new Book(admitted.id,admitted.incarnation,old.title,old.format,old.aliases,old.collections,old.page,old.readerRecord,restoredMetadata(old),Collections.singletonMap("source",ref));
         LogicalRepository.distinctRestore(s,next,ref);RestoreRecord r=new RestoreRecord(source.operation(),removed.op,old.id,old.incarnation,next.id,next.incarnation,ref.id,s.revision,ref.sha,KIND,ref.size,false);

@@ -113,6 +113,47 @@ const {chromium}=require('playwright');
   assert.equal(await page.evaluate(()=>epubQA.lastGraphic.index),1);
   await page.evaluate(()=>epubQA.reader.destroy());await page.waitForFunction(()=>epubQA.counters.open===epubQA.counters.close);
   const graphicCounters=await page.evaluate(()=>epubQA.counters);
-  assert.deepEqual(errors,[]);assert.deepEqual(outside,[]);console.log(JSON.stringify({admission,metrics,fixedEpub:{...fixed,firstPixel,secondPixel,counters:graphicCounters},errors,outside,status:'PASS actual reader UI, synthetic source; not native or full game gate'}));
+  const derivedCbr=await page.evaluate(async()=>{
+   const {packDerivedPages}=await import('/prototype/product-derived-media.mjs');
+   const {hashProductBlob}=await import('/prototype/product-sha256-stream.mjs');
+   const {createNativeProductRepository}=await import('/prototype/product-catalog-repository.mjs');
+   const {createNativeCoverLoader}=await import('/prototype/product-native-cover-loader.mjs');
+   const {mountComicReader}=await import('/prototype/comic-reader.mjs');
+   const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+   async function image(color){const c=document.createElement('canvas');c.width=100;c.height=150;const ctx=c.getContext('2d');ctx.fillStyle=color;ctx.fillRect(0,0,100,150);return new Promise(resolve=>c.toBlob(resolve));}
+   // Renderer-only synthetic page pixels; actual pinned RAR+native pack proof is in the Android contract.
+   const first=await image('#1e64c8'),second=await image('#143c1e'),rawSha=await hashProductBlob(new Blob(['synthetic historical CBR identity']));
+   const entry=id(31),incarnation=id(32),media=id(33),legacyKey=id(34);
+   const asset=await packDerivedPages({format:'cbr',entryId:entry,incarnation,comicKey:legacyKey,contentHash:rawSha},
+    [{blob:first,width:100,height:150,name:'pages/1.png'},{blob:second,width:100,height:150,name:'pages/2.png'}]);
+   const bytes=new Uint8Array(await asset.blob.arrayBuffer()),base=8+new DataView(bytes.buffer).getUint32(4),counters={open:0,close:0,payloadReads:0};
+   let opened=null;
+   const row={id:entry,incarnation,format:'cbr',title:'Migrated CBR QA',page:0,collections:[],aliases:[],representation:'LEGACY_DERIVED_V2',source:{id:media,kind:asset.kind,sha:asset.sha,size:asset.size},summary:{contentHash:rawSha,metadata:{pages:2,direction:'ltr'}}};
+   const host={async call(name,...args){switch(name){
+    case 'catalogStatus':return {mode:'ACTIVE',revision:3,pending:0,books:1};
+    case 'catalogList':return {revision:3,nextOffset:-1,books:[row]};
+    case 'catalogLegacyDemo':case 'catalogLegacyRoomPreferences':return null;
+    case 'catalogBookMetadata':return {metadata:JSON.stringify({contentHash:rawSha,comicKey:legacyKey,metadata:row.summary.metadata})};
+    case 'catalogOpenDerived':if(opened||args.join(',')!==[3,entry,incarnation,media].join(','))throw Error('Wrong CBR owner');opened=id(200+ ++counters.open);return {handle:opened,revision:3,sha:asset.sha,size:asset.size};
+    case 'catalogCloseSource':if(args[0]!==opened)throw Error('Wrong CBR close owner');opened=null;counters.close++;return {closed:true};
+    default:throw Error('Unexpected CBR native call '+name);
+   }},async readRange({purpose,handle,revision,offset,count}){
+    if(purpose!=='derived'||revision!==3||handle!==opened)throw Error('Wrong CBR range owner');if(offset>=base)counters.payloadReads++;return bytes.slice(offset,offset+count);
+   }};
+   const repo=await createNativeProductRepository({host,state:{mode:'ACTIVE',revision:3},storage:{getItem:()=>null,setItem:()=>{throw Error('CBR browser library write');}}});
+   const book=repo.initial.books.find(b=>b.entryId===entry),loader=createNativeCoverLoader(repo),cover=await loader(book);
+   if(cover?.provenance!=='native-derived-cbr-first-page'||cover.manual||cover.color!=='#1e64c8'||await loader(book,{rear:true})!==null)throw Error('Wrong derived CBR cover');
+   const comic=await repo.openComic(book.comicKey),before=counters.payloadReads;
+   try{await comic.getPage(0,{maxBytes:1});throw Error('Accepted CBR cap');}catch(error){if(error.message==='Accepted CBR cap')throw error;}
+   if(counters.payloadReads!==before)throw Error('CBR cover cap read payload');await comic.close();
+   const storage={graphic:()=>null,saveGraphic:(_book,record)=>{window.cbrQA.lastGraphic=record;return true;},motion:()=>false};
+   window.cbrQA={counters,reader:mountComicReader(document.querySelector('#reader'),book,{readerStorage:storage,documentPorts:{getComic:key=>repo.openComic(key)}})};
+   return {cover:cover.color,source:book.representation};
+  });
+  await ready();const cbrFirst=await pixel();assert.deepEqual(cbrFirst,[30,100,200,255]);
+  await click('Página siguiente');const cbrSecond=await pixel();assert.deepEqual(cbrSecond,[20,60,30,255]);assert.equal(await page.evaluate(()=>cbrQA.lastGraphic.index),1);
+  await page.evaluate(()=>cbrQA.reader.destroy());await page.waitForFunction(()=>cbrQA.counters.open===cbrQA.counters.close);
+  const cbrCounters=await page.evaluate(()=>cbrQA.counters);
+  assert.deepEqual(errors,[]);assert.deepEqual(outside,[]);console.log(JSON.stringify({admission,metrics,fixedEpub:{...fixed,firstPixel,secondPixel,counters:graphicCounters},derivedCbr:{...derivedCbr,firstPixel:cbrFirst,secondPixel:cbrSecond,counters:cbrCounters},errors,outside,status:'PASS actual reader UI, synthetic source; not native or full game gate'}));
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

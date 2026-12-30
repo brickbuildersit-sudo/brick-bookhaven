@@ -731,15 +731,16 @@ public final class ProductSingleSourceRestoreTest {
             withoutCover=new JSONObject().put("entryId",entry.toString()).put("incarnation",inc.toString()).put("title","Migrated QA "+format.toUpperCase(Locale.ROOT)).put("format",format).put("contentHash",rawSha).put("comicKey",key.toString()).put("metadata",new JSONObject().put("pages",2).put("direction","rtl")).put("legacyShelfProgress",new JSONObject().put("position",0).put("bookmark",1).put("pdfPage",JSONObject.NULL));
             if(keyMode==1)withoutCover.put("textKey",UUID.randomUUID().toString());
             if(keyMode==2)withoutCover.put("comicKey",UUID.randomUUID().toString());
+            if(keyMode==3)withoutCover.put("contentHash","sha256-chunks-v1:850:"+rawSha);
             legacy=new JSONObject(withoutCover.toString()).put("coverFront",coverKey.toString()).put("coverFrontKind","embedded").put("coverFrontColor","#123456");
             JSONArray rows=new JSONArray();long offset=0;for(int i=0;i<pages.length;i++){
                 String pageSha=wrongPage&&i==0?String.join("",Collections.nCopies(64,"f")):CatalogTranscriptStore.digest(pages[i]);rows.put(new JSONObject().put("ordinal",i+1).put("name","pages/"+(i+1)+".png").put("width",100).put("height",150).put("mime","image/png").put("offset",offset).put("size",pages[i].length).put("sha",pageSha));offset+=pages[i].length;
             }
-            byte[] descriptor=utf8(new JSONObject().put("version",2).put("representation","legacy-derived-v2").put("entryId",(wrongHeader?UUID.randomUUID():entry).toString()).put("incarnation",inc.toString()).put("format",format).put("historicalHash",rawSha).put("profile","decoded-pages").put("legacyKey",key.toString()).put("pages",rows));
+            byte[] descriptor=utf8(new JSONObject().put("version",2).put("representation","legacy-derived-v2").put("entryId",(wrongHeader?UUID.randomUUID():entry).toString()).put("incarnation",inc.toString()).put("format",format).put("historicalHash",keyMode==3?withoutCover.getString("contentHash"):rawSha).put("profile","decoded-pages").put("legacyKey",key.toString()).put("pages",rows));
             ByteArrayOutputStream out=new ByteArrayOutputStream();DataOutputStream wire=new DataOutputStream(out);wire.writeInt(0x42484c32);wire.writeInt(descriptor.length);wire.write(descriptor);for(byte[] page:pages)wire.write(page);wire.flush();envelope=out.toByteArray();
             Map<String,Ref> refs=new TreeMap<>();refs.put("source",new Ref(UUID.randomUUID(),CatalogTranscriptStore.digest(envelope),ProductLegacyDerivedV2.KIND,envelope.length));refs.put("coverFront",new Ref(UUID.randomUUID(),CatalogTranscriptStore.digest(cover),"image/jpeg",cover.length));
             String reader=wrongReader?new JSONObject().put("graphic",graphic(2,"rtl")).toString():"{}";
-            book=new Book(entry,inc,"Migrated QA "+format.toUpperCase(Locale.ROOT),format,Arrays.asList(rawSha,key.toString()),Collections.emptyList(),0,reader,legacy.toString(),refs);
+            book=new Book(entry,inc,"Migrated QA "+format.toUpperCase(Locale.ROOT),format,keyMode==3?Arrays.asList(rawSha,withoutCover.getString("contentHash"),key.toString()):Arrays.asList(rawSha,key.toString()),Collections.emptyList(),0,reader,legacy.toString(),refs);
         }
     }
     private static void fixedEpubPackage(ZipOutputStream zip)throws Exception{
@@ -902,7 +903,9 @@ public final class ProductSingleSourceRestoreTest {
             pages.add(cbrPage(stage,"pages/1.png",532,311,"37eed28940b433845816a745f20a0145b5c98790c756412040a4a542059896cd"));
             pages.add(cbrPage(stage,"pages/2.png",177,312,"209b2260737cdcae9ec5d2eceab778fce55c13c4892261d08416064286c44fbc"));
             if(mode==2)Collections.reverse(pages);
+            if(mode>=8&&mode<=10){CbrPack.StagedPage first=pages.get(0);CbrPack.Page p=first.page;pages.set(0,new CbrPack.StagedPage(first.path,mode==9?"different.png":p.name,mode==8?"image/jpeg":p.mime,mode==10?101:p.width,p.height,p.size,p.sha));}
             packed=stage.resolve("packed.bin");built=CbrPack.build(packed,new CbrPack.Source(raw.sha,raw.size),pages);
+            if(mode==7)try(RandomAccessFile file=new RandomAccessFile(packed.toFile(),"rw")){file.seek(48);file.write(0);}
             Ref prototype=new Ref(UUID.randomUUID(),built.packSha,CbrPack.KIND,built.index.packSize);
             Ref pack=new Ref(cbrPackIdentity(raw,prototype),prototype.sha,prototype.kind,prototype.size);
             Map<String,Ref> refs=new LinkedHashMap<>();refs.put("source",raw);refs.put("comicPages",pack);
@@ -926,6 +929,17 @@ public final class ProductSingleSourceRestoreTest {
                 CbrPack.Built actual=CbrPack.recover(packed,new CbrPack.Source(raw.sha,raw.size),pack.sha,metadata.getString("cbrIndexSha"));
                 if(actual.index.pages.size()!=metadata.getInt("cbrPageCount"))throw new IOException("CBR claim count");
             }catch(JSONException e){throw new IOException("CBR claim metadata",e);}
+        }
+        @Override public CbrPack.Index proveDerivedPack(Book admitted)throws IOException{
+            Ref raw=admitted.refs.get("source"),pack=admitted.refs.get("comicPages");
+            if(closed||wrongOwner||!consumed.contains(raw.id)||!admitted.id.equals(book.id)||!admitted.incarnation.equals(book.incarnation)||!admitted.refs.equals(book.refs))throw new IOException("Derived CBR claim owner");
+            try{
+                JSONObject metadata=new JSONObject(admitted.legacyMetadata);
+                try(InputStream stream=consume(pack.id).open()){
+                    CbrPack.Index index=CbrPack.verifyPrepared(stream,built,new CbrPack.Source(raw.sha,raw.size),pack.sha,metadata.getString("cbrIndexSha"),pack.size,()->!closed);
+                    if(index.pages.size()!=metadata.getInt("cbrPageCount"))throw new IOException("Derived CBR claim count");return index;
+                }
+            }catch(JSONException e){throw new IOException("Derived CBR claim metadata",e);}
         }
         public void close(){closed=true;}
     }
@@ -1100,9 +1114,82 @@ public final class ProductSingleSourceRestoreTest {
             verifyTypedRange(s,live,seed.envelope);
         }
     }
+    private static void assertDerivedCbrDuplicate(Session s,Book live,CbrSelected claim,Book root)throws Exception{
+        State before=s.state();String rows=Codec.digestBooks(before.books),retired=Codec.digestBooks(before.retired);
+        ProductCatalogMutations.ImportResult result=importCbr(s,claim);ProductDerivedTxtRestore.Duplicate proof=result.derivedDuplicate;
+        require(result.duplicate&&result.derived==null&&proof!=null&&proof.graphic&&proof.operation.equals(claim.op)&&proof.rootEntry.equals(root.id)
+            &&proof.rootIncarnation.equals(root.incarnation)&&proof.rawSha.equals(claim.book.refs.get("source").sha)&&proof.rawSize==CBR_RAW.length,"Derived CBR duplicate native proof");
+        require(ProductCbrRestore.same(live,result.book)&&s.state().revision==before.revision&&rows.equals(Codec.digestBooks(s.state().books))
+            &&retired.equals(Codec.digestBooks(s.state().retired))&&s.state().pending.isEmpty(),"Derived CBR duplicate changed authority");
+        assertNoCbrAdmissionWrite(s,claim);require(s.store.receipt(claim.op)==null&&s.store.restore(claim.op)==null,"Derived CBR duplicate wrote receipt");
+    }
+    private static void assertNoCbrAdmissionWrite(Session s,CbrSelected claim)throws Exception{
+        require(claim.closed&&claim.consumed.size()==2,"Native CBR raw/pack not consumed once");
+        for(Ref ref:claim.book.refs.values())require(!s.blobs.verify(ref),"Derived CBR admission media improperly persisted");
+    }
+    private static void assertDerivedCbrRestored(Session s,Book old,CbrSelected claim,Book next,Receipt removed,LegacyCbzSeed seed)throws Exception{
+        require(next.id.equals(claim.book.id)&&next.incarnation.equals(claim.book.incarnation)&&!next.id.equals(old.id)&&next.refs.size()==1
+            &&next.representation==Representation.LEGACY_DERIVED_V2&&ProductDerivedTxtRestore.sameRestored(old,next),"Derived CBR latest owner/history changed");
+        Ref source=next.refs.get("source");require(!source.equals(old.refs.get("source"))&&!source.id.equals(old.refs.get("source").id),"Derived CBR old ref reused");
+        for(Ref ref:claim.book.refs.values())require(!source.id.equals(ref.id),"Derived CBR reused admitted raw/pack ID");
+        require(ProductCbrRestore.same(old,s.state().retired.get(old.id))&&s.store.restorationForRemoval(removed.op).done,"Derived CBR retired removal changed");
+        for(Ref ref:old.refs.values())require(s.blobs.verify(ref),"Derived CBR retired media changed");
+        assertNoCbrAdmissionWrite(s,claim);verifyCbzPages(s,next,seed);
+    }
+    private static void denyNativeCbrVariants(Session s,Path root)throws Exception{
+        for(int mode=2;mode<=10;mode++){
+            CbrSelected invalid=issueCbr(s,root,"bad-cbr-"+mode+".cbr",mode);State before=s.state();
+            denied(()->importCbr(s,invalid));
+            require(invalid.closed&&s.state().revision==before.revision&&Codec.digestBooks(before.books).equals(Codec.digestBooks(s.state().books))
+                &&Codec.digestBooks(before.retired).equals(Codec.digestBooks(s.state().retired))&&s.state().pending.isEmpty(),"Derived CBR invalid admission mutated authority");
+        }
+    }
+    private static void denyBusyCbrDuplicate(Session s,Path root,Book live)throws Exception{
+        long rev=s.state().revision;UUID handle=s.authority.openDerived(rev,live.id,live.incarnation,live.refs.get("source").id);
+        CbrSelected busy=issueCbr(s,root,"busy.cbr",0);denied(()->importCbr(s,busy));
+        ProductCatalogWindow window=s.authority.readWindow("derived",handle,rev,0,8);
+        require(s.authority.deliverWindow(window,()->{})&&s.state().revision==rev&&busy.consumed.isEmpty(),"Busy CBR duplicate revoked reader or consumed raw");
+        s.authority.closeOriginal(handle);
+    }
+    private static void derivedCbrTimeline(Path parent)throws Exception{
+        Path root=Files.createTempDirectory(parent,"typed-derived-cbr-");LegacyCbzSeed seed=new LegacyCbzSeed("cbr",false,false,false,0);
+        Book latest,abandoned;Receipt first,latestRemoval;CbrSelected retry;
+        try(Session s=new Session(root,false)){
+            seedLegacyCbz(s,seed);Book old=advanceCbz(s,s.live(seed.book.id),1,"rtl");
+            denyBusyCbrDuplicate(s,root,old);denyNativeCbrVariants(s,root);
+            assertDerivedCbrDuplicate(s,old,issueCbr(s,root,"duplicate-root.cbr",0),seed.book);denyDerivedRetirement(s,old);first=remove(s,old);
+            denyNativeCbrVariants(s,root);
+            CbrSelected claim=issueCbr(s,root,"renamed.cbr",0);ProductCatalogMutations.ImportResult result=importCbr(s,claim);
+            require(!result.duplicate&&result.derived!=null&&result.derived.graphic&&result.derived.record.op.equals(claim.op)
+                &&result.derived.rawSha.equals(claim.book.refs.get("source").sha)&&result.embedded==null,"Derived CBR rebind native ACK");
+            Book next=result.book;assertDerivedCbrRestored(s,old,claim,next,first,seed);
+            latest=advanceCbz(s,assignCover(s,assignCover(s,next,"coverFront",0xff123456),"coverBack",0xffabcdef),0,"vertical");
+            assertDerivedCbrDuplicate(s,latest,issueCbr(s,root,"duplicate-rebound.cbr",0),seed.book);latestRemoval=remove(s,latest);
+            CbrSelected interrupted=issueCbr(s,root,"interrupted.cbr",0);s.fault.mediaChunk=true;denied(()->importCbr(s,interrupted));
+            State pending=s.state();abandoned=pending.pending.get(interrupted.op);require(abandoned!=null&&!s.blobs.verify(abandoned.refs.get("source")),"Derived CBR incomplete stream not retained");
+            denyGenericDerivedPublication(s,pending,s.store.restore(interrupted.op),abandoned);verifyCbzPages(s,latest,seed);
+            s.mutations.abandonIncomplete(pending.revision,interrupted.op);require(s.store.restorationForRemoval(latestRemoval.op)==null,"Derived CBR abandoned removal consumed");
+            retry=issueCbr(s,root,"cold.cbr",0);s.fault.beforeRows=2;denied(()->importCbr(s,retry));require(s.state().pending.containsKey(retry.op),"Derived CBR cold intent missing");
+        }
+        try(Session s=new Session(root,false)){
+            State pending=s.state();denyGenericDerivedPublication(s,pending,s.store.restore(retry.op),pending.pending.get(retry.op));
+            Book next=s.mutations.recoverComplete(pending.revision,retry.op);assertDerivedCbrRestored(s,latest,retry,next,latestRemoval,seed);
+            require(s.store.restorationForRemoval(first.op).done&&ProductCbrRestore.same(abandoned,s.state().retired.get(abandoned.id)),"Derived CBR abandoned ancestry changed");
+            assertDerivedCbrDuplicate(s,next,issueCbr(s,root,"duplicate-cold.cbr",0),seed.book);
+        }
+    }
+    private static void denyDerivedCbrRoot(Path parent,int keyMode)throws Exception{
+        Path root=Files.createTempDirectory(parent,"deny-derived-cbr-root-");LegacyCbzSeed seed=new LegacyCbzSeed("cbr",false,false,false,keyMode);
+        try(Session s=new Session(root,false)){
+            seedLegacyCbz(s,seed);Book old=s.live(seed.book.id);long live=s.state().revision;
+            denied(()->importCbr(s,issueCbr(s,root,"bad-root-duplicate.cbr",0)));require(s.state().revision==live,"Invalid CBR root duplicated");
+            remove(s,old);long rev=s.state().revision;denied(()->importCbr(s,issueCbr(s,root,"bad-root-restore.cbr",0)));
+            require(s.state().revision==rev&&s.state().books.isEmpty()&&s.state().pending.isEmpty(),"Invalid CBR root restored");
+        }
+    }
     public static void main(String[] args)throws Exception{
         require(args.length==1&&args[0].startsWith("/data/local/tmp/bh-legacy-history-"),"Disposable Android root required");
-        largeDerivedProof(Paths.get(args[0]));derivedRangeOwnerContract(Paths.get(args[0]));restoreTimeline(Paths.get(args[0]));coverTimeline(Paths.get(args[0]));cacheOnlyPdfTimeline(Paths.get(args[0]));for(int mode=0;mode<6;mode++)preparedPdfTimeline(Paths.get(args[0]),mode);missingPdfHistory(Paths.get(args[0]));derivedTxtTimeline(Paths.get(args[0]));derivedEpubTimeline(Paths.get(args[0]));ProductEpubCoverNativeTest.extraction(Paths.get(args[0]));for(int mode=0;mode<8;mode++)epubEmbeddedTimeline(Paths.get(args[0]),mode);derivedCbzTimeline(Paths.get(args[0]));graphicalEpubTimeline(Paths.get(args[0]));for(int mode=0;mode<6;mode++)denyGraphicalEpub(Paths.get(args[0]),mode);for(int mode=0;mode<3;mode++)denyDerivedCbz(Paths.get(args[0]),mode);denyDerivedEpub(Paths.get(args[0]),"../outside.xhtml",false);denyDerivedEpub(Paths.get(args[0]),"https://external.invalid/a.xhtml",false);denyDerivedEpub(Paths.get(args[0]),null,true);derivedDifferentBytes(Paths.get(args[0]));for(int mode=0;mode<3;mode++)derivedDuplicateAmbiguity(Paths.get(args[0]),mode);for(int mode=0;mode<3;mode++)deniedDerivedRoot(Paths.get(args[0]),mode);ambiguousTimeline(Paths.get(args[0]));wrongDigestTimeline(Paths.get(args[0]));denyCbrMigrationBypass(Paths.get(args[0]));cbrTimeline(Paths.get(args[0]));oldRandomCbrTimeline(Paths.get(args[0]));wrongCbrDigestTimeline(Paths.get(args[0]));System.out.println("PASS ProductOriginalCbrStorage: synthetic native admission, actual SQLite/vault, exact ordered pack, latest reader, generic CAS denials and cold recovery (JNI not exercised)");
+        largeDerivedProof(Paths.get(args[0]));derivedRangeOwnerContract(Paths.get(args[0]));restoreTimeline(Paths.get(args[0]));coverTimeline(Paths.get(args[0]));cacheOnlyPdfTimeline(Paths.get(args[0]));for(int mode=0;mode<6;mode++)preparedPdfTimeline(Paths.get(args[0]),mode);missingPdfHistory(Paths.get(args[0]));derivedTxtTimeline(Paths.get(args[0]));derivedEpubTimeline(Paths.get(args[0]));ProductEpubCoverNativeTest.extraction(Paths.get(args[0]));for(int mode=0;mode<8;mode++)epubEmbeddedTimeline(Paths.get(args[0]),mode);derivedCbzTimeline(Paths.get(args[0]));graphicalEpubTimeline(Paths.get(args[0]));for(int mode=0;mode<6;mode++)denyGraphicalEpub(Paths.get(args[0]),mode);for(int mode=0;mode<3;mode++)denyDerivedCbz(Paths.get(args[0]),mode);denyDerivedEpub(Paths.get(args[0]),"../outside.xhtml",false);denyDerivedEpub(Paths.get(args[0]),"https://external.invalid/a.xhtml",false);denyDerivedEpub(Paths.get(args[0]),null,true);derivedDifferentBytes(Paths.get(args[0]));for(int mode=0;mode<3;mode++)derivedDuplicateAmbiguity(Paths.get(args[0]),mode);for(int mode=0;mode<3;mode++)deniedDerivedRoot(Paths.get(args[0]),mode);ambiguousTimeline(Paths.get(args[0]));wrongDigestTimeline(Paths.get(args[0]));denyCbrMigrationBypass(Paths.get(args[0]));cbrTimeline(Paths.get(args[0]));oldRandomCbrTimeline(Paths.get(args[0]));wrongCbrDigestTimeline(Paths.get(args[0]));derivedCbrTimeline(Paths.get(args[0]));for(int mode=1;mode<=3;mode++)denyDerivedCbrRoot(Paths.get(args[0]),mode);System.out.println("PASS ProductDerivedCbrStorage: exact RAR4+native prepared pack, migrated root, no-op, typed restore, cold archive (JNI not exercised)");System.out.println("PASS ProductOriginalCbrStorage: synthetic native admission, actual SQLite/vault, exact ordered pack, latest reader, generic CAS denials and cold recovery (JNI not exercised)");
         System.out.println("PASS ProductSingleSourceRestore: actual SQLite/vault; two cycles, exact latest reader, abandon/cold retry and typed recovery");
     }
 }

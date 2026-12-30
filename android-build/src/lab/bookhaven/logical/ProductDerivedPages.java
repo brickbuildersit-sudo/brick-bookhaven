@@ -8,14 +8,14 @@ import org.json.*;
 import lab.bookhaven.MediaLab;
 import static lab.bookhaven.logical.LogicalRepository.*;
 
-/** Exact CBZ / graphical EPUB decoded-page provenance; original archives are never reconstructed. */
+/** Exact CBZ / CBR / graphical EPUB decoded-page provenance; original archives are never reconstructed. */
 final class ProductDerivedPages {
     static final int WINDOW=512*1024;
     final NativeBlobPort.DerivedReadPermit permit;final JSONArray pages;final long offset,size;final String format;
     private final NativeBlobPort blobs;
     ProductDerivedPages(NativeBlobPort blobs,Book book,NativeBlobPort.DerivedReadPermit permit)throws IOException,JSONException{
         this.blobs=blobs;this.permit=permit;ProductLegacyDerivedV2.Header verified=permit.header();JSONObject header=verified.descriptor;
-        require(permit.matches(book.id,book.incarnation,book.refs.get("source"))&&Arrays.asList("cbz","epub").contains(book.format)&&"decoded-pages".equals(header.getString("profile"))&&book.format.equals(header.getString("format")),"Derived graphic permit/profile");
+        require(permit.matches(book.id,book.incarnation,book.refs.get("source"))&&Arrays.asList("cbz","cbr","epub").contains(book.format)&&"decoded-pages".equals(header.getString("profile"))&&book.format.equals(header.getString("format")),"Derived graphic permit/profile");
         format=book.format;pages=canonicalPages(header.getJSONArray("pages"));offset=verified.payloadOffset;size=permit.ref.size-offset;
         require(size>0&&size<=400L*1024*1024,"Derived CBZ payload bound");verifyGraphic(book,pages.length());
     }
@@ -29,10 +29,29 @@ final class ProductDerivedPages {
         JSONObject record=new JSONObject(book.readerRecord);require(book.page==0&&record.length()==(record.has("graphic")?1:0),"Derived CBZ reader profile");
         if(record.has("graphic")){
             if("epub".equals(book.format))ReaderDelta.mergeFixedEpub("{}",0,count,record.getJSONObject("graphic"));
-            else ReaderDelta.merge("{}","cbz",0,"graphic",record.getJSONObject("graphic"),count);
+            else ReaderDelta.merge("{}",book.format,0,"graphic",record.getJSONObject("graphic"),count);
         }
     }
     boolean same(ProductDerivedPages other){return other!=null&&format.equals(other.format)&&size==other.size&&pages.toString().equals(other.pages.toString());}
+    /** Compare the independently admitted native RAR pack with the immutably
+     * migrated ordered payload; native file offsets include the 48-byte header. */
+    void verifyCbr(CbrPack.Index index,Ref raw,Ref pack)throws IOException{
+        require("cbr".equals(format)&&index!=null&&index.source.sha.equals(raw.sha)&&index.source.size==raw.size
+            &&index.packSize==pack.size&&index.pages.size()==pages.length(),"Derived CBR native source/count");
+        try{
+            long consumed=0;
+            for(int i=0;i<pages.length();i++){
+                JSONObject old=pages.getJSONObject(i);CbrPack.Page page=index.pages.get(i);
+                verifyCbrPage(old,page,i,consumed);consumed+=page.size;
+            }
+            require(consumed==size,"Derived CBR native payload size");
+        }catch(JSONException e){throw new IOException("Derived CBR native page descriptor",e);}
+    }
+    private static void verifyCbrPage(JSONObject old,CbrPack.Page page,int i,long consumed)throws IOException,JSONException{
+        require(old.getInt("ordinal")==i+1&&old.getLong("offset")==consumed&&page.offset==48+consumed
+            &&old.getString("name").equals(page.name)&&old.getString("mime").equals(page.mime)&&old.getInt("width")==page.width
+            &&old.getInt("height")==page.height&&old.getInt("size")==page.size&&old.getString("sha").equals(page.sha),"Derived CBR exact ordered page mismatch");
+    }
     static final class Envelope{
         final long size;final String sha;final MediaLab.Source source;
         Envelope(long size,String sha,MediaLab.Source source){this.size=size;this.sha=sha;this.source=source;}

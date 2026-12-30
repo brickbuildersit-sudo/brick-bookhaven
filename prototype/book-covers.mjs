@@ -160,6 +160,7 @@ function assignedCoverFor(book,rear){
 }
 function nativeCoverAltText(loaded,book,rear){
  if(loaded.provenance==='native-derived-epub-first-page')return 'Primera página del EPUB gráfico';
+ if(loaded.provenance==='native-derived-cbr-first-page')return 'Primera página del CBR';
  if(loaded.provenance==='native-epub-embedded')return 'Portada integrada del EPUB';
  return coverAltText(book,rear,loaded.manual);
 }

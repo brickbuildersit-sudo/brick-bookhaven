@@ -15,6 +15,7 @@ public final class ProductCatalogMutations {
     /** Existing native CBR worker produces a source+pack exact admission, not a renderer assertion. */
     public interface ClaimedCbr extends ClaimedOriginal {
         void verifyPack(Book pending)throws IOException;
+        default CbrPack.Index proveDerivedPack(Book admitted)throws IOException{throw new IOException("Derived CBR pack proof unavailable");}
     }
     public interface NativeAdmission { ClaimedOriginal claim(String origin,UUID receipt,long generation)throws IOException; }
     /** Native-only secondary media from the same consumed raw EPUB receipt. */

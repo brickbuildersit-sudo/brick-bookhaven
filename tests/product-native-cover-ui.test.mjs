@@ -132,3 +132,14 @@ test('graphical EPUB cover uses verified first decoded page even before hydrate,
   assert.equal(denied.closed(),1);if(options.oversize)assert.ok(denied.ranges.every(([offset])=>offset<denied.base));
  }
 });
+
+test('derived CBR first-page cover uses verified bounded source, never rear or stale assigned fallback',async()=>{
+ const f=await derivedCbzCoverFixture({format:'cbr'});let normalized=0;
+ const load=createNativeCoverLoader(f.repo,{normalize:async input=>{normalized++;assert.deepEqual(new Uint8Array(await input.arrayBuffer()),new Uint8Array(await f.first.arrayBuffer()));return {blob:image,color:'#123456'};}});
+ assert.deepEqual(await load(f.b),{blob:image,color:'#123456',manual:false,provenance:'native-derived-cbr-first-page'});
+ assert.equal(await load(f.b,{rear:true}),null);assert.equal(normalized,1);assert.equal(f.closed(),1);
+ f.repo.readCover=async()=>null;assert.equal(await load({...f.b,coverFront:id(5),coverFrontKind:'assigned'}),null);assert.equal(f.closed(),1);
+ for(const options of [{oversize:true},{corrupt:true}]){const denied=await derivedCbzCoverFixture({...options,format:'cbr'});
+  assert.equal(await createNativeCoverLoader(denied.repo,{normalize:async()=>assert.fail('Unverified image')})(denied.b),null);assert.equal(denied.closed(),1);
+  if(options.oversize)assert.ok(denied.ranges.every(([offset])=>offset<denied.base));}
+});

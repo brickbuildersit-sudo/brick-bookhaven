@@ -107,6 +107,43 @@ public final class CbrPack {
             return new Built(new Index(source,hex(hash),pages,offset+index.length+FOOTER),hex(packHash.digest()));
         }
     }
+    /** Verify the exact one-use prepared pack stream against the native builder's
+     * immutable index. No archive reconstruction or path is exposed. */
+    public static Index verifyPrepared(InputStream packed,Built trusted,Source raw,String expectedPackSha,String expectedIndexSha,long expectedSize,java.util.function.BooleanSupplier current)throws IOException{
+        Index index=trusted.index;
+        if(!trusted.packSha.equals(expectedPackSha)||!index.digest.equals(expectedIndexSha)||index.packSize!=expectedSize
+            ||!index.source.sha.equals(raw.sha)||index.source.size!=raw.size||expectedSize>MAX_PACK||index.pages.isEmpty()||index.pages.size()>MAX_PAGES)
+            throw new IOException("Prepared pack receipt mismatch");
+        MessageDigest full=digest();DataInputStream in=new DataInputStream(new DigestInputStream(packed,full));
+        byte[] header=new byte[HEADER];readPrepared(in,header,header.length,current);expect(header,preparedHeader(raw));
+        long offset=verifyPreparedPages(in,index,current);
+        byte[] descriptor=encodeIndex(index.pages);expect(digest().digest(descriptor),bytes(index.digest));
+        byte[] actual=new byte[descriptor.length];readPrepared(in,actual,actual.length,current);expect(actual,descriptor);
+        byte[] footer=new byte[FOOTER];readPrepared(in,footer,footer.length,current);expect(footer,preparedFooter(offset,descriptor.length,index.digest));
+        if(offset+descriptor.length+FOOTER!=expectedSize||!current.getAsBoolean()||in.read()!=-1)throw new IOException("Prepared pack extent/revoked");
+        expect(full.digest(),bytes(expectedPackSha));if(!current.getAsBoolean())throw new IOException("Prepared pack revoked");return index;
+    }
+    private static byte[] preparedHeader(Source source)throws IOException{
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream(HEADER);DataOutputStream out=new DataOutputStream(bytes);
+        out.write(MAGIC);out.write(CbrPack.bytes(source.sha));out.writeLong(source.size);out.flush();return bytes.toByteArray();
+    }
+    private static byte[] preparedFooter(long offset,int size,String indexSha)throws IOException{
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream(FOOTER);DataOutputStream out=new DataOutputStream(bytes);
+        out.write(END);out.writeLong(offset);out.writeInt(size);out.write(CbrPack.bytes(indexSha));out.flush();return bytes.toByteArray();
+    }
+    private static long verifyPreparedPages(DataInputStream in,Index index,java.util.function.BooleanSupplier current)throws IOException{
+        byte[] buffer=new byte[65536];long offset=HEADER;Set<String> names=new HashSet<>();
+        for(Page page:index.pages){
+            if(page.offset!=offset||!names.add(page.name)||offset-HEADER+page.size>MAX_DATA)throw new IOException("Prepared page order/bound");
+            MessageDigest hash=digest();int left=page.size;
+            while(left>0){int count=Math.min(buffer.length,left);readPrepared(in,buffer,count,current);hash.update(buffer,0,count);left-=count;}
+            expect(hash.digest(),bytes(page.sha));offset+=page.size;
+        }
+        return offset;
+    }
+    private static void readPrepared(InputStream in,byte[] bytes,int count,java.util.function.BooleanSupplier current)throws IOException{
+        for(int at=0;at<count;){if(!current.getAsBoolean())throw new IOException("Prepared pack revoked");int got=in.read(bytes,at,count-at);if(got<=0)throw new EOFException("Prepared pack truncated");at+=got;}
+    }
     /** Exact lab prepared pack recovery, full stream hash with bounded buffer.
      * The native vault independently validates this before committing. */
     public static Built recover(Path path,Source source,String expectedPackSha,String expectedIndexSha)throws IOException{
