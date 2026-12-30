@@ -176,7 +176,7 @@ public final class NormalizedStateStore implements ListingStore,RestoreStore,Aut
     /** Exact old owner receipt remains immutable and available for a fresh retry after archive. */
     private Book restoreAncestor(State state,RestoreRecord record)throws IOException{
         Book old=state.retired.get(record.oldEntry);
-        if(old==null||!old.incarnation.equals(record.oldIncarnation)||old.representation!=Representation.ORIGINAL||old.refs.size()!=1)throw new IOException("Restore ancestor owner");
+        if(old==null||!old.incarnation.equals(record.oldIncarnation)||!LogicalRepository.restorableOriginal(old))throw new IOException("Restore ancestor owner");
         Receipt removal=removalForOwner(old.id,old.incarnation);
         if(!removal.op.equals(record.removal)||removal.after>record.before||!removal.digest.equals(Codec.digestBooks(Collections.singletonMap(old.id,old))))throw new IOException("Restore ancestor receipt");
         return old;

@@ -1,6 +1,8 @@
 package lab.bookhaven.logical;
 
 import android.database.sqlite.SQLiteDatabase;
+import android.graphics.Bitmap;
+import android.graphics.pdf.PdfDocument;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
@@ -32,12 +34,13 @@ public final class ProductSingleSourceRestoreTest {
     private static final class Selected implements ProductCatalogMutations.ClaimedOriginal {
         final Book book;final UUID receipt=UUID.randomUUID(),op=UUID.randomUUID();final byte[] bytes;final boolean cancel;
         boolean consumed,closed;
-        Selected(String name,byte[] bytes,boolean cancel)throws Exception{
+        Selected(String name,byte[] bytes,boolean cancel)throws Exception{this(name,bytes,cancel,"txt");}
+        Selected(String name,byte[] bytes,boolean cancel,String format)throws Exception{
             this.bytes=bytes.clone();this.cancel=cancel;
             SourceProof proof=SourceProof.read(new ByteArrayInputStream(this.bytes),this.bytes.length,()->false);
-            Ref ref=new Ref(UUID.randomUUID(),proof.rawSha,"txt",proof.size);
-            book=new Book(UUID.randomUUID(),UUID.randomUUID(),name,"txt",Collections.singletonList("qa-saf"),Collections.emptyList(),0,"{}",
-                new JSONObject().put("contentHash",proof.fingerprint).toString(),Collections.singletonMap("source",ref));
+            Ref ref=new Ref(UUID.randomUUID(),proof.rawSha,format,proof.size);
+            book=new Book(UUID.randomUUID(),UUID.randomUUID(),name,format,Collections.singletonList("qa-saf"),Collections.emptyList(),"pdf".equals(format)?1:0,"{}",
+                new JSONObject().put("contentHash",proof.fingerprint).put("metadata",new JSONObject().put("author","QA author").put("coverFront","Nested semantic value" )).toString(),Collections.singletonMap("source",ref));
         }
         public Book book(){return book;}public UUID operation(){return op;}
         public MediaLab.Source consume(UUID media)throws IOException{
@@ -51,6 +54,9 @@ public final class ProductSingleSourceRestoreTest {
         final Map<UUID,Selected> receipts=new HashMap<>();
         Selected issue(String title,byte[] raw,boolean cancel)throws Exception{
             Selected s=new Selected(title,raw,cancel);receipts.put(s.receipt,s);return s;
+        }
+        Selected issuePdf(String title,byte[] raw)throws Exception{
+            Selected s=new Selected(title,raw,false,"pdf");receipts.put(s.receipt,s);return s;
         }
         public ProductCatalogMutations.ClaimedOriginal claim(String origin,UUID receipt,long generation)throws IOException{
             if(!"saf".equals(origin)||generation!=1)throw new IOException("Synthetic owner denied");
@@ -151,6 +157,83 @@ public final class ProductSingleSourceRestoreTest {
             Book distinct=s.importSelected(different).book;require(!distinct.id.equals(result.id)&&s.state().books.size()==2,"Different bytes were not distinct");
         }
     }
+    private static byte[] jpeg(int color)throws IOException{
+        Bitmap image=Bitmap.createBitmap(16,16,Bitmap.Config.ARGB_8888);
+        try{image.eraseColor(color);ByteArrayOutputStream out=new ByteArrayOutputStream();
+            require(image.compress(Bitmap.CompressFormat.JPEG,90,out),"Synthetic JPEG unavailable");return out.toByteArray();
+        }finally{image.recycle();}
+    }
+    private static Book assignCover(Session s,Book before,String role,int color)throws Exception{
+        byte[] bytes=jpeg(color);SourceProof proof=SourceProof.read(new ByteArrayInputStream(bytes),bytes.length,()->false);
+        Ref ref=new Ref(UUID.randomUUID(),proof.rawSha,"image/jpeg",proof.size);UUID token=UUID.randomUUID(),op=UUID.randomUUID();long rev=s.state().revision;
+        s.mutations.assignCover(rev,before.id,before.incarnation,role,token,1,(revision,entry,incarnation,requested,receipt,generation)->{
+            require(revision==rev&&entry.equals(before.id)&&incarnation.equals(before.incarnation)&&role.equals(requested)&&token.equals(receipt)&&generation==1,"Synthetic cover owner mismatch");
+            return new ProductCatalogMutations.ClaimedCover(){
+                boolean consumed;
+                public Ref ref(){return ref;}public String color(){return "#123456";}public UUID operation(){return op;}
+                public MediaLab.Source consume()throws IOException{if(consumed)throw new IOException("Cover replay");consumed=true;return ()->new ByteArrayInputStream(bytes);}
+                public void close(){}
+            };
+        });
+        Book result=s.live(before.id);require(ref.equals(result.refs.get(role))&&s.blobs.verify(ref),"Assigned cover not durable");return result;
+    }
+    private static void restoredWithoutCover(Session s,Book retired,Selected claim,Book next,String expectedMetadata,Receipt removal)throws Exception{
+        require(next.id.equals(claim.book.id)&&next.incarnation.equals(claim.book.incarnation)&&next.refs.equals(claim.book.refs),"Cover restore reused old owner or ref");
+        require(retired.page==next.page&&retired.readerRecord.equals(next.readerRecord)&&retired.collections.equals(next.collections)&&retired.aliases.equals(next.aliases)&&retired.title.equals(next.title),"Cover restore lost latest reader or collection");
+        require(next.legacyMetadata.equals(expectedMetadata),"Cover metadata leaked or unrelated metadata changed");
+        Book old=s.state().retired.get(retired.id);require(old!=null&&removal.digest.equals(Codec.digestBooks(Collections.singletonMap(old.id,old)))&&old.legacyMetadata.equals(retired.legacyMetadata)&&old.refs.equals(retired.refs),"Retired owner or removal digest changed");
+        for(String role:Arrays.asList("coverFront","coverBack")){
+            if(old.refs.containsKey(role))require(s.blobs.verify(old.refs.get(role)),"Retired immutable cover bytes lost");
+            denied(()->s.authority.openCover(s.state().revision,old.id,old.incarnation,role));
+            denied(()->s.authority.openCover(s.state().revision,next.id,next.incarnation,role));
+        }
+    }
+    private static void coverTimeline(Path parent)throws Exception{
+        Path root=Files.createTempDirectory(parent,"cover-restore-");Book latest;Receipt removal;Selected retry;String metadata;
+        try(Session s=new Session(root,true)){
+            Book source=s.importSelected(s.admission.issue("cover.txt",RAW,false)).book;metadata=source.legacyMetadata;
+            Book decorated=assignCover(s,assignCover(s,source,"coverFront",0xff123456),"coverBack",0xff654321);
+            Book old=advance(s,decorated,1);Receipt firstRemoval=remove(s,old);Selected first=s.admission.issue("renamed.txt",RAW,false);
+            LogicalRepository repository=new LogicalRepository(s.store,s.blobs,(token,op,media)->{throw new IOException("No replay claim");});
+            Book tampered=new Book(first.book.id,first.book.incarnation,old.title,old.format,old.aliases,old.collections,old.page,old.readerRecord,new JSONObject(metadata).put("other","tampered").toString(),first.book.refs);
+            denied(()->repository.beginRestore(s.state().revision,UUID.randomUUID(),firstRemoval,tampered));
+            Book next=s.importSelected(first).book;restoredWithoutCover(s,old,first,next,metadata,firstRemoval);
+            latest=advance(s,assignCover(s,next,"coverFront",0xffaabbcc),2);removal=remove(s,latest);
+            Selected cancelled=s.admission.issue("cover-abandon.txt",RAW,true);denied(()->s.importSelected(cancelled));
+            State incomplete=s.state();s.mutations.abandonIncomplete(incomplete.revision,cancelled.op);
+            require(s.store.restorationForRemoval(removal.op)==null,"Abandoned covered restore consumed removal");
+            retry=s.admission.issue("cover-retry.txt",RAW,false);s.fault.beforeRows=2;denied(()->s.importSelected(retry));
+            require(s.blobs.verify(s.state().pending.get(retry.op).refs.get("source")),"Covered restore staged source absent");
+        }
+        try(Session s=new Session(root,false)){
+            Book next=s.mutations.recoverComplete(s.state().revision,retry.op);restoredWithoutCover(s,latest,retry,next,metadata,removal);
+            require(s.store.restorationForRemoval(removal.op).done&&s.state().pending.isEmpty(),"Cold covered restoration did not consume latest receipt once");
+        }
+    }
+    private static byte[] pdf()throws IOException{
+        PdfDocument document=new PdfDocument();try{
+            PdfDocument.Page page=document.startPage(new PdfDocument.PageInfo.Builder(100,150,1).create());
+            page.getCanvas().drawColor(0xffabcdef);document.finishPage(page);ByteArrayOutputStream out=new ByteArrayOutputStream();document.writeTo(out);return out.toByteArray();
+        }finally{document.close();}
+    }
+    private static CatalogTranscriptStore.Owner transcriptOwner(Session s,Book book)throws IOException{
+        Ref ref=book.refs.get("source");return new CatalogTranscriptStore.Owner(s.state().revision,book.id,book.incarnation,ref.id,ref.sha,ref.size,1);
+    }
+    /** R50.5 discarded cache, not reader annotations. An old cache-only head cannot bind to a new owner. */
+    private static void cacheOnlyPdfTimeline(Path parent)throws Exception{
+        Path root=Files.createTempDirectory(parent,"pdf-cache-restore-");byte[] bytes=pdf();
+        try(Session s=new Session(root,true)){
+            Book old=s.importSelected(s.admission.issuePdf("old.pdf",bytes)).book;
+            CatalogTranscriptStore transcript=s.store.transcript2();CatalogTranscriptStore.Head head=transcript.open(transcriptOwner(s,old),"es");
+            require(head!=null&&head.done==0&&s.store.hasTranscriptHistory(old),"Old cache-only transcript head absent");
+            require(!new JSONObject(old.readerRecord).has("text"),"Expected no text annotations");
+            Book textRecord=new Book(old.id,old.incarnation,old.title,old.format,old.aliases,old.collections,old.page,new JSONObject().put("text",new JSONObject().put("anchor",anchor(1))).toString(),old.legacyMetadata,old.refs);
+            require(!LogicalRepository.restorableOriginal(textRecord),"Unverified PDF text anchor became restorable");
+            Receipt receipt=remove(s,old);Selected fresh=s.admission.issuePdf("new.pdf",bytes);Book next=s.importSelected(fresh).book;restored(old,fresh,next);
+            require(s.store.hasTranscriptHistory(old)&&!s.store.hasTranscriptHistory(next)&&transcript.metadata(transcriptOwner(s,next))==null,"Old transcript leaked to fresh owner");
+            denied(()->transcript.metadata(transcriptOwner(s,old)));require(s.store.restorationForRemoval(receipt.op).done,"Cache-only PDF removal not consumed");
+        }
+    }
     /** Seed two already-existing exact-copy owners in disposable state to model ambiguous retirements. */
     private static void ambiguousTimeline(Path parent)throws Exception{
         Path root=Files.createTempDirectory(parent,"ambiguous-restore-");
@@ -187,7 +270,7 @@ public final class ProductSingleSourceRestoreTest {
     }
     public static void main(String[] args)throws Exception{
         require(args.length==1&&args[0].startsWith("/data/local/tmp/bh-legacy-history-"),"Disposable Android root required");
-        restoreTimeline(Paths.get(args[0]));ambiguousTimeline(Paths.get(args[0]));wrongDigestTimeline(Paths.get(args[0]));
+        restoreTimeline(Paths.get(args[0]));coverTimeline(Paths.get(args[0]));cacheOnlyPdfTimeline(Paths.get(args[0]));ambiguousTimeline(Paths.get(args[0]));wrongDigestTimeline(Paths.get(args[0]));
         System.out.println("PASS ProductSingleSourceRestore: actual SQLite/vault; two cycles, exact latest reader, abandon/cold retry and typed recovery");
     }
 }

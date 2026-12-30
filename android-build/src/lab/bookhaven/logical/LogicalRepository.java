@@ -1,6 +1,7 @@
 package lab.bookhaven.logical;
 
 import lab.bookhaven.MediaLab;
+import org.json.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -169,10 +170,37 @@ public final class LogicalRepository {
     private Book retiredForRestore(State s,Receipt removed)throws IOException{
         require(removed!=null&&"remove".equals(removed.kind)&&removed.after<=s.revision,"Restore removal receipt");
         Receipt actual=restoreStore().receipt(removed.op);require(actual!=null&&actual.matches(removed),"Unverified restoration receipt");
-        Book old=s.retired.get(actual.entry);require(old!=null&&old.incarnation.equals(actual.incarnation)&&old.representation==Representation.ORIGINAL&&old.refs.size()==1,"Unsupported retired owner");require(actual.digest.equals(Codec.digestBooks(Collections.singletonMap(old.id,old))),"Retired removal digest");return old;
+        Book old=s.retired.get(actual.entry);require(old!=null&&old.incarnation.equals(actual.incarnation)&&restorableOriginal(old),"Unsupported retired owner");require(actual.digest.equals(Codec.digestBooks(Collections.singletonMap(old.id,old))),"Retired removal digest");return old;
     }
-    static boolean sameRestoredBook(Book old,Book next,Ref source){
-        return old.title.equals(next.title)&&old.format.equals(next.format)&&old.page==next.page&&old.readerRecord.equals(next.readerRecord)&&old.collections.equals(next.collections)&&old.aliases.equals(next.aliases)&&old.legacyMetadata.equals(next.legacyMetadata)&&next.refs.size()==1&&source.sha.equals(next.refs.get("source").sha)&&source.kind.equals(next.refs.get("source").kind)&&source.size==next.refs.get("source").size;
+    /** R50.5 removes cached and assigned covers, retaining only reader and collection history. */
+    static boolean restorableOriginal(Book old)throws IOException{
+        if(old.representation!=Representation.ORIGINAL||"cbr".equals(old.format))return false;
+        for(String role:old.refs.keySet())if(!Arrays.asList("source","coverFront","coverBack").contains(role))return false;
+        if("pdf".equals(old.format))try{
+            return !new JSONObject(old.readerRecord).has("text"); // a fresh prepared page must prove old text anchors first
+        }catch(JSONException failure){throw new IOException("Retired PDF record unavailable",failure);}
+        return true;
+    }
+    static String restoredMetadata(Book old)throws IOException{
+        require(restorableOriginal(old),"Retired source restoration profile unavailable");
+        if(old.refs.size()==1)return old.legacyMetadata;
+        try{
+            JSONObject metadata=new JSONObject(old.legacyMetadata);
+            for(String role:Arrays.asList("coverFront","coverBack"))dropRetiredCover(metadata,old,role);
+            return metadata.toString();
+        }catch(JSONException failure){throw new IOException("Retired cover metadata unavailable",failure);}
+    }
+    private static void dropRetiredCover(JSONObject metadata,Book old,String role)throws IOException,JSONException{
+        if(!old.refs.containsKey(role)){
+            require(!metadata.has(role)&&!metadata.has(role+"Kind")&&!metadata.has(role+"Color"),"Unbound retired cover metadata");return;
+        }
+        // Historical migration may preserve the old browser key, not the native UUID.
+        // The verified removal digest binds that metadata and the exact native ref together.
+        Object key=metadata.get(role);require(key instanceof String&&!((String)key).isEmpty(),"Missing retired cover metadata");
+        for(String field:Arrays.asList(role,role+"Kind",role+"Color"))metadata.remove(field);
+    }
+    static boolean sameRestoredBook(Book old,Book next,Ref source)throws IOException{
+        return old.title.equals(next.title)&&old.format.equals(next.format)&&old.page==next.page&&old.readerRecord.equals(next.readerRecord)&&old.collections.equals(next.collections)&&old.aliases.equals(next.aliases)&&restoredMetadata(old).equals(next.legacyMetadata)&&next.refs.size()==1&&source.sha.equals(next.refs.get("source").sha)&&source.kind.equals(next.refs.get("source").kind)&&source.size==next.refs.get("source").size;
     }
     private static void distinctRestore(State s,Book next,Ref source)throws IOException{
         Set<UUID> ids=new HashSet<>(Arrays.asList(next.id,next.incarnation,source.id));require(ids.size()==3,"Restore identity collision");

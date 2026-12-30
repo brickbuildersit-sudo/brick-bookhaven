@@ -102,15 +102,12 @@ public final class ProductCatalogMutations {
         if(choice==null)throw new IOException("No unused removal receipt");return choice;
     }
     private void verifyRestoreProfile(Book old,Book admitted)throws IOException{
-        if(!exactOriginal(old,admitted)||old.refs.size()!=1||admitted.refs.size()!=1||"cbr".equals(old.format))throw new IOException("Retired source restoration profile unavailable");
-        if("pdf".equals(old.format)){
-            try{if(store.hasTranscriptHistory(old)||new JSONObject(old.readerRecord).has("text"))throw new IOException("Prepared PDF restoration unavailable");}
-            catch(JSONException failure){throw new IOException("Retired PDF record unavailable",failure);}
-        }
+        if(!exactOriginal(old,admitted)||admitted.refs.size()!=1||!LogicalRepository.restorableOriginal(old))throw new IOException("Retired source restoration profile unavailable");
+        // Prepared cache history alone is not a reading record; the new owner never inherits its transcript.
     }
     private ImportResult restoreOriginal(long revision,State state,Book admitted,ClaimedOriginal source,List<Book> candidates)throws IOException{
         RestoreChoice choice=chooseRestore(state,candidates);Book old=choice.book;verifyRestoreProfile(old,admitted);
-        Book next=new Book(admitted.id,admitted.incarnation,old.title,old.format,old.aliases,old.collections,old.page,old.readerRecord,old.legacyMetadata,admitted.refs);
+        Book next=new Book(admitted.id,admitted.incarnation,old.title,old.format,old.aliases,old.collections,old.page,old.readerRecord,LogicalRepository.restoredMetadata(old),admitted.refs);
         authority.invalidateOwnerLeases(invalidateTranscript);UUID operation=source.operation();
         Map<UUID,UUID> tokens=receiptTokens(next);LogicalRepository repo=receiptRepository(source,operation,tokens);
         RestoreRecord intent=repo.beginRestore(revision,operation,choice.removal,next);
