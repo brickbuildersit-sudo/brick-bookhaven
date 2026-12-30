@@ -19,7 +19,17 @@ jobs:
           node-version: '24.24.0'
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npm run verify
+      - name: Restore exact locked public EPUB test dependency
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/bh-source-public-cache"
+          curl --proto '=https' --proto-redir '=https' -fLsS --retry 2 --max-time 60 \
+            https://registry.npmjs.org/fflate/-/fflate-0.8.4.tgz \
+            -o "$RUNNER_TEMP/bh-source-public-cache/fflate-0.8.4.tgz"
+          python3 tools/restore-public-vendor.py \
+            --cache "$RUNNER_TEMP/bh-source-public-cache" \
+            --out "$RUNNER_TEMP/bh-source-public-vendor" --component fflate@0.8.4
+      - run: BOOKHAVEN_TEST_VENDOR="$RUNNER_TEMP/bh-source-public-vendor" npm run verify
       - run: npm run audit:deps
       - run: npm run sbom:deps --silent > "$RUNNER_TEMP/bookhaven-npm-sbom.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

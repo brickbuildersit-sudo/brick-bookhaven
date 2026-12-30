@@ -27,7 +27,7 @@ def safe_file(t,name):
     matches=[m for m in t.getmembers() if m.name==name]
     if len(matches)!=1 or not matches[0].isfile():raise ValueError('Unsafe or ambiguous archive member: '+name)
     return t.extractfile(matches[0]).read()
-def restore(cache, out, patch):
+def restore(cache, out, patch, components=tuple(PACKAGES)):
     if out.exists():raise ValueError('Output directory must not exist')
     out.mkdir(parents=True)
     files=[];metadata=[]
@@ -36,7 +36,7 @@ def restore(cache, out, patch):
         if target.exists() or target.is_symlink():raise ValueError('duplicate output: '+path)
         target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(data)
         files.append({'path':path,'component':key,'sourceMember':source,'size':len(data),'sha256':digest(data)})
-    for key in PACKAGES:
+    for key in components:
         with get_package(cache,key) as t:
             package=json.loads(safe_file(t,'package/package.json'))
             metadata.append({'name':package['name'],'version':package['version'],'license':package['license'],'archive':PACKAGES[key][0],'integrity':'sha512-'+PACKAGES[key][1]})
@@ -74,7 +74,8 @@ def restore(cache, out, patch):
                     i,j=op['start'],op['end'];data=data[:i]+base64.b64decode(op['replacement'])+data[j:]
                 if digest(data)!=patch['adaptedSha256'] or data!=tracked_bytes('prototype/vendor/page-flip/page-flip.mjs'):raise ValueError('PageFlip reconstruction mismatch')
                 put(key,source+' + BookHaven adapter', 'page-flip/page-flip.mjs',data);add('package/LICENSE','page-flip/LICENSE')
-    put('BookHaven','docs/third-party/TESSERACT-NOTICE.md','ocr/NOTICE.md',tracked_bytes('docs/third-party/TESSERACT-NOTICE.md'))
+    if 'tesseract.js@6.0.1' in components:
+        put('BookHaven','docs/third-party/TESSERACT-NOTICE.md','ocr/NOTICE.md',tracked_bytes('docs/third-party/TESSERACT-NOTICE.md'))
     return {'schema':1,'scope':'Public reconstructed vendor tree only; excludes private art/fonts/audio and official APK; not complete CVE coverage','components':metadata,'pageFlipPatch':patch,'files':sorted(files,key=lambda x:x['path'])}
 def verify_tree(root, manifest):
     expected={x['path']:x for x in manifest['files']}
@@ -88,8 +89,15 @@ def verify_tree(root, manifest):
         if p.stat().st_size!=expected[key]['size'] or digest(p.read_bytes())!=expected[key]['sha256']:raise ValueError('Public vendor file mismatch: '+key)
     return len(actual)
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--cache',type=pathlib.Path,required=True);p.add_argument('--out',type=pathlib.Path,required=True);a=p.parse_args()
-    lock=json.loads(LOCK.read_text());actual=restore(a.cache,a.out,lock['pageFlipPatch'])
-    if actual!=lock:raise ValueError('Reconstructed inventory differs from pinned lock')
-    print(f'PASS: {verify_tree(a.out,lock)} pinned public vendor files; not complete release SBOM/CVE gate')
+    p=argparse.ArgumentParser();p.add_argument('--cache',type=pathlib.Path,required=True);p.add_argument('--out',type=pathlib.Path,required=True)
+    p.add_argument('--component',choices=['fflate@0.8.4'],help='Restore only the exact locked public EPUB browser-test dependency');a=p.parse_args()
+    lock=json.loads(LOCK.read_text());components=(a.component,) if a.component else tuple(PACKAGES)
+    expected=lock
+    if a.component:
+        name,version=a.component.rsplit('@',1)
+        expected={**lock,'components':[c for c in lock['components'] if (c['name'],c['version'])==(name,version)],'files':[f for f in lock['files'] if f['component']==a.component]}
+        if len(expected['components'])!=1 or len(expected['files'])!=2:raise ValueError('Incomplete pinned test dependency inventory')
+    actual=restore(a.cache,a.out,lock['pageFlipPatch'],components)
+    if actual!=expected:raise ValueError('Reconstructed inventory differs from pinned lock')
+    print(f'PASS: {verify_tree(a.out,expected)} pinned public vendor files; not complete release SBOM/CVE gate')
 if __name__=='__main__':main()
