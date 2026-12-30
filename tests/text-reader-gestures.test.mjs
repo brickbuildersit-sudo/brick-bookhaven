@@ -22,7 +22,7 @@ import {createReaderPanes} from '../prototype/reader-panes.mjs';
 test('note panel actions use latest selection and preserve typed field',()=>{
  const make=(tag)=>({tag,children:[],append(...v){this.children.push(...v)},replaceChildren(...v){this.children=v},setAttribute(){}});
  const overlay=make('section'),actions=new Map(),saved=[];let selected={block:'b1',start:0,end:1};
- const panes=createReaderPanes({overlay,getPane:()=> 'note',getSelected:()=>selected,el:make,ico:(_icon,label,fn)=>{actions.set(label,fn);return make('button')},commands:{saveNote:(range,text)=>saved.push({range,text}),playSelection:range=>saved.push({range,text:'PLAY'})}});
+ const panes=createReaderPanes({overlay,getPane:()=> 'note',getSelected:()=>selected,close:()=>{},el:make,ico:(_icon,label,fn)=>{actions.set(label,fn);return make('button')},commands:{saveNote:(range,text)=>saved.push({range,text}),playSelection:range=>saved.push({range,text:'PLAY'})}});
  panes.render();const field=overlay.children.find(n=>n.tag==='textarea');field.value='draft';const range={block:'b1',start:0,end:5};selected=range;actions.get('Guardar nota')();actions.get('Subrayar selección')();actions.get('Escuchar desde selección')();assert.deepEqual(saved,[{range,text:'draft'},{range,text:''},{range,text:'PLAY'}]);assert.equal(field.value,'draft');
 });
 
@@ -32,4 +32,25 @@ test('keyboard Enter/Space reveals controls without swallowing modifiers, repeat
  for(const [key,mod] of [['Enter',{repeat:true}],['Enter',{ctrlKey:true}],[' ',{shiftKey:true}],['Escape',{}]])assert.equal(r.key(key,mod),false);
  r.select(r.block,r.block);assert.equal(r.key(' '),false);r.collapse();assert.equal(r.key('Enter'),true);
  assert.deepEqual(r.toggles,[true,true,true]);r.clear();assert.equal(r.key('Enter'),false);assert.equal(r.toggles.length,3);
+});
+test('note pane leaves draft open until ACK, denies without repaint or duplicate submit, ignores late close',async()=>{
+ const make=tag=>({tag,children:[],append(...v){this.children.push(...v)},replaceChildren(...v){this.children=v},setAttribute(){}});
+ const overlay=make('section'),actions=new Map();let selected={block:'b1',start:0,end:1},pane='note',active=true,calls=0,closed=0,confirmed=0,failed=0,resolve;
+ const panes=createReaderPanes({overlay,getPane:()=>pane,getSelected:()=>selected,close:()=>closed++,isActive:()=>active,onAnnotationConfirmed:()=>confirmed++,onAnnotationFailure:()=>failed++,el:make,ico:(_icon,label,fn)=>{actions.set(label,fn);return make('button')},commands:{saveNote:()=>{calls++;return new Promise(r=>resolve=r);},playSelection(){}}});
+ panes.render();const field=overlay.children.find(n=>n.tag==='textarea');field.value='draft';
+ const denied=actions.get('Guardar nota')();assert.equal(field.disabled,true);assert.equal(actions.get('Subrayar selecci\u00f3n')(),false);assert.equal(calls,1);assert.equal(closed,0);
+ resolve(false);assert.equal(await denied,false);assert.equal(closed,0);assert.equal(confirmed,0);assert.equal(failed,1);assert.equal(field.value,'draft');assert.equal(field.disabled,false);
+ const accepted=actions.get('Guardar nota')();resolve(true);assert.equal(await accepted,true);assert.equal(confirmed,1);assert.equal(closed,1);
+ const late=actions.get('Guardar nota')();active=false;resolve(true);assert.equal(await late,false);assert.equal(closed,1);assert.equal(confirmed,1);
+});
+
+test('marks pane never paints unacknowledged marks; ACK repaints exactly once',async()=>{
+ const make=(tag,_cls,text)=>({tag,text,children:[],append(...v){this.children.push(...v)},replaceChildren(...v){this.children=v},setAttribute(){}});
+ const overlay=make('section'),actions=new Map(),doc={blocks:[{id:'b0',text:'first'}]};
+ let resolve,marks=[],confirmed=0;
+ const record={get marks(){return marks;},get notes(){return [];}};
+ const panes=createReaderPanes({overlay,doc,record,getPane:()=> 'marks',close(){},go(){},el:make,ico:(_icon,label,fn)=>{actions.set(label,fn);return make('button')},item:label=>make('item',null,label),commands:{addMark:()=>new Promise(r=>resolve=r)},onAnnotationConfirmed:()=>confirmed++});
+ panes.render();const count=()=>overlay.children.filter(x=>x.tag==='item').length;
+ const denied=actions.get('Guardar marcador aqu\u00ed')();assert.equal(count(),0);resolve(false);assert.equal(await denied,false);assert.equal(count(),0);assert.equal(confirmed,0);
+ const ack=actions.get('Guardar marcador aqu\u00ed')();assert.equal(count(),0);marks=[{block:'b0',offset:0}];resolve(true);assert.equal(await ack,true);assert.equal(count(),1);assert.equal(confirmed,1);
 });

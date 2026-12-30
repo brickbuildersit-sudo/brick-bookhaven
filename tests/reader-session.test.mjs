@@ -34,3 +34,11 @@ test('bookmark/note and narration range records use existing persisted schema',(
  assert.deepEqual(s.position(),next); // speech resume is not a visual page turn
  s.setLanguage('es-419');assert.equal(writes.at(-1).languageOverride,'es-419');
 });
+
+test('browser annotation success and denial remain synchronous; prior annotations retained',()=>{
+ let accepted=true;const original={marks:[anchor],notes:[]};
+ const s=createTextReaderSession({blocks,record:original,initialAnchor:next,persist:()=>accepted,now:()=>123});
+ assert.equal(s.addMark(),true);assert.deepEqual(s.readModel.marks,[anchor,next]);
+ accepted=false;assert.equal(s.addNote({block:'two',start:0,end:2},'draft'),false);assert.deepEqual(s.readModel.notes,[]);assert.deepEqual(s.readModel.marks,[anchor,next]);
+ assert.deepEqual(original,{marks:[anchor],notes:[]});
+});

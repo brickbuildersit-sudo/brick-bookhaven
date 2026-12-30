@@ -85,6 +85,13 @@ def click(labels,pkgs={P},seconds=25):
  req(first==second and foreground({second[0]}),'Target moved before input')
  x,y,z,w=second[1];adb('shell','input','tap',str((x+z)//2),str((y+w)//2))
 def visible(labels,seconds=25):return find(labels,action=False,seconds=seconds)
+def native_positive(nodes):
+ # Android AlertDialog applies all-caps presentation to its positive button.
+ matches=[n for n in nodes if n.get('package')==P and n.get('class')=='android.widget.Button' and n.get('text','').strip().casefold()=='confirmar']
+ req(len(matches)==1,'Native consent button not verified')
+ resource=matches[0].get('resource-id','')
+ req(not resource or resource=='android:id/button1','Native consent positive resource not verified')
+ return matches[0]
 def room_and_library(seconds=35):
  # Same 60s cold readiness as current G12; retain exact actionable dock witnesses.
  for label in ['Sala','Biblioteca','Ajustes']:find(label,seconds=seconds)
@@ -122,6 +129,10 @@ def runtime_failure():
    out['exact_known_labels']=[x for x in expected if x in observed]
    out['allowed_ax_nodes']=len(ns)
    out['webview_nodes']=sum(n.get('class')=='android.webkit.WebView' for n in ns)
+   out['known_native_consent_nodes']=[{'label':n.get('text','').strip().casefold(),
+    'button_class':n.get('class')=='android.widget.Button','resource_present':bool(n.get('resource-id')),
+    'positive_id':n.get('resource-id')=='android:id/button1','negative_id':n.get('resource-id')=='android:id/button2'}
+    for n in ns if n.get('package')==P and n.get('text','').strip().casefold() in ('confirmar','cancelar')]
   except Exception:out['ax_observation']='UNAVAILABLE'
  if re.fullmatch(r'\d+',pid):
   try:
@@ -185,8 +196,7 @@ try:
  # Native confirmation only for the exact one-book synthetic migration and exact package.
  visible('Confirmar biblioteca',seconds=45)
  visible('Se verificaron los datos de 1 libro(s) en esta versión de prueba. ¿Confirmas migrar la biblioteca?',seconds=12)
- consent=[n for n in nodes({P}) if n.get('package')==P and n.get('class')=='android.widget.Button' and n.get('text')=='Confirmar']
- req(len(consent)==1,'Native consent button not verified');click('Confirmar');mark('native_synthetic_consent')
+ native_positive(nodes({P}));click('Confirmar');mark('native_synthetic_consent')
  phase='candidate_read';room_and_library();find('Abrir ficha de g12-h2-new',seconds=45);mark('candidate_exact_shelf_title')
  click('Abrir ficha de g12-h2-new');click('Leer');visible(excerpt.strip(),seconds=12);mark('candidate_fixture_text')
  phase='candidate_cold_restart'

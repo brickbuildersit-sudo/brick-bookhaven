@@ -91,14 +91,14 @@ export function mountReaderV2(target,book,doc,options={}){
  function range(label,min,max,step,value,fn){const group=el('div','rv2-range'),l=el('label','rv2-range-label',label),r=el('input');r.id='rv2-range-'+(++rangeLabelSerial);l.htmlFor=r.id;r.type='range';r.min=min;r.max=max;r.step=step;r.value=value;r.oninput=()=>fn(Number(r.value));group.append(l,r);return group;}
 
  const paneController=createReaderPanes({overlay,doc,blocks,sourceMeta,onJumpSource,onSearch,getPane:()=>pane,getAudio:()=>audio,getSelected:()=>selected,record:reading,
-  close:()=>setPane(pane),go:goFromPane,el,ico,item,renderSettings,commands:{addMark:session.addMark,playSelection,saveNote}});
+  close:()=>setPane(pane),go:goFromPane,el,ico,item,renderSettings,isActive:()=>!dead,onAnnotationConfirmed:()=>render(),
+  onAnnotationFailure:()=>setStatus('No se pudo confirmar el progreso de lectura.'),commands:{addMark:session.addMark,playSelection,saveNote:session.addNote}});
  function buildPane(){paneController.render();}
  function goFromPane(a){setPane(pane);const source=Number(String(a.block||'').match(/^p(\d+)-b/)?.[1]);if(sourceMeta&&source&&source!==sourceMeta.page&&onJumpSource)onJumpSource(source,{anchor:a,audio});else jump(a);}
  function playSelection(selection){
   const index=narrator.segmentIndex({block:selection.block,offset:selection.start});
   if(index>=0){setPane('note');setAudio(true);startPlayback(index);}
  }
- function saveNote(selection,text){session.addNote(selection,text);setPane('note');render();}
  function renderSettings(){
    const themes=el('div','rv2-pref-icons');for(const [theme,icon,label] of [['light','☀','Claro'],['sepia','◉','Sepia'],['dark','☾','Oscuro']]){const b=txtIcon(icon,label,()=>{prefs.theme=theme;savePrefs();buildPane();});b.setAttribute('aria-pressed',String(prefs.theme===theme));themes.append(b);}overlay.append(themes);
    overlay.append(range('Tamaño de letra',14,30,1,prefs.size,v=>{prefs.size=v;savePrefs();}),range('Interlineado',1.2,2,.1,prefs.spacing,v=>{prefs.spacing=v;savePrefs();}),range('Márgenes',12,32,2,prefs.margin,v=>{prefs.margin=v;savePrefs();}),range('Luminosidad',.48,1,.04,prefs.brightness,v=>{prefs.brightness=v;savePrefs();}));

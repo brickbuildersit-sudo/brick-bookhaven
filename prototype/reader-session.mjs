@@ -22,8 +22,30 @@ export function createTextReaderSession({blocks,record,initialAnchor=null,persis
  /** @type {Anchor[]} */
  const history=[];
  let magicIndex=record.magic?.page?.block===position.block&&record.magic?.page?.offset===position.offset?Math.max(0,Number(record.magic.index)||0):0;
- const store=()=>persist(record);
- const save=()=>{record.anchor={...position};store();onAnchor({...position});};
+ // Progress/audio keep a draft; annotation read-model exposes only acknowledged data.
+ const draft=structuredClone(record);
+ let confirmed={marks:structuredClone(record.marks||[]),notes:structuredClone(record.notes||[])},annotationPending=false;
+ const store=()=>persist(structuredClone(draft));
+ /** @param {'marks'|'notes'} kind @param {()=>void} change */
+ function annotate(kind,change){
+  if(annotationPending)return false;
+  change();
+  /** @param {unknown} ok */
+  const finish=ok=>{
+   annotationPending=false;
+   if(ok!==false){confirmed={...confirmed,[kind]:structuredClone(draft[kind]||[])};return true;}
+   // Unknown native outcome: restore only the last confirmed session annotation
+   // view, do not undo durable state or retry; reopening consults authority.
+   Object.assign(draft,{[kind]:structuredClone(confirmed[kind])});return false;
+  };
+  let receipt;
+  try{receipt=store();}catch{return finish(false);}
+  if(receipt&&typeof receipt==='object'&&'then' in receipt){
+   annotationPending=true;return Promise.resolve(receipt).then(finish,()=>finish(false));
+  }
+  return finish(receipt);
+ }
+ const save=()=>{draft.anchor={...position};store();onAnchor({...position});};
  /** @param {Anchor|null} anchor */
  const setNext=anchor=>{next=anchor;};
  /** @param {number} direction */
@@ -49,28 +71,28 @@ export function createTextReaderSession({blocks,record,initialAnchor=null,persis
  function reveal(direction,count){
   const index=magicIndex+direction;
   if(index<0||index>=count)return false;
-  magicIndex=index;record.magic={page:{...position},index};store();return true;
+  magicIndex=index;draft.magic={page:{...position},index};store();return true;
  }
  const resetMagic=()=>{magicIndex=0;};
- const clearMagic=()=>{resetMagic();record.magic=null;store();};
+ const clearMagic=()=>{resetMagic();draft.magic=null;store();};
  function addMark(){
-  record.marks||=[];
-  if(!record.marks.some(x=>x.block===position.block&&x.offset===position.offset))record.marks.push({...position});
-  store();
+  if(annotationPending)return false;
+  if(confirmed.marks.some(x=>x.block===position.block&&x.offset===position.offset))return true;
+  return annotate('marks',()=>{draft.marks||=[];draft.marks.push({...position});});
  }
  /** @param {Note} selection @param {string} text */
- function addNote(selection,text){record.notes||=[];record.notes.push({...selection,text,created:now()});store();}
+ function addNote(selection,text){return annotate('notes',()=>{draft.notes||=[];draft.notes.push({...selection,text,created:now()});});}
  /** @param {Anchor} anchor @param {{persist?:boolean,replaceAnchor?:boolean}} [options] */
  function setAudioAnchor(anchor,{persist:write=false,replaceAnchor=false}={}){
-  record.audio={...anchor};if(replaceAnchor)record.anchor={...anchor};if(write)store();
+  draft.audio={...anchor};if(replaceAnchor)draft.anchor={...anchor};if(write)store();
  }
  /** @param {string|null} value */
- function setLanguage(value){record.languageOverride=value;store();}
+ function setLanguage(value){draft.languageOverride=value;store();}
  const readModel=Object.freeze({
-  get marks(){return (record.marks||[]).map(x=>({...x}));},
-  get notes(){return (record.notes||[]).map(x=>({...x}));},
-  get audio(){return record.audio?{...record.audio}:null;},
-  get languageOverride(){return record.languageOverride;}
+  get marks(){return confirmed.marks.map(x=>({...x}));},
+  get notes(){return confirmed.notes.map(x=>({...x}));},
+  get audio(){return draft.audio?{...draft.audio}:null;},
+  get languageOverride(){return draft.languageOverride;}
  });
  return Object.freeze({position:()=>({...position}),next:()=>next?{...next}:null,magicIndex:()=>magicIndex,setNext,candidate,jump,
   commitDirection,preview,reveal,resetMagic,clearMagic,save,addMark,addNote,setAudioAnchor,setLanguage,readModel});
