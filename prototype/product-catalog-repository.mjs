@@ -43,10 +43,12 @@ export function createOriginalRangeSource({host,book,revision,purpose="original"
  });
 }
 
-const PREFS_KEY='bookhaven.native-room-prefs.v1';
+const PREFS_KEY='bookhaven.native-room-prefs.v1',DEMO_READER_KEY='bookhaven.native-demo-reader.v1';
+const demoTitle='El búho de la luna',isDemo=book=>book?.title===demoTitle&&!book.format&&!book.entryId;
+const validPage=value=>Number.isSafeInteger(value)&&value>=0;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ensure=(v,m)=>{if(!v)throw Error(m);};
-const settingsOnly=s=>Object.fromEntries(['motion','fire','window','windowOpen','chair','telescope','decorItems','packSettings','chispas','bookIndex'].filter(k=>Object.hasOwn(s,k)).map(k=>[k,s[k]]));
+const settingsOnly=s=>Object.fromEntries(['motion','fire','window','windowOpen','chair','telescope','decorItems','packSettings','chispas','bookIndex','demoPage','demoBookmark'].filter(k=>Object.hasOwn(s,k)).map(k=>[k,s[k]]));
 const collectionValue=value=>{
  const p=JSON.parse(value);ensure(p&&typeof p.id==='string'&&typeof p.title==='string'&&p.id.length>0&&p.title.length>0,'Colección nativa inválida.');return {id:p.id,title:p.title};
 };
@@ -55,7 +57,7 @@ function loadRoomPreferences(storage){try{return settingsOnly(JSON.parse(storage
 function projectRow(row){
  ensure(UUID.test(row.id)&&UUID.test(row.incarnation)&&row.source&&UUID.test(row.source.id)&&typeof row.title==='string'&&['txt','pdf','cbz','cbr','epub'].includes(row.format),'Proyección nativa inválida.');
  const key=row.source.id,book={entryId:row.id,id:row.id,incarnation:row.incarnation,title:row.title,format:row.format,identityVersion:1,collectionPathOverride:(row.collections||[]).map(collectionValue),source:row.source,representation:row.representation,page:row.page};
- if(row.summary&&typeof row.summary==='object')for(const field of ['contentHash','driveId','driveIds','collectionPath','metadata','author','sourceName','language','coverFront','coverBack','coverFrontKind','coverBackKind','coverFrontColor','coverBackColor'])if(Object.hasOwn(row.summary,field))book[field]=row.summary[field];
+ if(row.summary&&typeof row.summary==='object')for(const field of ['contentHash','driveId','driveIds','collectionPath','metadata','author','sourceName','language','coverFront','coverBack','coverFrontKind','coverBackKind','coverFrontColor','coverBackColor','legacyBookmark'])if(Object.hasOwn(row.summary,field))book[field]=row.summary[field];
  book.nativeAliases=Array.isArray(row.aliases)?[...row.aliases]:[];
  if(row.format==='pdf')book.pdfKey=key;
  else if(['cbz','cbr'].includes(row.format))book.comicKey=key;
@@ -78,7 +80,7 @@ async function readNativeCover(host,b,rev,rear,{signal}={}){
 }
 export async function createNativeProductRepository({host,state,storage}){
  ensure(host?.call&&host?.readRange&&state.mode==='ACTIVE','Autoridad nativa requerida.');
- let revision=state.revision,books=[],blocked=null;let tail=Promise.resolve();
+ let revision=state.revision,books=[],blocked=null,nativeBookmarks=new Map();let tail=Promise.resolve();
  const serial=fn=>{const next=tail.then(()=>{if(blocked)throw blocked;return fn();});tail=next.catch(()=>{});return next;};
  const assertBook=book=>{const row=books.find(b=>b.entryId===book.entryId&&b.incarnation===book.incarnation);ensure(row,'Ejemplar obsoleto.');return row;};
  async function refresh(){
@@ -86,11 +88,42 @@ export async function createNativeProductRepository({host,state,storage}){
   const rows=[];let offset=0;while(offset!==-1){const result=await host.call('catalogList',status.revision,offset);ensure(result?.revision===status.revision&&Array.isArray(result.books)&&result.books.length<=5&&Number.isInteger(result.nextOffset),'Catálogo incompleto.');
    rows.push(...result.books.map(projectRow));ensure(rows.length<=5000,'Límite de catálogo.');ensure(result.nextOffset===-1||result.nextOffset===offset+result.books.length&&result.books.length>0,'Orden de catálogo inválido.');offset=result.nextOffset;}
   ensure(new Set(rows.map(b=>b.entryId)).size===rows.length&&rows.length===status.books,'Catálogo inconsistente.');
-  books=rows;revision=status.revision;return books;
+  books=rows;nativeBookmarks=new Map(rows.filter(b=>validPage(b.legacyBookmark)).map(b=>[b.entryId,b.legacyBookmark]));revision=status.revision;return books;
  }
  await refresh();
- const legacyDemo=books.length===0?await host.call('catalogLegacyDemo'):null;
+ const legacyDemo=await host.call('catalogLegacyDemo');
+ if(legacyDemo!==null){
+  ensure(isDemo(legacyDemo?.book)&&validPage(legacyDemo.index)&&validPage(legacyDemo.page)&&typeof legacyDemo.book.content==='string','Cuento historico invalido.');
+ }
+ const projectedBooks=()=>{const result=[...books];if(legacyDemo)result.splice(Math.min(legacyDemo.index,result.length),0,legacyDemo.book);return result;};
+ const ownsDemo=book=>isDemo(book)&&(legacyDemo?book===legacyDemo.book:books.length===0);
  let prefs=loadRoomPreferences(storage);
+ // Read only the native journal's verified immutable legacy inventory, and only
+ // when new room preferences do not already exist. Never write back to old storage.
+ if(storage.getItem(PREFS_KEY)===null){
+  const legacyPrefs=await host.call('catalogLegacyRoomPreferences');
+  if(legacyPrefs!==null){
+   ensure(legacyPrefs?.prefs&&typeof legacyPrefs.prefs==='object'&&!Array.isArray(legacyPrefs.prefs),'Preferencias historicas invalidas.');
+   prefs=settingsOnly(legacyPrefs.prefs);
+   prefs.bookIndex=Math.max(0,projectedBooks().findIndex(b=>legacyPrefs.selectedEntryId===null?isDemo(b):b.entryId===legacyPrefs.selectedEntryId));
+  }
+ }
+ function initialProjection(){
+  const projected=projectedBooks(),positions={},pdfPositions={},bookmarks={};
+  projected.forEach((book,index)=>{
+   if(isDemo(book)){positions[index]=validPage(prefs.demoPage)?prefs.demoPage:legacyDemo.page;const mark=validPage(prefs.demoBookmark)?prefs.demoBookmark:legacyDemo.bookmark;if(validPage(mark))bookmarks[index]=mark;return;}
+   if(book.format==='pdf')pdfPositions[book.pdfKey]=book.page;else positions[index]=book.page;
+   if(nativeBookmarks.has(book.entryId))bookmarks[index]=nativeBookmarks.get(book.entryId);
+  });
+  if(!projected.length){positions[0]=prefs.demoPage??0;if(validPage(prefs.demoBookmark))bookmarks[0]=prefs.demoBookmark;}
+  return {...prefs,books:projected,positions,pdfPositions,bookmarks,page:positions[prefs.bookIndex??0]??0};
+ }
+ function demoReader(){
+  const raw=storage.getItem(DEMO_READER_KEY);
+  const record=raw===null?legacyDemo?.reader??null:JSON.parse(raw);
+  ensure(record===null||record&&typeof record==='object'&&!Array.isArray(record),'Registro del cuento invalido.');
+  return {page:prefs.demoPage??legacyDemo?.page??0,record:record?{text:record}:{}};
+ }
  async function bookMetadata(book){
   const b=assertBook(book),reply=await host.call('catalogBookMetadata',revision,b.entryId,b.incarnation);
   let metadata;try{metadata=JSON.parse(reply.metadata);}catch{throw Error('Metadatos nativos inválidos.');}
@@ -124,7 +157,7 @@ export async function createNativeProductRepository({host,state,storage}){
  async function mutate(op,args){const r=await host.call(op,revision,...args);ensure(Number.isSafeInteger(r?.revision)&&r.revision>revision,'Mutación nativa sin confirmar.');await refresh();return r;}
  const repo={
   nativeAuthority:true,
-  get initial(){return {...prefs,books:books.length?[...books]:legacyDemo?.book?[legacyDemo.book]:[]};},
+  get initial(){return initialProjection();},
   get revision(){return revision;},
   get damaged(){return !!blocked;},get recoveryRequired(){return blocked?.message||null;},
   blockWrites(message){blocked=message instanceof Error?message:Error(String(message));},
@@ -170,14 +203,22 @@ export async function createNativeProductRepository({host,state,storage}){
   importNativeReceipt:(origin,receipt,generation)=>serial(()=>mutate('catalogImport',[origin,receipt,generation])),
   moveBook:(book,collections)=>serial(()=>{const b=assertBook(book);return mutate('catalogMove',[b.entryId,b.incarnation,collectionWire(collections)]);}),
   removeBook:book=>serial(()=>{const b=assertBook(book);return mutate('catalogRemove',[crypto.randomUUID(),b.entryId,b.incarnation]);}),
-  readReaderRecord:async book=>{const b=assertBook(book);const r=await host.call('catalogReaderRecord',revision,b.entryId,b.incarnation);return {page:r.page,record:JSON.parse(r.readerRecord)};},
-  saveReaderRecord:(book,page,kind,delta)=>serial(()=>{const b=assertBook(book);return mutate('catalogProgress',[crypto.randomUUID(),b.entryId,b.incarnation,page,{kind,delta}]);}),
+  readReaderRecord:async book=>{if(ownsDemo(book))return demoReader();const b=assertBook(book);const r=await host.call('catalogReaderRecord',revision,b.entryId,b.incarnation);return {page:r.page,record:JSON.parse(r.readerRecord)};},
+  saveReaderRecord:(book,page,kind,delta)=>serial(()=>{if(ownsDemo(book)){ensure(kind==='text','Registro del cuento invalido.');storage.setItem(DEMO_READER_KEY,JSON.stringify(delta));return true;}const b=assertBook(book);return mutate('catalogProgress',[crypto.randomUUID(),b.entryId,b.incarnation,page,{kind,delta}]);}),
   persistProjection:async getState=>{
    // Room prefs separate from authoritative catalog and reader record. Explicit native
    // reader/move/remove/import operations must replace prior generic save calls.
    const s=getState(),ids=(s.books||[]).filter(b=>b.format).map(b=>b.entryId);
    ensure(ids.length===books.length&&ids.every((id,i)=>id===books[i].entryId),'Cambios de biblioteca requieren operación nativa.');
-   prefs=settingsOnly(s);storage.setItem(PREFS_KEY,JSON.stringify(prefs));return repo.initial;
+   const demoIndex=s.books.findIndex(ownsDemo);
+   ensure(s.books.filter(b=>!b.format).length===(demoIndex<0?0:1)&&(!legacyDemo||demoIndex===projectedBooks().indexOf(legacyDemo.book)),'Cuento historico inconsistente.');
+   for(const [index,book] of s.books.entries())if(book.format)ensure((s.bookmarks?.[index]??undefined)===nativeBookmarks.get(book.entryId),'Marcador requiere lector nativo.');
+   const next=settingsOnly(s);if(demoIndex>=0){
+    const demoPage=s.positions?.[demoIndex],demoBookmark=s.bookmarks?.[demoIndex];
+    if(validPage(demoPage))next.demoPage=demoPage;
+    if(validPage(demoBookmark))next.demoBookmark=demoBookmark;
+   }
+   storage.setItem(PREFS_KEY,JSON.stringify(next));prefs=next;return repo.initial;
   }
  };
  return Object.freeze(repo);

@@ -34,7 +34,7 @@ final class ProductCatalogChannel {
     private static UUID uuid(Object value){if(!(value instanceof String)||!((String)value).matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"))throw new IllegalArgumentException("UUID");return UUID.fromString((String)value);}
     private static final java.util.Map<String,Integer> ARITIES=operations();
     private static java.util.Map<String,Integer> operations(){java.util.Map<String,Integer> map=new java.util.HashMap<>();
-        add(map,0,"catalogStatus","catalogPickLocal","catalogLegacyDemo");
+        add(map,0,"catalogStatus","catalogPickLocal","catalogLegacyDemo","catalogLegacyRoomPreferences");
         add(map,1,"catalogMigrationInventoryFinish","catalogMigrationPlanSeal","catalogCloseSource","catalogCloseCbr","catalogMigrationFinish","libraryTranscript2Meta","libraryTranscript2Migrate");
         add(map,2,"catalogMigrationCommitEmpty","catalogMigrationCommit","catalogAuthorizeMigration","catalogMigrationInventoryBegin","catalogAbandonIncomplete","catalogCbrList","catalogMigrationRow","catalogStageLocal","catalogRecoverComplete","catalogList","catalogMigrationMedia","libraryTranscript2Start","libraryTranscript2Reset");
         add(map,3,"catalogMigrationPlanBegin","catalogCbrPage","catalogBookMetadata","catalogReaderRecord","catalogMigrationBegin","libraryTranscript2Read","libraryTranscript2ReadChunk","libraryTranscript2Cancel");

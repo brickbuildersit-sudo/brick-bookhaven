@@ -10,13 +10,15 @@ import static lab.bookhaven.logical.LogicalRepository.*;
 final class ProductLegacyHistory {
     static final int MAX_INVENTORY=4*1024*1024;
     private final JSONObject shelf,text,graphic;
+    private final String browserDigest;
     ProductLegacyHistory(byte[] raw)throws IOException{
         if(raw.length<1||raw.length>MAX_INVENTORY)throw new IOException("Legacy inventory size");
+        browserDigest=CatalogTranscriptStore.digest(raw);
         try{
             JSONObject envelope=new JSONObject(new String(raw,StandardCharsets.UTF_8));
             if(envelope.length()!=4||!envelope.has("bookhaven-lab-state")||!envelope.has("bookhaven-lab-state-recovery-v1")||!envelope.has("bookhaven.reader.v2")||!envelope.has("bookhaven.comic.reader.v1")||!envelope.isNull("bookhaven-lab-state-recovery-v1"))throw new IOException("Legacy inventory fields");
             shelf=parse(envelope,"bookhaven-lab-state");text=parse(envelope,"bookhaven.reader.v2");graphic=parse(envelope,"bookhaven.comic.reader.v1");
-            validateRemoved(removed());demo();
+            validateRemoved(removed());demo();roomPreferences();
         }catch(JSONException failure){throw new IOException("Legacy inventory",failure);}
     }
     private static JSONObject parse(JSONObject e,String key)throws JSONException{if(e.isNull(key))return new JSONObject();return new JSONObject(e.getString(key));}
@@ -35,16 +37,42 @@ final class ProductLegacyHistory {
         JSONObject found=null;
         for(int i=0;i<books.length();i++){JSONObject b=books.getJSONObject(i);if(b.has("format")&&!b.isNull("format"))continue;
             if(found!=null||!"El búho de la luna".equals(b.optString("title"))||!b.has("content")||b.getString("content").length()>900000)throw new IOException("Unknown demonstration record");
-            found=new JSONObject().put("book",b).put("reader",text.optJSONObject("demo:El búho de la luna"));
+            JSONObject positions=shelf.optJSONObject("positions"),bookmarks=shelf.optJSONObject("bookmarks");
+            found=new JSONObject().put("book",b).put("index",i).put("page",positions==null?0:positions.optInt(Integer.toString(i),0))
+                .put("bookmark",bookmarks==null?JSONObject.NULL:bookmarks.opt(Integer.toString(i))).put("reader",text.optJSONObject("demo:El búho de la luna"));
         }
         return found;
+    }
+    private String legacyId(JSONObject book,String field,String role,int index)throws IOException,JSONException{
+        if(!book.isNull(field)){
+            String id=book.getString(field);
+            if(!id.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"))throw new IOException("Legacy identity");
+            return id;
+        }
+        String hash=CatalogTranscriptStore.digest(("bookhaven-native-migration-id-v1:"+browserDigest+":"+role+":"+index).getBytes(StandardCharsets.UTF_8));
+        return hash.substring(0,8)+"-"+hash.substring(8,12)+"-5"+hash.substring(13,16)+"-"+Integer.toHexString((Character.digit(hash.charAt(16),16)&3)|8)+hash.substring(17,20)+"-"+hash.substring(20,32);
+    }
+    JSONObject roomPreferences()throws IOException,JSONException{
+        JSONObject prefs=new JSONObject();
+        for(String key:Arrays.asList("motion","fire","window","windowOpen","chair","telescope","decorItems","packSettings","chispas"))
+            if(shelf.has(key))prefs.put(key,shelf.get(key));
+        JSONArray books=shelf.optJSONArray("books");
+        int selected=shelf.optInt("bookIndex",0);
+        Object selectedEntry=JSONObject.NULL;
+        if(books!=null&&selected>=0&&selected<books.length()){
+            JSONObject b=books.getJSONObject(selected);
+            if(!b.isNull("format"))selectedEntry=legacyId(b,"entryId","entry",selected);
+        }
+        JSONObject result=new JSONObject().put("prefs",prefs).put("selectedEntryId",selectedEntry);
+        if(result.toString().getBytes(StandardCharsets.UTF_8).length>32768)throw new IOException("Legacy preferences bound");
+        return result;
     }
     void verifyLive(State state)throws IOException,JSONException{
         JSONArray books=shelf.optJSONArray("books");Set<UUID> ids=new HashSet<>();
         if(books!=null)for(int i=0;i<books.length();i++){
             JSONObject b=books.getJSONObject(i);if(!b.has("format")||b.isNull("format"))continue;
-            UUID id=UUID.fromString(b.getString("entryId"));Book nativeBook=state.books.get(id);
-            if(!ids.add(id)||nativeBook==null||!nativeBook.incarnation.toString().equals(b.getString("incarnation"))||!nativeBook.format.equals(b.getString("format"))||!nativeBook.title.equals(b.getString("title")))throw new IOException("Legacy live projection");
+            UUID id=UUID.fromString(legacyId(b,"entryId","entry",i));Book nativeBook=state.books.get(id);
+            if(!ids.add(id)||nativeBook==null||!nativeBook.incarnation.toString().equals(legacyId(b,"incarnation","incarnation",i))||!nativeBook.format.equals(b.getString("format"))||!nativeBook.title.equals(b.getString("title")))throw new IOException("Legacy live projection");
         }
         if(ids.size()!=state.books.size())throw new IOException("Legacy catalog count");
     }

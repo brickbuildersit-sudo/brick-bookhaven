@@ -29,10 +29,39 @@ test('bounded exact ranges no full blob, close and mismatched receipt',async()=>
 test('active native facade lists and mutates with exact revisions, no browser catalog writes',async()=>{
  const {createNativeProductRepository}=await import('../../prototype/product-catalog-repository.mjs');
  const id='12345678-1234-1234-1234-123456789abc';let rev=2,rows=[{id,incarnation:id,title:'QA',format:'pdf',page:1,collections:[JSON.stringify({id:'a',title:'A'})],representation:'ORIGINAL',source:{id,sha:'a'.repeat(64),size:10}}];let writes=[];
- const host={readRange:async()=>new Uint8Array(10),call:async(op,...args)=>{switch(op){case 'catalogStatus':return {mode:'ACTIVE',revision:rev,pending:0,books:rows.length};case 'catalogList':assert.equal(args[0],rev);return {revision:rev,nextOffset:-1,books:rows};case 'catalogBookMetadata':return {metadata:JSON.stringify({author:'QA'})};case 'catalogMove':assert.equal(args[0],rev);rows=[{...rows[0],collections:args[3]}];return {revision:++rev};default:throw Error(op);}}};
+ const host={readRange:async()=>new Uint8Array(10),call:async(op,...args)=>{switch(op){case 'catalogStatus':return {mode:'ACTIVE',revision:rev,pending:0,books:rows.length};case 'catalogList':assert.equal(args[0],rev);return {revision:rev,nextOffset:-1,books:rows};case 'catalogLegacyDemo':return null;case 'catalogLegacyRoomPreferences':return {prefs:{motion:false,fire:false,chispas:2},selectedEntryId:id};case 'catalogBookMetadata':return {metadata:JSON.stringify({author:'QA'})};case 'catalogMove':assert.equal(args[0],rev);rows=[{...rows[0],collections:args[3]}];return {revision:++rev};default:throw Error(op);}}};
  const storage={getItem:()=>null,setItem:(key,value)=>writes.push([key,value])};
- const repo=await createNativeProductRepository({host,state:{mode:'ACTIVE',revision:2},storage});assert.equal(repo.initial.books.length,1);
+ const repo=await createNativeProductRepository({host,state:{mode:'ACTIVE',revision:2},storage});assert.equal(repo.initial.books.length,1);assert.equal(repo.initial.motion,false);assert.equal(repo.initial.chispas,2);assert.equal(repo.initial.bookIndex,0);assert.equal(repo.initial.pdfPositions[id],1);assert.equal(writes.length,0);
  await repo.moveBook(repo.initial.books[0],[{id:'b',title:'B'}]);assert.equal(repo.revision,3);assert.deepEqual(repo.initial.books[0].collectionPathOverride,[{id:'b',title:'B'}]);
  await repo.persistProjection(()=>({books:repo.initial.books,motion:true}));assert.equal(writes[0][0],'bookhaven.native-room-prefs.v1');
  await assert.rejects(()=>repo.persistProjection(()=>({books:[],motion:true})));assert.equal(writes.length,1);
+});
+
+test('preexisting demo is projected with live native books; bookmarks persist separately, restart, and reject fake catalog writes',async()=>{
+ const {createNativeProductRepository}=await import('../../prototype/product-catalog-repository.mjs');
+ const id='12345678-1234-1234-1234-123456789abc',id2='12345678-1234-1234-1234-123456789abd';
+ const demo={title:'El b\u00faho de la luna',content:'Cuento historico.'},legacyReader={anchor:{block:'b0',offset:0},marks:[]};
+ let rows=[{id,incarnation:id,title:'QA',format:'txt',page:1,collections:[],representation:'ORIGINAL',source:{id,sha:'a'.repeat(64),size:10},summary:{legacyBookmark:2}},{id:id2,incarnation:id2,title:'QA2',format:'txt',page:2,collections:[],representation:'ORIGINAL',source:{id:id2,sha:'b'.repeat(64),size:10}}];
+ let rev=2,mutations=0;
+ const host={readRange:async()=>new Uint8Array(10),call:async(op,...args)=>{switch(op){
+  case 'catalogStatus':return {mode:'ACTIVE',revision:rev,pending:0,books:rows.length};
+  case 'catalogList':return {revision:rev,nextOffset:-1,books:rows};
+  case 'catalogLegacyDemo':return {book:{...demo},index:0,page:0,bookmark:0,reader:legacyReader};
+  case 'catalogLegacyRoomPreferences':return {prefs:{chispas:2},selectedEntryId:id2};
+  case 'catalogRemove':rows=rows.filter(b=>b.id!==args[2]);mutations++;return {revision:++rev};
+  default:throw Error(op);
+ }}};
+ const map=new Map([['bookhaven-lab-state','original'],['bookhaven.reader.v2','untouched']]),storage={getItem:key=>map.get(key)??null,setItem:(key,value)=>map.set(key,value)};
+ const options={host,state:{mode:'ACTIVE',revision:2},storage};
+ const repo=await createNativeProductRepository(options),initial=repo.initial;
+ assert.deepEqual(initial.books.map(b=>b.title),[demo.title,'QA','QA2']);assert.equal(initial.bookIndex,2);
+ assert.deepEqual(initial.bookmarks,{0:0,1:2});assert.deepEqual(initial.positions,{0:0,1:1,2:2});
+ assert.deepEqual((await repo.readReaderRecord(initial.books[0])).record.text,legacyReader);
+ const updated={...legacyReader,marks:[{block:'b0',offset:0}]};await repo.saveReaderRecord(initial.books[0],0,'text',updated);
+ await repo.persistProjection(()=>({...initial,bookIndex:0,positions:{...initial.positions,0:3},bookmarks:{...initial.bookmarks,0:3}}));
+ const replay=await createNativeProductRepository(options);assert.equal(replay.initial.bookIndex,0);assert.equal(replay.initial.bookmarks[0],3);assert.equal(replay.initial.page,3);assert.deepEqual((await replay.readReaderRecord(replay.initial.books[0])).record.text,updated);
+ await assert.rejects(replay.persistProjection(()=>({...replay.initial,bookmarks:{...replay.initial.bookmarks,1:8}})),/Marcador requiere lector nativo/);
+ await assert.rejects(replay.persistProjection(()=>({...replay.initial,books:[replay.initial.books[0],...replay.initial.books]})),/Cuento historico inconsistente/);
+ await replay.removeBook(replay.initial.books[1]);assert.equal(mutations,1);assert.deepEqual(replay.initial.books.map(b=>b.title),[demo.title,'QA2']);assert.deepEqual(replay.initial.bookmarks,{0:3});
+ assert.equal(map.get('bookhaven-lab-state'),'original');assert.equal(map.get('bookhaven.reader.v2'),'untouched');
 });

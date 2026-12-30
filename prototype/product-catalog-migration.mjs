@@ -100,6 +100,26 @@ export async function activateFreshCandidate({port,storage,host=globalThis}){
  * injected solely for testability; production uses existing IDB modules. Per-media
  * factory is re-read and verified during frozen upload; don't retain all Blob data. */
 const MIGRATION_UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// IDs are derived from the exact immutable inventory and its original shelf index.
+ // Never initialize (or write) the old repository inside the frozen candidate path.
+async function legacyMigrationId(browserDigest,role,index){
+ const hash=await digest(bytesOf('bookhaven-native-migration-id-v1:'+browserDigest+':'+role+':'+index));
+ return hash.slice(0,8)+'-'+hash.slice(8,12)+'-5'+hash.slice(13,16)+'-'+((parseInt(hash[16],16)&3)|8).toString(16)+hash.slice(17,20)+'-'+hash.slice(20,32);
+}
+async function normalizeInventory(inventory,browserDigest,planIdentityMigration){
+ const ids=new Set(),allocated=[],incarnations=[];
+ for(const [index,book] of inventory.books.entries()){
+  if(!isRecord(book))throw Error('Registro historico invalido.');
+  if(!book.format)continue;
+  if(book.entryId!=null&&(!MIGRATION_UUID.test(book.entryId)||ids.has(book.entryId)))throw Error('Identidad historica ambigua.');
+  if(book.entryId!=null)ids.add(book.entryId);
+  else allocated.push(await legacyMigrationId(browserDigest,'entry',index));
+  if(book.incarnation!=null&&!MIGRATION_UUID.test(book.incarnation))throw Error('Encarnacion historica invalida.');
+  incarnations[index]=book.incarnation??await legacyMigrationId(browserDigest,'incarnation',index);
+ }
+ const planned=planIdentityMigration(inventory.shelf,{newId:()=>allocated.shift()});
+ return {...inventory,shelf:planned,books:(planned.books||[]).map((book,index)=>book.format?{...book,incarnation:incarnations[index]}:book)};
+}
 const encoder=new TextEncoder();
 const bounded=(v,n)=>typeof v==='string'&&encoder.encode(v).length<=n;
 function checkedAliases(book,sourceKey){
@@ -165,11 +185,13 @@ async function collectMigrationRows(inventory,ctx){
  validateLegacyProgress(inventory,inventory.books,pdfs,allowedReaderKeys);return {rows,pdfs};
 }
 export async function prepareLegacyManifest({storage,signal,ports,scanTranscripts}){
- const inventory=inspectLegacyCatalog(storage);
- const {bookIdentity,readerRecord}=await import('./book-identity.mjs');
+ const raw=inspectLegacyCatalog(storage);
+ const {bookIdentity,readerRecord,planIdentityMigration}=await import('./book-identity.mjs');
  const {hashProductBlob}=await import('./product-sha256-stream.mjs');
  const {packDerivedPages,packDerivedText}=await import('./product-derived-media.mjs');
 
+ const rawInventory=new Blob([JSON.stringify(raw.raw)]);if(rawInventory.size>4*1024*1024)throw Error('Metadatos historicos fuera de limites.');
+ const browserDigest=await hashProductBlob(rawInventory,{signal}),inventory=await normalizeInventory(raw,browserDigest,planIdentityMigration);
  ports=ports||await createMigrationPorts();const media=new Map();
  const check=()=>{if(signal?.aborted)throw signal.reason||Error('Migración cancelada.');if(!inventory.recheck())throw Error('Biblioteca anterior cambió.');};
  async function mediaRef(id,kind,factory){
@@ -181,7 +203,7 @@ export async function prepareLegacyManifest({storage,signal,ports,scanTranscript
  const {rows,pdfs}=await collectMigrationRows(inventory,{check,ports,signal,bookIdentity,readerRecord,packDerivedPages,packDerivedText,mediaRef});
  check();if(typeof scanTranscripts!=='function')throw Error('Inventario de audiolibros no disponible.');
  const expectations=await scanTranscripts(pdfs,{signal});check();
- const rawInventory=new Blob([JSON.stringify(inventory.raw)]);if(rawInventory.size>4*1024*1024)throw Error('Metadatos históricos fuera de límites.');return {rows,media,pdfs,expectations,rawInventory,browserDigest:await hashProductBlob(rawInventory,{signal}),check};
+ return {rows,media,pdfs,expectations,rawInventory,browserDigest,check};
 }
 /** Upload complete plan and every immutable asset, one bounded window per native receipt.
  * Does NOT activate. Same browser writer freeze and transcript verifier remain required.

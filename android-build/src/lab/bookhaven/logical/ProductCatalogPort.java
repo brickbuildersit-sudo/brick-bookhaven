@@ -56,7 +56,7 @@ public final class ProductCatalogPort implements ProductCatalogTransport {
         while(iter.hasNext()){String slot=iter.next();JSONObject r=rs.getJSONObject(slot);keys(r,"id","sha","kind","size");refs.put(slot,new Ref(uuid(r.get("id")),str(r.get("sha")),str(r.get("kind")),integer(r.get("size"),ProductCatalogWindow.MAX_SAFE)));}
         return new Book(uuid(json.get("id")),uuid(json.get("incarnation")),str(json.get("title")),str(json.get("format")),strings(json.getJSONArray("aliases"),32),strings(json.getJSONArray("collections"),16),(int)integer(json.get("page"),Integer.MAX_VALUE),str(json.get("readerRecord")),str(json.get("legacyMetadata")),refs);
     }
-    static JSONObject bookProjection(Book b)throws JSONException{
+    static JSONObject bookProjection(Book b)throws IOException,JSONException{
         Ref source=b.refs.get("source");
         JSONObject projected=new JSONObject().put("id",b.id.toString()).put("incarnation",b.incarnation.toString()).put("title",b.title).put("format",b.format).put("page",b.page)
             .put("aliases",new JSONArray(b.aliases)).put("collections",new JSONArray(b.collections)).put("representation",b.representation.name())
@@ -64,6 +64,8 @@ public final class ProductCatalogPort implements ProductCatalogTransport {
         JSONObject metadata=new JSONObject(b.legacyMetadata);
         // Exact initial catalog identity/dedup fields; large details remain separate.
         JSONObject summary=new JSONObject();for(String key:Arrays.asList("contentHash","driveId","driveIds","collectionPath","metadata","author","sourceName","language","coverFront","coverBack","coverFrontKind","coverBackKind","coverFrontColor","coverBackColor"))if(metadata.has(key))summary.put(key,metadata.get(key));
+        JSONObject progress=metadata.optJSONObject("legacyShelfProgress");
+        if(progress!=null&&!progress.isNull("bookmark"))summary.put("legacyBookmark",integer(progress.get("bookmark"),Integer.MAX_VALUE));
         if(summary.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length>8192)throw new JSONException("Catalog summary bound");
         return projected.put("summary",summary);
     }
@@ -75,7 +77,7 @@ public final class ProductCatalogPort implements ProductCatalogTransport {
     private Object invokeRead(String operation,JSONArray args)throws Exception{
         switch(operation){
             case "catalogStatus":{arity(args,0);return invokeUncheckedStatus();}
-            case "catalogLegacyDemo":{arity(args,0);State s=authority.status();if(s.mode!=Mode.ACTIVE)throw new IOException("Inactive legacy demo");ProductLegacyHistory history=authority.journal().inventory(s.exportDigest);return history==null?JSONObject.NULL:history.demo();}
+            case "catalogLegacyRoomPreferences":case "catalogLegacyDemo":return legacyRead(operation,args);
             case "catalogList":return list(args);
             case "catalogOpenSource":case "catalogOpenDerived":{arity(args,4);long rev=integer(args.get(0),ProductCatalogWindow.MAX_SAFE);UUID entry=uuid(args.get(1)),inc=uuid(args.get(2)),media=uuid(args.get(3));
                 Book book=authority.admit(new SourceRangeSession.Owner(authority.navigation(),entry,inc,media,rev));Ref ref=book.refs.get("source");
@@ -86,6 +88,12 @@ public final class ProductCatalogPort implements ProductCatalogTransport {
             case "catalogReaderRecord":{arity(args,3);Book b=ownedBook(args);return new JSONObject().put("readerRecord",b.readerRecord).put("page",b.page);}
             default:throw new IOException("Catalog read denied");
         }
+    }
+    private Object legacyRead(String operation,JSONArray args)throws IOException,JSONException{
+        arity(args,0);State s=authority.status();if(s.mode!=Mode.ACTIVE)throw new IOException("Inactive legacy inventory");
+        ProductLegacyHistory history=authority.journal().inventory(s.exportDigest);
+        if(history==null)return JSONObject.NULL;
+        return "catalogLegacyDemo".equals(operation)?history.demo():history.roomPreferences();
     }
     private JSONObject list(JSONArray args)throws IOException,JSONException{arity(args,2);State s=authority.status();long rev=integer(args.get(0),ProductCatalogWindow.MAX_SAFE);int offset=(int)integer(args.get(1),MAX_BOOKS);
                 if(s.mode!=Mode.ACTIVE||s.revision!=rev||offset>s.books.size())throw new IOException("Catalog list owner");

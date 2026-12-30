@@ -236,7 +236,8 @@ function legacyReaderTools(b,current,audio,move){
   if(current.pdfKey)button('Ver PDF original',openPdf,tools);
   if(audio)button('Leer sin audiolibro',()=>openReader(false),tools);
   else button('Abrir audiolibro',()=>openReader(true),tools);
-  button('Marcar página',async()=>{bookmarks[bookIndex]=page;if(await save())msg('Marcador guardado.');openReader(audio);},tools);
+  button('Marcar página',async()=>{const index=bookIndex,before=bookmarks[index];bookmarks[index]=page;
+    if(await save())msg('Marcador guardado.');else if(before===undefined)delete bookmarks[index];else bookmarks[index]=before;openReader(audio);},tools);
   if(bookmarks[bookIndex]!=null)button('Ir al marcador',()=>move(bookmarks[bookIndex]),tools);
   if(audio)b.append(el('p','Narración continua desde esta página. La exportación WAV en Android se limita a la página actual.','muted'));
 }
@@ -313,7 +314,7 @@ async function openReflowReader(current,audio){
  if(!nativeAuthority&&needsReaderStructure(current))try{current.structure=await loadBookStructure(current.textKey);}catch{}
  if(!activeReaderTarget(target,current))return;
  current.structure ||= documentFromText(current.content,current.format);
- const readerStorage=nativeAuthority&&current.entryId?await createNativeReaderStorage(libraryRepository,current,{notify:msg}):undefined;
+ const readerStorage=nativeAuthority?await createNativeReaderStorage(libraryRepository,current,{notify:msg}):undefined;
  if(!activeReaderTarget(target,current))return;target.replaceChildren();
  localPlayer=mountReaderV2(target,current,current.structure,{audio,readerStorage,onClose:()=>$('close').click(),onPdf:current.pdfKey?()=>openGraphic(current):null,onAnchor:a=>updateReaderAnchor(target,current,a)});
 }
@@ -386,7 +387,8 @@ function applyLibraryState(next){
 function replaceNativeBooks(next){
  const previous=books[bookIndex],owned=new Map(books.filter(b=>b.entryId).map(b=>[b.entryId,b]));
  books=next.length?next.map(row=>{const old=owned.get(row.entryId);if(!old||old.incarnation!==row.incarnation)return row;return Object.assign(old,row);}):[demo];
- bookIndex=Math.max(0,books.findIndex(b=>b===previous));page=books[bookIndex].page||0;
+ bookIndex=Math.max(0,books.findIndex(b=>b===previous));
+ const projection=libraryRepository.initial;replaceIndexMap(positions,projection.positions);replaceIndexMap(bookmarks,projection.bookmarks);replaceIndexMap(pdfPositions,projection.pdfPositions);page=positions[bookIndex]??0;
 }
 const nativeLibrary=nativeAuthority?createNativeLibraryUi({repository:libraryRepository,replaceBooks:replaceNativeBooks,changed:async()=>{await libraryRepository.hydrateBook(books[bookIndex]);meta();}}):null;
 const libraryUseCases=nativeLibrary?.useCases??createLibraryUseCases({repository:libraryRepository,getState:getLibraryState,applyState:applyLibraryState,
