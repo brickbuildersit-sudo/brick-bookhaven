@@ -76,7 +76,7 @@ public final class NormalizedStateStore implements ListingStore,RestoreStore,Aut
         if(old.mode!=Mode.ACTIVE||old.revision!=revision||old.pending.size()!=1||actual==null||!Codec.digestBooks(Collections.singletonMap(actual.id,actual)).equals(Codec.digestBooks(Collections.singletonMap(pending.id,pending))))throw new IOException("Recovery operation mismatch");
         Map<UUID,Book> remaining=new LinkedHashMap<>(old.pending),retired=new LinkedHashMap<>(old.retired);
         remaining.remove(operation);retired.put(actual.id,actual);
-        commit(revision,new State(revision+1,old.mode,old.exportDigest,old.books,remaining,retired),null,null,operation,witness);
+        commit(revision,new State(revision+1,old.mode,old.exportDigest,old.books,remaining,retired),null,null,operation,witness,null,null);
     }
     private void writeAbandon(State old,State next,UUID operation)throws IOException{
         if(!productRecoveryEnabled||abandonedOperation(operation))throw new IOException("Product recovery profile");
@@ -186,7 +186,7 @@ public final class NormalizedStateStore implements ListingStore,RestoreStore,Aut
     /** Exact old owner receipt remains immutable and available for a fresh retry after archive. */
     private Book restoreAncestor(State state,RestoreRecord record)throws IOException{
         Book old=state.retired.get(record.oldEntry);
-        if(old==null||!old.incarnation.equals(record.oldIncarnation)||!(ProductDerivedTxtRestore.KIND.equals(record.kind)?ProductDerivedTxtRestore.profile(old):LogicalRepository.restorableOriginal(old)))throw new IOException("Restore ancestor owner");
+        if(old==null||!old.incarnation.equals(record.oldIncarnation)||!(ProductDerivedTxtRestore.KIND.equals(record.kind)?ProductDerivedTxtRestore.profile(old):"cbr".equals(record.kind)?ProductCbrRestore.profile(old):LogicalRepository.restorableOriginal(old)))throw new IOException("Restore ancestor owner");
         Receipt removal=removalForOwner(old.id,old.incarnation);
         if(!removal.op.equals(record.removal)||removal.after>record.before||!removal.digest.equals(Codec.digestBooks(Collections.singletonMap(old.id,old))))throw new IOException("Restore ancestor receipt");
         return old;
@@ -194,10 +194,10 @@ public final class NormalizedStateStore implements ListingStore,RestoreStore,Aut
     private static void verifyRestoreReplacement(Book old,Book replacement,RestoreRecord record)throws IOException{
         Ref ref=replacement==null?null:replacement.refs.get("source");
         if(ref==null||!replacement.id.equals(record.newEntry)||!replacement.incarnation.equals(record.newIncarnation)||!ref.id.equals(record.media)||ref.size!=record.size||!ref.sha.equals(record.sha)||!ref.kind.equals(record.kind))throw new IOException("Restore replacement owner");
-        if(!(ProductDerivedTxtRestore.KIND.equals(record.kind)?ProductDerivedTxtRestore.sameRestored(old,replacement):LogicalRepository.sameRestoredBook(old,replacement,old.refs.get("source"))))throw new IOException("Restore replacement reader");
+        if(!(ProductDerivedTxtRestore.KIND.equals(record.kind)?ProductDerivedTxtRestore.sameRestored(old,replacement):"cbr".equals(record.kind)?ProductCbrRestore.sameRestored(old,replacement):LogicalRepository.sameRestoredBook(old,replacement,old.refs.get("source"))))throw new IOException("Restore replacement reader");
     }
     private void verifyPendingRestoreArchive(State state,RestoreRecord intent)throws IOException{
-        if(intent.done||"cbr".equals(intent.kind)||state.pending.size()!=1||state.revision!=intent.before+1||readArchivedRestore(intent.op)!=null)throw new IOException("Restore archive owner");
+        if(intent.done||state.pending.size()!=1||state.revision!=intent.before+1||readArchivedRestore(intent.op)!=null)throw new IOException("Restore archive owner");
         verifyRestoreReplacement(restoreAncestor(state,intent),state.pending.get(intent.op),intent);
     }
     private void archiveRestore(RestoreRecord intent,long revision)throws IOException{
@@ -484,7 +484,97 @@ public final class NormalizedStateStore implements ListingStore,RestoreStore,Aut
         if(ProductDerivedTxtRestore.KIND.equals(record.kind))throw new IOException("Typed derived TXT proof required");commit(expected,next,null,Objects.requireNonNull(record));
     }
     void compareAndSetDerivedTxtRestore(long expected,State next,RestoreRecord record,ProductDerivedTxtRestore.Witness witness)throws IOException{
-        if(!ProductDerivedTxtRestore.KIND.equals(record.kind))throw new IOException("Derived TXT intent required");commit(expected,next,null,record,null,Objects.requireNonNull(witness));
+        if(!ProductDerivedTxtRestore.KIND.equals(record.kind))throw new IOException("Derived TXT intent required");commit(expected,next,null,record,null,Objects.requireNonNull(witness),null,null);
+    }
+    /** Product-only portable exact proof; non-product historical laboratories retain their independent interfaces. */
+    void compareAndSetProductCbr(long expected,State next,Receipt receipt,RestoreRecord restoration,UUID abandon,
+                                 ProductCbrRestore.Witness proof,ProductCbrRestore.Purpose purpose)throws IOException{
+        if(!productRecoveryEnabled)throw new IOException("Product CBR profile denied");
+        commit(expected,next,receipt,restoration,abandon,null,Objects.requireNonNull(proof),Objects.requireNonNull(purpose));
+    }
+    private void guardProductCbr(State old,State next,Receipt receipt,RestoreRecord restoration)throws IOException{
+        if(receipt!=null&&"cbr-import".equals(receipt.kind)||restoration!=null&&"cbr".equals(restoration.kind))throw new IOException("Typed CBR proof required");
+        for(Book b:old.pending.values())if(ProductCbrRestore.owner(b))throw new IOException("Typed CBR pending");
+        for(Book b:next.pending.values())if(ProductCbrRestore.owner(b))throw new IOException("Typed CBR begin required");
+        for(Book b:next.books.values())guardCbrLive(old.books.get(b.id),b);
+        if(receipt!=null&&"remove".equals(receipt.kind)&&ProductCbrRestore.owner(old.retired.get(receipt.entry)))throw new IOException("Duplicate CBR removal");
+        for(Book b:next.retired.values())if(!old.retired.containsKey(b.id))guardCbrRemoval(old,next,b,receipt);
+    }
+    private static void guardCbrLive(Book old,Book next)throws IOException{
+        if(!ProductCbrRestore.owner(old)&&!ProductCbrRestore.owner(next))return;
+        if(!ProductCbrRestore.owner(old)||!ProductCbrRestore.owner(next))throw new IOException("Typed CBR publication required");
+        ProductCbrRestore.samePack(old,next);
+        if(!old.refs.get("source").equals(next.refs.get("source"))||!old.refs.get("comicPages").equals(next.refs.get("comicPages")))throw new IOException("CBR immutable source/pack");
+    }
+    private static void guardCbrRemoval(State old,State next,Book row,Receipt receipt)throws IOException{
+        Book before=old.books.get(row.id);
+        if(!ProductCbrRestore.owner(before)&&!ProductCbrRestore.owner(row))return;
+        if(!ProductCbrRestore.same(before,row))throw new IOException("CBR removal changed row");
+        verifyDerivedRemovalReceipt(old,next,before,ProductCbrRestore.digest(before),receipt);
+        Map<UUID,Book> live=new LinkedHashMap<>(old.books),retired=new LinkedHashMap<>(old.retired);live.remove(row.id);retired.put(row.id,row);
+        if(!old.pending.isEmpty()||!next.pending.isEmpty()||!sameBooks(live,next.books)||!sameBooks(retired,next.retired))throw new IOException("CBR removal changed unrelated rows");
+    }
+    private void verifyProductCbr(State old,State next,Receipt receipt,RestoreRecord restoration,UUID abandon,
+                                  ProductCbrRestore.Witness proof,ProductCbrRestore.Purpose purpose)throws IOException{
+        if(!productRecoveryEnabled)return;
+        if(old.mode!=Mode.ACTIVE){guardCbrMigration(next,receipt,restoration,abandon,proof);return;}
+        if(proof==null){guardProductCbr(old,next,receipt,restoration);return;}
+        CbrTransition t=typedCbrTransition(old,next,receipt,restoration,abandon,purpose);
+        Book ancestor=t.record==null?null:restoreAncestor(old,t.record);
+        if(ancestor!=null)verifyRestoreReplacement(ancestor,t.book,t.record);else ProductCbrRestore.fresh(t.book);
+        proof.check(purpose,old,t.op,t.book,ancestor);verifyCbrRows(old,next,t);
+    }
+    private static void guardCbrMigration(State next,Receipt receipt,RestoreRecord restoration,UUID abandon,ProductCbrRestore.Witness proof)throws IOException{
+        if(proof!=null||receipt!=null&&"cbr-import".equals(receipt.kind)||restoration!=null&&"cbr".equals(restoration.kind)||abandon!=null)
+            throw new IOException("Inactive CBR mutation proof");
+        for(Map<UUID,Book> rows:Arrays.asList(next.books,next.pending,next.retired))
+            for(Book b:rows.values())if(ProductCbrRestore.owner(b))throw new IOException("Original CBR cannot use legacy migration");
+    }
+    private static final class CbrTransition{
+        final UUID op;final Book book;final RestoreRecord record;final boolean begin,abandon;
+        CbrTransition(UUID op,Book book,RestoreRecord record,boolean begin,boolean abandon){this.op=op;this.book=book;this.record=record;this.begin=begin;this.abandon=abandon;}
+    }
+    private CbrTransition typedCbrTransition(State old,State next,Receipt receipt,RestoreRecord r,UUID abandon,ProductCbrRestore.Purpose purpose)throws IOException{
+        switch(purpose){
+            case NEW_BEGIN:return newCbrBegin(old,next,receipt,r,abandon);
+            case NEW_COMPLETE:return newCbrComplete(old,receipt,r,abandon);
+            case NEW_ABANDON:
+                if(receipt!=null||r!=null||abandon==null||restore(abandon)!=null)throw new IOException("CBR new abandon");
+                return new CbrTransition(abandon,old.pending.get(abandon),null,false,true);
+            case BEGIN:case COMPLETE:case ABANDON:return restoredCbrTransition(old,next,receipt,r,abandon,purpose);
+            default:throw new IOException("Unknown CBR transition");
+        }
+    }
+    private CbrTransition newCbrBegin(State old,State next,Receipt receipt,RestoreRecord r,UUID abandon)throws IOException{
+        if(receipt!=null||r!=null||abandon!=null||next.pending.size()!=1)throw new IOException("CBR new begin");
+        UUID op=next.pending.keySet().iterator().next();
+        if(receipt(op)!=null||restore(op)!=null||abandonedOperation(op))throw new IOException("CBR operation reserved");
+        return new CbrTransition(op,next.pending.get(op),null,true,false);
+    }
+    private CbrTransition newCbrComplete(State old,Receipt receipt,RestoreRecord r,UUID abandon)throws IOException{
+        if(receipt==null||!"cbr-import".equals(receipt.kind)||r!=null||abandon!=null||restore(receipt.op)!=null)throw new IOException("CBR new completion");
+        Book b=old.pending.get(receipt.op);
+        if(b==null||!b.id.equals(receipt.entry)||!b.incarnation.equals(receipt.incarnation)||old.revision!=receipt.before||!ProductCbrRestore.digest(b).equals(receipt.digest))throw new IOException("CBR completion receipt");
+        return new CbrTransition(receipt.op,b,null,false,false);
+    }
+    private CbrTransition restoredCbrTransition(State old,State next,Receipt receipt,RestoreRecord r,UUID abandon,ProductCbrRestore.Purpose purpose)throws IOException{
+        boolean begin=purpose==ProductCbrRestore.Purpose.BEGIN,archive=purpose==ProductCbrRestore.Purpose.ABANDON;
+        if(receipt!=null||archive!=(abandon!=null))throw new IOException("CBR restore transition");
+        if(archive){if(r!=null)throw new IOException("CBR archive record");r=restore(abandon);}
+        verifyCbrIntent(old,r,begin,archive);
+        return new CbrTransition(r.op,begin?next.pending.get(r.op):old.pending.get(r.op),r,begin,archive);
+    }
+    private void verifyCbrIntent(State old,RestoreRecord r,boolean begin,boolean archive)throws IOException{
+        if(r==null||!"cbr".equals(r.kind)||r.done!=(!begin&&!archive)||old.revision!=r.before+(begin?0:1))throw new IOException("CBR restore chronology");
+        RestoreRecord pending=restore(r.op);
+        if(begin?pending!=null:pending==null||pending.done||!pending.same(r))throw new IOException("CBR restore intent");
+    }
+    private static void verifyCbrRows(State old,State next,CbrTransition t)throws IOException{
+        if(t.book==null)throw new IOException("CBR transition owner");
+        Map<UUID,Book> live=new LinkedHashMap<>(old.books),retired=new LinkedHashMap<>(old.retired),pending=new LinkedHashMap<>();
+        if(t.begin){if(!old.pending.isEmpty())throw new IOException("CBR busy");ProductCbrRestore.freshIds(old,t.book);pending.put(t.op,t.book);}
+        else{if(old.pending.size()!=1||!ProductCbrRestore.same(old.pending.get(t.op),t.book))throw new IOException("CBR pending owner");if(t.abandon)retired.put(t.book.id,t.book);else live.put(t.book.id,t.book);}
+        if(!sameBooks(live,next.books)||!sameBooks(retired,next.retired)||!sameBooks(pending,next.pending))throw new IOException("CBR transition changed unrelated rows");
     }
     private static void validateRows(Map<UUID,Row> previous,Map<UUID,Row> incoming,UUID abandon)throws IOException{
             if(!incoming.keySet().containsAll(previous.keySet()))throw new IOException("Retired identity cannot disappear");
@@ -497,7 +587,7 @@ public final class NormalizedStateStore implements ListingStore,RestoreStore,Aut
             }
 
     }
-    private void commit(long expected,State next,Receipt receipt,RestoreRecord restore)throws IOException{commit(expected,next,receipt,restore,null,null);}
+    private void commit(long expected,State next,Receipt receipt,RestoreRecord restore)throws IOException{commit(expected,next,receipt,restore,null,null,null,null);}
     private void verifyDerivedWitness(State old,State next,Receipt receipt,RestoreRecord restore,UUID abandon,ProductDerivedTxtRestore.Witness witness)throws IOException{
         RestoreRecord r=restore!=null?restore:abandon==null?null:restore(abandon);
         if(r==null||!ProductDerivedTxtRestore.KIND.equals(r.kind)){if(witness!=null)throw new IOException("Unexpected derived TXT proof");guardGenericDerivedTransition(old,next,receipt);return;}
@@ -554,10 +644,10 @@ public final class NormalizedStateStore implements ListingStore,RestoreStore,Aut
         }
         if(!sameBooks(live,next.books)||!sameBooks(retired,next.retired)||!sameBooks(pending,next.pending)||!Objects.equals(old.exportDigest,next.exportDigest)||next.mode!=old.mode)throw new IOException("Derived TXT transition changed unrelated rows");
     }
-    private void commit(long expected,State next,Receipt receipt,RestoreRecord restore,UUID abandon,ProductDerivedTxtRestore.Witness witness)throws IOException{
+    private void commit(long expected,State next,Receipt receipt,RestoreRecord restore,UUID abandon,ProductDerivedTxtRestore.Witness witness,ProductCbrRestore.Witness cbr,ProductCbrRestore.Purpose purpose)throws IOException{
         db.beginTransaction();
         try{
-            State old=readLocked();if(old.revision!=expected)throw new IOException("Stale revision");transition(old,next);verifyDerivedWitness(old,next,receipt,restore,abandon,witness);
+            State old=readLocked();if(old.revision!=expected)throw new IOException("Stale revision");transition(old,next);verifyDerivedWitness(old,next,receipt,restore,abandon,witness);verifyProductCbr(old,next,receipt,restore,abandon,cbr,purpose);
             Map<UUID,Row> previous=rows(old),incoming=rows(next);
             validateRows(previous,incoming,abandon);
             for(Row r:incoming.values())if(!equal(previous.get(r.book.id),r))writeRow(r);

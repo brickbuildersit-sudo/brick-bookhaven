@@ -35,9 +35,10 @@ public final class ProductCatalogMutations {
     private final NativeBlobPort blobs;
     private final NativeAdmission admission;
     private final ProductDerivedTxtRestore derivedTxt;
+    private final ProductCbrRestore cbrRestore;
     private final Runnable invalidateTranscript;
     public ProductCatalogMutations(ProductCatalogAuthority authority,NativeAdmission admission,Runnable invalidateTranscript){
-        this.authority=Objects.requireNonNull(authority);this.store=authority.nativeStore();this.blobs=authority.blobPort();this.admission=Objects.requireNonNull(admission);this.derivedTxt=new ProductDerivedTxtRestore(store,blobs,authority.journal());this.invalidateTranscript=Objects.requireNonNull(invalidateTranscript);
+        this.authority=Objects.requireNonNull(authority);this.store=authority.nativeStore();this.blobs=authority.blobPort();this.admission=Objects.requireNonNull(admission);this.derivedTxt=new ProductDerivedTxtRestore(store,blobs,authority.journal());this.invalidateTranscript=Objects.requireNonNull(invalidateTranscript);this.cbrRestore=new ProductCbrRestore(blobs,authority::documentCurrent);
     }
     private State checkedWritable(long revision)throws IOException {
         State s=authority.status();
@@ -83,11 +84,54 @@ public final class ProductCatalogMutations {
         authority.invalidateOwnerLeases(invalidateTranscript);
         ProductLegacyHistory history=authority.journal().inventory(old.exportDigest);
         Book book=history==null?admitted:history.mergeOnImport(admitted,old,this::abandonedRetry);
-        validateClaim(source,book);UUID operation=source.operation();
+        validateClaim(source,book);if(cbr)return importCbr(old,book,(ClaimedCbr)source,null,null);UUID operation=source.operation();
         Map<UUID,UUID> tokens=receiptTokens(book);LogicalRepository repo=receiptRepository(source,operation,tokens);
         repo.begin(revision,operation,book);ingestPending(repo,revision,operation,book,tokens);
-        if(cbr)return new ImportResult(repo.commitCbrPack(revision+1,operation,book,pending->verifyCbrCommit((ClaimedCbr)source,pending)),false);
         return new ImportResult(repo.commit(revision+1,operation),false);
+    }
+    private ImportResult restoreCbr(State state,Book old,Book admitted,ClaimedCbr claim,Receipt removal)throws IOException{
+        ProductCbrRestore.samePack(old,admitted);
+        Book next=new Book(admitted.id,admitted.incarnation,old.title,old.format,old.aliases,old.collections,old.page,old.readerRecord,retiredCoverMetadata(old),admitted.refs);
+        return importCbr(state,next,claim,old,removal);
+    }
+    private ImportResult importCbr(State state,Book next,ClaimedCbr claim,Book old,Receipt removal)throws IOException{
+        verifyLiveSources(state);UUID op=claim.operation();
+        RestoreRecord intent=old==null?null:ProductCbrRestore.record(state,op,removal,old,next);
+        ProductCbrRestore.Witness proof=cbrRestore.begin(state,op,next,old,claim);
+        if(old!=null)authority.invalidateOwnerLeases(invalidateTranscript);
+        if(!authority.documentCurrent())throw new IOException("CBR import revoked");
+        Map<UUID,Book> pending=new LinkedHashMap<>(state.pending);pending.put(op,next);
+        store.compareAndSetProductCbr(state.revision,state.next(state.mode,state.exportDigest,state.books,pending),null,intent,null,proof,
+            old==null?ProductCbrRestore.Purpose.NEW_BEGIN:ProductCbrRestore.Purpose.BEGIN);
+        Map<UUID,UUID> tokens=receiptTokens(next);LogicalRepository repo=receiptRepository(claim,op,tokens);
+        ingestPending(repo,state.revision,op,next,tokens);claim.verifyPack(next);
+        return new ImportResult(completeCbr(authority.status(),op,next,intent),false);
+    }
+    private Book cbrAncestor(State state,RestoreRecord intent)throws IOException{
+        if(intent==null)return null;
+        Book old=state.retired.get(intent.oldEntry);
+        Receipt removal=store.removalForOwner(intent.oldEntry,intent.oldIncarnation);
+        if(old==null||intent.done||!"cbr".equals(intent.kind)||!intent.removal.equals(removal.op)||removal.after>intent.before
+            ||!removal.digest.equals(ProductCbrRestore.digest(old)))throw new IOException("CBR restoration ancestor");
+        return old;
+    }
+    private Book completeCbr(State state,UUID op,Book pending,RestoreRecord intent)throws IOException{
+        verifyLiveSources(state);Book old=cbrAncestor(state,intent);
+        ProductCbrRestore.Witness proof=cbrRestore.complete(state,op,pending,old);
+        Map<UUID,Book> books=new LinkedHashMap<>(state.books),remaining=new LinkedHashMap<>(state.pending);
+        books.put(pending.id,pending);remaining.remove(op);
+        Receipt receipt=intent==null?new Receipt(op,pending.id,pending.incarnation,state.revision,ProductCbrRestore.digest(pending),"cbr-import"):null;
+        if(!authority.documentCurrent())throw new IOException("CBR recovery revoked");
+        store.compareAndSetProductCbr(state.revision,state.next(state.mode,state.exportDigest,books,remaining),receipt,intent==null?null:intent.completed(),null,proof,
+            intent==null?ProductCbrRestore.Purpose.NEW_COMPLETE:ProductCbrRestore.Purpose.COMPLETE);
+        return pending;
+    }
+    private void abandonCbr(State state,UUID op,Book pending,RestoreRecord intent)throws IOException{
+        Book old=cbrAncestor(state,intent);ProductCbrRestore.Witness proof=cbrRestore.abandon(state,op,pending,old);
+        Map<UUID,Book> remaining=new LinkedHashMap<>(state.pending),retired=new LinkedHashMap<>(state.retired);remaining.remove(op);retired.put(pending.id,pending);
+        if(!authority.documentCurrent())throw new IOException("CBR archive revoked");
+        store.compareAndSetProductCbr(state.revision,new State(state.revision+1,state.mode,state.exportDigest,state.books,remaining,retired),null,null,op,proof,
+            intent==null?ProductCbrRestore.Purpose.NEW_ABANDON:ProductCbrRestore.Purpose.ABANDON);
     }
     private static Map<UUID,UUID> receiptTokens(Book book){
         Map<UUID,UUID> tokens=new HashMap<>();for(Ref ref:book.refs.values())tokens.put(ref.id,UUID.randomUUID());return tokens;
@@ -111,6 +155,7 @@ public final class ProductCatalogMutations {
         Book child=state.books.get(record.newEntry);if(child==null)child=state.retired.get(record.newEntry);
         Ref ref=child==null?null:child.refs.get("source");
         if(ref==null||!child.incarnation.equals(record.newIncarnation)||!ref.id.equals(record.media)||!ref.sha.equals(record.sha)||!ref.kind.equals(record.kind)||ref.size!=record.size)throw new IOException("Restore descendant missing");
+        if("cbr".equals(record.kind)){ProductCbrRestore.consumed(old,child,record);return;}
         if(!exactOriginal(old,child))throw new IOException("Restore ancestry source changed");
     }
     private static void verifyConsumedRemoval(State state,Book old,Receipt removal,RestoreRecord record)throws IOException{
@@ -137,6 +182,7 @@ public final class ProductCatalogMutations {
     private ImportResult restoreOriginal(long revision,State state,Book admitted,ClaimedOriginal source,List<Book> candidates)throws IOException{
         RestoreChoice choice=chooseRestore(state,candidates);Book old=choice.book;
         if(old.representation!=Representation.ORIGINAL)return restoreDerivedTxt(state,old,admitted,source);
+        if("cbr".equals(old.format))return restoreCbr(state,old,admitted,(ClaimedCbr)source,choice.removal);
         verifyRestoreProfile(old,admitted);
         Book next=new Book(admitted.id,admitted.incarnation,old.title,old.format,old.aliases,old.collections,old.page,old.readerRecord,LogicalRepository.restoredMetadata(old),admitted.refs);
         authority.invalidateOwnerLeases(invalidateTranscript);UUID operation=source.operation();
@@ -262,7 +308,8 @@ public final class ProductCatalogMutations {
             SourceProof proof=SourceProof.read(stream,raw.size,()->!authority.documentCurrent());
             if(proof.size!=raw.size||!raw.sha.equals(proof.rawSha))throw new IOException("Import source changed");
         }
-        verifyExistingDuplicate(existing,blobs,this::verifyDurableCbr);
+        if(ProductCbrRestore.owner(existing)){ProductCbrRestore.samePack(existing,admitted);((ClaimedCbr)source).verifyPack(admitted);}
+        verifyExistingDuplicate(existing,blobs,cbrRestore::verifyDurable);
         if(!authority.documentCurrent())throw new IOException("Existing source unverified");
     }
     static void verifyExistingDuplicate(Book existing,Blobs verifier,CbrCommitProof cbrProof)throws IOException{
@@ -279,21 +326,6 @@ public final class ProductCatalogMutations {
                 ||(cbr?!(source instanceof ClaimedCbr)||book.refs.size()!=2||pack==null||!ProfileLimits.CBR_PACK_KIND.equals(pack.kind):book.refs.size()!=1))throw new IOException("Native import capability unavailable");
         return cbr;
     }
-    private void verifyCbrCommit(ClaimedCbr source,Book pending)throws IOException{
-        source.verifyPack(pending);
-        verifyDurableCbr(pending);
-    }
-    private void verifyDurableCbr(Book pending)throws IOException{
-        Ref raw=pending.refs.get("source"),pack=pending.refs.get("comicPages");
-        try{
-            JSONObject metadata=new JSONObject(pending.legacyMetadata);
-            try(CbrPackLease lease=blobs.openCbrPack(pack,new CbrPack.Source(raw.sha,raw.size),metadata.getString("cbrIndexSha"),authority::documentCurrent)){
-                if(lease.index.pages.size()!=metadata.getInt("cbrPageCount"))throw new IOException("CBR durable pack count");
-                java.io.OutputStream discard=new java.io.OutputStream(){public void write(int b){}public void write(byte[] b,int off,int count){}};
-                for(int i=0;i<lease.index.pages.size();i++)lease.copyPage(i,discard);
-            }
-        }catch(JSONException failure){throw new IOException("CBR durable index metadata",failure);}
-    }
     /** Explicit recovery only. An incomplete/cancelled pending import is never silently committed.
      * If all exact vault refs already completed before interruption, user may recover that operation. */
     public Book recoverComplete(long revision,UUID operation)throws IOException{
@@ -302,8 +334,8 @@ public final class ProductCatalogMutations {
         Book pending=s.pending.get(operation);if(pending==null)throw new IOException("Recovery operation");
         for(Ref ref:pending.refs.values())if(!blobs.verify(ref))throw new IOException("Recovery source incomplete; preserve pending witness");
         authority.invalidateOwnerLeases(invalidateTranscript);
-        RestoreRecord intent=store.restore(operation);if(intent!=null)return commitTypedRestore(repository(),intent);
-        if("cbr".equals(pending.format)&&pending.refs.containsKey("comicPages"))return repository().commitCbrPack(revision,operation,pending,this::verifyDurableCbr);
+        RestoreRecord intent=store.restore(operation);if(ProductCbrRestore.owner(pending))return completeCbr(s,operation,pending,intent);
+        if(intent!=null)return commitTypedRestore(repository(),intent);
         return repository().commit(revision,operation);
     }
     public void abandonIncomplete(long revision,UUID operation)throws IOException{
@@ -314,6 +346,7 @@ public final class ProductCatalogMutations {
         if(!incomplete)throw new IOException("Verified source must be recovered, not abandoned");
         authority.invalidateOwnerLeases(invalidateTranscript);
         RestoreRecord intent=store.restore(operation);
+        if(ProductCbrRestore.owner(pending)){abandonCbr(s,operation,pending,intent);return;}
         if(intent!=null&&ProductDerivedTxtRestore.KIND.equals(intent.kind))store.abandonDerivedTxtRestore(revision,operation,pending,derivedTxt.recheck(s,intent,pending,false,()->!authority.documentCurrent()));
         else if(intent!=null)store.abandonProductRestore(revision,operation,pending);else store.abandonProductPending(revision,operation,pending);
     }

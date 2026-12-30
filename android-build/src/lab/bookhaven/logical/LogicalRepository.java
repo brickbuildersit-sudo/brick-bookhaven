@@ -231,7 +231,7 @@ public final class LogicalRepository {
         Receipt actual=restoreStore().receipt(removed.op);require(actual!=null&&actual.matches(removed),"Unverified CBR removal");
         Book old=s.retired.get(actual.entry);require(old!=null&&old.incarnation.equals(actual.incarnation)&&hasCbrPack(old)&&old.refs.size()==2&&old.representation==Representation.ORIGINAL,"Unsupported retired CBR owner");return old;
     }
-    static UUID cbrPackIdentity(Ref source,Ref pack){return UUID.nameUUIDFromBytes(("CBR-PACK:"+source.id+":"+pack.sha).getBytes(StandardCharsets.UTF_8));}
+    public static UUID cbrPackIdentity(Ref source,Ref pack){return UUID.nameUUIDFromBytes(("CBR-PACK:"+source.id+":"+pack.sha).getBytes(StandardCharsets.UTF_8));}
     private static boolean sameMedia(Ref a,Ref b){return a!=null&&b!=null&&a.sha.equals(b.sha)&&a.kind.equals(b.kind)&&a.size==b.size;}
     private static void exactCbrReplacement(Book old,Book next,CbrRestoreMetadataProof metadata)throws IOException{
         require(metadata!=null&&next.refs.size()==2&&hasCbrPack(next)&&next.representation==Representation.ORIGINAL,"Typed CBR replacement");
