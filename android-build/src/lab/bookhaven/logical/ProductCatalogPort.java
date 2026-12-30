@@ -113,6 +113,16 @@ public final class ProductCatalogPort implements ProductCatalogTransport {
         if(p!=null)ack.put("derivedRebind",new JSONObject().put("kind","legacy-derived-"+result.book.format+"-rebind").put("origin",str(args.get(1))).put("receipt",str(args.get(2))).put("generation",integer(args.get(3),ProductCatalogWindow.MAX_SAFE)).put("op",p.record.op.toString()).put("oldEntry",p.record.oldEntry.toString()).put("oldIncarnation",p.record.oldIncarnation.toString()).put("rawSha",p.rawSha).put("rawSize",p.rawSize));
         ProductDerivedTxtRestore.Duplicate d=result.derivedDuplicate;
         if(d!=null)ack.put("derivedDuplicate",new JSONObject().put("kind","legacy-derived-"+result.book.format+"-duplicate").put("origin",str(args.get(1))).put("receipt",str(args.get(2))).put("generation",integer(args.get(3),ProductCatalogWindow.MAX_SAFE)).put("op",d.operation.toString()).put("rootEntry",d.rootEntry.toString()).put("rootIncarnation",d.rootIncarnation.toString()).put("rawSha",d.rawSha).put("rawSize",d.rawSize));
+        if(result.embedded!=null)ack.put("embeddedCover",embeddedAcknowledgment(result.embedded));
+        return ack;
+    }
+    private static JSONObject embeddedAcknowledgment(ProductCatalogMutations.EmbeddedResult result)throws JSONException{
+        JSONObject ack=new JSONObject().put("status",result.status);
+        if(result.receipt!=null){
+            Receipt r=result.receipt;Ref ref=result.ref;
+            ack.put("imageSha",result.imageSha).put("receipt",receipt(r).put("before",r.before).put("entry",r.entry.toString()).put("incarnation",r.incarnation.toString()))
+                .put("ref",new JSONObject().put("id",ref.id.toString()).put("sha",ref.sha).put("size",ref.size).put("kind",ref.kind));
+        }
         return ack;
     }
     private Object invokeMutation(String operation,JSONArray args)throws Exception{

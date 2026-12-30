@@ -443,7 +443,7 @@ function replaceNativeBooks(next){
  bookIndex=Math.max(0,books.findIndex(b=>b===previous));
  const projection=libraryRepository.initial;replaceIndexMap(positions,projection.positions);replaceIndexMap(bookmarks,projection.bookmarks);replaceIndexMap(pdfPositions,projection.pdfPositions);page=positions[bookIndex]??0;
 }
-const nativeLibrary=nativeAuthority?createNativeLibraryUi({repository:libraryRepository,replaceBooks:replaceNativeBooks,changed:async()=>{await libraryRepository.hydrateBook(books[bookIndex]);meta();}}):null;
+const nativeLibrary=nativeAuthority?createNativeLibraryUi({repository:libraryRepository,replaceBooks:replaceNativeBooks,notify:msg,changed:async()=>{await libraryRepository.hydrateBook(books[bookIndex]);meta();}}):null;
 const libraryUseCases=nativeLibrary?.useCases??createLibraryUseCases({repository:libraryRepository,getState:getLibraryState,applyState:applyLibraryState,
  identity:bookIdentity,demo,media:{storeCover:storeCoverWithColor,forgetCover:forgetAssignedCover},onChanged:async()=>{await libraryRepository.hydrateBook(books[bookIndex]);meta();}});
 const libraryImporter=nativeAuthority?null:libraryRepository.createImporter({

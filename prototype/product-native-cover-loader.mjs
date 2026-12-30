@@ -65,7 +65,8 @@ async function readCover(repository,book,rear,signal,render,normalize){
   // reason to probe IDB or replace the selected artwork with another image.
   if(!blob(value))return null;
   const role=rear?'coverBack':'coverFront';
-  return {blob:value,color:color(book[role+'Color']),manual:true,provenance:'native-assigned'};
+  const embedded=!rear&&book.format==='epub'&&book.coverFrontKind==='embedded';
+  return {blob:value,color:color(book[role+'Color']),manual:!embedded,provenance:embedded?'native-epub-embedded':'native-assigned'};
  }
  if(book.format==='cbz')return readDerivedCbzCover(repository,book,rear,signal,normalize);
  return book.format==='epub'?readEpubCover(repository,book,rear,signal):readPdfCover(repository,book,rear,signal,render);

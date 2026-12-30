@@ -46,7 +46,7 @@ async function derivedRepository(response,projected=derived){
   case 'catalogStatus':return {mode:'ACTIVE',revision:rev,pending:0,books:rev===3?0:1};
   case 'catalogList':return {revision:rev,nextOffset:-1,books:rev===3?[]:[projected]};
   case 'catalogLegacyDemo':case 'catalogLegacyRoomPreferences':return null;
-  case 'catalogImport':assert.deepEqual(args,[3,'saf',id(4),1]);rev=5;return response;
+  case 'catalogImport':assert.deepEqual(args,[3,'saf',id(4),1]);rev=projected?.summary?.coverFront?6:5;return response;
   default:throw Error(op);
  }}};return repository({host});
 }
@@ -64,7 +64,7 @@ test('derived import rejects absent, spoofed raw identity, receipt, old owner re
 });
 
 test('typed EPUB reflow rebind has an explicit format-specific ACK and raw source range',async()=>{
- const epub={...derived,format:'epub'},proof={...rebind.derivedRebind,kind:'legacy-derived-epub-rebind',rawSize:2_000_000},ack={...rebind,book:epub,derivedRebind:proof};
+ const epub={...derived,format:'epub'},proof={...rebind.derivedRebind,kind:'legacy-derived-epub-rebind',rawSize:2_000_000},ack={...rebind,book:epub,derivedRebind:proof,embeddedCover:{status:'NONE'}};
  const repo=await derivedRepository(ack,epub),reply=await repo.importNativeReceipt('saf',id(4),1);
  assert.equal(reply.derivedRebind.kind,'legacy-derived-epub-rebind');assert.equal(repo.initial.books.find(b=>b.entryId===epub.id).format,'epub');
  for(const invalid of [{...ack,derivedRebind:{...proof,kind:'legacy-derived-txt-rebind'}},{...ack,derivedRebind:{...proof,rawSize:25*1024*1024+1}},{...ack,book:{...epub,format:'cbz'}}]){
@@ -115,4 +115,24 @@ test('typed derived duplicates reject spoofed receipt, historical fingerprint, r
   f.setResponse(response);await assert.rejects(repo.importNativeReceipt('saf',id(4),1));
  }
  assert.equal(repo.revision,3);assert.equal(f.calls.filter(x=>x==='catalogStatus').length,1);
+});
+
+test('EPUB embedded cover uses separate exact receipt/revision, warning keeps source proper',async()=>{
+ const epub={...derived,format:'epub'},proof={...rebind.derivedRebind,kind:'legacy-derived-epub-rebind'};
+ const img={id:id(14),kind:'image/jpeg',sha:'c'.repeat(64),size:500};
+ const covered={...epub,summary:{...epub.summary,coverFront:img.id,coverFrontKind:'embedded',coverFrontColor:'#2a2a2a'}};
+ const receipt={kind:'cover',operation:id(15),before:5,revision:6,entry:epub.id,incarnation:epub.incarnation,digest:'d'.repeat(64)};
+ const cover={status:'COMMITTED',imageSha:'e'.repeat(64),receipt,ref:img};
+ const ack={...rebind,revision:6,book:covered,derivedRebind:proof,embeddedCover:cover};
+ const repo=await derivedRepository(ack,covered),messages=[];
+ const ui=createNativeLibraryUi({repository:repo,replaceBooks:()=>{},changed:()=>{},notify:message=>messages.push(message)});
+ const result=await ui.importReceipt('saf',id(4),1);assert.equal(result.coverFront,img.id);assert.equal(result.coverFrontKind,'embedded');assert.equal(repo.revision,6);assert.equal(messages.length,0);
+ const unavailable={...rebind,book:epub,derivedRebind:proof,embeddedCover:{status:'UNAVAILABLE'}};
+ const pending=await derivedRepository(unavailable,epub);
+ const warned=createNativeLibraryUi({repository:pending,replaceBooks:()=>{},changed:()=>{},notify:m=>messages.push(m)});
+ assert.equal((await warned.importReceipt('saf',id(4),1)).entryId,epub.id);assert.equal(pending.revision,5);assert.match(messages[0],/portada integrada/);
+ for(const invalid of [{...ack,revision:5},{...ack,embeddedCover:undefined},{...ack,embeddedCover:{...cover,receipt:{...receipt,entry:id(99)}}},{...ack,embeddedCover:{...cover,receipt:{...receipt,operation:proof.op}}},{...ack,embeddedCover:{...cover,receipt:{...receipt,before:4}}},{...ack,embeddedCover:{...cover,ref:{...img,id:epub.source.id}}},{...ack,embeddedCover:{...cover,ref:{...img,kind:'image/png'}}},{...ack,embeddedCover:{...cover,ref:{...img,size:350*1024+1}}},{...ack,book:{...covered,summary:{...covered.summary,coverFrontKind:'assigned'}}},{...ack,embeddedCover:{status:'NONE'}}]){
+  const denied=await derivedRepository(invalid,covered);await assert.rejects(denied.importNativeReceipt('saf',id(4),1));
+ }
+ const missingProjection=await derivedRepository(ack,{...covered,summary:{...covered.summary,coverFront:id(99)}});await assert.rejects(missingProjection.importNativeReceipt('saf',id(4),1));
 });

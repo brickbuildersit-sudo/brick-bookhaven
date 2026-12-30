@@ -30,7 +30,7 @@ R="$RUNNER_TEMP/g12-migration"
 # Tests are NOT packaged in either APK; only synthetic in-memory/scoped SQLite databases.
 contract="$R/history-contract"
 mkdir "$contract" "$contract/classes" "$contract/dex"
-"$JAVA_HOME/bin/javac" -source 8 -target 8 -proc:none -encoding UTF-8 -classpath "$R/sdk/android-35/android.jar" -sourcepath "$GITHUB_WORKSPACE/android-build/src" -d "$contract/classes" "$GITHUB_WORKSPACE/android-build/tests/ProductLegacyHistoryTest.java" "$GITHUB_WORKSPACE/android-build/tests/ProductImportRecoveryReceiptTest.java" "$GITHUB_WORKSPACE/android-build/tests/ProductSingleSourceRestoreTest.java"
+"$JAVA_HOME/bin/javac" -source 8 -target 8 -proc:none -encoding UTF-8 -classpath "$R/sdk/android-35/android.jar" -sourcepath "$GITHUB_WORKSPACE/android-build/src" -d "$contract/classes" "$GITHUB_WORKSPACE/android-build/tests/ProductLegacyHistoryTest.java" "$GITHUB_WORKSPACE/android-build/tests/ProductImportRecoveryReceiptTest.java" "$GITHUB_WORKSPACE/android-build/tests/ProductSingleSourceRestoreTest.java" "$GITHUB_WORKSPACE/android-build/tests/ProductEpubCoverNativeTest.java" "$GITHUB_WORKSPACE/android-build/src/org/brick/bookhaven/r13/DriveReadGrant.java"
 "$JAVA_HOME/bin/jar" --create --file "$contract/test.jar" --no-manifest -C "$contract/classes" .
 "$JAVA_HOME/bin/java" -cp "$R/sdk/android-15/lib/d8.jar" com.android.tools.r8.D8 --min-api 26 --lib "$R/sdk/android-35/android.jar" --output "$contract/dex" "$contract/test.jar"
 test -f "$contract/dex/classes.dex"

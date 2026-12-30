@@ -13,6 +13,7 @@ import java.util.zip.*;
 import org.json.*;
 import lab.bookhaven.AndroidCatalog;
 import lab.bookhaven.MediaLab;
+import org.brick.bookhaven.r13.ProductEpubCoverNativeTest;
 import static lab.bookhaven.logical.LogicalRepository.*;
 
 /** Actual product SQLite/vault/mutation coordinator, with synthetic one-use native admission. */
@@ -609,6 +610,49 @@ public final class ProductSingleSourceRestoreTest {
             require(new JSONObject(next.readerRecord).getJSONObject("text").getJSONArray("notes").length()==1,"EPUB annotation not retained");
         }
     }
+    private static ProductCatalogMutations.ImportResult nativeEpubRestore(Session s,Path root,byte[] raw,boolean tamper,Runnable afterExtract)throws Exception{
+        try(ProductEpubCoverNativeTest.Admission admission=new ProductEpubCoverNativeTest.Admission(root,tamper,afterExtract)){
+            ProductCatalogMutations mutations=new ProductCatalogMutations(s.authority,admission,()->{});
+            return mutations.importOriginal(s.state().revision,"saf",admission.issue(raw),1);
+        }
+    }
+    private static void verifyRestoredEpub(Session s,Book old,ProductCatalogMutations.ImportResult result,long revision,String outcome,String imageSha)throws Exception{
+        Book live=result.book;require(result.derived!=null&&!result.duplicate&&result.embedded!=null&&outcome.equals(result.embedded.status),"Embedded EPUB outcome");
+        require(old.readerRecord.equals(live.readerRecord)&&old.collections.equals(live.collections)&&old.aliases.equals(live.aliases)&&old.title.equals(live.title)&&old.page==live.page,"Embedded EPUB changed historical reader");
+        require(!old.id.equals(live.id)&&!old.incarnation.equals(live.incarnation)&&!old.refs.get("source").id.equals(live.refs.get("source").id),"Embedded EPUB owner reused");
+        require(s.state().retired.get(old.id).refs.equals(old.refs)&&s.state().retired.get(old.id).legacyMetadata.equals(old.legacyMetadata),"Retired EPUB cover changed");
+        for(Ref oldRef:old.refs.values())require(s.blobs.verify(oldRef),"Retired EPUB media lost");
+        if("COMMITTED".equals(outcome)){
+            Ref cover=live.refs.get("coverFront");Receipt r=result.embedded.receipt;
+            require(live.refs.size()==2&&cover.equals(result.embedded.ref)&&"image/jpeg".equals(cover.kind)&&s.blobs.verify(cover)&&imageSha.equals(result.embedded.imageSha),"Embedded EPUB normalized image proof");
+            for(Ref oldRef:old.refs.values())require(!oldRef.id.equals(cover.id),"Embedded EPUB reused old ref");
+            require("embedded".equals(new JSONObject(live.legacyMetadata).getString("coverFrontKind"))&&s.state().revision==revision+3&&r.before==revision+2&&s.store.receipt(r.op).matches(r),"Embedded EPUB separate receipt");
+        }else{
+            require(live.refs.size()==1&&s.state().revision==revision+2&&!new JSONObject(live.legacyMetadata).has("coverFront")&&!new JSONObject(live.legacyMetadata).has("coverBack"),"Missing cover affected restored source");
+        }
+    }
+    private static void epubEmbeddedTimeline(Path parent,int mode)throws Exception{
+        Path root=Files.createTempDirectory(parent,"embedded-epub-restore-");byte[] raw=ProductEpubCoverNativeTest.fixture(mode<=4?mode:1);
+        LegacyTxtSeed seed=new LegacyTxtSeed("epub",raw,legacyEpubStructure(null),false);
+        try(Session s=new Session(root,false)){
+            seedLegacyTxt(s,seed);Book old=advanceEpub(s,s.live(seed.book.id),1);
+            old=assignCover(s,assignCover(s,old,"coverFront",0xff123456),"coverBack",0xffabcdef);
+            remove(s,old);long revision=s.state().revision;
+            if(mode==6)s.fault.beforeRows=3;
+            ProductCatalogMutations.ImportResult result=nativeEpubRestore(s,root,raw,mode==5,()->{if(mode==7)s.fault.afterCommit=true;});
+            String status=mode==2?"NONE":mode<=1||mode==7?"COMMITTED":"UNAVAILABLE";
+            String imageSha=mode==0?ProductEpubCoverNativeTest.LEGACY_SHA:ProductEpubCoverNativeTest.MODERN_SHA;
+            verifyRestoredEpub(s,old,result,revision,status,imageSha);
+            Book live=result.book;long noOp=s.state().revision;String digest=Codec.digestBooks(s.state().books);
+            ProductCatalogMutations.ImportResult duplicate=nativeEpubRestore(s,root,raw,false,()->{throw new AssertionError("Duplicate tried cover extraction");});
+            require(duplicate.duplicate&&duplicate.embedded==null&&s.state().revision==noOp&&Codec.digestBooks(s.state().books).equals(digest),"Embedded EPUB duplicate mutated covers");
+            if(mode==1){
+                remove(s,live);long second=s.state().revision;
+                ProductCatalogMutations.ImportResult again=nativeEpubRestore(s,root,raw,false,()->{});
+                verifyRestoredEpub(s,live,again,second,"COMMITTED",imageSha);
+            }
+        }
+    }
     private static void denyDerivedEpub(Path parent,String unsafe,boolean wrongOwner)throws Exception{
         Path root=Files.createTempDirectory(parent,"deny-derived-epub-");byte[] raw=epubFixture();LegacyTxtSeed seed=new LegacyTxtSeed("epub",raw,legacyEpubStructure(unsafe),wrongOwner);
         try(Session s=new Session(root,false)){
@@ -787,7 +831,7 @@ public final class ProductSingleSourceRestoreTest {
     }
     public static void main(String[] args)throws Exception{
         require(args.length==1&&args[0].startsWith("/data/local/tmp/bh-legacy-history-"),"Disposable Android root required");
-        largeDerivedProof(Paths.get(args[0]));derivedRangeOwnerContract(Paths.get(args[0]));restoreTimeline(Paths.get(args[0]));coverTimeline(Paths.get(args[0]));cacheOnlyPdfTimeline(Paths.get(args[0]));for(int mode=0;mode<6;mode++)preparedPdfTimeline(Paths.get(args[0]),mode);missingPdfHistory(Paths.get(args[0]));derivedTxtTimeline(Paths.get(args[0]));derivedEpubTimeline(Paths.get(args[0]));derivedCbzTimeline(Paths.get(args[0]));for(int mode=0;mode<3;mode++)denyDerivedCbz(Paths.get(args[0]),mode);denyDerivedEpub(Paths.get(args[0]),"../outside.xhtml",false);denyDerivedEpub(Paths.get(args[0]),"https://external.invalid/a.xhtml",false);denyDerivedEpub(Paths.get(args[0]),null,true);derivedDifferentBytes(Paths.get(args[0]));for(int mode=0;mode<3;mode++)derivedDuplicateAmbiguity(Paths.get(args[0]),mode);for(int mode=0;mode<3;mode++)deniedDerivedRoot(Paths.get(args[0]),mode);ambiguousTimeline(Paths.get(args[0]));wrongDigestTimeline(Paths.get(args[0]));
+        largeDerivedProof(Paths.get(args[0]));derivedRangeOwnerContract(Paths.get(args[0]));restoreTimeline(Paths.get(args[0]));coverTimeline(Paths.get(args[0]));cacheOnlyPdfTimeline(Paths.get(args[0]));for(int mode=0;mode<6;mode++)preparedPdfTimeline(Paths.get(args[0]),mode);missingPdfHistory(Paths.get(args[0]));derivedTxtTimeline(Paths.get(args[0]));derivedEpubTimeline(Paths.get(args[0]));ProductEpubCoverNativeTest.extraction(Paths.get(args[0]));for(int mode=0;mode<8;mode++)epubEmbeddedTimeline(Paths.get(args[0]),mode);derivedCbzTimeline(Paths.get(args[0]));for(int mode=0;mode<3;mode++)denyDerivedCbz(Paths.get(args[0]),mode);denyDerivedEpub(Paths.get(args[0]),"../outside.xhtml",false);denyDerivedEpub(Paths.get(args[0]),"https://external.invalid/a.xhtml",false);denyDerivedEpub(Paths.get(args[0]),null,true);derivedDifferentBytes(Paths.get(args[0]));for(int mode=0;mode<3;mode++)derivedDuplicateAmbiguity(Paths.get(args[0]),mode);for(int mode=0;mode<3;mode++)deniedDerivedRoot(Paths.get(args[0]),mode);ambiguousTimeline(Paths.get(args[0]));wrongDigestTimeline(Paths.get(args[0]));
         System.out.println("PASS ProductSingleSourceRestore: actual SQLite/vault; two cycles, exact latest reader, abandon/cold retry and typed recovery");
     }
 }

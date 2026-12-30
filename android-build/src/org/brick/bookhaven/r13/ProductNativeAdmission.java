@@ -11,6 +11,7 @@ import lab.bookhaven.logical.CbrPack;
 import lab.bookhaven.logical.CbrPackPreparer;
 import lab.bookhaven.logical.ProductCatalogMutations;
 import lab.bookhaven.logical.ProductSourceProof;
+import lab.bookhaven.logical.ProductOriginalPolicy;
 import static lab.bookhaven.logical.LogicalRepository.*;
 
 /** One-use native file receipts shared by SAF/Drive and the authoritative catalog queue.
@@ -57,7 +58,7 @@ final class ProductNativeAdmission implements ProductCatalogMutations.NativeAdmi
         record.put("cbrIndexSha",prepared.built.index.digest).put("cbrPageCount",prepared.built.index.pages.size());return new Ref(UUID.randomUUID(),prepared.built.packSha,CbrPack.KIND,prepared.built.index.packSize);
     }
     @Override public ProductCatalogMutations.ClaimedOriginal claim(String origin,UUID id,long generation)throws IOException{
-        Receipt receipt=entries.get(id);if(receipt==null||!receipt.origin.equals(origin)||receipt.generation!=generation||!receipt.live()||!entries.remove(id,receipt))throw new IOException("Native receipt denied");return receipt.pack==null?new Claimed(receipt):new ClaimedCbr(receipt);
+        Receipt receipt=entries.get(id);if(receipt==null||!receipt.origin.equals(origin)||receipt.generation!=generation||!receipt.live()||!entries.remove(id,receipt))throw new IOException("Native receipt denied");if(receipt.pack!=null)return new ClaimedCbr(receipt);return "epub".equals(receipt.book.format)?new ClaimedEpub(receipt):new Claimed(receipt);
     }
     private static class Claimed implements ProductCatalogMutations.ClaimedOriginal {
         final Receipt receipt;private final Set<UUID> consumed=new HashSet<>();private final Map<UUID,InputStream> opened=new HashMap<>();volatile boolean closed;
@@ -71,7 +72,57 @@ final class ProductNativeAdmission implements ProductCatalogMutations.NativeAdmi
             if(closed||opened.containsKey(media)||!consumed.contains(media)||!receipt.live())throw new IOException("Native receipt replayed");FileInputStream raw=new FileInputStream(receipt.files.get(media));if(raw.getChannel().size()!=size(media)){raw.close();throw new IOException("Source size changed");}
             InputStream stream=RevocableDriveStream.wrap(raw,()->!closed&&receipt.live(),()->{});opened.put(media,stream);return stream;
         }
+        synchronized boolean consumedRaw(UUID id){return !closed&&receipt.live()&&consumed.contains(id)&&opened.containsKey(id);}
         public synchronized void close(){if(closed)return;closed=true;try{for(InputStream stream:opened.values())try{stream.close();}catch(IOException ignored){}}finally{receipt.discard();}}
+    }
+    private static final class ClaimedEpub extends Claimed implements ProductCatalogMutations.ClaimedEpub {
+        private boolean attempted;
+        ClaimedEpub(Receipt receipt){super(receipt);}
+        private File boundRaw(Book owner,UUID restoration,String sha,long size)throws IOException{
+            Ref raw=receipt.book.refs.get("source");
+            if(!receipt.operation.equals(restoration)||!receipt.book.id.equals(owner.id)||!receipt.book.incarnation.equals(owner.incarnation)||!raw.sha.equals(sha)||raw.size!=size||!consumedRaw(raw.id))throw new IOException("Embedded EPUB raw admission");
+            if(owner.representation!=Representation.LEGACY_DERIVED_V2||!"epub".equals(owner.format)||owner.refs.size()!=1)throw new IOException("Embedded EPUB derived owner");
+            return receipt.files.get(raw.id);
+        }
+        private void verifyRaw(File file,String sha,long size)throws IOException{
+            ProductSourceProof proof=ProductSourceProof.read(file,size,()->!closed&&receipt.live());
+            if(!sha.equals(proof.rawSha)||!receipt.live())throw new IOException("Embedded EPUB raw changed");
+        }
+        public synchronized ProductCatalogMutations.ClaimedEmbeddedCover extractEmbeddedCover(long revision,Book owner,UUID restoration,String rawSha,long rawSize)throws IOException{
+            if(attempted||revision<0)throw new IOException("Embedded EPUB replay");attempted=true;
+            File selected=boundRaw(owner,restoration,rawSha,rawSize);verifyRaw(selected,rawSha,rawSize);
+            ProductOriginalPolicy.EpubCover image=ProductOriginalPolicy.embeddedEpubCover(selected.toPath(),()->closed||!receipt.live());
+            if(image==null){verifyRaw(selected,rawSha,rawSize);return null;}
+            return normalizeCover(revision,owner,restoration,rawSha,rawSize,selected,image);
+        }
+        private ProductCatalogMutations.ClaimedEmbeddedCover normalizeCover(long revision,Book owner,UUID restoration,String sha,long size,File selected,ProductOriginalPolicy.EpubCover image)throws IOException{
+            File rawImage=File.createTempFile("bookhaven-epub-cover-",".img",selected.getParentFile()),normalized=null;boolean retained=false;
+            try{
+                normalized=File.createTempFile("bookhaven-epub-cover-",".jpg",selected.getParentFile());
+                try(FileOutputStream out=new FileOutputStream(rawImage)){out.write(image.bytes);}
+                String color=ProductCoverNormalizer.normalize(rawImage,normalized);verifyRaw(selected,sha,size);
+                ProductSourceProof proof=ProductSourceProof.read(normalized,normalized.length(),()->!closed&&receipt.live());
+                EmbeddedCover cover=new EmbeddedCover(this,revision,owner,restoration,sha,size,image.sha,normalized,new Ref(UUID.randomUUID(),proof.rawSha,"image/jpeg",proof.size),color);retained=true;return cover;
+            }finally{rawImage.delete();if(!retained&&normalized!=null)normalized.delete();}
+        }
+    }
+    private static final class EmbeddedCover implements ProductCatalogMutations.ClaimedEmbeddedCover {
+        private final ClaimedEpub admission;private final long revision,rawSize;private final Book owner;private final UUID restoration,operation=UUID.randomUUID();private final String rawSha,imageSha,color;private final File file;private final Ref ref;
+        private boolean consumed,opened;private volatile boolean released;private InputStream stream;
+        EmbeddedCover(ClaimedEpub admission,long revision,Book owner,UUID restoration,String rawSha,long rawSize,String imageSha,File file,Ref ref,String color){this.admission=admission;this.revision=revision;this.owner=owner;this.restoration=restoration;this.rawSha=rawSha;this.rawSize=rawSize;this.imageSha=imageSha;this.file=file;this.ref=ref;this.color=color;}
+        public Ref ref(){return ref;}public String color(){return color;}public UUID operation(){return operation;}public String imageSha(){return imageSha;}
+        private boolean live(){return !released&&!admission.closed&&admission.receipt.live();}
+        public void verifyBinding(long revision,Book owner,UUID restoration,String rawSha,long rawSize)throws IOException{
+            if(!live()||this.revision!=revision||!this.owner.id.equals(owner.id)||!this.owner.incarnation.equals(owner.incarnation)||!this.owner.refs.equals(owner.refs)||!this.restoration.equals(restoration)||!this.rawSha.equals(rawSha)||this.rawSize!=rawSize)throw new IOException("Embedded EPUB cover binding");
+            admission.verifyRaw(admission.boundRaw(owner,restoration,rawSha,rawSize),rawSha,rawSize);
+        }
+        public synchronized MediaLab.Source consume()throws IOException{if(!live()||consumed)throw new IOException("Embedded cover replay");consumed=true;return this::open;}
+        private synchronized InputStream open()throws IOException{
+            if(!live()||!consumed||opened)throw new IOException("Embedded cover replay");opened=true;
+            FileInputStream raw=new FileInputStream(file);if(raw.getChannel().size()!=ref.size){raw.close();throw new IOException("Embedded cover changed");}
+            stream=RevocableDriveStream.wrap(raw,this::live,()->{});return stream;
+        }
+        public synchronized void close()throws IOException{if(released)return;released=true;try{if(stream!=null)stream.close();}finally{file.delete();}}
     }
     private static final class ClaimedCbr extends Claimed implements ProductCatalogMutations.ClaimedCbr {
         ClaimedCbr(Receipt receipt){super(receipt);}

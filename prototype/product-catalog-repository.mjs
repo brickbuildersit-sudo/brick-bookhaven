@@ -87,9 +87,31 @@ function validateLegacyRoomPreferences(legacyPrefs,legacyDemo){
  function verifyDerivedRebind(r,origin,receipt,generation,before){
   const proof=r.derivedRebind,book=r.book;
   ensure(['txt','epub','cbz'].includes(book?.format)&&proof?.kind===`legacy-derived-${book.format}-rebind`&&proof.origin===origin&&proof.receipt===receipt&&proof.generation===generation&&UUID.test(proof.op),'Recibo histórico nativo inválido.');
-  ensure(r.duplicate===false&&r.revision===before+2&&book?.representation==='LEGACY_DERIVED_V2','Restauración histórica no confirmada.');
+  ensure(r.duplicate===false&&r.revision===verifiedRebindRevision(r,before)&&book?.representation==='LEGACY_DERIVED_V2','Restauración histórica no confirmada.');
   verifyDerivedOwner(proof,book);
   verifyDerivedHashes(proof,book);
+ }
+ function verifyEmbeddedReceipt(r,before){
+  const book=r.book,receipt=r.embeddedCover.receipt;
+  ensure(receipt?.kind==='cover'&&UUID.test(receipt.operation)&&receipt.operation!==r.derivedRebind.op&&receipt.before===before+2&&receipt.revision===before+3&&receipt.entry===book.id&&receipt.incarnation===book.incarnation&&/^[a-f0-9]{64}$/.test(receipt.digest),'Recibo de portada integrada no confirmado.');
+ }
+ function verifyEmbeddedImage(cover){
+  const ref=cover.ref,sha=/^[a-f0-9]{64}$/;
+  ensure(UUID.test(ref?.id)&&sha.test(ref.sha)&&ref.kind==='image/jpeg'&&Number.isSafeInteger(ref.size)&&ref.size>0&&ref.size<=350*1024&&sha.test(cover.imageSha),'Imagen integrada no confirmada.');
+ }
+ function verifyEmbeddedCommit(r,before){
+  verifyEmbeddedReceipt(r,before);verifyEmbeddedImage(r.embeddedCover);
+  const book=r.book,ref=r.embeddedCover.ref;
+  ensure(![book.id,book.incarnation,book.source.id,r.derivedRebind.oldEntry,r.derivedRebind.oldIncarnation].includes(ref.id)&&book.summary?.coverFront===ref.id&&book.summary.coverFrontKind==='embedded'&&/^#[a-f0-9]{6}$/i.test(book.summary.coverFrontColor)&&!book.summary.coverBack,'Portada integrada no confirmada.');
+  return before+3;
+ }
+ function verifiedRebindRevision(r,before){
+  const cover=r.embeddedCover,book=r.book;
+  if(book?.format!=='epub'){ensure(cover===undefined,'Recibo de portada incompatible.');return before+2;}
+  ensure(cover&&['NONE','UNAVAILABLE','COMMITTED'].includes(cover.status),'Estado de portada no confirmado.');
+  if(cover.status==='COMMITTED')return verifyEmbeddedCommit(r,before);
+  ensure(Object.keys(cover).length===1&&!book.summary?.coverFront&&!book.summary?.coverBack,'Portada no confirmada.');
+  return before+2;
  }
  function verifyDerivedOwner(proof,book){
   ensure(UUID.test(proof.oldEntry)&&UUID.test(proof.oldIncarnation)&&UUID.test(book.id)&&UUID.test(book.incarnation)&&new Set([proof.oldEntry,proof.oldIncarnation,book.id,book.incarnation,book.source?.id]).size===5,'Identidad histórica no confirmada.');
@@ -104,6 +126,12 @@ function validateLegacyRoomPreferences(legacyPrefs,legacyDemo){
   ensure(book?.entryId===reply.book.id&&book.incarnation===reply.book.incarnation&&book.representation==='LEGACY_DERIVED_V2'&&book.format===reply.book.format&&book.contentHash===proof.rawSha,'Proyección histórica no confirmada.');
   ensure(['id','size','sha','kind'].every(field=>book.source[field]!=null&&book.source[field]===reply.book.source[field]),'Contenido histórico no confirmado.');
  }
+ function verifyEmbeddedProjection(reply,book){
+  if(reply.book.format!=='epub')return;
+  if(reply.embeddedCover.status==='COMMITTED'){
+   ensure(book.coverFront===reply.embeddedCover.ref.id&&book.coverFrontKind==='embedded'&&book.coverFrontColor===reply.book.summary.coverFrontColor&&!book.coverBack,'Portada integrada no proyectada.');
+  }else ensure(!book.coverFront&&!book.coverBack,'Portada inesperada.');
+ }
  function verifyDuplicateRoot(proof,book){
   ensure(UUID.test(proof.rootEntry)&&UUID.test(proof.rootIncarnation)&&proof.rootEntry!==proof.rootIncarnation,'Raíz histórica inválida.');
   if(proof.rootEntry===book.id||proof.rootIncarnation===book.incarnation){
@@ -112,7 +140,7 @@ function validateLegacyRoomPreferences(legacyPrefs,legacyDemo){
  }
  function verifyDerivedDuplicate(r,origin,receipt,generation,revision,books){
   const proof=r.derivedDuplicate,book=r.book;
-  ensure(r.derivedRebind===undefined&&r.duplicate===true&&r.revision===revision&&book?.representation==='LEGACY_DERIVED_V2','Duplicado histórico sin confirmar.');
+  ensure(r.derivedRebind===undefined&&r.embeddedCover===undefined&&r.duplicate===true&&r.revision===revision&&book?.representation==='LEGACY_DERIVED_V2','Duplicado histórico sin confirmar.');
   ensure(['txt','epub','cbz'].includes(book.format)&&proof?.kind===`legacy-derived-${book.format}-duplicate`&&proof.origin===origin&&proof.receipt===receipt&&proof.generation===generation&&UUID.test(proof.op),'Recibo histórico inválido.');
   verifyDuplicateRoot(proof,book);
   verifyDerivedHashes(proof,book);
@@ -123,7 +151,7 @@ function validateLegacyRoomPreferences(legacyPrefs,legacyDemo){
  function duplicateResponse(reply){return reply?.duplicate===true||reply?.derivedDuplicate!==undefined;}
  function verifyImportDuplicate(r,origin,receipt,generation,revision,books){
   if(r.derivedDuplicate!==undefined||r.book?.representation==='LEGACY_DERIVED_V2')return verifyDerivedDuplicate(r,origin,receipt,generation,revision,books);
-  ensure(r.derivedRebind===undefined,'Recibo histórico incompatible.');
+  ensure(r.derivedRebind===undefined&&r.embeddedCover===undefined,'Recibo histórico incompatible.');
   return verifyDuplicateAck(r,revision,books);
  }
  function verifyDuplicateAck(r,revision,books){
@@ -225,9 +253,9 @@ export async function createNativeProductRepository({host,state,storage}){
   if(duplicateResponse(r))return verifyImportDuplicate(r,origin,receipt,generation,revision,books);
   if(r?.derivedRebind!==undefined||r?.book?.representation==='LEGACY_DERIVED_V2'){
    verifyDerivedRebind(r,origin,receipt,generation,before);await refresh();
-   ensure(revision===r.revision,'Revisión histórica no confirmada.');verifyDerivedProjection(r,books.find(row=>row.entryId===r.book.id));return r;
+   ensure(revision===r.revision,'Revisión histórica no confirmada.');const projected=books.find(row=>row.entryId===r.book.id);verifyDerivedProjection(r,projected);verifyEmbeddedProjection(r,projected);return r;
   }
-  ensure((r?.duplicate===false||r?.duplicate===undefined)&&Number.isSafeInteger(r.revision)&&r.revision>revision,'Mutación nativa sin confirmar.');
+  ensure(r?.embeddedCover===undefined&&(r?.duplicate===false||r?.duplicate===undefined)&&Number.isSafeInteger(r.revision)&&r.revision>revision,'Mutación nativa sin confirmar.');
   await refresh();ensure(books.find(row=>row.entryId===r.book?.id)?.representation!=='LEGACY_DERIVED_V2','Falta el recibo histórico nativo.');return r;
  }
  const repo={

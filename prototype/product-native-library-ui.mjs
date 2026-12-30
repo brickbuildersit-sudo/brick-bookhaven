@@ -13,7 +13,7 @@ function confirmedCoverPatch(books,book,role,previous){
  if(!updated||updated[role]===previous||!uuid.test(updated[role]||'')||updated[role+'Kind']!=='assigned'||!/^#[0-9a-f]{6}$/i.test(updated[role+'Color']||''))throw Error('Cubierta nativa no confirmada.');
  return Object.fromEntries([role,role+'Kind',role+'Color'].map(key=>[key,updated[key]]));
 }
-export function createNativeLibraryUi({repository,replaceBooks,changed}){
+export function createNativeLibraryUi({repository,replaceBooks,changed,notify=()=>{}}){
  const project=async()=>{const next=repository.initial.books;replaceBooks(next);await changed();return next;};
  async function importReceipt(origin,receipt,generation){
   const reply=await repository.importNativeReceipt(origin,receipt,generation);
@@ -22,7 +22,9 @@ export function createNativeLibraryUi({repository,replaceBooks,changed}){
    if(!book)throw Error('No se confirmó el ejemplar existente.');return {...book,duplicate:true};
   }
   const next=await project();
-  const book=next.find(row=>row.entryId===reply?.book?.id);if(!book)throw Error('No se confirmó el libro nativo.');return book;
+  const book=next.find(row=>row.entryId===reply?.book?.id);if(!book)throw Error('No se confirmó el libro nativo.');
+  if(reply.embeddedCover?.status==='UNAVAILABLE')try{notify('Se conservó el libro y su lectura, pero no se pudo confirmar la portada integrada.');}catch{/* A warning cannot invalidate a confirmed source receipt. */}
+  return book;
  }
  async function assignCover(book,side,file){
   const role=coverRole(book,side,file),before=repository.revision,previous=book[role];

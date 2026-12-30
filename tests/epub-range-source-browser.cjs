@@ -60,6 +60,21 @@ const {generate,chapter,opf,container}=require('../labs/native-durable-media/gam
    const coverless=zipSync({...fixture,'OEBPS/content.opf':strToU8(opf.replace('<item id="cover" href="cover.png" media-type="image/png" properties="cover-image"/>',''))});
    input=coverless;repo.revision++;if(await readCover(book)!==null)throw Error('Fabricated cover for coverless EPUB');
    const pixels=new Uint8Array(await prior.embeddedCover.arrayBuffer()),withCover={...fixture,'OEBPS/cover.png':pixels};
+   // Same exact two image witnesses used in the native EPUB2/3 admission contract.
+   const {readEpubEmbeddedCover}=await import('/prototype/local-books.mjs'),smallZip=await openZipRanges(local(coverSource),{Inflate,decodeName:strFromU8});
+   const legacyPixels=await smallZip.readEntry(smallZip.entries.find(e=>e.name==='OEBPS/images/1.png'));
+   const hex=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer()))).map(n=>n.toString(16).padStart(2,'0')).join('');
+   const coverFixture=(version,properties,meta='<meta name="cover" content="legacy"/>')=>zipSync({
+    'mimetype':strToU8('application/epub+zip'),'META-INF/container.xml':strToU8(container),
+    'OEBPS/content.opf':strToU8('<package xmlns="http://www.idpf.org/2007/opf" version="'+version+'"><metadata>'+meta+'</metadata><manifest><item id="legacy" href="images/1.png" media-type="image/png"/><item id="modern" href="cover.png" media-type="image/png"'+properties+'/><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/></spine></package>'),
+    'OEBPS/c1.xhtml':strToU8('<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Primera pagina sintetica.</p></body></html>'),'OEBPS/cover.png':pixels,'OEBPS/images/1.png':legacyPixels
+   });
+   const legacy=await readEpubEmbeddedCover(local(coverFixture('2.0',''))),modern=await readEpubEmbeddedCover(local(coverFixture('3.0',' properties="cover-image"')));
+   if(!legacy||await hex(legacy)!=='0cd5d3d4a236abafa09b70b435094869d16eec813f952020955aed35083461dc'||!modern||await hex(modern)!=='f8b4c4790ec641c6772e7156c15f68c1a429d60bd1b774314795f2d58d34eded')throw Error('EPUB2/3 native selector witness differs');
+   if(await readEpubEmbeddedCover(local(coverFixture('3.0','','')))!==null)throw Error('Coverless fixture fabricated image');
+   const stored={...book,representation:'LEGACY_DERIVED_V2',coverFront:owner(5),coverFrontKind:'embedded',coverFrontColor:'#2a2a2a'};
+   const {normalizeCoverBlob}=await import('/prototype/cover-processing.mjs');assigned=(await normalizeCoverBlob(modern)).blob;repo.revision++;const regenerated=await readCover(stored);
+   if(regenerated?.manual!==false||regenerated.provenance!=='native-epub-embedded'||regenerated.blob.type!=='image/jpeg'||await hex(regenerated.blob)!==await hex(assigned))throw Error('Stored regenerated embedded cover provenance mismatch');
    const damaged=zipSync(withCover,{level:0}),coverEntries=await openZipRanges(local(damaged),{Inflate,decodeName:strFromU8});damaged[coverEntries.entries.find(e=>e.name==='OEBPS/cover.png').start+12]^=1;
    input=damaged;repo.revision++;if(await readCover(book)!==null)throw Error('Corrupt EPUB cover was rendered');
    input=zipSync({...withCover,'OEBPS/cover.png':new Uint8Array([1,2,3,4,5,6,7,8])});repo.revision++;if(await readCover(book)!==null)throw Error('Invalid image with valid ZIP CRC was rendered');
@@ -74,7 +89,7 @@ const {generate,chapter,opf,container}=require('../labs/native-durable-media/gam
    const secret=archive.slice(),entry=entries.entries[0];const view=new DataView(secret.buffer);view.setUint16(entry.local+6,view.getUint16(entry.local+6,true)|1,true);let central=secret.length-22;const start=view.getUint32(central+16,true);view.setUint16(start+8,view.getUint16(start+8,true)|1,true);await deny('encryption flag','PROTECTED',()=>attempt(secret));
    await deny('markup limit','EPUB_LIMIT',()=>attempt(zipSync({...fixture,'huge.xhtml':new Uint8Array(4*1024*1024+1)},{level:0})));
    const abort=new AbortController();abort.abort();await deny('cancel','CANCELLED',()=>readEpubRangeSource(local(archive),{name:'fixture.epub'},{signal:abort.signal}));
-   return {stats,negatives,coverPresentation:{...calls,pixel:[42,42,42,255],manualPrecedence:true,failClosed:true},metadata:candidate.metadata,structureBlocks:candidate.structure.blocks.length,contentLength:candidate.content.length,cover:(await canonical(candidate)).slice(-66)};
+   return {stats,negatives,coverPresentation:{...calls,pixel:[42,42,42,255],manualPrecedence:true,failClosed:true,epub2RawSha:await hex(legacy),epub3RawSha:await hex(modern),storedEmbeddedProvenance:regenerated.provenance},metadata:candidate.metadata,structureBlocks:candidate.structure.blocks.length,contentLength:candidate.content.length,cover:(await canonical(candidate)).slice(-66)};
   },{sizes,chapter1:chapter(1),chapter2:chapter(2),opf,container});
   assert.deepEqual(errors,[]);assert.deepEqual(outside,[]);assert.equal(report.negatives.length,7);assert(report.stats.bytes<sizes.large/10);assert(report.stats.max<=4*1024*1024&&report.stats.peak===1&&report.stats.active===0);console.log(JSON.stringify({status:'PASS actual EPUB reflow range parity',sizes,...report,hostRequests:served.length}));
  }finally{await browser.close();await fs.unlink(large);await fs.unlink(small);await fs.rmdir(dir);}

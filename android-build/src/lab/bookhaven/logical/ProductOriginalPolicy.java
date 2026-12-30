@@ -61,22 +61,35 @@ public final class ProductOriginalPolicy {
         byte[] prefix={82,97,114,33,26,7};need(Arrays.equals(Arrays.copyOf(bytes,6),prefix)&&(bytes[6]==0||bytes[6]==1&&bytes[7]==0),"RAR signature");
         return 0; // no page claim before verified existing native worker
     }
-    private static int zip(Path path,boolean epub,BooleanSupplier cancelled)throws IOException{
+    public static final class EpubCover {
+        public final String path,mime,sha;public final byte[] bytes;
+        private EpubCover(String path,String mime,byte[] bytes)throws IOException{this.path=path;this.mime=mime;this.bytes=bytes;sha=CatalogTranscriptStore.digest(bytes);}
+    }
+    /** Internal native receipt consumer: exact existing ZIP/CRC and package checks. */
+    public static EpubCover embeddedEpubCover(Path path,BooleanSupplier cancelled)throws IOException{
+        check(cancelled);long size=Files.size(path);need(size>0&&size<=ProfileLimits.maxBytes("epub"),"EPUB size");
         try(RandomAccessFile file=new RandomAccessFile(path.toFile(),"r")){
+            ZipWitness visitor=visitZip(file,true,cancelled,true);visitor.finish();EpubCover cover=visitor.cover();check(cancelled);return cover;
+        }
+    }
+    private static int zip(Path path,boolean epub,BooleanSupplier cancelled)throws IOException{
+        try(RandomAccessFile file=new RandomAccessFile(path.toFile(),"r")){return visitZip(file,epub,cancelled,false).finish();}
+    }
+    private static ZipWitness visitZip(RandomAccessFile file,boolean epub,BooleanSupplier cancelled,boolean cover)throws IOException{
             CbzPngAdmission.Source source=new CbzPngAdmission.Source(){
                 public long size(){try{return file.length();}catch(IOException x){return -1;}}
                 public byte[] read(long offset,int count)throws IOException{file.seek(offset);byte[] b=new byte[count];file.readFully(b);return b;}
             };
             CbzPngAdmission parser=new CbzPngAdmission(source,(raw,d,c)->d,()->check(cancelled),true,epub?2000:1600);
-            ZipWitness visitor=new ZipWitness(epub,cancelled);parser.visit(visitor::accept);
-            return visitor.finish();
-        }
+            ZipWitness visitor=new ZipWitness(epub,cancelled,cover);parser.visit(visitor::accept);
+            return visitor;
     }
     private static final class ZipWitness {
         final boolean epub;final BooleanSupplier cancelled;
         final Set<String> names=new HashSet<>();final Map<String,byte[]> xml=new HashMap<>();
+        final boolean captureCover;final Map<String,Callable<byte[]>> coverCandidates=new HashMap<>();
         int pages;long total,text;boolean mime;
-        ZipWitness(boolean epub,BooleanSupplier cancelled){this.epub=epub;this.cancelled=cancelled;}
+        ZipWitness(boolean epub,BooleanSupplier cancelled,boolean captureCover){this.epub=epub;this.cancelled=cancelled;this.captureCover=captureCover;}
         private boolean image(String name){String lower=name.toLowerCase(Locale.ROOT);return lower.endsWith(".png")||lower.endsWith(".jpg")||lower.endsWith(".jpeg")||lower.endsWith(".webp");}
         private boolean visible(String name){for(String part:name.split("/"))if(part.startsWith(".")||part.equals("__MACOSX"))return false;return true;}
         private boolean markup(String name){String lower=name.toLowerCase(Locale.ROOT);return lower.endsWith(".xml")||lower.endsWith(".opf")||lower.endsWith(".xhtml")||lower.endsWith(".html")||lower.endsWith(".htm")||lower.endsWith(".ncx");}
@@ -84,7 +97,7 @@ public final class ProductOriginalPolicy {
             check(cancelled);need(names.add(name),"ZIP duplicate");
             if(name.endsWith("/")){need(expanded==0,"ZIP directory payload");return;}
             need(expanded>=0&&expanded<=IMAGE_CAP&&total<=COMIC_CAP-expanded,"ZIP expanded bound");total+=expanded;
-            if(epub){epubEntry(name,expanded,load);return;}
+            if(epub){if(captureCover&&expanded>0&&expanded<=5*1024*1024)coverCandidates.put(name,load);epubEntry(name,expanded,load);return;}
             if(image(name)&&visible(name)){need(expanded>0&&++pages<=1000,"Comic page bound");decode(load.call());}
             else if(expanded>0)load.call(); // CRC on ignored nonempty members as well
         }
@@ -102,6 +115,17 @@ public final class ProductOriginalPolicy {
             need(mime&&xml.containsKey("META-INF/container.xml"),"EPUB package missing");
             String path=containerPath(xml.get("META-INF/container.xml"));need(names.contains(path)&&xml.containsKey(path),"EPUB rootfile missing");
             return validatePackage(xml.get(path),path,names,xml); // exact semantic reflow on product reader
+        }
+        EpubCover cover()throws IOException{
+            String root=containerPath(xml.get("META-INF/container.xml"));
+            PackageEntry item=packageModel(xml.get(root)).cover.selected();
+            if(item==null)return null;
+            need(Arrays.asList("image/jpeg","image/png","image/webp").contains(item.type),"EPUB cover MIME");
+            String path=resolveCover(root,item.href);Callable<byte[]> loader=coverCandidates.get(path);need(loader!=null,"EPUB cover unavailable/bound");
+            try{
+                check(cancelled);byte[] bytes=loader.call();verifyCoverMime(bytes,item.type);check(cancelled);
+                return new EpubCover(path,item.type,bytes);
+            }catch(IOException failure){throw failure;}catch(Exception failure){throw new IOException("EPUB cover payload",failure);}
         }
     }
     private static void decode(byte[] image)throws IOException{
@@ -143,14 +167,36 @@ public final class ProductOriginalPolicy {
         }}catch(XmlPullParserException e){throw new IOException("EPUB container",e);}throw new IOException("EPUB rootfile missing");
     }
     private static final class PackageEntry {final String href,type;PackageEntry(String href,String type){this.href=href;this.type=type;}}
-    private static final class PackageModel {final Map<String,PackageEntry> manifest=new HashMap<>();final List<String> spine=new ArrayList<>();boolean fixed;}
+    private static final class CoverSelection {
+        final Map<String,PackageEntry> items=new HashMap<>();int manifest=-1,metadata=-1;boolean manifestSeen,metadataSeen,legacySeen,fallbackSeen;String legacy,fallbackLegacy;PackageEntry modern;
+        void scope(XmlPullParser p,int event){
+            if(event==XmlPullParser.START_TAG){
+                if(!manifestSeen&&"manifest".equals(p.getName())){manifestSeen=true;manifest=p.getDepth();}
+                if(!metadataSeen&&"metadata".equals(p.getName())){metadataSeen=true;metadata=p.getDepth();}
+            }else if(event==XmlPullParser.END_TAG){
+                if(p.getDepth()==manifest)manifest=-1;if(p.getDepth()==metadata)metadata=-1;
+            }
+        }
+        void item(XmlPullParser p,String id,PackageEntry entry){
+            if(manifest<0||p.getDepth()<=manifest)return;
+            items.put(id,entry);String properties=p.getAttributeValue(null,"properties");
+            if(modern==null&&properties!=null&&Arrays.asList(properties.split("\\s+")).contains("cover-image"))modern=entry;
+        }
+        void meta(XmlPullParser p){
+            if(!"cover".equals(p.getAttributeValue(null,"name")))return;
+            if(!fallbackSeen){fallbackSeen=true;fallbackLegacy=p.getAttributeValue(null,"content");}
+            if(metadata>=0&&p.getDepth()>metadata&&!legacySeen){legacySeen=true;legacy=p.getAttributeValue(null,"content");}
+        }
+        PackageEntry selected(){return modern!=null?modern:items.get(metadataSeen?legacy:fallbackLegacy);}
+    }
+    private static final class PackageModel {final Map<String,PackageEntry> manifest=new HashMap<>();final List<String> spine=new ArrayList<>();final CoverSelection cover=new CoverSelection();boolean fixed;}
     private static PackageModel packageModel(byte[] bytes)throws IOException{
         XmlPullParser parser=parser(bytes);PackageModel model=new PackageModel();
         try{for(int event=parser.getEventType();event!=XmlPullParser.END_DOCUMENT;event=parser.next()){
-            if(event!=XmlPullParser.START_TAG)continue;
-            if("item".equals(parser.getName())){String id=parser.getAttributeValue(null,"id"),href=parser.getAttributeValue(null,"href"),type=parser.getAttributeValue(null,"media-type");need(id!=null&&href!=null&&type!=null&&!model.manifest.containsKey(id),"EPUB manifest");model.manifest.put(id,new PackageEntry(href,type));}
+            model.cover.scope(parser,event);if(event!=XmlPullParser.START_TAG)continue;
+            if("item".equals(parser.getName())){String id=parser.getAttributeValue(null,"id"),href=parser.getAttributeValue(null,"href"),type=parser.getAttributeValue(null,"media-type");need(id!=null&&href!=null&&type!=null&&!model.manifest.containsKey(id),"EPUB manifest");PackageEntry item=new PackageEntry(href,type);model.manifest.put(id,item);model.cover.item(parser,id,item);}
             else if("itemref".equals(parser.getName())){String id=parser.getAttributeValue(null,"idref");need(id!=null,"EPUB spine");model.spine.add(id);}
-            else if("meta".equals(parser.getName())&&"rendition:layout".equals(parser.getAttributeValue(null,"property"))&&"pre-paginated".equals(parser.nextText().trim()))model.fixed=true;
+            else if("meta".equals(parser.getName())){model.cover.meta(parser);if("rendition:layout".equals(parser.getAttributeValue(null,"property"))&&"pre-paginated".equals(parser.nextText().trim()))model.fixed=true;}
         }}catch(XmlPullParserException e){throw new IOException("EPUB package",e);}
         return model;
     }
@@ -158,6 +204,24 @@ public final class ProductOriginalPolicy {
         PackageModel model=packageModel(bytes);need(!model.spine.isEmpty()&&model.spine.size()<=(model.fixed?1000:2000),"EPUB spine");
         for(String id:model.spine){PackageEntry entry=model.manifest.get(id);need(entry!=null,"EPUB missing spine item");String full=resolve(path,entry.href);need(names.contains(full),"EPUB spine path missing");if(model.fixed)verifyFixedPage(entry,full,names,xml);}
         return model.fixed?model.spine.size():1200;
+    }
+    private static void verifyCoverMime(byte[] bytes,String mime)throws IOException{
+        need(bytes.length>0&&bytes.length<=5*1024*1024,"EPUB cover bound");
+        BitmapFactory.Options options=new BitmapFactory.Options();options.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(bytes,0,bytes.length,options);
+        need(mime.equals(options.outMimeType)&&options.outWidth>0&&options.outHeight>0&&(long)options.outWidth*options.outHeight<=25_000_000,"EPUB cover MIME/dimensions");
+    }
+    private static String coverHref(String href)throws IOException{
+        need(href!=null&&!href.isEmpty()&&!href.matches("(?s).*[:\\\\\\x00-\\x1f].*")&&!href.startsWith("//"),"EPUB cover path");
+        String raw=href.split("#",2)[0].split("\\?",2)[0];
+        try{String decoded=java.net.URLDecoder.decode(raw.replace("+","%2B"),"UTF-8");
+            need(!decoded.isEmpty()&&!decoded.matches("(?s).*[:\\\\\\x00-\\x1f\\ufffd].*")&&!decoded.startsWith("//"),"EPUB cover encoded path");return decoded;
+        }catch(IllegalArgumentException failure){throw new IOException("EPUB cover encoded path",failure);}
+    }
+    private static String resolveCover(String root,String href)throws IOException{
+        String decoded=coverHref(href);Deque<String> parts=new ArrayDeque<>();
+        int slash=root.lastIndexOf('/');if(!decoded.startsWith("/")&&slash>=0)parts.addAll(Arrays.asList(root.substring(0,slash).split("/")));
+        for(String part:decoded.split("/")){if(part.equals("..")){need(!parts.isEmpty(),"EPUB cover traversal");parts.removeLast();}else if(!part.isEmpty()&&!part.equals("."))parts.addLast(part);}
+        need(!parts.isEmpty(),"EPUB cover missing path");return String.join("/",parts);
     }
     private static boolean imagePath(String path){return path.toLowerCase(Locale.ROOT).matches(".*\\.(?:jpe?g|png|webp)$");}
     private static void verifyFixedPage(PackageEntry entry,String path,Set<String> names,Map<String,byte[]> xml)throws IOException{

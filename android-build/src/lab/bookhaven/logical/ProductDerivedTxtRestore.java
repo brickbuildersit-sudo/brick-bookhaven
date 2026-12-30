@@ -16,14 +16,14 @@ final class ProductDerivedTxtRestore {
     static boolean rebindFormat(String format){return textFormat(format)||"cbz".equals(format);}
     static boolean profile(Book b){
         if(b==null||b.representation!=Representation.LEGACY_DERIVED_V2)return false;
-        if(textFormat(b.format))return b.refs.size()==1;
-        return "cbz".equals(b.format)&&Arrays.asList("source","coverFront","coverBack").containsAll(b.refs.keySet());
+        if("txt".equals(b.format))return b.refs.size()==1;
+        return ("epub".equals(b.format)||"cbz".equals(b.format))&&Arrays.asList("source","coverFront","coverBack").containsAll(b.refs.keySet());
     }
     private static String restoredMetadata(Book old)throws IOException{
-        if(!"cbz".equals(old.format))return old.legacyMetadata;
+        if(!"cbz".equals(old.format)&&!"epub".equals(old.format))return old.legacyMetadata;
         if(old.refs.size()==1)try{
-            JSONObject m=new JSONObject(old.legacyMetadata);for(String role:Arrays.asList("coverFront","coverBack"))need(!m.has(role)&&!m.has(role+"Kind")&&!m.has(role+"Color"),"Unbound retired CBZ cover metadata");
-        }catch(JSONException e){throw new IOException("Retired CBZ cover metadata",e);}
+            JSONObject m=new JSONObject(old.legacyMetadata);for(String role:Arrays.asList("coverFront","coverBack"))need(!m.has(role)&&!m.has(role+"Kind")&&!m.has(role+"Color"),"Unbound retired derived cover metadata");
+        }catch(JSONException e){throw new IOException("Retired derived cover metadata",e);}
         return LogicalRepository.retiredCoverMetadata(old);
     }
     static boolean sameRestored(Book old,Book next)throws IOException{
@@ -154,7 +154,7 @@ final class ProductDerivedTxtRestore {
         for(Book previous:lineage.ancestors.values())if(!previous.id.equals(lineage.root.id))need(payload(previous).same(current),"Derived duplicate ancestor payload changed");
     }
     private void verifyDuplicateCovers(Book current)throws IOException{
-        if("cbz".equals(current.format)){
+        if("cbz".equals(current.format)||"epub".equals(current.format)){
             restoredMetadata(current); // validate exact metadata/slots without changing them
             for(Map.Entry<String,Ref> slot:current.refs.entrySet())if(!"source".equals(slot.getKey()))need(blobs.verify(slot.getValue()),"Derived duplicate cover unavailable");
         }

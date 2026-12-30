@@ -17,6 +17,14 @@ public final class ProductCatalogMutations {
         void verifyPack(Book pending)throws IOException;
     }
     public interface NativeAdmission { ClaimedOriginal claim(String origin,UUID receipt,long generation)throws IOException; }
+    /** Native-only secondary media from the same consumed raw EPUB receipt. */
+    public interface ClaimedEpub extends ClaimedOriginal {
+        ClaimedEmbeddedCover extractEmbeddedCover(long revision,Book owner,UUID restoration,String rawSha,long rawSize)throws IOException;
+    }
+    public interface ClaimedEmbeddedCover extends ClaimedCover {
+        void verifyBinding(long revision,Book owner,UUID restoration,String rawSha,long rawSize)throws IOException;
+        String imageSha();
+    }
     public interface ClaimedCover extends AutoCloseable {
         Ref ref();String color();UUID operation();MediaLab.Source consume()throws IOException;
         @Override void close()throws IOException;
@@ -40,10 +48,11 @@ public final class ProductCatalogMutations {
         State s=checkedWritable(revision);authority.invalidateOwnerLeases(invalidateTranscript);return s;
     }
     public static final class ImportResult {
-        final Book book;final boolean duplicate;final ProductDerivedTxtRestore.Prepared derived;final ProductDerivedTxtRestore.Duplicate derivedDuplicate;
+        final Book book;final boolean duplicate;final ProductDerivedTxtRestore.Prepared derived;final ProductDerivedTxtRestore.Duplicate derivedDuplicate;final EmbeddedResult embedded;
         ImportResult(Book book,boolean duplicate){this(book,duplicate,null,null);}
         ImportResult(Book book,boolean duplicate,ProductDerivedTxtRestore.Prepared derived){this(book,duplicate,derived,null);}
-        ImportResult(Book book,boolean duplicate,ProductDerivedTxtRestore.Prepared derived,ProductDerivedTxtRestore.Duplicate derivedDuplicate){this.book=book;this.duplicate=duplicate;this.derived=derived;this.derivedDuplicate=derivedDuplicate;}
+        ImportResult(Book book,boolean duplicate,ProductDerivedTxtRestore.Prepared derived,ProductDerivedTxtRestore.Duplicate derivedDuplicate){this(book,duplicate,derived,derivedDuplicate,null);}
+        ImportResult(Book book,boolean duplicate,ProductDerivedTxtRestore.Prepared derived,ProductDerivedTxtRestore.Duplicate derivedDuplicate,EmbeddedResult embedded){this.book=book;this.duplicate=duplicate;this.derived=derived;this.derivedDuplicate=derivedDuplicate;this.embedded=embedded;}
     }
     public ImportResult importOriginal(long revision,String origin,UUID receipt,long generation)throws IOException{
         State old=checkedWritable(revision);
@@ -154,7 +163,45 @@ public final class ProductCatalogMutations {
         Map<UUID,Book> pending=new LinkedHashMap<>(state.pending);pending.put(p.record.op,p.book);
         store.compareAndSetDerivedTxtRestore(state.revision,state.next(state.mode,state.exportDigest,state.books,pending),p.record,p.witness);
         ingestRebound(p);
-        if(!authority.documentCurrent())throw new IOException("Derived TXT restore interrupted");return new ImportResult(commitDerivedTxt(p.record),false,p);
+        if(!authority.documentCurrent())throw new IOException("Derived TXT restore interrupted");
+        Book live=commitDerivedTxt(p.record);
+        if(!"epub".equals(live.format))return new ImportResult(live,false,p);
+        return finishEmbeddedEpub(live,p,raw);
+    }
+    static final class EmbeddedResult{
+        final String status,imageSha;final Receipt receipt;final Ref ref;
+        EmbeddedResult(String status,String imageSha,Receipt receipt,Ref ref){this.status=status;this.imageSha=imageSha;this.receipt=receipt;this.ref=ref;}
+    }
+    private static EmbeddedResult coverStatus(String status){return new EmbeddedResult(status,null,null,null);}
+    private ImportResult finishEmbeddedEpub(Book live,ProductDerivedTxtRestore.Prepared p,ClaimedOriginal raw)throws IOException{
+        if(!(raw instanceof ClaimedEpub))return new ImportResult(live,false,p,null,coverStatus("UNAVAILABLE"));
+        long revision=p.record.before+2;PreparedCover attempt=null;
+        try(ClaimedEmbeddedCover cover=((ClaimedEpub)raw).extractEmbeddedCover(revision,live,p.record.op,p.rawSha,p.rawSize)){
+            if(cover==null)return new ImportResult(live,false,p,null,coverStatus("NONE"));
+            cover.verifyBinding(revision,live,p.record.op,p.rawSha,p.rawSize);
+            State state=checkedWritable(revision);
+            if(!sameRow(live,state.books.get(live.id))||live.refs.size()!=1)throw new IOException("Embedded EPUB owner changed");
+            attempt=prepareCover(state,live,"coverFront",cover,"embedded");
+            String imageSha=cover.imageSha();if(imageSha==null||!imageSha.matches("[a-f0-9]{64}"))throw new IOException("Embedded EPUB image proof");
+            attempt.imageSha=imageSha;cover.verifyBinding(revision,live,p.record.op,p.rawSha,p.rawSize);
+            commitCover(state,attempt);
+            return confirmedEmbedded(p,attempt);
+        }catch(IOException|JSONException|RuntimeException failure){
+            return reconcileEmbeddedFailure(live,p,attempt,revision);
+        }
+    }
+    private ImportResult confirmedEmbedded(ProductDerivedTxtRestore.Prepared p,PreparedCover attempt)throws IOException{
+        State state=authority.status();Receipt actual=store.receipt(attempt.receipt.op);
+        if(actual==null||!actual.matches(attempt.receipt)||state.revision!=attempt.receipt.after||!sameRow(attempt.next,state.books.get(attempt.next.id)))throw new IOException("Embedded cover receipt not confirmed");
+        return new ImportResult(attempt.next,false,p,null,new EmbeddedResult("COMMITTED",attempt.imageSha,actual,attempt.next.refs.get("coverFront")));
+    }
+    private ImportResult reconcileEmbeddedFailure(Book live,ProductDerivedTxtRestore.Prepared p,PreparedCover attempt,long revision)throws IOException{
+        if(attempt!=null&&store.receipt(attempt.receipt.op)!=null)return confirmedEmbedded(p,attempt);
+        State current=checkedWritable(revision);if(!sameRow(live,current.books.get(live.id)))throw new IOException("Embedded cover outcome uncertain");
+        return new ImportResult(live,false,p,null,coverStatus("UNAVAILABLE"));
+    }
+    private static boolean sameRow(Book expected,Book actual)throws IOException{
+        return actual!=null&&Codec.digestBooks(Collections.singletonMap(expected.id,expected)).equals(Codec.digestBooks(Collections.singletonMap(actual.id,actual)));
     }
     private void ingestRebound(ProductDerivedTxtRestore.Prepared p)throws IOException{
         // MediaLab holds its root lock while it calls Source.open; acquire the old generation lease first.
@@ -275,18 +322,34 @@ public final class ProductCatalogMutations {
         State s=writable(revision);Book old=s.books.get(entry);
         if(old==null||!old.incarnation.equals(incarnation)||!Arrays.asList("coverFront","coverBack").contains(role))throw new IOException("Cover owner");
         try(ClaimedCover cover=coverAdmission.claim(revision,entry,incarnation,role,receipt,generation)){
-            Ref ref=cover.ref();String color=cover.color();
-            if(!"image/jpeg".equals(ref.kind)||ref.size>350*1024||!color.matches("#[0-9a-fA-F]{6}"))throw new IOException("Cover profile");
-            for(Book b:s.books.values())for(Ref prior:b.refs.values())if(prior.id.equals(ref.id))throw new IOException("Cover identity already reserved");
-            blobs.ingest(ref,cover.consume());if(!blobs.verify(ref)||!authority.documentCurrent())throw new IOException("Cover source not confirmed");
-            JSONObject metadata=new JSONObject(old.legacyMetadata).put(role,ref.id.toString()).put(role+"Color",color).put(role+"Kind","assigned");
-            Map<String,Ref> refs=new TreeMap<>(old.refs);refs.put(role,ref);
-            Book next=new Book(old.id,old.incarnation,old.title,old.format,old.aliases,old.collections,old.page,old.readerRecord,metadata.toString(),refs);
-            Receipt result=new Receipt(cover.operation(),entry,incarnation,revision,Codec.digestBooks(Collections.singletonMap(entry,next)),"cover");
-            Map<UUID,Book> books=new LinkedHashMap<>(s.books);books.put(entry,next);
-            store.compareAndSetReceipt(revision,s.next(s.mode,s.exportDigest,books,s.pending),result);
-            return result; // old immutable cover retained, no GC/deletion authority
+            PreparedCover prepared=prepareCover(s,old,role,cover,"assigned");commitCover(s,prepared);return prepared.receipt; // old immutable cover retained
         }
+    }
+    private static final class PreparedCover {
+        final Book next;final Receipt receipt;String imageSha;
+        PreparedCover(Book next,Receipt receipt){this.next=next;this.receipt=receipt;}
+    }
+    private void checkCoverIdentity(State state,Ref ref)throws IOException{
+        List<Book> rows=new ArrayList<>(state.books.values());rows.addAll(state.retired.values());rows.addAll(state.pending.values());
+        for(Book b:rows){
+            if(b.id.equals(ref.id)||b.incarnation.equals(ref.id))throw new IOException("Cover identity already reserved");
+            for(Ref prior:b.refs.values())if(prior.id.equals(ref.id))throw new IOException("Cover identity already reserved");
+        }
+    }
+    private PreparedCover prepareCover(State state,Book old,String role,ClaimedCover cover,String kind)throws IOException,JSONException{
+        Ref ref=cover.ref();String color=cover.color();
+        if(!"image/jpeg".equals(ref.kind)||ref.size>350*1024||!color.matches("#[0-9a-fA-F]{6}"))throw new IOException("Cover profile");
+        checkCoverIdentity(state,ref);
+        if(store.receipt(cover.operation())!=null||store.restore(cover.operation())!=null||store.abandonedOperation(cover.operation()))throw new IOException("Cover operation already reserved");
+        blobs.ingest(ref,cover.consume());if(!blobs.verify(ref)||!authority.documentCurrent())throw new IOException("Cover source not confirmed");
+        JSONObject metadata=new JSONObject(old.legacyMetadata).put(role,ref.id.toString()).put(role+"Color",color).put(role+"Kind",kind);
+        Map<String,Ref> refs=new TreeMap<>(old.refs);refs.put(role,ref);
+        Book next=new Book(old.id,old.incarnation,old.title,old.format,old.aliases,old.collections,old.page,old.readerRecord,metadata.toString(),refs);
+        return new PreparedCover(next,new Receipt(cover.operation(),old.id,old.incarnation,state.revision,Codec.digestBooks(Collections.singletonMap(old.id,next)),"cover"));
+    }
+    private void commitCover(State state,PreparedCover prepared)throws IOException{
+        Map<UUID,Book> books=new LinkedHashMap<>(state.books);books.put(prepared.next.id,prepared.next);
+        store.compareAndSetReceipt(state.revision,state.next(state.mode,state.exportDigest,books,state.pending),prepared.receipt);
     }
     public void move(long revision,UUID entry,UUID incarnation,List<String> collections)throws IOException{
         writable(revision);repository().move(revision,entry,incarnation,collections);
