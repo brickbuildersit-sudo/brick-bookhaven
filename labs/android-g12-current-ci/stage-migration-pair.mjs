@@ -98,6 +98,12 @@ async function common(root,rev,dir){
   const cbz=read(root,rev,'labs/android-g12-integrated-ci/g12-fixture.cbz');
   req(sha(cbz)==='1f150aaaf14152b846943346239b1dc0304db2bfd0da4bbc81fbbc1204f7d2c1','CBZ fixture pin mismatch');
   add(common,'external-fixtures/g12.cbz',cbz);
+  const epubModule='labs/native-durable-media/game-vertical/reflow-epub-fixture.mjs';
+  req(fs.readFileSync(path.join(root,epubModule)).equals(read(root,rev,epubModule)),'EPUB fixture generator differs from pinned revision');
+  const {reflowFixture}=await import(pathToFileURL(path.join(root,epubModule)));
+  const epub=await reflowFixture(path.join(dir,'fflate','index.mjs'));
+  req(epub.name==='new.epub'&&epub.bytes.length===4443&&sha(epub.bytes)==='b4c26049c630d218404daea27f7fa4ff80df5b2b449f29e875725cb1c1e9d1fc','EPUB fixture pin mismatch');
+  add(common,'external-fixtures/new.epub',epub.bytes);
   for(const [n,h] of [['herbs.ogg','4269b7d1864efca20281250ea7955e262ddc685c9a7602887a14b0d4930a6867'],['snow-queen.ogg','32df0f83333ab8093c8c6f4e6f1d8cc675cdafb7639451f3232c88d920d14c58']]){
     const b=read(root,rev,'labs/android-g12-ports-ci/fixtures/'+n);req(sha(b)===h,'synthetic music mismatch');add(common,'assets/assets/music/'+n,b)
   }
