@@ -43,6 +43,10 @@ el escalado del fondo del librero y el fallo transitorio de carga de atlas.
 - Contador navideño, acceso protegido, carta ilustrada y descarga privada. El envío
   del correo se programa en Gmail; no es un cron del Worker.
 
+## Ingeniería de la candidata
+
+Para retomar el refactor, empezar por el [punto de entrada vigente de ingeniería](docs/REFACTOR-ITERATION-STATUS.md#punto-de-entrada-vigente): revisión comprobada, mapa de responsabilidades, comandos reproducibles, evidencia por formato y pendientes de aceptación. La entrega oficial R50.5 permanece en `main`; la candidata `refactor/nexo-h1` se mantiene separada. No usar una prueba sintética ni el código de los laboratorios históricos como autorización de actualización.
+
 ## Desarrollo
 Node.js 22.17+ o 24, Python 3:
 ```sh

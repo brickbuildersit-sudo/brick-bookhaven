@@ -1,3 +1,66 @@
+# Punto de entrada vigente
+
+Este bloque es el handoff de ingeniería del repositorio personal `brickbuildersit-sudo/brick-bookhaven`; el informe histórico original se conserva íntegro debajo. La revisión de producto comprobada es [`f697b39b4d4b4084a5110ee636745bbeffc0690d`](https://github.com/brickbuildersit-sudo/brick-bookhaven/commit/f697b39b4d4b4084a5110ee636745bbeffc0690d), no el futuro SHA de este documento. Referencias y resultados al cierre de esta revisión, no una certificación de cambios posteriores.
+
+- **Oficial congelada:** [`main@4d84849711d51963e719a6e50d749e483e4dec2f`](https://github.com/brickbuildersit-sudo/brick-bookhaven/commit/4d84849711d51963e719a6e50d749e483e4dec2f), R50.5, versión 0.50.5, código 5050, paquete `org.brick.bookhaven`. El descriptor exacto de entrega es [christmas/official-release.json](../christmas/official-release.json). No modificar main, Worker, firmas, APK ni datos del teléfono.
+- **Línea de ingeniería:** `refactor/nexo-h1`. Candidata sintética `org.brick.bookhaven.refactorcandidate`; ningún cambio de autoridad automático en la identidad oficial. Rama histórica de Prisma `refactor/r50.5-engineering@6ed3c3b9b359d2d7f8c6f0cd10743b18ee255642` observada e independiente; no fusionada.
+- **Puerta de promoción:** [QUALITY-GATES.md](QUALITY-GATES.md) / [QUALITY-GATES.json](QUALITY-GATES.json) conservan su evaluación canónica de 75/100, 15 PASS y G12/G13/G14/G15/G17 PARTIAL. Las pruebas nuevas son evidencia de ingeniería por SHA, no un incremento automático ni permiso para promover.
+
+## Mapa de trabajo
+
+| Responsabilidad | Fuente principal |
+|---|---|
+| Entrada de sala 2D y composición | [prototype/index.html](../prototype/index.html), [prototype/game.mjs](../prototype/game.mjs); módulos room/actor, casos de uso y vistas de biblioteca. |
+| Autoridad, migración y biblioteca | [product-library-bootstrap.mjs](../prototype/product-library-bootstrap.mjs), [product-catalog-startup.mjs](../prototype/product-catalog-startup.mjs), [product-catalog-migration.mjs](../prototype/product-catalog-migration.mjs), [product-catalog-repository.mjs](../prototype/product-catalog-repository.mjs). Web usa su repositorio/IDB en [library-repository.mjs](../prototype/library-repository.mjs); candidata Android usa el adaptador nativo y falla cerrado, sin segunda autoridad IDB. |
+| Lectores, progreso, anotaciones y derivados | [reader-v2.mjs](../prototype/reader-v2.mjs), [reader-session.mjs](../prototype/reader-session.mjs), [graphic-reader-session.mjs](../prototype/graphic-reader-session.mjs), [product-native-reader-storage.mjs](../prototype/product-native-reader-storage.mjs), [product-derived-media.mjs](../prototype/product-derived-media.mjs). La proyección nativa se confirma por recibo, sin éxito visual anticipado. |
+| Host Android y persistencia nativa | [MainActivity.java](../android-build/src/org/brick/bookhaven/r13/MainActivity.java), [ProductCatalogMode.java](../android-build/src/org/brick/bookhaven/r13/ProductCatalogMode.java), [ProductCatalogHost.java](../android-build/src/lab/bookhaven/logical/ProductCatalogHost.java), [ProductCatalogPort.java](../android-build/src/lab/bookhaven/logical/ProductCatalogPort.java), SQLite/vault y contratos en [android-build/src](../android-build/src/). El nombre histórico del namespace Java `lab.bookhaven` no convierte sus clases canónicas en descartables. |
+| Worker, acceso protegido y Drive | [christmas/](../christmas/) y [backend/](../backend/), transportes nativos; circuito independiente, sin desplegar ni usar credenciales reales para probar el refactor. |
+| Verificación | [tests/](../tests/), [android-build/tests/](../android-build/tests/), herramientas y gates. [labs/android-g12-current-ci/](../labs/android-g12-current-ci/) prepara el par sintético A/B exacto y sus pruebas; no es código de producto. Otros `labs/`, capturas y documentos históricos son evidencia de cortes anteriores, no rutas de producción ni backlog para ejecutar indiscriminadamente. |
+
+Mantener cambios en el módulo propietario y pruebas concisas. No copiar lógica entre adapters ni saltar el grafo/deuda de [tools/verify.mjs](../tools/verify.mjs); no eliminar laboratorios, pruebas, datos ni evidencia por apariencia de limpieza. El empaquetado sintético y oficial excluye `prototype/native-library-lab.mjs` de forma explícita.
+
+## Desarrollo reproducible
+
+En checkout limpio de la línea de ingeniería, verificar rama y SHA antes de editar. Usar Node 24.24.0 para igualar CI (CLI de tests portable Windows/Linux), dependencias del lock, Python y herramientas fijadas. Instalar sólo en entorno autorizado; no se necesitan datos privados ni claves de firma para verificaciones sintéticas.
+
+```sh
+git status --short
+git rev-parse HEAD
+npm ci --ignore-scripts --no-audit --no-fund
+npm test
+```
+
+El [workflow Source](../.github/workflows/verify.yml) contiene el procedimiento de CI completo. En Linux/Bash autorizado, con Python y herramientas fijadas ya disponibles, reconstruir vendor público fuera del checkout; el fetch y el restore verifican hashes antes de usar los archivos:
+
+```sh
+BH_WORK="$(mktemp -d)"
+bash tools/fetch-public-build-inputs.sh "$BH_WORK/cache" vendor
+python3 tools/restore-public-vendor.py --cache "$BH_WORK/cache" --out "$BH_WORK/vendor"
+BOOKHAVEN_TEST_VENDOR="$BH_WORK/vendor" BOOKHAVEN_COMPLEXITY_PYTHON=/ruta/python-fijado npm run verify
+```
+
+El valor de `BOOKHAVEN_COMPLEXITY_PYTHON` debe ser el Python local que contiene las versiones verificadas de [tools/complexity-requirements.txt](../tools/complexity-requirements.txt); sustituir la ruta de ejemplo. `verify` incluye App/Worker, casos de frontera explícitos, complejidad JS/Java, arquitectura, contratos y navegador; `npm test` por sí solo no cubre Android. El servidor `npm start` es local, con recursos privados restaurados sólo cuando esté autorizado; no usar como servidor público. `npm run quality:promotion` valida la puerta, no autoriza la promoción.
+
+Para **build sintético**, la receta exacta reproducible está en [synthetic-supply-chain.yml](../.github/workflows/synthetic-supply-chain.yml): entradas públicas verificadas, `android-build/lab/reproducible.py`, dos APK nativos de laboratorio sin firma y comprobaciones de supply chain. Para **runtime A/B**, usar el workflow [android-g12-current-lab.yml](../.github/workflows/android-g12-current-lab.yml) y sus scripts `stage-migration-pair.mjs` / `build-migration-pair.mjs` / `ci-run-migration-pair.sh` del mismo SHA. No invocar `android-build/build.sh` para simular una entrega oficial, no reutilizar firma real ni repetir perfiles remotos sin un defecto causal o un criterio nuevo autorizado. El workflow histórico de otra revisión no demuestra el HEAD actual.
+
+## Evidencia de producto y aceptación pendiente
+
+**Última revisión comprobada** `f697b39`: [Source 52857295509](https://github.com/brickbuildersit-sudo/brick-bookhaven/actions/runs/52857295509) SUCCESS; [Synthetic 52857295492](https://github.com/brickbuildersit-sudo/brick-bookhaven/actions/runs/52857295492) SUCCESS. [Android 52857295477](https://github.com/brickbuildersit-sudo/brick-bookhaven/actions/runs/52857295477), job 163629702698, FAILURE por testabilidad del selector SAF: el proveedor sintético se construyó e instaló, recibió 45 consultas Recent, pero no se observó el archivo en la UI ni una selección/concesión READ_GRANTED. Falló antes de la lectura, sin crash observado. El contrato Android `ProductSingleSourceRestoreTest`, los otros dos contratos nativos de historia/recibos y la prueba directa JNI FD RAR4 sí pasaron en ese mismo job. No convertir un FAIL global en PASS.
+
+| Formato | Evidencia acotada |
+|---|---|
+| TXT | [ea3a48d / 52764549343](https://github.com/brickbuildersit-sudo/brick-bookhaven/actions/runs/52764549343): recorrido de migración A/B y frío, testigo AX exacto y marcadores. |
+| EPUB | Mismo corte: lectura A/B/frío, testigo AX exacto; pruebas nativas posteriores incluyen representación/portada y restauración. No extrapolar a todos los EPUB ni rendimiento físico. |
+| PDF | Mismo corte: lectura gráfica y cambio de página observado A/B/frío. En f697b39 PASS del contrato nativo de historia preparada (modos 0–11): A→B, cambio semántico legítimo durable, C exacto y negativos de testigo ausente/manipulado, rollback, postcommit y segunda página. La prueba de contrato real no equivale a todo el recorrido de usuario con preparación OCR/TTS en dispositivo físico. |
+| CBZ | Mismo ea3a48d: páginas visuales, swipes A/B/frío, restauración nativa verificada en contratos posteriores. |
+| CBR | [b8675f / 52754553415](https://github.com/brickbuildersit-sudo/brick-bookhaven/actions/runs/52754553415): RAR4 legado DERIVED, migración A→B con rechazo/reintento explícitos, cambio de página y frío comprobados visualmente. En f697b39, JNI FD RAR4 real y contratos nativos de almacenamiento/restore, metadatos ComicInfo y portada original PASS acotado; **importación ORIGINAL por selector SAF hasta lector y frío NO observada**. No usar la prueba directa JNI como sustituto de esa ruta de UI. |
+
+El run ea3a48d tiene conclusión global FAILURE: son 12 recorridos A/B/frío verificados visualmente por QA, dos AX textuales exactos y seis gestos de deslizamiento gráficos comprobados; no una aprobación integral del workflow. [bb44149 / 52757603649](https://github.com/brickbuildersit-sudo/brick-bookhaven/actions/runs/52757603649) aporta cancelación Drive offline, pista y marcadores TXT A/B/frío; tema, sliders y demás paridad permanecen parciales. Todos son fixtures sintéticos, nunca los libros privados del usuario.
+
+**Siguiente aceptación (sin abrir más laboratorios):** prueba manual controlada con fixture RAR4 sintético en candidata desechable: importar ORIGINAL desde SAF por acción de usuario, identificar ficha/colección Fixture, portada y página exactas, cambiar página, cerrar/reabrir, comprobar marcador/progreso y no duplicado. Si el selector sigue sin entregar un grant inequívoco, registrar bloqueo sin fingir importación; investigar sólo una discrepancia causal observada. Completar paridad visual/funcional, rendimiento físico, seguridad y gates pendientes con evidencia de la misma composición. Cualquier activación oficial, firma, instalación sobre teléfono real o promoción requiere nueva aprobación explícita del propietario; no se incluye en el refactor.
+
+---
+
 # BookHaven engineering quality audit: historical isolated iteration closure
 
 **Historical checkpoint:** this report records the earlier 60/100 state; its historical table and gaps below are not current status. The canonical register now records **75/100**, 15 PASS and five PARTIAL (12,13,14,15,17). G18 literal PASS by independent review and exact CI at 28e00bf4; see G18-FINAL-PACKAGE-CLOSURE.md. G19 literal PASS at synthetic Android A→B→A (`3bbc6c6c72fad1bcc05a19f349139c79bd2404ae`, gate update `c1a95bb6c`); automatic return NOT_OBSERVED, explicit fallback PASS. G05 literal PASS, independent review of `830407cab6d047245165c896037d5dd0916f8f36`: actual Android mixed synthetic native concurrency, SQLiteFull/kill and repair, plus actual Chrome159 strict IDB quota and full process kill. See [IDB](REFACTOR-G05-IDB-PROCESS-QA.md), [native](../labs/native-durable-media/game-vertical/ACTUAL-NATIVE-COMBINED-API35.md). Six-second writeback headroom, no power-cut proof; test is local not CI, finalized proof does not assert exact pre/post new receipt byte equality. No production or multiuser certification.
