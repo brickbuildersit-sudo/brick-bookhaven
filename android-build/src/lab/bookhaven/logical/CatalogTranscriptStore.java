@@ -320,6 +320,24 @@ final class CatalogTranscriptStore {
         }
         return true;
     }
+    /** Bounded exact manifest of sealed payload digests and the validated required offsets.
+     * Computed on the same serial authority queue before the typed CAS, never from the renderer. */
+    String preparedManifest(Owner active,Map<Integer,Map<String,Integer>> pages)throws IOException{
+        if(pages.isEmpty()||pages.size()>131)throw new IOException("Prepared witness page bound");
+        return tx(active,()->{
+            Head current=head(active);if(current==null)throw new IOException("Prepared witness head missing");
+            JSONArray rows=new JSONArray();
+            for(Map.Entry<Integer,Map<String,Integer>> item:pages.entrySet()){
+                int page=item.getKey();
+                if(page<1||page>active.pages||page>current.done)throw new IOException("Prepared witness page missing");
+                Seal seal=readLocked(active,current.epoch,page,guard,item.getValue());
+                JSONObject offsets=new JSONObject();
+                for(Map.Entry<String,Integer> offset:item.getValue().entrySet())offsets.put(offset.getKey(),offset.getValue());
+                rows.put(new JSONArray().put(page).put(seal.digest).put(offsets));
+            }
+            return digest(ReaderDelta.canonical(rows).getBytes(StandardCharsets.UTF_8));
+        });
+    }
     boolean proveCurrentOffsets(Owner active,Map<Integer,Map<String,Integer>> pages)throws IOException{
         if(pages.isEmpty()||pages.size()>131)return false;
         return tx(active,()->verifyCurrentOffsets(active,pages));

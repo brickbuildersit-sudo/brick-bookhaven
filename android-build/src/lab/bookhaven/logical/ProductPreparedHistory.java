@@ -33,19 +33,55 @@ final class ProductPreparedHistory {
         ReaderDelta.mergePreparedPdf("{}",1,1,value);
         return value;
     }
+    static String textDigest(Book book)throws IOException{
+        try{
+            JSONObject row=new JSONObject(book.readerRecord);
+            return row.has("text")?CatalogTranscriptStore.digest(ReaderDelta.canonical(row.get("text")).getBytes(java.nio.charset.StandardCharsets.UTF_8)):null;
+        }
+        catch(JSONException failure){throw new IOException("Prepared history text",failure);}
+    }
+    static final class Witness{
+        private final Book before,after;final Receipt receipt;final String text,manifest;
+        private Witness(Book before,Book after,Receipt receipt,String text,String manifest){
+            this.before=before;this.after=after;this.receipt=receipt;this.text=text;this.manifest=manifest;
+        }
+        void check(State old,State next,Receipt request)throws IOException{
+            if(request==null||!receipt.matches(request)||request.before!=old.revision||request.after!=next.revision||
+                !ProductCbrRestore.same(before,old.books.get(before.id))||!ProductCbrRestore.same(after,next.books.get(after.id)))
+                throw new IOException("Prepared typed witness row");
+            Map<UUID,Book> expected=new LinkedHashMap<>(old.books);expected.put(after.id,after);
+            if(!Codec.digestBooks(expected).equals(Codec.digestBooks(next.books))||
+                !Codec.digestBooks(old.retired).equals(Codec.digestBooks(next.retired))||
+                !old.pending.isEmpty()||!next.pending.isEmpty()||old.mode!=next.mode||
+                !Objects.equals(old.exportDigest,next.exportDigest))throw new IOException("Prepared typed witness unrelated change");
+        }
+        Ref source(){return after.refs.get("source");}
+    }
+    Witness witness(State state,Book book,int page,int pages,String next,Receipt receipt)throws IOException,JSONException{
+        if(!VERIFIED.equals(status(state,book,b->pages).kind)||!"text".equals(receipt.kind))throw new IOException("Prepared witness authority");
+        validateNext(state,book,page,pages,next);
+        Book after=book.progress(page,next);JSONObject value=text(after);
+        String manifest=store.transcript2().preparedManifest(owner(state,book,pages),required(value));
+        return new Witness(book,after,receipt,textDigest(after),manifest);
+    }
     private static boolean sameText(JSONObject value,Book book)throws IOException,JSONException{
         JSONObject previous=text(book);
         return previous!=null&&ReaderDelta.canonical(value).equals(ReaderDelta.canonical(previous));
     }
-    private Book sealedAncestor(State state,Book old,JSONObject historical)throws IOException,JSONException{
+    private static final class Origin{
+        final Book book;final String manifest;
+        Origin(Book book,String manifest){this.book=book;this.manifest=manifest;}
+    }
+    private Origin sealedAncestor(State state,Book old,JSONObject historical)throws IOException,JSONException{
         Set<UUID> seen=new HashSet<>();
         while(old!=null){
             if(!seen.add(old.id)||seen.size()>MAX_BOOKS||!sameText(historical,old))return null;
-            // Only a non-restored origin can authenticate historical text.
-            // A restored intermediary may have prepared different text while
-            // unresolved; its mere head is never authority for the old anchors.
+            // A restored intermediary is trusted only through its typed durable
+            // progress witness, never by the presence of a prepared head.
             Book previous=ancestor(state,old);
-            if(previous==null)return store.hasTranscriptHistory(old)?old:null;
+            if(previous==null)return store.hasTranscriptHistory(old)?new Origin(old,null):null;
+            String manifest=store.retiredPreparedWitness(state,old);
+            if(manifest!=null)return new Origin(old,manifest);
             old=previous;
         }
         return null;
@@ -87,12 +123,14 @@ final class ProductPreparedHistory {
         JSONObject historical=text(old);
         if(historical==null)return ordinary();
         if(historical.optJSONObject("anchor")==null)return unresolved();
-        Book witness=sealedAncestor(state,old,historical);
+        Origin witness=sealedAncestor(state,old,historical);
         if(witness==null||!store.hasTranscriptHistory(book))return unresolved();
         int pages=proof.pageCount(book);
         CatalogTranscriptStore.Owner active=owner(state,book,pages);
         CatalogTranscriptStore transcripts=store.transcript2();
-        if(!transcripts.matchingHistoricalPages(active,owner(state,witness,pages),required(historical)))return unresolved();
+        Map<Integer,Map<String,Integer>> required=required(historical);
+        if(!transcripts.matchingHistoricalPages(active,owner(state,witness.book,pages),required))return unresolved();
+        if(witness.manifest!=null&&!witness.manifest.equals(transcripts.preparedManifest(active,required)))return unresolved();
         return currentAnchor(book,active,transcripts);
     }
     private static Status currentAnchor(Book book,CatalogTranscriptStore.Owner active,CatalogTranscriptStore transcripts)throws IOException,JSONException{

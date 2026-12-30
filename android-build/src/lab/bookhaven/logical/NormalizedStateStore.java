@@ -55,7 +55,56 @@ public final class NormalizedStateStore implements ListingStore,RestoreStore,Aut
         return exists;
     }
     private static final String PRODUCT_RECOVERY_DDL="CREATE TABLE IF NOT EXISTS product_import_recovery(op_id TEXT PRIMARY KEY,entry_id TEXT NOT NULL REFERENCES entries(entry_id) ON DELETE RESTRICT,incarnation TEXT NOT NULL,before_revision INTEGER NOT NULL,after_revision INTEGER NOT NULL CHECK(after_revision=before_revision+1),digest TEXT NOT NULL CHECK(length(digest)=64),kind TEXT NOT NULL CHECK(kind='abandon-incomplete'))";
-    private void enableProductRecovery(){db.execSQL(PRODUCT_RECOVERY_DDL);productRecoveryEnabled=true;}
+    private static final String PREPARED_HISTORY_DDL="CREATE TABLE IF NOT EXISTS product_prepared_history(entry_id TEXT PRIMARY KEY NOT NULL REFERENCES entries(entry_id) ON DELETE RESTRICT,incarnation TEXT NOT NULL,source_id TEXT NOT NULL REFERENCES media(media_id) ON DELETE RESTRICT,source_sha TEXT NOT NULL,source_size INTEGER NOT NULL,op_id TEXT NOT NULL UNIQUE REFERENCES reader_receipts(op_id) ON DELETE RESTRICT,before_revision INTEGER NOT NULL,after_revision INTEGER NOT NULL CHECK(after_revision=before_revision+1),text_digest TEXT NOT NULL CHECK(length(text_digest)=64),manifest TEXT NOT NULL CHECK(length(manifest)=64))";
+    private void enableProductRecovery(){db.execSQL(PRODUCT_RECOVERY_DDL);db.execSQL(PREPARED_HISTORY_DDL);productRecoveryEnabled=true;}
+    private void writePreparedWitness(ProductPreparedHistory.Witness witness){
+        Receipt r=witness.receipt;Ref source=witness.source();ContentValues v=new ContentValues();
+        v.put("entry_id",r.entry.toString());v.put("incarnation",r.incarnation.toString());v.put("source_id",source.id.toString());
+        v.put("source_sha",source.sha);v.put("source_size",source.size);v.put("op_id",r.op.toString());
+        v.put("before_revision",r.before);v.put("after_revision",r.after);v.put("text_digest",witness.text);v.put("manifest",witness.manifest);
+        if(db.insertWithOnConflict("product_prepared_history",null,v,SQLiteDatabase.CONFLICT_REPLACE)<0)throw new IllegalStateException("Prepared witness insert");
+    }
+    String retiredPreparedWitness(State state,Book old)throws IOException{
+        try(Cursor c=db.rawQuery("SELECT incarnation,source_id,source_sha,source_size,op_id,before_revision,after_revision,text_digest,manifest FROM product_prepared_history WHERE entry_id=?",key(old.id))){
+            if(!c.moveToFirst())return null;
+            Ref source=old.refs.get("source");Receipt receipt=receipt(UUID.fromString(c.getString(4)));
+            Receipt removal=removalForOwner(old.id,old.incarnation);RestoreRecord restore=restorationForEntry(old.id);
+            if(!old.incarnation.toString().equals(c.getString(0))||!source.id.toString().equals(c.getString(1))||
+                !source.sha.equals(c.getString(2))||source.size!=c.getLong(3)||!Objects.equals(ProductPreparedHistory.textDigest(old),c.getString(7)))
+                throw new IOException("Prepared retired witness identity");
+            String manifest=c.getString(8);
+            if(!preparedChronology(state,old,receipt,removal,restore,c.getLong(5),c.getLong(6))||!manifest.matches("[0-9a-f]{64}")||c.moveToNext())
+                throw new IOException("Prepared retired witness chronology");
+            return manifest;
+        }catch(RuntimeException failure){throw new IOException("Prepared retired witness unavailable",failure);}
+    }
+    private static boolean preparedChronology(State state,Book old,Receipt receipt,Receipt removal,RestoreRecord restore,long before,long after){
+        return receipt!=null&&"text".equals(receipt.kind)&&old.id.equals(receipt.entry)&&old.incarnation.equals(receipt.incarnation)&&
+            receipt.before==before&&receipt.after==after&&restore!=null&&restore.done&&restore.before<=before-2&&removal!=null&&
+            removal.before>=after&&removal.after<=state.revision;
+    }
+    void compareAndSetPrepared(long expected,State next,Receipt receipt,ProductPreparedHistory.Witness witness)throws IOException{
+        commit(expected,next,receipt,null,null,null,null,null,Objects.requireNonNull(witness));
+    }
+    private void guardPrepared(State old,State next,Receipt receipt,ProductPreparedHistory.Witness witness)throws IOException{
+        if(!productRecoveryEnabled){if(witness!=null)throw new IOException("Prepared product profile");return;}
+        if(witness!=null)witness.check(old,next,receipt);
+        for(Book before:old.books.values())if("pdf".equals(before.format))guardPreparedRow(old,next,receipt,witness,before);
+    }
+    private void guardPreparedRow(State old,State next,Receipt receipt,ProductPreparedHistory.Witness witness,Book before)throws IOException{
+        Book after=next.books.get(before.id);if(after==null)after=next.retired.get(before.id);
+        if(after==null||before.readerRecord.equals(after.readerRecord)&&before.refs.get("source").equals(after.refs.get("source")))return;
+        RestoreRecord restored=restorationForEntry(before.id);if(restored==null)return;
+        if(!before.refs.get("source").equals(after.refs.get("source")))throw new IOException("Prepared restored source changed");
+        Book ancestor=old.retired.get(restored.oldEntry);
+        if(ancestor==null)throw new IOException("Prepared restored ancestor missing");
+        boolean changed=!Objects.equals(ProductPreparedHistory.textDigest(before),ProductPreparedHistory.textDigest(after));
+        if(changed&&ProductPreparedHistory.textDigest(ancestor)!=null&&!typedPreparedOwner(next,receipt,witness,before))
+            throw new IOException("Restored prepared text requires typed witness");
+    }
+    private static boolean typedPreparedOwner(State next,Receipt receipt,ProductPreparedHistory.Witness witness,Book before){
+        return witness!=null&&receipt!=null&&before.id.equals(receipt.entry)&&next.books.containsKey(before.id);
+    }
     /** Exact pending owner becomes retained retired evidence. No physical media is deleted. */
     void abandonProductPending(long revision,UUID operation,Book pending)throws IOException{
         if(!productRecoveryEnabled||restore(operation)!=null)throw new IOException("Product recovery profile");
@@ -645,9 +694,12 @@ public final class NormalizedStateStore implements ListingStore,RestoreStore,Aut
         if(!sameBooks(live,next.books)||!sameBooks(retired,next.retired)||!sameBooks(pending,next.pending)||!Objects.equals(old.exportDigest,next.exportDigest)||next.mode!=old.mode)throw new IOException("Derived TXT transition changed unrelated rows");
     }
     private void commit(long expected,State next,Receipt receipt,RestoreRecord restore,UUID abandon,ProductDerivedTxtRestore.Witness witness,ProductCbrRestore.Witness cbr,ProductCbrRestore.Purpose purpose)throws IOException{
+        commit(expected,next,receipt,restore,abandon,witness,cbr,purpose,null);
+    }
+    private void commit(long expected,State next,Receipt receipt,RestoreRecord restore,UUID abandon,ProductDerivedTxtRestore.Witness witness,ProductCbrRestore.Witness cbr,ProductCbrRestore.Purpose purpose,ProductPreparedHistory.Witness prepared)throws IOException{
         db.beginTransaction();
         try{
-            State old=readLocked();if(old.revision!=expected)throw new IOException("Stale revision");transition(old,next);verifyDerivedWitness(old,next,receipt,restore,abandon,witness);verifyProductCbr(old,next,receipt,restore,abandon,cbr,purpose);
+            State old=readLocked();if(old.revision!=expected)throw new IOException("Stale revision");transition(old,next);verifyDerivedWitness(old,next,receipt,restore,abandon,witness);verifyProductCbr(old,next,receipt,restore,abandon,cbr,purpose);guardPrepared(old,next,receipt,prepared);
             Map<UUID,Row> previous=rows(old),incoming=rows(next);
             validateRows(previous,incoming,abandon);
             for(Row r:incoming.values())if(!equal(previous.get(r.book.id),r))writeRow(r);
@@ -655,7 +707,7 @@ public final class NormalizedStateStore implements ListingStore,RestoreStore,Aut
             migration(old,next);
             ContentValues h=new ContentValues();h.put("revision",next.revision);h.put("mode",next.mode.name());h.put("export_digest",next.exportDigest);
             if(db.update("authority",h,"singleton=1 AND revision=?",new String[]{Long.toString(expected)})!=1)throw new IOException("CAS failed");
-            if(receipt!=null)writeReceipt(receipt,next);if(restore!=null)writeRestore(restore,next);if(abandon!=null)writeAbandon(old,next,abandon);fault.phase("authority-before-commit");db.setTransactionSuccessful();
+            if(receipt!=null)writeReceipt(receipt,next);if(prepared!=null)writePreparedWitness(prepared);if(restore!=null)writeRestore(restore,next);if(abandon!=null)writeAbandon(old,next,abandon);fault.phase("authority-before-commit");db.setTransactionSuccessful();
         }catch(RuntimeException failure){throw new IOException("Logical transaction failed",failure);}finally{db.endTransaction();}
         fault.phase("after-commit");
     }

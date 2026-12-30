@@ -469,6 +469,16 @@ public final class ProductCatalogMutations {
         // exactPageCount must be native source/decoder proof, never renderer-provided.
         String next=mergeReader(book,revision,page,kind,delta,exactPageCount);
         String digest=ReaderDelta.fingerprint(new JSONArray().put(revision).put(entry.toString()).put(incarnation.toString()).put(page).put(kind).put(delta));
-        return repository().progressReceipt(new Receipt(op,entry,incarnation,revision,digest,kind),page,next);
+        Receipt request=new Receipt(op,entry,incarnation,revision,digest,kind);
+        if("pdf".equals(book.format)&&"text".equals(kind)){
+            ProductPreparedHistory history=new ProductPreparedHistory(store);
+            if(ProductPreparedHistory.VERIFIED.equals(history.status(state,book,b->exactPageCount).kind)){
+                ProductPreparedHistory.Witness witness=history.witness(state,book,page,exactPageCount,next,request);
+                Map<UUID,Book> books=new LinkedHashMap<>(state.books);books.put(entry,book.progress(page,next));
+                store.compareAndSetPrepared(revision,state.next(state.mode,state.exportDigest,books,state.pending),request,witness);
+                return request;
+            }
+        }
+        return repository().progressReceipt(request,page,next);
     }
 }

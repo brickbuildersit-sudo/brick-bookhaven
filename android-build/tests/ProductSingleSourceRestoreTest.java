@@ -265,12 +265,13 @@ public final class ProductSingleSourceRestoreTest {
     private static CatalogTranscriptStore.Owner twoPageOwner(Session s,Book book)throws IOException{
         Ref ref=book.refs.get("source");return new CatalogTranscriptStore.Owner(s.state().revision,book.id,book.incarnation,ref.id,ref.sha,ref.size,2);
     }
-    private static void sealPdfPage(Session s,Book book,String value)throws Exception{
+    private static void sealPdfPage(Session s,Book book,String value)throws Exception{sealPdfPage(s,book,value,1);}
+    private static void sealPdfPage(Session s,Book book,String value,int page)throws Exception{
         CatalogTranscriptStore t=s.store.transcript2();CatalogTranscriptStore.Owner o=twoPageOwner(s,book);CatalogTranscriptStore.Head h=t.open(o,"es");
-        JSONObject block=new JSONObject().put("id","p1-b0").put("kind","paragraph").put("text",value).put("sourcePage",1).put("chapter",JSONObject.NULL).put("offset",0).put("sourceRef",JSONObject.NULL);
-        byte[] bytes=utf8(new JSONObject().put("version",1).put("format","pdf").put("sourcePage",1).put("language","es").put("extraction","native").put("ocrConfidence",JSONObject.NULL).put("ocrRegions",0)
+        JSONObject block=new JSONObject().put("id","p"+page+"-b0").put("kind","paragraph").put("text",value).put("sourcePage",page).put("chapter",JSONObject.NULL).put("offset",0).put("sourceRef",JSONObject.NULL);
+        byte[] bytes=utf8(new JSONObject().put("version",1).put("format","pdf").put("sourcePage",page).put("language","es").put("extraction","native").put("ocrConfidence",JSONObject.NULL).put("ocrRegions",0)
             .put("blocks",new JSONArray().put(block)).put("chapters",new JSONArray()).put("length",value.length()+2));
-        String hash=CatalogTranscriptStore.digest(bytes);CatalogTranscriptStore.Begin b=t.begin(o,h.epoch,1,bytes.length,hash);
+        String hash=CatalogTranscriptStore.digest(bytes);CatalogTranscriptStore.Begin b=t.begin(o,h.epoch,page,bytes.length,hash);
         t.push(o,h.epoch,b.token,0,bytes,hash);t.seal(o,h.epoch,b.token,"es");
     }
     private static void pdfHistoricalStatus(Session s,Book book,String kind,int page)throws Exception{
@@ -307,6 +308,32 @@ public final class ProductSingleSourceRestoreTest {
             JSONObject note=pdfText(3);note.getJSONArray("notes").put(invalid);deniedPreparedDelta(s,book,note);
         }
     }
+    private static void verifiedPdfProgress(Session s,Book book,int mode)throws Exception{
+        int page=mode>=10?2:1;
+        JSONObject delta=pdfText(3);
+        if(page==2)delta.put("anchor",new JSONObject().put("block","p2-b0").put("offset",3));
+        State before=s.state();String changed=ReaderDelta.mergePreparedPdf(book.readerRecord,page,2,delta);
+        Map<UUID,Book> rows=new LinkedHashMap<>(before.books);rows.put(book.id,book.progress(page,changed));
+        State forged=before.next(before.mode,before.exportDigest,rows,before.pending);
+        Receipt fake=new Receipt(UUID.randomUUID(),book.id,book.incarnation,before.revision,EXPORT,"text");
+        denied(()->s.store.compareAndSet(before.revision,forged));
+        denied(()->s.store.compareAndSetReceipt(before.revision,forged,fake));
+        require(s.store.receipt(fake.op)==null&&s.state().revision==before.revision,"Generic prepared mutation bypass");
+        UUID op=UUID.randomUUID();
+        if(mode==8)s.fault.afterCommit=true;
+        if(mode==9)s.fault.beforeCommit=true;
+        if(mode==8||mode==9){
+            denied(()->s.mutations.progress(before.revision,op,book.id,book.incarnation,page,"text",delta,2));
+            if(mode==9){
+                require(s.store.receipt(op)==null&&s.state().revision==before.revision&&s.live(book.id).readerRecord.equals(book.readerRecord),"Typed prepared rollback leaked");
+                return;
+            }
+            require(s.store.receipt(op)!=null&&s.state().revision==before.revision+1&&s.live(book.id).readerRecord.equals(changed),"Typed prepared postcommit lost");
+            denied(()->s.mutations.progress(before.revision,op,book.id,book.incarnation,page,"text",delta,2));
+            return;
+        }
+        s.mutations.progress(before.revision,op,book.id,book.incarnation,page,"text",delta,2);
+    }
     private static void preparedPdfTimeline(Path parent,int mode)throws Exception{
         Path root=Files.createTempDirectory(parent,"pdf-history-restore-");byte[] raw=twoPagePdf();
         Book old,intermediate,next;Receipt removed;
@@ -325,21 +352,27 @@ public final class ProductSingleSourceRestoreTest {
                 pdfHistoricalStatus(s,intermediate,ProductPreparedHistory.UNRESOLVED,0);denyPdfText(s,intermediate);
             }
             if(mode==4){resetIntermediatePdf(s,intermediate);pdfHistoricalStatus(s,intermediate,ProductPreparedHistory.UNRESOLVED,0);}
-            if(mode==5){
+            if(mode>=5){
                 sealPdfPage(s,intermediate,"Texto sintetico de prueba.");pdfHistoricalStatus(s,intermediate,ProductPreparedHistory.VERIFIED,1);
-                s.mutations.progress(s.state().revision,UUID.randomUUID(),intermediate.id,intermediate.incarnation,1,"text",pdfText(3),2);
+                if(mode>=10)sealPdfPage(s,intermediate,"Segunda pagina sintetica.",2);
+                verifiedPdfProgress(s,intermediate,mode);
                 intermediate=s.live(intermediate.id);
             }
             remove(s,intermediate);Selected again=s.admission.issuePdf("again.pdf",raw);next=s.importSelected(again).book;restored(intermediate,again,next);
             pdfHistoricalStatus(s,next,ProductPreparedHistory.UNRESOLVED,0);denyPdfText(s,next);
         }
+        if(mode==6||mode==7)try(SQLiteDatabase db=SQLiteDatabase.openDatabase(root.resolve("logical-normalized-product.sqlite").toString(),null,SQLiteDatabase.OPEN_READWRITE)){
+            if(mode==6)db.execSQL("UPDATE product_prepared_history SET manifest=? WHERE entry_id=?",new Object[]{EXPORT,intermediate.id.toString()});
+            else db.execSQL("DELETE FROM product_prepared_history WHERE entry_id=?",new Object[]{intermediate.id.toString()});
+        }
         try(Session s=new Session(root,false)){
             next=s.live(next.id);require(s.store.removalForOwner(old.id,old.incarnation).matches(removed)&&s.state().retired.get(old.id).readerRecord.equals(old.readerRecord),"Historical retirement changed");
             require(!s.store.hasTranscriptHistory(next),"Fresh owner inherited retired transcript");
             sealPdfPage(s,next,mode==1?"Texto sintetico distinto.":"Texto sintetico de prueba.");
-            if(mode==1||mode==2||mode==5){pdfHistoricalStatus(s,next,ProductPreparedHistory.UNRESOLVED,0);denyPdfText(s,next);return;}
-            pdfHistoricalStatus(s,next,ProductPreparedHistory.VERIFIED,1);
-            require(next.page==2,"Historical anchor status moved graphic page");
+            if(mode>=10)sealPdfPage(s,next,mode==11?"Segunda pagina alterada.":"Segunda pagina sintetica.",2);
+            if(mode==1||mode==2||mode==6||mode==7||mode==11){pdfHistoricalStatus(s,next,ProductPreparedHistory.UNRESOLVED,0);denyPdfText(s,next);return;}
+            pdfHistoricalStatus(s,next,ProductPreparedHistory.VERIFIED,mode==10?2:1);
+            require(next.page==(mode==5||mode==8?1:2),"Historical anchor status moved graphic page");
             denyRestoredPreparedDeltas(s,next);
             s.mutations.progress(s.state().revision,UUID.randomUUID(),next.id,next.incarnation,1,"text",pdfText(3),2);
             require(new JSONObject(s.live(next.id).readerRecord).getJSONObject("text").getJSONObject("anchor").getInt("offset")==3,"Fresh exact proof did not unlock text");
@@ -1244,7 +1277,7 @@ public final class ProductSingleSourceRestoreTest {
     }
     public static void main(String[] args)throws Exception{
         require(args.length==1&&args[0].startsWith("/data/local/tmp/bh-legacy-history-"),"Disposable Android root required");
-        largeDerivedProof(Paths.get(args[0]));derivedRangeOwnerContract(Paths.get(args[0]));restoreTimeline(Paths.get(args[0]));coverTimeline(Paths.get(args[0]));cacheOnlyPdfTimeline(Paths.get(args[0]));for(int mode=0;mode<6;mode++)preparedPdfTimeline(Paths.get(args[0]),mode);missingPdfHistory(Paths.get(args[0]));derivedTxtTimeline(Paths.get(args[0]));derivedEpubTimeline(Paths.get(args[0]));ProductEpubCoverNativeTest.extraction(Paths.get(args[0]));for(int mode=0;mode<8;mode++)epubEmbeddedTimeline(Paths.get(args[0]),mode);derivedCbzTimeline(Paths.get(args[0]));graphicalEpubTimeline(Paths.get(args[0]));for(int mode=0;mode<6;mode++)denyGraphicalEpub(Paths.get(args[0]),mode);for(int mode=0;mode<3;mode++)denyDerivedCbz(Paths.get(args[0]),mode);denyDerivedEpub(Paths.get(args[0]),"../outside.xhtml",false);denyDerivedEpub(Paths.get(args[0]),"https://external.invalid/a.xhtml",false);denyDerivedEpub(Paths.get(args[0]),null,true);derivedDifferentBytes(Paths.get(args[0]));for(int mode=0;mode<3;mode++)derivedDuplicateAmbiguity(Paths.get(args[0]),mode);for(int mode=0;mode<3;mode++)deniedDerivedRoot(Paths.get(args[0]),mode);ambiguousTimeline(Paths.get(args[0]));wrongDigestTimeline(Paths.get(args[0]));denyCbrMigrationBypass(Paths.get(args[0]));cbrTimeline(Paths.get(args[0]));oldRandomCbrTimeline(Paths.get(args[0]));wrongCbrDigestTimeline(Paths.get(args[0]));cbrMetadataTimeline(Paths.get(args[0]));ProductCbrMetadataNativeTest.coverClaims(Paths.get(args[0]),CBR_RAW);originalCbrCoverFault(Paths.get(args[0]),false);originalCbrCoverFault(Paths.get(args[0]),true);System.out.println("PASS ProductOriginalCbrCover: exact verified first page, separate receipt, no duplicate mutation, fault reconciliation");System.out.println("PASS ProductCbrMetadata: exact pinned ComicInfo, native receipt, local series, safe fallback and historical dedupe/reimport");derivedCbrTimeline(Paths.get(args[0]));for(int mode=1;mode<=3;mode++)denyDerivedCbrRoot(Paths.get(args[0]),mode);System.out.println("PASS ProductDerivedCbrStorage: exact RAR4+native prepared pack, migrated root, no-op, typed restore, cold archive (JNI not exercised)");System.out.println("PASS ProductOriginalCbrStorage: synthetic native admission, actual SQLite/vault, exact ordered pack, latest reader, generic CAS denials and cold recovery (JNI not exercised)");
+        largeDerivedProof(Paths.get(args[0]));derivedRangeOwnerContract(Paths.get(args[0]));restoreTimeline(Paths.get(args[0]));coverTimeline(Paths.get(args[0]));cacheOnlyPdfTimeline(Paths.get(args[0]));for(int mode=0;mode<12;mode++)preparedPdfTimeline(Paths.get(args[0]),mode);missingPdfHistory(Paths.get(args[0]));derivedTxtTimeline(Paths.get(args[0]));derivedEpubTimeline(Paths.get(args[0]));ProductEpubCoverNativeTest.extraction(Paths.get(args[0]));for(int mode=0;mode<8;mode++)epubEmbeddedTimeline(Paths.get(args[0]),mode);derivedCbzTimeline(Paths.get(args[0]));graphicalEpubTimeline(Paths.get(args[0]));for(int mode=0;mode<6;mode++)denyGraphicalEpub(Paths.get(args[0]),mode);for(int mode=0;mode<3;mode++)denyDerivedCbz(Paths.get(args[0]),mode);denyDerivedEpub(Paths.get(args[0]),"../outside.xhtml",false);denyDerivedEpub(Paths.get(args[0]),"https://external.invalid/a.xhtml",false);denyDerivedEpub(Paths.get(args[0]),null,true);derivedDifferentBytes(Paths.get(args[0]));for(int mode=0;mode<3;mode++)derivedDuplicateAmbiguity(Paths.get(args[0]),mode);for(int mode=0;mode<3;mode++)deniedDerivedRoot(Paths.get(args[0]),mode);ambiguousTimeline(Paths.get(args[0]));wrongDigestTimeline(Paths.get(args[0]));denyCbrMigrationBypass(Paths.get(args[0]));cbrTimeline(Paths.get(args[0]));oldRandomCbrTimeline(Paths.get(args[0]));wrongCbrDigestTimeline(Paths.get(args[0]));cbrMetadataTimeline(Paths.get(args[0]));ProductCbrMetadataNativeTest.coverClaims(Paths.get(args[0]),CBR_RAW);originalCbrCoverFault(Paths.get(args[0]),false);originalCbrCoverFault(Paths.get(args[0]),true);System.out.println("PASS ProductOriginalCbrCover: exact verified first page, separate receipt, no duplicate mutation, fault reconciliation");System.out.println("PASS ProductCbrMetadata: exact pinned ComicInfo, native receipt, local series, safe fallback and historical dedupe/reimport");derivedCbrTimeline(Paths.get(args[0]));for(int mode=1;mode<=3;mode++)denyDerivedCbrRoot(Paths.get(args[0]),mode);System.out.println("PASS ProductDerivedCbrStorage: exact RAR4+native prepared pack, migrated root, no-op, typed restore, cold archive (JNI not exercised)");System.out.println("PASS ProductOriginalCbrStorage: synthetic native admission, actual SQLite/vault, exact ordered pack, latest reader, generic CAS denials and cold recovery (JNI not exercised)");
         System.out.println("PASS ProductSingleSourceRestore: actual SQLite/vault; two cycles, exact latest reader, abandon/cold retry and typed recovery");
     }
 }
