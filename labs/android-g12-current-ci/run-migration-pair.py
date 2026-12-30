@@ -120,6 +120,50 @@ def mark(k):report['steps'][k]='PASS'
 def canonical_text(value):
  return ' '.join(value.split())
 def reader_labels(n):return {canonical_text(n.get(k,'')) for k in ('text','content-desc')}
+def frozen_reader_root(ns,view,title):
+ # R50.5 local/EPUB text body is an unlabeled div, not the B named region.
+ hits=[n for n in ns if n.get('package')==P and ('Lector de '+title) in reader_labels(n)
+  and n.get('visible-to-user','').strip().casefold()!='false' and valid_bounds(n.get('bounds',''),view)]
+ return hits[0] if len(hits)==1 else None
+def frozen_text_receipt(ns,view,title,expected):
+ # The original A TXT oracle admitted the full paragraph as an exact label.
+ # EPUB may expose heading and prose separately. Require one contiguous exact
+ # sequence of visible, own descendants under the uniquely named A reader.
+ root=frozen_reader_root(ns,view,title)
+ receipt={'status':'FROZEN_READER_ROOT_UNVERIFIED','reader_scope_verified':False}
+ if root is None:return None,receipt
+ box=valid_bounds(root.get('bounds',''),view)
+ receipt={'status':'FROZEN_FULL_EXACT_TEXT_UNVERIFIED','reader_scope_verified':True}
+ def collect(n):
+  values=reader_labels(n)-{''}
+  parts=[p for child in n if child.tag=='node' for p in collect(child)]
+  bounds=valid_bounds(n.get('bounds',''),view)
+  if n.get('package')!=P or n.get('visible-to-user','').strip().casefold()=='false':
+   return [(None,None)]
+  if len(values)>1:return [(None,None)]
+  if not values:return parts
+  value=next(iter(values))
+  if not bounds or hit_intersection(bounds,box)!=bounds:return [(None,None)]
+  if parts:
+   if all(p[0] is not None for p in parts) and value==canonical_text(' '.join(p[0] for p in parts)):
+    return [(value,bounds)]
+   return [(None,None),*parts,(None,None)]
+  return [(value,bounds)]
+ parts=[p for child in root if child.tag=='node' for p in collect(child)]
+ expected=canonical_text(expected);matches=[]
+ for start,(part,bounds) in enumerate(parts):
+  if part is None:continue
+  joined='';rects=[]
+  for value,rect in parts[start:]:
+   if value is None:break
+   joined=canonical_text(joined+' '+value);rects.append(rect)
+   if joined==expected:
+    matches.append(rects);break
+   if not expected.startswith(joined+' '):break
+ receipt.update(expected_paragraph_sha256=hashlib.sha256(expected.encode()).hexdigest(),exact_matches=len(matches))
+ if len(matches)!=1:return None,receipt
+ rectangle=matches[0][0]
+ return rectangle,{**receipt,'status':'PASS_FROZEN_EXACT_TEXT','visible_sha256':hashlib.sha256(expected.encode()).hexdigest()}
 def exact_reader_region(ns,view,title='g12-h2-new'):
  def labels(n):return reader_labels(n)
  roots=[n for n in ns if n.get('package')==P and ('Lector de '+title) in labels(n) and valid_bounds(n.get('bounds',''),view)]
@@ -190,7 +234,7 @@ def webview_provider_version():
   if found:return {'provider':found.group(1),'version':found.group(2)}
  except subprocess.SubprocessError:pass
  return {'status':'UNAVAILABLE'}
-def capture_reader_failure(prefix,title='g12-h2-new',arm='candidate',graphic=None):
+def capture_reader_failure(prefix,title='g12-h2-new',arm='candidate',graphic=None,base_expected=None):
  # Disposable GHA synthetic CI only, exact installed B and zero accounts,
  # no raw AX or logs. Never capture a local/personal device.
  if __import__('os').environ.get('GITHUB_ACTIONS')!='true' or a.avd_name!='BookHavenLabCI35' or report['steps'].get('preflight')!='PASS':return {'status':'NOT_RUN'}
@@ -205,6 +249,10 @@ def capture_reader_failure(prefix,title='g12-h2-new',arm='candidate',graphic=Non
   pid=adb('shell','pidof',P);req(re.fullmatch(r'\d+',pid) and foreground({P}),'Own foreground/PID unverified')
   def scope_verified():
    if graphic:return graphic_scope(nodes({P}),viewport(),graphic[0],graphic[1])
+   if arm=='base':
+    if base_expected is None:return False
+    rect,scope=frozen_text_receipt(nodes({P}),viewport(),title,base_expected)
+    return rect is not None and scope['status']=='PASS_FROZEN_EXACT_TEXT'
    region,scope=exact_reader_region(nodes({P}),viewport(),title);return region is not None and scope['reader_scope_verified']
   req(scope_verified(),'Reader scope not verified before capture')
   png=subprocess.check_output([a.adb,'-P',str(a.adb_port),'-s',a.serial,'exec-out','screencap','-p'],timeout=15)
@@ -241,6 +289,22 @@ def verify_reader_text(prefix,excerpt,seconds=12,force_visual=False,title='g12-h
  if visual_only_eligible(last) and capture.get('status')=='CAPTURED_SYNTHETIC_ONLY':return False
  raise RuntimeError('Full exact synthetic paragraph not verified in reader region')
 
+def verify_frozen_text(prefix,title,expected,seconds=45,capture=False):
+ until=time.monotonic()+seconds;last={'status':'AX_OBSERVATION_UNAVAILABLE'}
+ while time.monotonic()<until:
+  try:
+   rect,last=frozen_text_receipt(nodes({P}),viewport(),title,expected)
+  except (RuntimeError,ET.ParseError,subprocess.SubprocessError):rect=None
+  if rect is not None:
+   report.setdefault('reader_text_witness',{})[prefix]=last
+   if capture:
+    png=capture_reader_failure(prefix,title,'base',base_expected=expected)
+    report.setdefault('reader_failure_png',{})[prefix]=png
+    req(png.get('status')=='CAPTURED_SYNTHETIC_ONLY','Frozen text screenshot not captured')
+   return rect
+  time.sleep(.5)
+ report.setdefault('reader_text_witness',{})[prefix]=last
+ raise RuntimeError('Full exact frozen A text not verified under named reader')
 def read_candidate_fixture(prefix,excerpt,force_visual=False):
  # Each exact actionable tap uses two fresh app-owned AX receipts. Entered reader
  # is witnessed separately from the tap and exact full synthetic text.
@@ -356,10 +420,14 @@ def leave_library():
  find('Luna del librero',seconds=20)
  own_back(pid)
  for label in ('Sala','Biblioteca','Ajustes'):find(label,seconds=35)
-def leave_reader_to_room(kind):
+def leave_reader_to_room(kind,phase):
  pid=adb('shell','pidof',P)
  if kind in ('txt','epub'):
-  region,scope=exact_reader_region(nodes({P}),viewport(),MULTI_SPECS[kind][2]);req(region is not None and scope['reader_scope_verified'],'Exact reader absent before Back')
+  if phase=='base':
+   title=MULTI_SPECS[kind][2];expected,_=fixture_text(kind)
+   verify_frozen_text('base-'+kind,title,expected,seconds=12)
+  else:
+   region,scope=exact_reader_region(nodes({P}),viewport(),MULTI_SPECS[kind][2]);req(region is not None and scope['reader_scope_verified'],'Exact reader absent before Back')
  else:
   find('Cerrar PDF' if kind=='pdf' else 'Cerrar cómic',seconds=8)
  own_back(pid)
@@ -457,11 +525,16 @@ def move_cbz_to_collection():
   report['steps']['base_cbz_collection_created']='NOT_RUN_PRECONFIRM_WITNESS_UNAVAILABLE'
   report['collection']={'status':'NOT_RUN_PRECONFIRM_WITNESS_UNAVAILABLE','diagnostic':diagnostic,'screenshot':capture_collection_failure()}
   recover_unconfirmed_collection()
-def reader_center_tap(title):
+def reader_center_tap(title,phase,expected):
  # G13 user gesture: only the verified real text region, unchanged fresh bounds.
  pid=adb('shell','pidof',P);req(re.fullmatch(r'\d+',pid),'Own reader PID absent')
  def rect():
-  view=viewport();region,scope=exact_reader_region(nodes({P}),view,title)
+  view=viewport()
+  if phase=='base':
+   rect,scope=frozen_text_receipt(nodes({P}),view,title,expected)
+   req(rect is not None and scope['status']=='PASS_FROZEN_EXACT_TEXT','Frozen exact paragraph not verified')
+   return rect
+  region,scope=exact_reader_region(nodes({P}),view,title)
   req(region is not None and scope['reader_scope_verified'],'Reader region not verified')
   return valid_bounds(region.get('bounds',''),view)
  first=rect();second=rect();req(first==second and foreground({P}) and adb('shell','pidof',P)==pid,'Reader target moved')
@@ -471,13 +544,14 @@ def txt_bookmark(phase,expected,create=False):
  try:find('Mis marcadores',seconds=4)
  except LookupFailure as ex:
   req('AMBIGUOUS_TARGET' not in ex.diagnostic['observations'],'Ambiguous marker control')
-  reader_center_tap(MULTI_SPECS['txt'][2])
+  reader_center_tap(MULTI_SPECS['txt'][2],phase,expected)
  click('Mis marcadores')
  if create:click('Guardar marcador aquí')
  find(canonical_text(expected)[:70].strip(),seconds=20)
  mark(phase+'_txt_explicit_bookmark')
  click('Mis marcadores')
- visible('Texto del libro',seconds=20)
+ if phase=='base':verify_frozen_text('base-txt',MULTI_SPECS['txt'][2],expected,seconds=20)
+ else:visible('Texto del libro',seconds=20)
 def graphic_scope(ns,view,kind,page):
  labels=('Cerrar PDF' if kind=='pdf' else 'Cerrar cómic',f'Página {page} / 2',f'Página {page}')
  for label in labels:
@@ -498,10 +572,13 @@ def read_multi_kind(phase,kind):
   else:report['steps'][phase+'_cbz_collection_retained']='NOT_RUN_PRECONFIRM_WITNESS_UNAVAILABLE'
  title=MULTI_SPECS[kind][2];click('Abrir ficha de '+title);click('Leer');mark(phase+'_'+kind+'_read_tapped')
  if kind in ('txt','epub'):
-  expected,body=fixture_text(kind);visible('Texto del libro',seconds=45)
-  mark(phase+'_'+kind+'_reader_body')
-  key=phase+'-'+kind
-  exact=verify_reader_text(key,expected,title=title,fixture=body,arm='base' if phase=='base' else 'candidate',force_visual=True)
+  expected,body=fixture_text(kind);key=phase+'-'+kind
+  if phase=='base':
+   verify_frozen_text(key,title,expected,capture=True)
+   mark(phase+'_'+kind+'_reader_body');exact=True
+  else:
+   visible('Texto del libro',seconds=45);mark(phase+'_'+kind+'_reader_body')
+   exact=verify_reader_text(key,expected,title=title,fixture=body,force_visual=True)
   report['steps'][phase+'_'+kind+'_text']='PASS' if exact else 'PARTIAL_AX_TEXT_UNAVAILABLE'
   if kind=='txt':txt_bookmark(phase,expected,create=phase=='base')
  else:
@@ -515,7 +592,7 @@ def read_multi_kind(phase,kind):
    click('Página anterior');capture_graphic_page(phase,kind,1)
    click('Página siguiente');visible('Página 2 / 2',seconds=45);visible('Página 2',seconds=20);mark(phase+'_'+kind+'_page2_restored')
   if kind=='pdf' and phase!='base':mark(phase+'_pdf_page2_progress_retained')
- leave_reader_to_room(kind)
+ leave_reader_to_room(kind,phase)
 def run_multi_phase(phase):
  for kind in ('txt','pdf','cbz','epub'):read_multi_kind(phase,kind)
 
