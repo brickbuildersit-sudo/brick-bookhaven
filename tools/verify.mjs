@@ -1,8 +1,9 @@
 import {spawnSync} from 'node:child_process';
-import {readdirSync,existsSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {existsSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {join,delimiter} from 'node:path';
 import {tmpdir} from 'node:os';
 import assert from 'node:assert/strict';
+import {sourceTestFiles,walkSourceFiles as walk} from './source-test-files.mjs';
 const cwd=process.cwd();
 const localComplexityBase=process.env.BOOKHAVEN_COMPLEXITY_BASE;
 assert.ok(!localComplexityBase||(!process.env.CI&&localComplexityBase==='1dbf707400127a0253231a62a6f8eb84ab77cfdd'),'Complexity baseline override is restricted to the exact local audited source anchor');
@@ -10,15 +11,14 @@ const androidToolchain=process.env.BOOKHAVEN_ANDROID_TOOLCHAIN;
 const androidRequired=process.env.BOOKHAVEN_REQUIRE_ANDROID_TOOLCHAIN;
 assert.ok(androidRequired===undefined||androidRequired==='1','Invalid Android toolchain requirement');
 assert.ok(!androidRequired||androidToolchain,'Required pinned Android toolchain path is missing');
-const walk=dir=>readdirSync(dir,{withFileTypes:true}).flatMap(entry=>entry.isDirectory()?walk(join(dir,entry.name)):[join(dir,entry.name)]);
 const run=(title,cmd,args,{capture=false}={})=>{
  console.log('\n=== '+title+' ===');
  const result=spawnSync(cmd,args,{cwd,encoding:'utf8',stdio:capture?'pipe':'inherit',maxBuffer:16*1024*1024});
  if(result.error||result.status!==0){if(capture)console.error(result.stderr,result.stdout);throw result.error||Error(title+' failed: '+result.status);}
  return result.stdout;
 };
-const app=walk('tests').filter(p=>p.endsWith('.test.mjs')).sort();
-const worker=walk('christmas/tests').filter(p=>p.endsWith('.test.mjs')).sort();
+const app=sourceTestFiles('tests');
+const worker=sourceTestFiles('christmas/tests');
 assert.ok(app.length&&worker.length,'Both test suites must exist');
 run('App & Worker tests',process.execPath,['--test',...app,...worker,'android-build/tests/g17-hostile-zip.test.mjs','android-build/tests/g17-bridge-caller-model.test.mjs','labs/native-durable-media/game-vertical/serial-transport.test.mjs','labs/native-durable-media/game-vertical/native-activation-receipt.test.mjs','labs/native-durable-media/game-vertical/native-drive-facade.test.mjs']);
 run('ESLint (existing debt reported, parse/unreachable errors block)',process.execPath,['node_modules/eslint/bin/eslint.js','prototype','christmas','backend']);

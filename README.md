@@ -1,6 +1,6 @@
 # BookHaven — v0.50.5 (R50.5)
 
-**R50.5 es la revisión Android aprobada por el propietario en su teléfono.** La descarga inicial protegida y el actualizador privado de ambas identidades están fijados a R50.5 en el Worker de producción desde la autorización explícita del 25 dic. 2026. No hay nuevos desarrollos funcionales en curso.
+**R50.5 es la revisión Android aprobada por el propietario en su teléfono.** La descarga inicial protegida y el actualizador privado de ambas identidades están fijados a R50.5 en el Worker de producción desde la autorización explícita del 25 dic. 2026. La rama principal oficial sigue congelada. La rama de refactorización contiene una candidata aislada de ingeniería; no es una nueva entrega ni una actualización autorizada para el teléfono.
 
 Biblioteca digital interactiva para Android: habitación 2D animada, biblioteca física,
 vestuario, decoraciones, menús contextuales, lectura y audiolibro. R48 conserva las animaciones de café y caricia aprobadas en R47 y corrige
@@ -47,11 +47,13 @@ el escalado del fondo del librero y el fallo transitorio de carga de atlas.
 Node.js 22.17+ o 24, Python 3:
 ```sh
 npm ci
-npm test
+npm test # descubrimiento recursivo portable de pruebas de la app
 node --test christmas/tests/*.test.mjs
+npm run verify # gate completo, no equivale a promoción
 npm start # Con recursos privados autorizados restaurados
 ```
-El servidor escucha solo en localhost:4173. Datos personales, bibliotecas,
+El servidor de desarrollo escucha solo en localhost:4173. El gate completo requiere el entorno y las entradas públicas fijadas descritas en [Quality Workbench](docs/QUALITY-WORKBENCH.md); las pruebas locales no sustituyen la verificación Android ni la aprobación de entrega.
+Datos personales, bibliotecas,
 credenciales, claves de firma, APK y capturas privadas no pertenecen a GitHub.
 Por privacidad y licencias, tampoco se publica el pack de arte, efectos o música
 del regalo. Las grabaciones originales de música fueron aportadas por el usuario;
