@@ -15,10 +15,13 @@ p.add_argument('--multi-format',action='store_true')
 p.add_argument('--final-full-swipe',action='store_true')
 p.add_argument('--preferences',action='store_true')
 p.add_argument('--cbr-derived',choices=('rar4','rar5'))
+p.add_argument('--cbr-original',action='store_true')
 a=p.parse_args()
+if a.cbr_original and (a.multi_format or a.preferences or a.cbr_derived or a.final_full_swipe):p.error('Original CBR is a standalone focused profile')
 if a.multi_format and (a.preferences or a.cbr_derived):p.error('Four-format profile cannot combine focused modes')
 if a.final_full_swipe and not a.multi_format:p.error('Final full swipe requires four-format profile')
 report={'scope':'Actual exact synthetic A->B '+('four-format library case' if a.multi_format else 'focused offline preferences + legacy DERIVED CBR '+a.cbr_derived if a.preferences and a.cbr_derived else 'legacy DERIVED CBR '+a.cbr_derived if a.cbr_derived else 'focused offline preferences and Drive prompt cancel' if a.preferences else 'local TXT smoke')+'; not full migration or release certification','runtime':'NOT_RUN','steps':{}}
+if a.cbr_original:report['scope']='Fresh ORIGINAL RAR4 B only, pinned JNI, no A installation or legacy migration/release certification'
 report_file=pathlib.Path(a.report)
 partial_file=report_file.with_name(report_file.stem+'.partial.json')
 started=time.monotonic()
@@ -331,7 +334,9 @@ def capture_reader_failure(prefix,title='g12-h2-new',arm='candidate',graphic=Non
   req(arm in ('base','candidate'),'Invalid synthetic arm')
   expected_apk=A['apk_sha256'] if arm=='base' else B['apk_sha256']
   req(sha(a.fixture)==HASH and installed_hash()==expected_apk,'Synthetic fixture/APK changed')
-  if a.multi_format or a.cbr_derived:verify_multi_fixture_pins()
+  if a.multi_format or a.cbr_derived or a.cbr_original:verify_multi_fixture_pins()
+  if a.cbr_original:
+   verify_prompt_isolation('candidate');req(adb('shell','sha256sum','/sdcard/Download/g12-h2-rar4.cbr').split()[0]==CBR_SPECS['rar4'][3],'Original capture fixture mismatch')
   req(adb('shell','settings','get','global','airplane_mode_on')=='1' and adb('shell','settings','get','global','wifi_on')=='0','Isolation changed')
   pid=adb('shell','pidof',P);req(re.fullmatch(r'\d+',pid) and foreground({P}),'Own foreground/PID unverified')
   def scope_verified():
@@ -345,10 +350,12 @@ def capture_reader_failure(prefix,title='g12-h2-new',arm='candidate',graphic=Non
   png=bounded_output([a.adb,'-P',str(a.adb_port),'-s',a.serial,'exec-out','screencap','-p'],15)
   req(foreground({P}) and adb('shell','pidof',P)==pid and installed_hash()==expected_apk,'Capture ownership changed')
   req(scope_verified(),'Reader scope changed after capture')
+  if a.cbr_original:
+   verify_prompt_isolation('candidate');req(adb('shell','sha256sum','/sdcard/Download/g12-h2-rar4.cbr').split()[0]==CBR_SPECS['rar4'][3],'Original capture fixture mismatch')
   req(png[:8]==b'\x89PNG\r\n\x1a\n' and len(png)<=8*1024*1024,'Invalid screenshot')
-  allowed=prefix in MULTI_PNG_KEYS if a.cbr_derived else prefix in ('candidate','candidate_cold') or (a.multi_format and prefix in MULTI_PNG_KEYS)
+  allowed=prefix in MULTI_PNG_KEYS if a.cbr_derived or a.cbr_original else prefix in ('candidate','candidate_cold') or (a.multi_format and prefix in MULTI_PNG_KEYS)
   req(allowed,'Invalid screenshot phase')
-  if a.multi_format or a.cbr_derived:
+  if a.multi_format or a.cbr_derived or a.cbr_original:
    total=sum(x.get('status')=='CAPTURED_SYNTHETIC_ONLY' for k in ('reader_failure_png','graphic_visual') for x in report.get(k,{}).values())
    req(total<16,'Synthetic screenshot budget exceeded')
   file=report_file.parent/('failure-'+prefix+'-reader.png');file.parent.mkdir(parents=True,exist_ok=True)
@@ -471,6 +478,7 @@ CBR_SPECS={
 CBR_EXPECTED={
  'rar4':{'bytes':850,'page_sha256':['37eed28940b433845816a745f20a0145b5c98790c756412040a4a542059896cd','209b2260737cdcae9ec5d2eceab778fce55c13c4892261d08416064286c44fbc'],'page_rgb':[[30,100,200],[20,60,30]]},
  'rar5':{'bytes':816,'page_sha256':['a0b464ac6188175acc7841b89f0df413408d5728df869becda812dfe5af9c9e8','ca706b820666084fafc3329eb7271c912f435d02789a2b4dfb86317498eb5521'],'page_rgb':[[100,40,10],[70,90,20]]}}
+if a.cbr_original:MULTI_SPECS={'rar4':('small4.cbr','g12-h2-rar4.cbr','g12-h2-rar4',CBR_SPECS['rar4'][3])}
 if a.cbr_derived:
  MULTI_SPECS={**({'txt':MULTI_SPECS['txt']} if a.preferences else {}),a.cbr_derived:CBR_SPECS[a.cbr_derived]}
 MULTI_PHASES=('base','candidate','candidate_cold')
@@ -490,7 +498,7 @@ def stage_multi_fixtures():
   adb('push',str(fixture_path(kind)),remote)
   req(adb('shell','sha256sum',remote).split()[0]==digest,'Pushed synthetic fixture differs')
  report['fixture_pins']={kind:spec[3] for kind,spec in MULTI_SPECS.items()}
- if a.cbr_derived:report['expected_cbr_pages']=CBR_EXPECTED[a.cbr_derived]
+ if a.cbr_derived or a.cbr_original:report['expected_cbr_pages']=CBR_EXPECTED[a.cbr_derived or 'rar4']
 def fixture_text(kind):
  if kind=='txt':
   body=fixture_path('txt').read_text(encoding='utf8')
@@ -824,7 +832,7 @@ def graphic_swipe_snapshot(ns,view,density,kind,current,next_page):
  start,end=(right,left) if next_page>current else (left,right)
  return {'points':(start,middle,end,middle),'image':box,'toolbar':toolbar,'corridor':corridor,'viewport':view,'density':density,'diagnostic':diagnostic}
 def graphic_swipe_turn(arm,kind,current,next_page):
- req(a.cbr_derived=='rar4' and not a.preferences and not a.multi_format and kind=='rar4' and arm in MULTI_PHASES and phase==arm+'_'+kind,'Unexpected CBR swipe phase')
+ req((a.cbr_derived=='rar4' and not a.preferences and not a.multi_format or a.cbr_original and arm in ('candidate','candidate_cold')) and kind=='rar4' and arm in MULTI_PHASES and phase==arm+'_'+kind,'Unexpected CBR swipe phase')
  key=f'{arm}-{kind}-{current}-to-{next_page}'
  arm_apk='base' if arm=='base' else 'candidate'
  verify_prompt_isolation(arm_apk);verify_multi_fixture_pins()
@@ -1436,8 +1444,112 @@ def capture_focused_library_failure():
  except (RuntimeError,subprocess.SubprocessError,ET.ParseError,OSError):
   receipt('library_diagnostic',phase,{'status':'NOT_RUN_SCOPE_UNAVAILABLE'})
 
+
+class OriginalComplete(BaseException):pass
+
+ORIGINAL_JNI={
+ 'lib/x86_64/libcbrfd.so':(255720,'787030990303a483c95da7ad18bd55cc128fdaa0529a4fb13c42c433766d2ac7',62),
+ 'lib/arm64-v8a/libcbrfd.so':(258336,'127a0361c81577de8362cb2439fb9d7a52f8ca6e0b1a61385b091226d1c19ae7',183)}
+
+def verify_original_jni(v,candidate_arm):
+ expected=ORIGINAL_JNI if candidate_arm else {}
+ req(v.get('jni',{})=={k:{'bytes':n,'sha256':h,'machine':m} for k,(n,h,m) in expected.items()},'Original JNI receipt mismatch')
+ with zipfile.ZipFile(v['apk']) as archive:
+  entries=[n for n in archive.namelist() if n.startswith('lib/') and not n.endswith('/') or n.endswith('.so')]
+  req(len(entries)==len(set(entries)) and set(entries)==set(expected),'Original JNI APK inventory mismatch')
+  for name,(size,digest,machine) in expected.items():
+   raw=archive.read(name)
+   req(len(raw)==size and hashlib.sha256(raw).hexdigest()==digest and raw[:6]==b'\x7fELF\x02\x01' and int.from_bytes(raw[18:20],'little')==machine,'Original JNI APK bytes mismatch')
+
+def original_shelf_state(ns,view,imported):
+ # Source: libraryView groups only if real collection path exists; these
+ # two loose local books are logically Sin colección but the flat root is
+ # the actual display. No external group or manual collection mutation.
+ blocked=('Recuperar biblioteca','Migrar biblioteca','Verificar y migrar','Retirar importación incompleta','Confirmar biblioteca','Catálogo Drive','Resultados de búsqueda','Página siguiente del librero','Página anterior del librero')
+ if any(graphic_visible_nodes(ns,view,x) for x in blocked):raise RuntimeError('ORIGINAL_PENDING_OR_AMBIGUOUS')
+ required=('Colecciones','Todos','Libros','Cómics','Manuales','Abrir ficha de El búho de la luna',f'{2 if imported else 1} libros descargados')
+ if any(len(graphic_visible_nodes(ns,view,x))!=1 for x in required):raise WitnessError('ORIGINAL_SHELF_SCOPE_UNVERIFIED')
+ if graphic_visible_nodes(ns,view,f'{1 if imported else 2} libros descargados'):raise RuntimeError('ORIGINAL_SHELF_COUNT_CONTRADICTORY')
+ titles=[n for n in own_visible_nodes(ns,view) if any(re.match(r'^Abrir (ficha de|colección) ',v) for v in reader_labels(n))]
+ expected='Abrir ficha de g12-h2-rar4'
+ if len(titles)!=(2 if imported else 1) or len(graphic_visible_nodes(ns,view,expected))!=int(imported):raise RuntimeError('ORIGINAL_SHELF_TITLES_UNVERIFIED')
+ if any(any(v.startswith(('Abrir colección ','Colecciones / ')) for v in reader_labels(n)) for n in own_visible_nodes(ns,view)):raise RuntimeError('ORIGINAL_GROUP_SCOPE_AMBIGUOUS')
+ return candidate_from_snapshot([expected if imported else 'Importar desde dispositivo'],{P},True,ns,view)[1]
+
+def original_worker_rows(raw):
+ # Do not persist raw logcat; exact fixed tag and marker only.
+ return [(int(p),int(result),int(uid),int(inner)) for p,result,uid,inner in re.findall(r'^I/BH_CBRFD_WORKER\(\s*(\d+)\):\s*native result=(\d+) uid=(\d+) pid=(\d+)\s*$',raw,re.MULTILINE)]
+
+def original_worker_witness(before,after,owner_pid,owner_uid):
+ new=[x for x in after if x not in before]
+ return len(new)==1 and new[0][1]==0 and new[0][0]==new[0][3] and new[0][0]!=owner_pid and new[0][2]!=owner_uid and 90000<=new[0][2]<=99999
+
+def original_worker_log():
+ return original_worker_rows(adb('logcat','-d','-v','brief','-s','BH_CBRFD_WORKER:I','*:S'))
+
+def original_worker_error():
+ try:
+  pid=adb('shell','pidof',P);req(re.fullmatch(r'\d+',pid),'Own PID missing')
+  raw=adb('logcat','-d','--pid='+pid,'-t','300')
+  allowed=('ProductCbrPreparer.java','ProductNativeAdmission.java','FileStore','SecurityException','UnsatisfiedLinkError','CBR preparation failed','CBR worker timeout','CATALOG_COMMAND_DENIED','FATAL EXCEPTION')
+  receipt('original_failure','allowlisted_markers',[x for x in allowed if x in raw])
+ except (RuntimeError, subprocess.SubprocessError):pass
+
+def original_cbr_flow():
+ begin_phase('candidate_original_startup')
+ req(os.environ.get('GITHUB_ACTIONS')=='true' and a.avd_name=='BookHavenLabCI35' and a.adb_port==5037,'Original profile hosted only')
+ req(not adb('shell','pm','list','packages','bookhaven'),'Unexpected existing Bookhaven package')
+ req(adb('shell','getprop','ro.product.cpu.abi')=='x86_64','Original CBR ABI mismatch')
+ adb('install',B['apk'],timeout=90)
+ req(installed_hash()==B['apk_sha256'],'Original fresh candidate installation mismatch')
+ report['runtime']='RUN';mark('candidate_original_fresh_installed');verify_prompt_isolation('candidate')
+ app_start();room_and_library(seconds=60)
+ begin_phase('candidate_original_empty_saf')
+ pid=adb('shell','pidof',P);req(re.fullmatch(r'\d+',pid),'Original owner PID unavailable')
+ owner=adb('shell','pm','list','packages','-U',P)
+ m=re.fullmatch(r'package:'+re.escape(P)+r'\s+uid:(\d+)',owner);req(m is not None,'Original owner UID unavailable')
+ observed_pref(lambda ns,view:original_shelf_state(ns,view,False),seconds=35)
+ prior=original_worker_log();req(not prior,'Unexpected existing native worker markers')
+ checkpoint('ORIGINAL_EMPTY_SHELF_AND_WORKER_BASELINE')
+ exact_owned_tap(lambda ns,view:original_shelf_state(ns,view,False),expected_pid=pid)
+ try:find('g12-h2-rar4.cbr',DOC,seconds=4)
+ except LookupFailure as ex:
+  req('AMBIGUOUS_TARGET' not in ex.diagnostic['observations'] and foreground(DOC),'Original SAF target not uniquely verified')
+  click(['Mostrar raíces','Show roots'],DOC);click(['Descargas','Downloads'],DOC)
+ click('g12-h2-rar4.cbr',DOC,seconds=12)
+ observed_pref(lambda ns,view:original_shelf_state(ns,view,True),seconds=60)
+ req(adb('shell','pidof',P)==pid and foreground({P}),'Original import owner changed')
+ verify_prompt_isolation('candidate')
+ req(original_worker_witness(prior,original_worker_log(),int(pid),int(m[1])),'NATIVE_ISOLATED_WORKER_SUCCESS_UNVERIFIED')
+ receipt('native_original_worker','rar4',{'native_result':0,'distinct_uid':True,'distinct_pid':True,'one_new_marker':True})
+ mark('candidate_original_saf_and_worker')
+ begin_phase('candidate_rar4')
+ exact_owned_tap(lambda ns,view:original_shelf_state(ns,view,True),expected_pid=pid)
+ click('Leer')
+ capture_graphic_page('candidate','rar4',1)
+ graphic_swipe_turn('candidate','rar4',1,2)
+ capture_graphic_page('candidate','rar4',2,ready=True)
+ mark('candidate_original_page_two')
+ begin_phase('candidate_original_cold_restart')
+ verify_prompt_isolation('candidate')
+ req(foreground({P}) and adb('shell','pidof',P)==pid,'Original cold owner changed')
+ adb('shell','am','force-stop',P);req(not adb('shell','pidof '+P+' || true'),'Original PID survived')
+ app_start();cold=adb('shell','pidof',P);req(re.fullmatch(r'\d+',cold) and cold!=pid,'Original cold PID unchanged')
+ room_and_library(seconds=60)
+ begin_phase('candidate_cold_rar4')
+ observed_pref(lambda ns,view:original_shelf_state(ns,view,True),seconds=35)
+ exact_owned_tap(lambda ns,view:original_shelf_state(ns,view,True),expected_pid=cold)
+ click('Leer');capture_graphic_page('candidate_cold','rar4',2)
+ mark('candidate_original_cold_page_two')
+ report['status']='VISUAL_REVIEW_PENDING';report['visual_review']='PENDING_INDEPENDENT_QA'
+ raise OriginalComplete()
+
 try:
  begin_phase('preflight')
+ if a.cbr_original:
+  req(os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('GITHUB_EVENT_NAME')=='push' and os.environ.get('GITHUB_REF')=='refs/heads/refactor/nexo-h1' and os.environ.get('BH_MIGRATION_PROFILE')=='original-cbr-rar4' and a.avd_name=='BookHavenLabCI35' and a.adb_port==5037,'Original profile hosted isolated push only')
+  devices=command(a.adb,'-P',str(a.adb_port),'devices').splitlines()
+  req(devices==['List of devices attached',a.serial+'\tdevice'],'Original profile requires unique emulator')
  req(a.serial.startswith('emulator-') and adb('shell','getprop','ro.kernel.qemu')=='1','Refuse non-AVD')
  req(adb('emu','avd','name').splitlines()[0].strip()==a.avd_name and a.avd_name in ('BookHavenLabCI35','BookHavenLab35PlayUser'),'Wrong AVD')
  props={k:adb('shell','getprop',k) for k in ['ro.build.type','ro.debuggable','ro.build.version.sdk','sys.boot_completed']}
@@ -1452,6 +1564,9 @@ try:
  req(A['revision']=='4d84849711d51963e719a6e50d749e483e4dec2f' and re.fullmatch(r'[a-f0-9]{40}',B['revision']),'Wrong source revisions')
  if os.environ.get('GITHUB_ACTIONS')=='true':req(B['revision']==os.environ.get('GITHUB_SHA'),'Wrong CI source revision')
  req(A['package']==B['package']==P and A['versionCode']==7001 and B['versionCode']==7002 and A['signer']==B['signer'],'Pair identity mismatch')
+ if a.cbr_original:
+  verify_original_jni(A,False);verify_original_jni(B,True)
+  req(not adb('shell','pm','list','packages','bookhaven'),'Unexpected existing Bookhaven package')
  for v in [A,B]:
   req(sha(v['apk'])==v['apk_sha256'],'APK changed')
   sig=command(a.apksigner,'verify','--verbose','--print-certs',v['apk'])
@@ -1461,11 +1576,12 @@ try:
  report['exact_inputs']={arm:{k:v[k] for k in ('revision','apk_sha256','package','versionCode','signer')} for arm,v in [('base',A),('candidate',B)]};checkpoint('PAIR_VERIFIED')
  req('package:'+P not in adb('shell','pm','list','packages',P).splitlines(),'Existing candidate package; refuse overwrite or clear')
  req(sha(a.fixture)==HASH,'Fixture hash mismatch')
- if a.multi_format or a.cbr_derived:stage_multi_fixtures()
+ if a.multi_format or a.cbr_derived or a.cbr_original:stage_multi_fixtures()
  else:
   req(adb('shell','if [ -e '+REMOTE+' ]; then echo PRESENT; else echo ABSENT; fi')=='ABSENT','Existing fixture; refuse overwrite')
   adb('push',a.fixture,REMOTE);req(adb('shell','sha256sum',REMOTE).split()[0]==HASH,'Fixture changed')
  mark('preflight')
+ if a.cbr_original:original_cbr_flow()
  begin_phase('base_startup')
  adb('install',A['apk'],timeout=90);req(installed_hash()==A['apk_sha256'],'Base install mismatch');report['runtime']='RUN';mark('base_installed');app_start()
  room_and_library(seconds=60);begin_phase('base_import_read')
@@ -1546,6 +1662,7 @@ try:
    both=all(visual.get(k,{}).get('status')=='CAPTURED_SYNTHETIC_ONLY' for k in ('candidate','candidate_cold'))
    report['status']='VISUAL_REVIEW_PENDING' if both else 'PARTIAL_AX_TEXT_UNAVAILABLE'
    report['machine_ax']='NOT_PASS';report['visual_review']='PENDING_INDEPENDENT_QA'
+except OriginalComplete:pass
 except DeadlineExceeded:
  report['status']='FAIL_OR_NOT_RUN';report['stop']='DEADLINE_EXCEEDED';report['failure_phase']=phase
 except CheckpointFailure:
@@ -1556,10 +1673,12 @@ except Exception as ex:
  if report['steps'].get('preflight')=='PASS' and deadline-time.monotonic()>30:
   try:
    if a.cbr_derived:capture_focused_library_failure()
+   if a.cbr_original:original_worker_error()
    report['failure_diagnostic']=runtime_failure()
   except DeadlineExceeded:report['failure_diagnostic']={'status':'DEADLINE_EXCEEDED'}
 finally:
  report['not_proven']='native ledger/hash proof, '+('fresh ORIGINAL CBR/JNI, DERIVED native ledger and page-byte receipt, other RAR variant, positive Drive/session/transfer, acoustic/ducking, TTS, numeric slider, collection/cover/quota' if a.cbr_derived and a.preferences else 'fresh ORIGINAL CBR/JNI, DERIVED native ledger and page-byte receipt, other RAR variant, Drive/audio, collection/cover/preferences and cancel/quota' if a.cbr_derived else 'CBR/Drive/audio NOT_RUN, cover/preferences and cancel/quota' if a.multi_format else 'positive Drive/session/transfer, acoustic/ducking, TTS, numeric slider, other formats, collection/cover/quota' if a.preferences else 'other formats, exact anchor/collection/cover/preferences, cancel/quota')+', full G12/G13/G17 and physical device tests'
+ if a.cbr_original:report['not_proven']='native raw ledger/page-byte witness, RAR5, CBR removal/reimport/restore, migration and physical benchmarks; no official release'
  report['elapsed_seconds']=round(time.monotonic()-started,2)
  atomic_report(report_file,report)
  print(json.dumps(report,ensure_ascii=True),flush=True)

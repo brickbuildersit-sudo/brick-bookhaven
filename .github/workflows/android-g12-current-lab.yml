@@ -69,7 +69,7 @@ jobs:
   migration-pair:
     if: github.ref == 'refs/heads/refactor/nexo-h1'
     env:
-      BH_MIGRATION_PROFILE: ${{ github.ref == 'refs/heads/refactor/nexo-h1' && contains(github.event.head_commit.message, '[qa-final-full-swipe]') && (contains(github.event.head_commit.message, '[qa-focused-prefs]') || contains(github.event.head_commit.message, '[qa-focused-prefs-cbr-rar4]') || contains(github.event.head_commit.message, '[qa-focused-cbr-rar4]')) && 'ambiguous' || github.ref == 'refs/heads/refactor/nexo-h1' && contains(github.event.head_commit.message, '[qa-final-full-swipe]') && 'final-full-swipe' || github.ref == 'refs/heads/refactor/nexo-h1' && contains(github.event.head_commit.message, '[qa-focused-prefs]') && (contains(github.event.head_commit.message, '[qa-focused-prefs-cbr-rar4]') || contains(github.event.head_commit.message, '[qa-focused-cbr-rar4]')) && 'ambiguous' || github.ref == 'refs/heads/refactor/nexo-h1' && contains(github.event.head_commit.message, '[qa-focused-prefs-cbr-rar4]') && contains(github.event.head_commit.message, '[qa-focused-cbr-rar4]') && 'ambiguous' || github.ref == 'refs/heads/refactor/nexo-h1' && contains(github.event.head_commit.message, '[qa-focused-prefs-cbr-rar4]') && 'prefs-cbr-rar4' || github.ref == 'refs/heads/refactor/nexo-h1' && contains(github.event.head_commit.message, '[qa-focused-cbr-rar4]') && 'cbr-rar4' || github.ref == 'refs/heads/refactor/nexo-h1' && contains(github.event.head_commit.message, '[qa-focused-prefs]') && 'prefs-only' || 'multi-format' }}
+      BH_MIGRATION_PROFILE: ${{ github.ref == 'refs/heads/refactor/nexo-h1' && contains(github.event.head_commit.message, '[qa-focused-original-cbr-rar4]') && (contains(github.event.head_commit.message, '[qa-final-full-swipe]') || contains(github.event.head_commit.message, '[qa-focused-prefs]') || contains(github.event.head_commit.message, '[qa-focused-prefs-cbr-rar4]') || contains(github.event.head_commit.message, '[qa-focused-cbr-rar4]')) && 'ambiguous' || github.ref == 'refs/heads/refactor/nexo-h1' && contains(github.event.head_commit.message, '[qa-focused-original-cbr-rar4]') && 'original-cbr-rar4' || github.ref == 'refs/heads/refactor/nexo-h1' && contains(github.event.head_commit.message, '[qa-final-full-swipe]') && (contains(github.event.head_commit.message, '[qa-focused-prefs]') || contains(github.event.head_commit.message, '[qa-focused-prefs-cbr-rar4]') || contains(github.event.head_commit.message, '[qa-focused-cbr-rar4]')) && 'ambiguous' || github.ref == 'refs/heads/refactor/nexo-h1' && contains(github.event.head_commit.message, '[qa-final-full-swipe]') && 'final-full-swipe' || github.ref == 'refs/heads/refactor/nexo-h1' && contains(github.event.head_commit.message, '[qa-focused-prefs]') && (contains(github.event.head_commit.message, '[qa-focused-prefs-cbr-rar4]') || contains(github.event.head_commit.message, '[qa-focused-cbr-rar4]')) && 'ambiguous' || github.ref == 'refs/heads/refactor/nexo-h1' && contains(github.event.head_commit.message, '[qa-focused-prefs-cbr-rar4]') && contains(github.event.head_commit.message, '[qa-focused-cbr-rar4]') && 'ambiguous' || github.ref == 'refs/heads/refactor/nexo-h1' && contains(github.event.head_commit.message, '[qa-focused-prefs-cbr-rar4]') && 'prefs-cbr-rar4' || github.ref == 'refs/heads/refactor/nexo-h1' && contains(github.event.head_commit.message, '[qa-focused-cbr-rar4]') && 'cbr-rar4' || github.ref == 'refs/heads/refactor/nexo-h1' && contains(github.event.head_commit.message, '[qa-focused-prefs]') && 'prefs-only' || 'multi-format' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -100,16 +100,17 @@ jobs:
           test "$GITHUB_EVENT_NAME" = push
           test "$GITHUB_REF" = refs/heads/refactor/nexo-h1
           message=$(git log -1 --format=%B)
-          marker_hits=$(printf '%s\n' "$message" | grep -Fio -e '[qa-final-full-swipe]' -e '[qa-focused-prefs]' -e '[qa-focused-prefs-cbr-rar4]' -e '[qa-focused-cbr-rar4]' || true)
+          marker_hits=$(printf '%s\n' "$message" | grep -Fio -e '[qa-focused-original-cbr-rar4]' -e '[qa-final-full-swipe]' -e '[qa-focused-prefs]' -e '[qa-focused-prefs-cbr-rar4]' -e '[qa-focused-cbr-rar4]' || true)
           stage_args=()
           case "${BH_MIGRATION_PROFILE:?}" in
             multi-format) test -z "$marker_hits" ;;
             final-full-swipe) test "$marker_hits" = '[qa-final-full-swipe]' ;;
             prefs-only) test "$marker_hits" = '[qa-focused-prefs]' ;;
-            prefs-cbr-rar4|cbr-rar4)
+            prefs-cbr-rar4|cbr-rar4|original-cbr-rar4)
               case "$BH_MIGRATION_PROFILE" in
                 prefs-cbr-rar4) marker='[qa-focused-prefs-cbr-rar4]' ;;
                 cbr-rar4) marker='[qa-focused-cbr-rar4]' ;;
+                original-cbr-rar4) marker='[qa-focused-original-cbr-rar4]' ;;
               esac
               test "$marker_hits" = "$marker"
               fixtures="$R/focused-cbr"
@@ -121,7 +122,8 @@ jobs:
           esac
           printf 'Synthetic migration profile: %s\n' "$BH_MIGRATION_PROFILE"
           node --test "$H/stage-migration-pair.test.mjs"
-          python -m py_compile "$H/run-migration-pair.py"
+          python -m py_compile "$H/run-migration-pair.py" "$H/original-cbr-build-policy.py"
+          python "$H/test_original_cbr_policy.py"
           bash tools/fetch-public-build-inputs.sh "$R/cache"
           python android-build/lab/g17-webkit/fetch-deps.py "$R/cache/maven"
           python tools/restore-public-vendor.py --cache "$R/cache" --out "$R/vendor"
@@ -129,7 +131,12 @@ jobs:
           unzip -q "$R/cache/platform-35_r02.zip" -d "$R/sdk"
           unzip -q "$R/cache/build-tools_r35.0.1_linux.zip" -d "$R/sdk"
           node "$H/stage-migration-pair.mjs" "$GITHUB_WORKSPACE" "$GITHUB_SHA" "$R/vendor" "$GITHUB_WORKSPACE/h2-migration-stage" "${stage_args[@]}"
-          node "$H/build-migration-pair.mjs" "$GITHUB_WORKSPACE/h2-migration-stage" "$GITHUB_WORKSPACE/h2-migration-build" "$JAVA_HOME" "$R/sdk/android-35/android.jar" "$R/sdk/android-15" "$R/cache/maven" "$GITHUB_WORKSPACE/android-build/lab/g17-webkit/dependencies.lock.json"
+          build_args=()
+          if [[ "$BH_MIGRATION_PROFILE" == original-cbr-rar4 ]]; then
+            bash "$H/build-original-cbr-ci.sh" "$R"
+            build_args+=("$R/original-cbr-jni")
+          fi
+          node "$H/build-migration-pair.mjs" "$GITHUB_WORKSPACE/h2-migration-stage" "$GITHUB_WORKSPACE/h2-migration-build" "$JAVA_HOME" "$R/sdk/android-35/android.jar" "$R/sdk/android-15" "$R/cache/maven" "$GITHUB_WORKSPACE/android-build/lab/g17-webkit/dependencies.lock.json" "${build_args[@]}"
           cp "$GITHUB_WORKSPACE/h2-migration-build/G12-migration-build.json" "$R/evidence/"
       - name: Enable KVM disposable runner only
         run: |
