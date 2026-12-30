@@ -78,14 +78,38 @@ final class ProductLegacyHistory {
     }
     /** Reuse exact old identity only when a single historical alias record is unambiguous,
      * and that old identity is not already present in native live/pending/retired state. */
-    Book mergeOnImport(Book incoming,State state)throws IOException{
+    interface AbandonedImportEvidence {boolean retry(Book book,long revision)throws IOException;}
+    Book mergeOnImport(Book incoming,State state,AbandonedImportEvidence abandoned)throws IOException{
         try{
             JSONObject prior=uniquePrior(incoming);if(prior==null)return incoming;
-            String identity=prior.getString("identity");if(!identity.startsWith("entry:"))return incoming;
-            UUID id=UUID.fromString(identity.substring(6));
-            if(state.books.containsKey(id)||state.retired.containsKey(id)||state.pending.values().stream().anyMatch(b->b.id.equals(id)))return incoming;
+            String identity=prior.getString("identity");
+            boolean entryIdentity=identity.startsWith("entry:");
+            if(!entryIdentity&&!eligibleLegacyIdentity(identity))throw new IOException("Unsupported legacy history identity");
+            UUID historicalId=entryIdentity?UUID.fromString(identity.substring(6)):null;
+            assertHistoryAvailable(incoming,identity,historicalId,state,abandoned);
+            // A previously abandoned attempt reserved its native identity forever.
+            // Its old journal history may be retried, using this admission instead.
+            UUID id=historicalId!=null&&!state.retired.containsKey(historicalId)?historicalId:incoming.id;
+            if(state.books.containsKey(id)||state.retired.containsKey(id)||state.pending.values().stream().anyMatch(b->b.id.equals(id)))throw new IOException("History entry identity unavailable");
             return restored(incoming,id,identity,prior);
         }catch(JSONException|IllegalArgumentException failure){throw new IOException("Legacy history restore",failure);}
+    }
+    private static boolean eligibleLegacyIdentity(String identity){
+        return !identity.isEmpty()&&identity.getBytes(StandardCharsets.UTF_8).length<=512&&!identity.startsWith("demo:")&&!Arrays.asList("__proto__","prototype","constructor").contains(identity);
+    }
+    private static boolean matchesHistory(Book book,String fingerprint,String identity,UUID historicalId)throws JSONException{
+        JSONObject metadata=new JSONObject(book.legacyMetadata),prior=metadata.optJSONObject("legacyShelfProgress");
+        return book.id.equals(historicalId)||fingerprint.equals(metadata.optString("contentHash"))||prior!=null&&identity.equals(prior.optString("identity"));
+    }
+    /** Old history can only be reused after a verified never-committed abandonment. */
+    private static void assertHistoryAvailable(Book incoming,String identity,UUID historicalId,State state,AbandonedImportEvidence abandoned)throws IOException,JSONException{
+        String fingerprint=new JSONObject(incoming.legacyMetadata).getString("contentHash");
+        for(Map<UUID,Book> active:Arrays.asList(state.books,state.pending))for(Book book:active.values()){
+            if(matchesHistory(book,fingerprint,identity,historicalId))throw new IOException("Legacy history already bound");
+        }
+        for(Book book:state.retired.values()){
+            if(matchesHistory(book,fingerprint,identity,historicalId)&&!abandoned.retry(book,state.revision))throw new IOException("Legacy history already committed");
+        }
     }
     private JSONObject uniquePrior(Book incoming)throws JSONException,IOException{
         JSONObject rows=removed(),prior=null;String fingerprint=new JSONObject(incoming.legacyMetadata).optString("contentHash");

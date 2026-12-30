@@ -171,6 +171,18 @@ export async function createNativeProductRepository({host,state,storage}){
   },async close(){closed=true;if(lease&&boundRevision===revision)await lease.close();}};
  }
  async function mutate(op,args){const r=await host.call(op,revision,...args);ensure(Number.isSafeInteger(r?.revision)&&r.revision>revision,'Mutación nativa sin confirmar.');await refresh();return r;}
+ async function importReceipt(origin,receipt,generation){
+  const r=await host.call('catalogImport',revision,origin,receipt,generation);
+  if(r?.duplicate===true){
+   ensure(r.revision===revision,'Recibo de duplicado obsoleto.');
+   const b=books.find(row=>row.entryId===r.book?.id&&row.incarnation===r.book?.incarnation);
+   ensure(b?.representation==='ORIGINAL'&&b.format===r.book.format&&r.book.representation===b.representation,'Ejemplar duplicado no confirmado.');
+   ensure(['id','size','sha','kind'].every(field=>b.source[field]!=null&&b.source[field]===r.book.source?.[field]),'Origen duplicado no confirmado.');
+   return r;
+  }
+  ensure((r?.duplicate===false||r?.duplicate===undefined)&&Number.isSafeInteger(r.revision)&&r.revision>revision,'Mutación nativa sin confirmar.');
+  await refresh();return r;
+ }
  const repo={
   nativeAuthority:true,
   get initial(){return initialProjection();},
@@ -216,7 +228,7 @@ export async function createNativeProductRepository({host,state,storage}){
    coordinate:action=>serial(action),
    resolveOwner:key=>{const b=books.find(row=>row.pdfKey===key);if(!b)return null;return {entry:b.entryId,incarnation:b.incarnation,media:b.source.id,sha:b.source.sha,size:b.source.size,revision};}
   }),
-  importNativeReceipt:(origin,receipt,generation)=>serial(()=>mutate('catalogImport',[origin,receipt,generation])),
+  importNativeReceipt:(origin,receipt,generation)=>serial(()=>importReceipt(origin,receipt,generation)),
   moveBook:(book,collections)=>serial(()=>{const b=assertBook(book);return mutate('catalogMove',[b.entryId,b.incarnation,collectionWire(collections)]);}),
   removeBook:book=>serial(()=>{const b=assertBook(book);return mutate('catalogRemove',[crypto.randomUUID(),b.entryId,b.incarnation]);}),
   readReaderRecord:async book=>{if(ownsDemo(book))return demoReader();const b=assertBook(book);const r=await host.call('catalogReaderRecord',revision,b.entryId,b.incarnation);return {page:r.page,record:JSON.parse(r.readerRecord)};},

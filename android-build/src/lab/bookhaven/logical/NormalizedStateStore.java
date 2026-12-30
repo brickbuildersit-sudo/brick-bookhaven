@@ -72,6 +72,26 @@ public final class NormalizedStateStore implements ListingStore,RestoreStore,Aut
         String digest=Codec.digestBooks(Collections.singletonMap(before.id,before));
         db.execSQL("INSERT INTO product_import_recovery VALUES(?,?,?,?,?,?,'abandon-incomplete')",new Object[]{operation.toString(),before.id.toString(),before.incarnation.toString(),old.revision,next.revision,digest});
     }
+    /** A pending import abandoned before commit is not a user removal and does not own reader history. */
+    boolean abandonedImportRetry(Book retired,long revision)throws IOException{
+        if(!productRecoveryEnabled||!removalsEnabled)throw new IOException("Recovery receipt profile");
+        String digest=Codec.digestBooks(Collections.singletonMap(retired.id,retired));
+        String[] owner={retired.id.toString(),retired.incarnation.toString()};
+        try(Cursor c=db.rawQuery("SELECT op_id,before_revision,after_revision,digest,kind FROM product_import_recovery WHERE entry_id=? AND incarnation=?",owner)){
+            if(c.moveToFirst()){
+                validateAbandonedReceipt(c,digest,revision);
+                try(Cursor removal=db.rawQuery("SELECT 1 FROM removal_receipts WHERE entry_id=? AND incarnation=?",owner)){if(removal.moveToFirst())throw new IOException("Conflicting retirement receipt");}
+                return true;
+            }
+        }catch(RuntimeException failure){throw new IOException("Recovery receipt unavailable",failure);}
+        Receipt removal=removalForOwner(retired.id,retired.incarnation);
+        if(removal.after>revision||!digest.equals(removal.digest))throw new IOException("Removal receipt mismatch");
+        return false;
+    }
+    private void validateAbandonedReceipt(Cursor c,String digest,long revision)throws IOException{
+        long before=c.getLong(1),after=c.getLong(2);UUID op=UUID.fromString(c.getString(0));
+        if(before<0||after!=before+1||after>revision||!digest.equals(c.getString(3))||!"abandon-incomplete".equals(c.getString(4))||c.moveToNext()||receipt(op)!=null||restore(op)!=null)throw new IOException("Abandoned import receipt mismatch");
+    }
     // LAB profile only; bounded per-page semantic text, not original media bytes.
     static final String REMOVAL_DDL="CREATE TABLE removal_receipts(op_id TEXT PRIMARY KEY NOT NULL,entry_id TEXT NOT NULL REFERENCES entries(entry_id) ON DELETE RESTRICT,incarnation TEXT NOT NULL,before_revision INTEGER NOT NULL CHECK(before_revision>=0),after_revision INTEGER NOT NULL CHECK(after_revision=before_revision+1),digest TEXT NOT NULL CHECK(length(digest)=64),kind TEXT NOT NULL CHECK(kind='remove'))";
     /** Additive explicit laboratory profile. Existing reader receipts/schema and all rows remain unchanged. */

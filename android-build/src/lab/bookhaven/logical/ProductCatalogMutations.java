@@ -30,18 +30,29 @@ public final class ProductCatalogMutations {
     public ProductCatalogMutations(ProductCatalogAuthority authority,NativeAdmission admission,Runnable invalidateTranscript){
         this.authority=Objects.requireNonNull(authority);this.store=authority.nativeStore();this.blobs=authority.blobPort();this.admission=Objects.requireNonNull(admission);this.invalidateTranscript=Objects.requireNonNull(invalidateTranscript);
     }
-    private State writable(long revision)throws IOException {
+    private State checkedWritable(long revision)throws IOException {
         State s=authority.status();
         if(s.mode!=Mode.ACTIVE||s.revision!=revision||!s.pending.isEmpty())throw new IOException("Catalog mutation owner");
-        authority.invalidateOwnerLeases(invalidateTranscript);return s;
+        return s;
     }
-    public Book importOriginal(long revision,String origin,UUID receipt,long generation)throws IOException{
-        State old=writable(revision);
+    private State writable(long revision)throws IOException{
+        State s=checkedWritable(revision);authority.invalidateOwnerLeases(invalidateTranscript);return s;
+    }
+    public static final class ImportResult {
+        final Book book;final boolean duplicate;
+        ImportResult(Book book,boolean duplicate){this.book=book;this.duplicate=duplicate;}
+    }
+    public ImportResult importOriginal(long revision,String origin,UUID receipt,long generation)throws IOException{
+        State old=checkedWritable(revision);
         if(!"saf".equals(origin)&&!"drive".equals(origin))throw new IOException("Native source origin");
         try(ClaimedOriginal source=admission.claim(origin,receipt,generation)){
-            Book admitted=source.book();ProductLegacyHistory history=authority.journal().inventory(old.exportDigest);
-            final Book book=history==null?admitted:history.mergeOnImport(admitted,old);UUID operation=source.operation();
-            boolean cbr=validateClaim(source,book);
+            Book admitted=source.book();boolean cbr=validateClaim(source,admitted);
+            Book existing=existingOriginal(old,admitted,store::abandonedImportRetry);
+            if(existing!=null){verifyDuplicate(source,admitted,existing);return new ImportResult(existing,true);}
+            authority.invalidateOwnerLeases(invalidateTranscript);
+            ProductLegacyHistory history=authority.journal().inventory(old.exportDigest);
+            final Book book=history==null?admitted:history.mergeOnImport(admitted,old,store::abandonedImportRetry);UUID operation=source.operation();
+            validateClaim(source,book);
             // Native source/pack claim is operation scoped, one use per exact media ID.
             Map<UUID,UUID> tokens=new HashMap<>();for(Ref ref:book.refs.values())tokens.put(ref.id,UUID.randomUUID());
             LogicalRepository repo=new LogicalRepository(store,blobs,(t,op,m)->{
@@ -50,8 +61,50 @@ public final class ProductCatalogMutations {
             repo.begin(revision,operation,book);
             for(Ref ref:book.refs.values())repo.ingest(revision+1,operation,ref.id,tokens.get(ref.id));
             if(!authority.documentCurrent())throw new IOException("Native import interrupted before commit");
-            if(cbr)return repo.commitCbrPack(revision+1,operation,book,pending->verifyCbrCommit((ClaimedCbr)source,pending));
-            return repo.commit(revision+1,operation);
+            if(cbr)return new ImportResult(repo.commitCbrPack(revision+1,operation,book,pending->verifyCbrCommit((ClaimedCbr)source,pending)),false);
+            return new ImportResult(repo.commit(revision+1,operation),false);
+        }
+    }
+    /** Same admitted bytes, never title or remote alias. A derived legacy ref is
+     * not an original; known historical fingerprint collisions require reconciliation. */
+    private static boolean exactOriginal(Book existing,Book incoming){
+        Ref a=existing.refs.get("source"),b=incoming.refs.get("source");
+        return existing.representation==Representation.ORIGINAL&&existing.format.equals(incoming.format)&&a.kind.equals(b.kind)&&a.size==b.size&&a.sha.equals(b.sha);
+    }
+    private static boolean matchingDerivedHistory(Book existing,Book incoming)throws IOException{
+        if(existing.representation==Representation.ORIGINAL||!existing.format.equals(incoming.format))return false;
+        try{String hash=new JSONObject(incoming.legacyMetadata).optString("contentHash");
+            return !hash.isEmpty()&&hash.equals(new JSONObject(existing.legacyMetadata).optString("contentHash"));
+        }catch(JSONException failure){throw new IOException("Historical source metadata",failure);}
+    }
+    interface AbandonedImportProof {boolean retry(Book retired,long revision)throws IOException;}
+    static Book existingOriginal(State state,Book incoming,AbandonedImportProof abandoned)throws IOException{
+        Book found=null;
+        for(Book live:state.books.values()){
+            if(matchingDerivedHistory(live,incoming))throw new IOException("Historical source reconciliation required");
+            if(!exactOriginal(live,incoming))continue;
+            if(found!=null)throw new IOException("Ambiguous live source");found=live;
+        }
+        if(found!=null)return found;
+        for(Book retired:state.retired.values()){
+            if((exactOriginal(retired,incoming)||matchingDerivedHistory(retired,incoming))&&!abandoned.retry(retired,state.revision))throw new IOException("Retired source restoration required");
+        }return null;
+    }
+    private void verifyDuplicate(ClaimedOriginal source,Book admitted,Book existing)throws IOException{
+        Ref raw=admitted.refs.get("source");
+        try(java.io.InputStream stream=source.consume(raw.id).open()){
+            SourceProof proof=SourceProof.read(stream,raw.size,()->!authority.documentCurrent());
+            if(proof.size!=raw.size||!raw.sha.equals(proof.rawSha))throw new IOException("Import source changed");
+        }
+        verifyExistingDuplicate(existing,blobs,this::verifyDurableCbr);
+        if(!authority.documentCurrent())throw new IOException("Existing source unverified");
+    }
+    static void verifyExistingDuplicate(Book existing,Blobs verifier,CbrCommitProof cbrProof)throws IOException{
+        if(!verifier.verify(existing.refs.get("source")))throw new IOException("Existing source unverified");
+        if("cbr".equals(existing.format)){
+            Ref pack=existing.refs.get("comicPages");
+            if(pack==null||!ProfileLimits.CBR_PACK_KIND.equals(pack.kind)||!verifier.verify(pack))throw new IOException("Existing CBR pack unverified");
+            cbrProof.verify(existing);
         }
     }
     private static boolean validateClaim(ClaimedOriginal source,Book book)throws IOException{

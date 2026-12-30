@@ -188,7 +188,7 @@ try{
    ['next-speech/ProductSpeechProtocolTest.java','ProductSpeechProtocolTest'],
    ['next-speech/ProductSpeechSessionTest.java','ProductSpeechSessionTest'],
   ].map(([path,name])=>['labs/g17-product-update-cut/'+path,'org.brick.bookhaven.r13.'+name]);
-  const logicalTests=['LogicalRepositoryTest','CbrPackAuthorityTest','CbzPngAdmissionTest','CoreValidationParityTest','GenericZipVisitorTest','NativeCbzAdmissionTaskTest']
+  const logicalTests=['LogicalRepositoryTest','ProductImportMatchTest','CbrPackAuthorityTest','CbzPngAdmissionTest','CoreValidationParityTest','GenericZipVisitorTest','NativeCbzAdmissionTaskTest']
    .map(name=>['labs/native-durable-media/logical/tests/'+name+'.java','lab.bookhaven.logical.'+name]);
   const canonicalTests=[...orgTests,...protocolTests,...logicalTests];
   run('Compile actual canonical Android source (pinned ECJ SDK35 + Maven)', 'java',['-jar',ecj,'-8','-proc:none','-classpath',toolchain.classpath,'-d',canonicalDir,...sources]);

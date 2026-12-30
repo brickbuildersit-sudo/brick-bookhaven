@@ -102,8 +102,8 @@ public final class ProductCatalogPort implements ProductCatalogTransport {
     private Object invokeMutation(String operation,JSONArray args)throws Exception{
         switch(operation){
             case "catalogImport":{arity(args,4);requireMutations();long rev=integer(args.get(0),ProductCatalogWindow.MAX_SAFE);
-                Book b=mutations.importOriginal(rev,str(args.get(1)),uuid(args.get(2)),integer(args.get(3),ProductCatalogWindow.MAX_SAFE));
-                return new JSONObject().put("revision",authority.status().revision).put("book",bookProjection(b));}
+                ProductCatalogMutations.ImportResult result=mutations.importOriginal(rev,str(args.get(1)),uuid(args.get(2)),integer(args.get(3),ProductCatalogWindow.MAX_SAFE));
+                return new JSONObject().put("revision",authority.status().revision).put("duplicate",result.duplicate).put("book",bookProjection(result.book));}
             case "catalogRecoverComplete":{arity(args,2);requireMutations();Book b=mutations.recoverComplete(integer(args.get(0),ProductCatalogWindow.MAX_SAFE),uuid(args.get(1)));return new JSONObject().put("revision",authority.status().revision).put("book",bookProjection(b));}
             case "catalogAssignCover":{arity(args,6);requireMutations();if(coverAdmission==null)throw new IOException("Native cover admission unavailable");return receipt(mutations.assignCover(integer(args.get(0),ProductCatalogWindow.MAX_SAFE),uuid(args.get(1)),uuid(args.get(2)),str(args.get(3)),uuid(args.get(4)),integer(args.get(5),ProductCatalogWindow.MAX_SAFE),coverAdmission));}
             case "catalogAbandonIncomplete":{arity(args,2);requireMutations();mutations.abandonIncomplete(integer(args.get(0),ProductCatalogWindow.MAX_SAFE),uuid(args.get(1)));return revisionReceipt();}

@@ -16,7 +16,12 @@ function confirmedCoverPatch(books,book,role,previous){
 export function createNativeLibraryUi({repository,replaceBooks,changed}){
  const project=async()=>{const next=repository.initial.books;replaceBooks(next);await changed();return next;};
  async function importReceipt(origin,receipt,generation){
-  const reply=await repository.importNativeReceipt(origin,receipt,generation),next=await project();
+  const reply=await repository.importNativeReceipt(origin,receipt,generation);
+  if(reply?.duplicate===true){
+   const book=repository.initial.books.find(row=>row.entryId===reply.book?.id&&row.incarnation===reply.book?.incarnation);
+   if(!book)throw Error('No se confirmó el ejemplar existente.');return {...book,duplicate:true};
+  }
+  const next=await project();
   const book=next.find(row=>row.entryId===reply?.book?.id);if(!book)throw Error('No se confirmó el libro nativo.');return book;
  }
  async function assignCover(book,side,file){
