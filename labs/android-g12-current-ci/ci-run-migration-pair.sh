@@ -18,15 +18,8 @@ esac
 printf 'Synthetic migration profile: %s\n' "$BH_MIGRATION_PROFILE"
 [[ "$ANDROID_SERIAL" =~ ^emulator-[0-9]+$ ]]
 A=(adb -P 5037 -s "$ANDROID_SERIAL")
-test "$("${A[@]}" emu avd name | head -1 | tr -d '\r')" = BookHavenLabCI35
-test "$("${A[@]}" shell getprop ro.kernel.qemu | tr -d '\r')" = 1
-counts=$("${A[@]}" shell "dumpsys account | grep -E '^ *Accounts: [0-9]+$'" | tr -d '\r')
-test -n "$counts"; if printf '%s\n' "$counts" | grep -Ev '^ *Accounts: 0$'; then exit 1; fi
-"${A[@]}" shell cmd connectivity airplane-mode enable
-"${A[@]}" shell svc wifi disable
-"${A[@]}" shell svc data disable
-"${A[@]}" shell settings put global mobile_data 0
 R="$RUNNER_TEMP/g12-migration"
+python labs/android-g12-current-ci/ci-migration-readiness.py --adb "$(command -v adb)" --serial "$ANDROID_SERIAL" --report "$R/evidence/emulator-preflight.json" --deadline "$BH_MIGRATION_DEADLINE_EPOCH"
 # Exact product source contract, same disposable Android (real SQLite/JSON).
 # Tests are NOT packaged in either APK; only synthetic in-memory/scoped SQLite databases.
 contract="$R/history-contract"
