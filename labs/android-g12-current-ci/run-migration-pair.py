@@ -750,7 +750,119 @@ def graphic_geometry_receipt(witness):
  w,h=witness['viewport']
  def relative(rect):return [round(v/(w if i%2==0 else h)*1000) for i,v in enumerate(rect)]
  return {'target_permille':relative(witness['hit']),'toolbar_permille':{k:relative(v) for k,v in witness['toolbar'].items()}}
+class GraphicSwipeRejected(WitnessError):
+ def __init__(self,reason,diagnostic):
+  super().__init__(reason);self.diagnostic=diagnostic
+def effective_density(raw):
+ rows={}
+ for line in raw.splitlines():
+  match=re.fullmatch(r'(Physical|Override) density: ([0-9]+)',line.strip())
+  if not match or match[1] in rows:raise WitnessError('GRAPHIC_DENSITY_UNVERIFIED')
+  rows[match[1]]=int(match[2])
+ if 'Physical' not in rows or any(not 120<=v<=640 for v in rows.values()):raise WitnessError('GRAPHIC_DENSITY_UNVERIFIED')
+ return rows.get('Override',rows['Physical'])
+def swipe_permille(rect,view):
+ return [round(v/(view[i%2])*1000) for i,v in enumerate(rect)]
+def graphic_swipe_snapshot(ns,view,density,kind,current,next_page):
+ diagnostic={'scope_counts':graphic_scope_counts(ns,view),'density_dpi':density}
+ def reject(reason):raise GraphicSwipeRejected(reason,diagnostic)
+ if kind!='rar4' or (current,next_page) not in ((1,2),(2,1)) or not graphic_scope(ns,view,kind,current):reject('GRAPHIC_SWIPE_SCOPE_UNVERIFIED')
+ if not isinstance(density,int) or not 120<=density<=640:reject('GRAPHIC_DENSITY_UNVERIFIED')
+ image=graphic_visible_nodes(ns,view,f'Página {current}')[0]
+ if image.get('class') not in ('android.widget.Image','android.view.View'):reject('GRAPHIC_IMAGE_CLASS_UNVERIFIED')
+ box=valid_bounds(image.get('bounds',''),view);x,y,z,w=box
+ # Frozen and candidate source use device-width initial-scale=1. The exact
+ # pinned RAR4 has no RTL flag; both readers default LTR, unmodified by this route.
+ # 15% inset at each edge, >45 CSS px plus 5 CSS px guard; 350ms real gesture.
+ left=x+(z-x)*15//100;right=z-(z-x)*15//100;middle=(y+w)//2
+ inset=max(3,(3*density+159)//160)
+ corridor=(left-inset,middle-inset,right+inset+1,middle+inset+1)
+ diagnostic.update(image_permille=swipe_permille(box,view),corridor_permille=swipe_permille(corridor,view),travel_css_lower_bound=(right-left)*160//density)
+ if not (x<corridor[0]<corridor[2]<z and y<corridor[1]<corridor[3]<w) or (right-left)*160<=50*density:reject('GRAPHIC_SWIPE_TRAVEL_OR_INSET_UNVERIFIED')
+ labels={'close':'Cerrar cómic','prev':'Página anterior','next':'Página siguiente','slider':'Ir a página','brightness':'Luminosidad','status':f'Página {current} / 2'}
+ optional={'direction':'Modo de lectura','spread':'Páginas dobles','guide':'Modo viñetas (detección o cuadrantes)','zoom_in':'Ampliar','zoom_out':'Reducir'}
+ toolbar={}
+ for alias,label in {**labels,**optional}.items():
+  found=graphic_visible_nodes(ns,view,label)
+  if alias not in labels and not found:continue
+  if len(found)!=1:reject('GRAPHIC_SWIPE_TOOLBAR_UNVERIFIED')
+  toolbar[alias]=valid_bounds(found[0].get('bounds',''),view)
+ diagnostic['toolbar_permille']={k:swipe_permille(v,view) for k,v in toolbar.items()}
+ control_hits=[k for k,v in toolbar.items() if any_overlap(corridor,v)]
+ if control_hits:
+  diagnostic['control_overlap_aliases']=control_hits;reject('GRAPHIC_SWIPE_CONTROL_OVERLAP')
+ parents={child:parent for parent in ns for child in parent};ancestors=set();parent=parents.get(image)
+ while parent is not None:
+  ancestors.add(parent);parent=parents.get(parent)
+ descendants=set(image.iter('node'));structural={'android.webkit.WebView','android.view.View','android.view.ViewGroup','android.widget.FrameLayout','android.widget.LinearLayout'}
+ safe_classes=structural|{'android.widget.Image','android.widget.Button','android.widget.SeekBar','android.widget.CheckBox','android.widget.EditText','android.widget.TextView'}
+ overlap_counts={};overlap_rects=[]
+ for node in ns:
+  if node is image or node.get('visible-to-user','').strip().casefold()=='false':continue
+  rect=valid_bounds(node.get('bounds',''),view)
+  if not rect or not any_overlap(corridor,rect):continue
+  own=node.get('package')==P;klass=node.get('class','')
+  actionable=node.get('enabled','true')=='true' and (node.get('clickable')=='true' or node.get('checkable')=='true' or node.get('long-clickable')=='true' or klass in ('android.widget.SeekBar','android.widget.EditText'))
+  named_control=any(label in (node.get('text','').strip(),node.get('content-desc','').strip()) for label in (*labels.values(),*optional.values()))
+  # Only a structural owned ancestor of actual image (stageBody receives
+  # pointers), or inert structural descendant, is exempt. Not arbitrary wrappers.
+  labelled=bool(node.get('text','').strip() or node.get('content-desc','').strip())
+  if own and not named_control and (node in ancestors and klass in structural and (not actionable or not labelled) or node in descendants and klass in structural and not actionable):continue
+  if own and not actionable and not named_control:continue
+  tag=('own' if own else 'foreign')+':'+(klass if klass in safe_classes else 'OTHER')
+  overlap_counts[tag]=overlap_counts.get(tag,0)+1
+  if len(overlap_rects)<8:overlap_rects.append({'kind':tag,'rect_permille':swipe_permille(rect,view)})
+ if overlap_counts:
+  diagnostic.update(overlap_counts=overlap_counts,overlap_rects=overlap_rects);reject('GRAPHIC_SWIPE_ACTIONABLE_OR_FOREIGN_OVERLAP')
+ start,end=(right,left) if next_page>current else (left,right)
+ return {'points':(start,middle,end,middle),'image':box,'toolbar':toolbar,'corridor':corridor,'viewport':view,'density':density,'diagnostic':diagnostic}
+def graphic_swipe_turn(arm,kind,current,next_page):
+ req(a.cbr_derived=='rar4' and not a.preferences and not a.multi_format and kind=='rar4' and arm in MULTI_PHASES and phase==arm+'_'+kind,'Unexpected CBR swipe phase')
+ key=f'{arm}-{kind}-{current}-to-{next_page}'
+ arm_apk='base' if arm=='base' else 'candidate'
+ verify_prompt_isolation(arm_apk);verify_multi_fixture_pins()
+ pid=adb('shell','pidof',P);req(re.fullmatch(r'\d+',pid) and foreground({P}),'Graphic swipe owner not verified')
+ evidence={'status':'PRE_SWIPE_REJECTED','arm':arm,'kind':kind,'from_page':current,'to_page':next_page,'button_guard':'NOT_RUN_PRIMARY_SWIPE_PROFILE','gesture':'LTR_HORIZONTAL_SWIPE'}
+ try:
+  first=graphic_swipe_snapshot(nodes({P}),viewport(),effective_density(adb('shell','wm','density')),kind,current,next_page)
+  evidence.update(first['diagnostic'])
+  second=graphic_swipe_snapshot(nodes({P}),viewport(),effective_density(adb('shell','wm','density')),kind,current,next_page)
+  if first!=second:evidence['changed_geometry']=second['diagnostic']
+  req(first==second,'GRAPHIC_SWIPE_GEOMETRY_CHANGED')
+  verify_prompt_isolation(arm_apk)
+  req(foreground({P}) and adb('shell','pidof',P)==pid and phase==arm+'_'+kind,'GRAPHIC_SWIPE_OWNER_CHANGED')
+ except GraphicSwipeRejected as ex:
+  receipt('graphic_swipes',key,{**evidence,**ex.diagnostic,'reason':str(ex)});raise
+ except (WitnessError,RuntimeError) as ex:
+  receipt('graphic_swipes',key,{**evidence,'reason':str(ex) if str(ex) in ('GRAPHIC_DENSITY_UNVERIFIED','GRAPHIC_SWIPE_GEOMETRY_CHANGED','GRAPHIC_SWIPE_OWNER_CHANGED') else 'GRAPHIC_SWIPE_PRECONDITION_UNVERIFIED'});raise
+ evidence.update(status='PRE_SWIPE_VERIFIED')
+ receipt('graphic_swipes',key,evidence)
+ if not foreground({P}) or adb('shell','pidof',P)!=pid or phase!=arm+'_'+kind:
+  receipt('graphic_swipes',key,{**evidence,'status':'PRE_SWIPE_OWNER_CHANGED'});raise RuntimeError('Graphic swipe owner changed before gesture')
+ adb('shell','input','swipe',*(str(v) for v in second['points']),'350')
+ # One gesture only. A post-observation failure is never a retry instruction.
+ until=time.monotonic()+45;counts={};last={}
+ while time.monotonic()<until:
+  if not foreground({P}) or adb('shell','pidof',P)!=pid:
+   receipt('graphic_swipes',key,{**evidence,'status':'POST_OWNER_LOST'});raise RuntimeError('Graphic swipe owner changed after gesture')
+  try:
+   ns=nodes({P});view=viewport();last=graphic_scope_counts(ns,view)
+   if graphic_scope(ns,view,kind,next_page):
+    try:
+     verify_prompt_isolation(arm_apk)
+     req(foreground({P}) and adb('shell','pidof',P)==pid and phase==arm+'_'+kind,'Graphic swipe owner changed after page')
+    except RuntimeError:
+     receipt('graphic_swipes',key,{**evidence,'status':'POST_ISOLATION_OR_OWNER_UNVERIFIED','graphic_scope_counts':last});raise
+    receipt('graphic_swipes',key,{**evidence,'status':'POST_PAGE_VERIFIED','graphic_scope_counts':last});return
+   reason='GRAPHIC_POST_SCOPE_NOT_VERIFIED'
+  except WitnessError as ex:reason=str(ex)
+  except ET.ParseError:reason='AX_PARSE_FAILED'
+  except subprocess.SubprocessError:reason='ADB_OBSERVATION_FAILED'
+  counts[reason]=counts.get(reason,0)+1;time.sleep(.5)
+ receipt('graphic_swipes',key,{**evidence,'status':'POST_PAGE_UNVERIFIED','observations':counts,'graphic_scope_counts':last})
+ raise RuntimeError('Expected graphic reader/page not verified after single guarded swipe')
 def graphic_turn(arm,kind,current,next_page):
+ if a.cbr_derived=='rar4' and not a.preferences:return graphic_swipe_turn(arm,kind,current,next_page)
  req(arm in MULTI_PHASES and kind in MULTI_SPECS and phase==arm+'_'+kind,'Unexpected graphic action phase')
  key=f'{arm}-{kind}-{current}-to-{next_page}'
  pid=adb('shell','pidof',P);req(re.fullmatch(r'\d+',pid) and foreground({P}),'Graphic owner not verified')
