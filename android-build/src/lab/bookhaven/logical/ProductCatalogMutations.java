@@ -48,15 +48,15 @@ public final class ProductCatalogMutations {
         State old=checkedWritable(revision);
         if(!"saf".equals(origin)&&!"drive".equals(origin))throw new IOException("Native source origin");
         try(ClaimedOriginal source=admission.claim(origin,receipt,generation)){
-            Book admitted=source.book();boolean cbr=validateClaim(source,admitted);verifyTxtAdmissionIdentity(admitted);
+            Book admitted=source.book();boolean cbr=validateClaim(source,admitted);verifyReflowAdmissionIdentity(admitted);
             ImportMatch match=matchOriginal(old,admitted,this::abandonedRetry);
             if(match.live!=null){verifyDuplicate(source,admitted,match.live);return new ImportResult(match.live,true);}
             if(!match.retired.isEmpty())return restoreOriginal(revision,old,admitted,source,match.retired);
             return importNew(revision,old,admitted,source,cbr);
         }
     }
-    private static void verifyTxtAdmissionIdentity(Book b)throws IOException{
-        if(!"txt".equals(b.format))return;
+    private static void verifyReflowAdmissionIdentity(Book b)throws IOException{
+        if(!ProductDerivedTxtRestore.textFormat(b.format))return;
         try{if(!b.refs.get("source").sha.equals(new JSONObject(b.legacyMetadata).getString("contentHash")))throw new IOException("TXT admission fingerprint mismatch");}
         catch(JSONException e){throw new IOException("TXT admission metadata",e);}
     }
@@ -169,7 +169,7 @@ public final class ProductCatalogMutations {
     private static boolean matchingDerivedHistory(Book existing,Book incoming)throws IOException{
         if(existing.representation==Representation.ORIGINAL||!existing.format.equals(incoming.format))return false;
         try{String hash=new JSONObject(incoming.legacyMetadata).optString("contentHash");
-            return !hash.isEmpty()&&(hash.equals(new JSONObject(existing.legacyMetadata).optString("contentHash"))||("txt".equals(existing.format)&&existing.aliases.contains(hash)));
+            return !hash.isEmpty()&&(hash.equals(new JSONObject(existing.legacyMetadata).optString("contentHash"))||(ProductDerivedTxtRestore.textFormat(existing.format)&&existing.aliases.contains(hash)));
         }catch(JSONException failure){throw new IOException("Historical source metadata",failure);}
     }
     interface AbandonedImportProof {boolean retry(Book retired,long revision)throws IOException;}

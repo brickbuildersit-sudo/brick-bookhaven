@@ -102,7 +102,7 @@ public final class ProductCatalogPort implements ProductCatalogTransport {
     private JSONObject importAcknowledgment(ProductCatalogMutations.ImportResult result,JSONArray args)throws Exception{
         JSONObject ack=new JSONObject().put("revision",authority.status().revision).put("duplicate",result.duplicate).put("book",bookProjection(result.book));
         ProductDerivedTxtRestore.Prepared p=result.derived;
-        if(p!=null)ack.put("derivedRebind",new JSONObject().put("kind","legacy-derived-txt-rebind").put("origin",str(args.get(1))).put("receipt",str(args.get(2))).put("generation",integer(args.get(3),ProductCatalogWindow.MAX_SAFE)).put("op",p.record.op.toString()).put("oldEntry",p.record.oldEntry.toString()).put("oldIncarnation",p.record.oldIncarnation.toString()).put("rawSha",p.rawSha).put("rawSize",p.rawSize));
+        if(p!=null)ack.put("derivedRebind",new JSONObject().put("kind","legacy-derived-"+result.book.format+"-rebind").put("origin",str(args.get(1))).put("receipt",str(args.get(2))).put("generation",integer(args.get(3),ProductCatalogWindow.MAX_SAFE)).put("op",p.record.op.toString()).put("oldEntry",p.record.oldEntry.toString()).put("oldIncarnation",p.record.oldIncarnation.toString()).put("rawSha",p.rawSha).put("rawSize",p.rawSize));
         return ack;
     }
     private Object invokeMutation(String operation,JSONArray args)throws Exception{

@@ -62,3 +62,13 @@ test('derived import rejects absent, spoofed raw identity, receipt, old owner re
  }
  const repo=await derivedRepository(rebind,{...derived,source:{...derived.source,sha:'c'.repeat(64)}});await assert.rejects(repo.importNativeReceipt('saf',id(4),1));
 });
+
+test('typed EPUB reflow rebind has an explicit format-specific ACK and raw source range',async()=>{
+ const epub={...derived,format:'epub'},proof={...rebind.derivedRebind,kind:'legacy-derived-epub-rebind',rawSize:2_000_000},ack={...rebind,book:epub,derivedRebind:proof};
+ const repo=await derivedRepository(ack,epub),reply=await repo.importNativeReceipt('saf',id(4),1);
+ assert.equal(reply.derivedRebind.kind,'legacy-derived-epub-rebind');assert.equal(repo.initial.books.find(b=>b.entryId===epub.id).format,'epub');
+ for(const invalid of [{...ack,derivedRebind:{...proof,kind:'legacy-derived-txt-rebind'}},{...ack,derivedRebind:{...proof,rawSize:25*1024*1024+1}},{...ack,book:{...epub,format:'cbz'}}]){
+  const denied=await derivedRepository(invalid,epub);await assert.rejects(denied.importNativeReceipt('saf',id(4),1));
+ }
+ const wrongProjection=await derivedRepository(ack,derived);await assert.rejects(wrongProjection.importNativeReceipt('saf',id(4),1));
+});

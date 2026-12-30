@@ -7,6 +7,7 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
+import java.util.zip.*;
 import org.json.*;
 import lab.bookhaven.AndroidCatalog;
 import lab.bookhaven.MediaLab;
@@ -57,6 +58,9 @@ public final class ProductSingleSourceRestoreTest {
         }
         Selected issuePdf(String title,byte[] raw)throws Exception{
             Selected s=new Selected(title,raw,false,"pdf");receipts.put(s.receipt,s);return s;
+        }
+        Selected issueEpub(String title,byte[] raw)throws Exception{
+            Selected s=new Selected(title,raw,false,"epub");receipts.put(s.receipt,s);return s;
         }
         public ProductCatalogMutations.ClaimedOriginal claim(String origin,UUID receipt,long generation)throws IOException{
             if(!"saf".equals(origin)||generation!=1)throw new IOException("Synthetic owner denied");
@@ -245,14 +249,15 @@ public final class ProductSingleSourceRestoreTest {
     private static final class LegacyTxtSeed{
         final Book book;final byte[] envelope;final JSONObject oldMetadata;
         LegacyTxtSeed()throws Exception{this(false);}
-        LegacyTxtSeed(boolean wrongOwner)throws Exception{
-            SourceProof raw=SourceProof.read(new ByteArrayInputStream(RAW),RAW.length,()->false);UUID entry=UUID.randomUUID(),inc=UUID.randomUUID(),key=UUID.randomUUID();
-            oldMetadata=new JSONObject().put("entryId",entry.toString()).put("incarnation",inc.toString()).put("title","Migrated QA TXT").put("format","txt").put("contentHash",raw.rawSha).put("textKey",key.toString());
-            byte[] payload=utf8(new JSONObject().put("content",new String(RAW,StandardCharsets.UTF_8)).put("structure",legacyTxtStructure()));
-            byte[] descriptor=utf8(new JSONObject().put("version",2).put("representation","legacy-derived-v2").put("entryId",(wrongOwner?UUID.randomUUID():entry).toString()).put("incarnation",inc.toString()).put("format","txt").put("historicalHash",raw.rawSha).put("profile","semantic-text").put("legacyKey",key.toString()).put("size",payload.length).put("sha",CatalogTranscriptStore.digest(payload)));
+        LegacyTxtSeed(boolean wrongOwner)throws Exception{this("txt",RAW,legacyTxtStructure(),wrongOwner);}
+        LegacyTxtSeed(String format,byte[] original,JSONObject structure,boolean wrongOwner)throws Exception{
+            SourceProof raw=SourceProof.read(new ByteArrayInputStream(original),original.length,()->false);String title="Migrated QA "+format.toUpperCase(Locale.ROOT);UUID entry=UUID.randomUUID(),inc=UUID.randomUUID(),key=UUID.randomUUID();
+            oldMetadata=new JSONObject().put("entryId",entry.toString()).put("incarnation",inc.toString()).put("title",title).put("format",format).put("contentHash",raw.rawSha).put("textKey",key.toString());
+            byte[] payload=utf8(new JSONObject().put("content",new String(RAW,StandardCharsets.UTF_8)).put("structure",structure));
+            byte[] descriptor=utf8(new JSONObject().put("version",2).put("representation","legacy-derived-v2").put("entryId",(wrongOwner?UUID.randomUUID():entry).toString()).put("incarnation",inc.toString()).put("format",format).put("historicalHash",raw.rawSha).put("profile","semantic-text").put("legacyKey",key.toString()).put("size",payload.length).put("sha",CatalogTranscriptStore.digest(payload)));
             ByteArrayOutputStream out=new ByteArrayOutputStream();DataOutputStream wire=new DataOutputStream(out);wire.writeInt(0x42484c32);wire.writeInt(descriptor.length);wire.write(descriptor);wire.write(payload);wire.flush();envelope=out.toByteArray();
             Ref source=new Ref(UUID.randomUUID(),CatalogTranscriptStore.digest(envelope),ProductLegacyDerivedV2.KIND,envelope.length);
-            book=new Book(entry,inc,"Migrated QA TXT","txt",Arrays.asList(raw.rawSha,key.toString()),Collections.emptyList(),0,"{}",oldMetadata.toString(),Collections.singletonMap("source",source));
+            book=new Book(entry,inc,title,format,Arrays.asList(raw.rawSha,key.toString()),Collections.emptyList(),0,"{}",oldMetadata.toString(),Collections.singletonMap("source",source));
         }
     }
     private static void seedLegacyTxt(Session s,LegacyTxtSeed... seeds)throws Exception{
@@ -273,7 +278,7 @@ public final class ProductSingleSourceRestoreTest {
     }
     private static void assertDerivedRestored(Session s,Book old,Selected raw,Book next,Receipt removed)throws Exception{
         require(next.id.equals(raw.book.id)&&next.incarnation.equals(raw.book.incarnation)&&!old.id.equals(next.id)&&!old.incarnation.equals(next.incarnation),"Derived restore reused owner");
-        Ref newRef=next.refs.get("source"),oldRef=old.refs.get("source");require(next.representation==Representation.LEGACY_DERIVED_V2&&!newRef.id.equals(oldRef.id)&&!newRef.id.equals(raw.book.refs.get("source").id)&&!newRef.sha.equals(oldRef.sha),"Derived replacement media identity/proof");
+        Ref newRef=next.refs.get("source"),oldRef=old.refs.get("source");require(next.representation==Representation.LEGACY_DERIVED_V2&&old.format.equals(next.format)&&!newRef.id.equals(oldRef.id)&&!newRef.id.equals(raw.book.refs.get("source").id)&&!newRef.sha.equals(oldRef.sha),"Derived replacement media identity/proof");
         JSONObject oldHeader=s.blobs.verifyProductDerived(old).descriptor,newHeader=s.blobs.verifyProductDerived(next).descriptor;
         require(oldHeader.getString("sha").equals(newHeader.getString("sha"))&&oldHeader.getLong("size")==newHeader.getLong("size")&&oldHeader.getString("historicalHash").equals(newHeader.getString("historicalHash")),"Derived payload changed");
         require(old.page==next.page&&old.readerRecord.equals(next.readerRecord)&&old.collections.equals(next.collections)&&old.aliases.equals(next.aliases)&&old.legacyMetadata.equals(next.legacyMetadata),"Latest legacy reader lost");
@@ -379,6 +384,55 @@ public final class ProductSingleSourceRestoreTest {
             require(s.state().revision==revision&&s.state().pending.isEmpty()&&s.state().books.isEmpty(),"Unproven derived root changed authority");
         }
     }
+    private static void zipEntry(ZipOutputStream zip,String name,String value)throws IOException{
+        byte[] bytes=value.getBytes(StandardCharsets.UTF_8);CRC32 crc=new CRC32();crc.update(bytes);ZipEntry entry=new ZipEntry(name);
+        entry.setMethod(ZipEntry.STORED);entry.setSize(bytes.length);entry.setCompressedSize(bytes.length);entry.setCrc(crc.getValue());entry.setTime(315532800000L);zip.putNextEntry(entry);zip.write(bytes);zip.closeEntry();
+    }
+    private static byte[] epubFixture()throws IOException{
+        ByteArrayOutputStream raw=new ByteArrayOutputStream();try(ZipOutputStream zip=new ZipOutputStream(raw)){
+            zipEntry(zip,"mimetype","application/epub+zip");
+            zipEntry(zip,"META-INF/container.xml","<container version='1.0' xmlns='urn:oasis:names:tc:opendocument:xmlns:container'><rootfiles><rootfile full-path='OEBPS/content.opf' media-type='application/oebps-package+xml'/></rootfiles></container>");
+            zipEntry(zip,"OEBPS/content.opf","<package xmlns='http://www.idpf.org/2007/opf' version='3.0' unique-identifier='id'><metadata xmlns:dc='http://purl.org/dc/elements/1.1/'><dc:title>Migrated QA EPUB</dc:title><dc:identifier id='id'>qa-reflow</dc:identifier><dc:language>es</dc:language></metadata><manifest><item id='c1' href='c1.xhtml' media-type='application/xhtml+xml'/><item id='c2' href='c2.xhtml' media-type='application/xhtml+xml'/><item id='c3' href='c3.xhtml' media-type='application/xhtml+xml'/></manifest><spine><itemref idref='c1'/><itemref idref='c2'/><itemref idref='c3'/></spine></package>");
+            String[] paragraphs=new String(RAW,StandardCharsets.UTF_8).split("\\n\\n");
+            for(int i=0;i<paragraphs.length;i++)zipEntry(zip,"OEBPS/c"+(i+1)+".xhtml","<html xmlns='http://www.w3.org/1999/xhtml'><head><title>QA</title></head><body><p>"+paragraphs[i]+"</p></body></html>");
+        }return raw.toByteArray();
+    }
+    private static JSONObject legacyEpubStructure(String unsafeRef)throws JSONException{
+        JSONObject doc=legacyTxtStructure().put("format","epub");JSONArray blocks=doc.getJSONArray("blocks");
+        for(int i=0;i<blocks.length();i++)blocks.getJSONObject(i).put("sourceRef",i==0&&unsafeRef!=null?unsafeRef:"OEBPS/c"+(i+1)+".xhtml");return doc;
+    }
+    private static Book advanceEpub(Session s,Book b,int position)throws Exception{
+        Book advanced=advance(s,b,position);JSONObject prior=new JSONObject(advanced.readerRecord).getJSONObject("text");
+        JSONArray notes=prior.optJSONArray("notes");if(notes==null)notes=new JSONArray();notes.put(new JSONObject().put("block","b"+position).put("start",0).put("end",position+1).put("text","Nota QA "+position).put("created",position));prior.put("notes",notes).put("audio",anchor(position));
+        s.mutations.progress(s.state().revision,UUID.randomUUID(),advanced.id,advanced.incarnation,position,"text",prior,1200);return s.live(advanced.id);
+    }
+    private static void derivedEpubTimeline(Path parent)throws Exception{
+        Path root=Files.createTempDirectory(parent,"derived-epub-restore-");byte[] raw=epubFixture();Path rawFile=root.resolve("qa-source.epub");Files.write(rawFile,raw,StandardOpenOption.CREATE_NEW);ProductOriginalPolicy.validate(rawFile,"epub",()->false);
+        LegacyTxtSeed seed=new LegacyTxtSeed("epub",raw,legacyEpubStructure(null),false);Book latest;Receipt removed;Selected retry;
+        try(Session s=new Session(root,false)){
+            seedLegacyTxt(s,seed);Book old=advanceEpub(s,s.live(seed.book.id),1);Receipt first=remove(s,old);
+            Selected altered=s.admission.issueEpub("altered.epub",raw);altered.bytes[0]^=1;long revision=s.state().revision;denied(()->s.importSelected(altered));require(s.state().revision==revision&&s.state().pending.isEmpty(),"Altered EPUB changed authority");
+            Selected selected=s.admission.issueEpub("renamed.epub",raw);Book next=s.importSelected(selected).book;assertDerivedRestored(s,old,selected,next,first);
+            // Keep the old annotation prefix while advancing the second cycle.
+            JSONObject text=new JSONObject(next.readerRecord).getJSONObject("text");JSONArray marks=text.getJSONArray("marks");marks.put(anchor(2));text.put("marks",marks).put("anchor",anchor(2));
+            s.mutations.progress(s.state().revision,UUID.randomUUID(),next.id,next.incarnation,2,"text",text,1200);
+            s.mutations.move(s.state().revision,next.id,next.incarnation,Collections.singletonList(new JSONObject().put("id","qa2").put("title","Coleccion QA 2").toString()));
+            latest=s.live(next.id);removed=remove(s,latest);retry=s.admission.issueEpub("cold.epub",raw);s.fault.beforeRows=2;denied(()->s.importSelected(retry));
+        }
+        try(Session s=new Session(root,false)){
+            State pending=s.state();RestoreRecord intent=s.store.restore(retry.op);Book staged=pending.pending.get(retry.op);denyGenericDerivedPublication(s,pending,intent,staged);
+            Book next=s.mutations.recoverComplete(pending.revision,retry.op);assertDerivedRestored(s,latest,retry,next,removed);
+            require(new JSONObject(next.readerRecord).getJSONObject("text").getJSONArray("notes").length()==1,"EPUB annotation not retained");
+        }
+    }
+    private static void denyDerivedEpub(Path parent,String unsafe,boolean wrongOwner)throws Exception{
+        Path root=Files.createTempDirectory(parent,"deny-derived-epub-");byte[] raw=epubFixture();LegacyTxtSeed seed=new LegacyTxtSeed("epub",raw,legacyEpubStructure(unsafe),wrongOwner);
+        try(Session s=new Session(root,false)){
+            if(wrongOwner){denied(()->seedLegacyTxt(s,seed));require(s.state().mode==Mode.SHADOW,"Wrong EPUB owner activated");return;}
+            seedLegacyTxt(s,seed);remove(s,s.live(seed.book.id));long revision=s.state().revision;denied(()->s.importSelected(s.admission.issueEpub("unsafe.epub",raw)));
+            require(s.state().revision==revision&&s.state().pending.isEmpty()&&s.state().books.isEmpty(),"Unsafe EPUB sourceRef changed authority");
+        }
+    }
     /** Seed two already-existing exact-copy owners in disposable state to model ambiguous retirements. */
     private static void ambiguousTimeline(Path parent)throws Exception{
         Path root=Files.createTempDirectory(parent,"ambiguous-restore-");
@@ -415,7 +469,7 @@ public final class ProductSingleSourceRestoreTest {
     }
     public static void main(String[] args)throws Exception{
         require(args.length==1&&args[0].startsWith("/data/local/tmp/bh-legacy-history-"),"Disposable Android root required");
-        restoreTimeline(Paths.get(args[0]));coverTimeline(Paths.get(args[0]));cacheOnlyPdfTimeline(Paths.get(args[0]));derivedTxtTimeline(Paths.get(args[0]));for(int mode=0;mode<3;mode++)deniedDerivedRoot(Paths.get(args[0]),mode);ambiguousTimeline(Paths.get(args[0]));wrongDigestTimeline(Paths.get(args[0]));
+        restoreTimeline(Paths.get(args[0]));coverTimeline(Paths.get(args[0]));cacheOnlyPdfTimeline(Paths.get(args[0]));derivedTxtTimeline(Paths.get(args[0]));derivedEpubTimeline(Paths.get(args[0]));denyDerivedEpub(Paths.get(args[0]),"../outside.xhtml",false);denyDerivedEpub(Paths.get(args[0]),"https://external.invalid/a.xhtml",false);denyDerivedEpub(Paths.get(args[0]),null,true);for(int mode=0;mode<3;mode++)deniedDerivedRoot(Paths.get(args[0]),mode);ambiguousTimeline(Paths.get(args[0]));wrongDigestTimeline(Paths.get(args[0]));
         System.out.println("PASS ProductSingleSourceRestore: actual SQLite/vault; two cycles, exact latest reader, abandon/cold retry and typed recovery");
     }
 }
