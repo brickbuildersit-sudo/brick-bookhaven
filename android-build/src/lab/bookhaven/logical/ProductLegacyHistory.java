@@ -68,13 +68,13 @@ final class ProductLegacyHistory {
         return result;
     }
     /** The root must be unique in the immutable browser inventory, not inferred from title or native aliases. */
-    UUID[] uniqueDerivedTextRoot(String format,String rawHash,String legacyKey)throws IOException{
-        if(!ProductDerivedTxtRestore.textFormat(format))throw new IOException("Derived reflow format unavailable");
+    UUID[] uniqueDerivedRoot(String format,String rawHash,String legacyKey)throws IOException{
+        if(!ProductDerivedTxtRestore.rebindFormat(format))throw new IOException("Derived reflow format unavailable");
         try{
             JSONArray books=shelf.optJSONArray("books");UUID[] root=null;
             if(books!=null)for(int i=0;i<books.length();i++){
                 JSONObject b=books.getJSONObject(i);if(!format.equals(b.optString("format"))||!rawHash.equals(b.optString("contentHash")))continue;
-                if(root!=null||!legacyKey.equals(b.optString("textKey")))throw new IOException("Ambiguous derived TXT origin");
+                if(root!=null||!legacyKey.equals(b.optString("cbz".equals(format)?"comicKey":"textKey")))throw new IOException("Ambiguous derived TXT origin");
                 root=new UUID[]{UUID.fromString(legacyId(b,"entryId","entry",i)),UUID.fromString(legacyId(b,"incarnation","incarnation",i))};
             }
             if(root==null)throw new IOException("Derived TXT origin unavailable");return root;

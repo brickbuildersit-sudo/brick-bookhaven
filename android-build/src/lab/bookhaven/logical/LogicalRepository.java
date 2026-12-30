@@ -182,7 +182,9 @@ public final class LogicalRepository {
         return true;
     }
     static String restoredMetadata(Book old)throws IOException{
-        require(restorableOriginal(old),"Retired source restoration profile unavailable");
+        require(restorableOriginal(old),"Retired source restoration profile unavailable");return retiredCoverMetadata(old);
+    }
+    static String retiredCoverMetadata(Book old)throws IOException{
         if(old.refs.size()==1)return old.legacyMetadata;
         try{
             JSONObject metadata=new JSONObject(old.legacyMetadata);

@@ -70,7 +70,7 @@ export async function openDerivedMedia(source,book,{signal}={}){
  if(desc.profile==='semantic-text')return openDerivedText(source,desc,base,bytes,signal);
  validateDerivedPages(desc,source.size,base);let closed=false,tail=Promise.resolve();
  return {pages:Object.freeze(desc.pages.map(({name,width,height})=>Object.freeze({name,width,height}))),
-  getPage(index,{signal}={}){const next=tail.then(async()=>{req(!closed&&Number.isInteger(index)&&index>=0&&index<desc.pages.length,'Página histórica inválida.');const p=desc.pages[index],blob=new Blob([await bytes(base+p.offset,p.size,signal)],{type:p.mime});req(await hashProductBlob(blob,{signal})===p.sha,'Página histórica alterada.');return {name:p.name,width:p.width,height:p.height,blob};});tail=next.catch(()=>{});return next;},
+  getPage(index,{signal,maxBytes=MAX_PAGE}={}){const next=tail.then(async()=>{req(!closed&&Number.isInteger(index)&&index>=0&&index<desc.pages.length,'Página histórica inválida.');const p=desc.pages[index];req(int(maxBytes,MAX_PAGE)&&p.size<=maxBytes,'Página histórica fuera del límite solicitado.');const blob=new Blob([await bytes(base+p.offset,p.size,signal)],{type:p.mime});req(await hashProductBlob(blob,{signal})===p.sha,'Página histórica alterada.');return {name:p.name,width:p.width,height:p.height,blob};});tail=next.catch(()=>{});return next;},
   close(){closed=true;return source.close();}
  };
 }

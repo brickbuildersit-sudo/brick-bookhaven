@@ -124,12 +124,15 @@ public final class NativeBlobPort implements Blobs {
     /** Explicit long-lived verified lease for the bounded experimental source profile.
      * No caller can use this path without generation lease protection enabled. */
     static final class DerivedReadPermit{
-        final Ref ref;final UUID entry,incarnation;
-        private DerivedReadPermit(Book book){ref=book.refs.get("source");entry=book.id;incarnation=book.incarnation;}
+        final Ref ref;final UUID entry,incarnation;private final String descriptor;private final long payloadOffset;
+        private DerivedReadPermit(Book book,ProductLegacyDerivedV2.Header header){ref=book.refs.get("source");entry=book.id;incarnation=book.incarnation;descriptor=header.descriptor.toString();payloadOffset=header.payloadOffset;}
+        ProductLegacyDerivedV2.Header header()throws IOException{
+            try{return new ProductLegacyDerivedV2.Header(new org.json.JSONObject(descriptor),payloadOffset);}catch(org.json.JSONException e){throw new IOException("Verified derived descriptor unavailable",e);}
+        }
         boolean matches(UUID entry,UUID incarnation,Ref source){return this.entry.equals(entry)&&this.incarnation.equals(incarnation)&&ref.equals(source);}
     }
     DerivedReadPermit verifyDerivedRead(Book book)throws IOException{
-        verifyProductDerived(book);return new DerivedReadPermit(book);
+        return new DerivedReadPermit(book,verifyProductDerived(book));
     }
     VerifiedRangeReader openVerifiedDerivedRead(DerivedReadPermit permit)throws IOException{
         if(permit==null||!ProductLegacyDerivedV2.KIND.equals(permit.ref.kind))throw new IOException("Derived read permit required");

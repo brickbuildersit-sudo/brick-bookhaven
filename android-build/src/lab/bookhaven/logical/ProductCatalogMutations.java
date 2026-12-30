@@ -48,15 +48,15 @@ public final class ProductCatalogMutations {
         State old=checkedWritable(revision);
         if(!"saf".equals(origin)&&!"drive".equals(origin))throw new IOException("Native source origin");
         try(ClaimedOriginal source=admission.claim(origin,receipt,generation)){
-            Book admitted=source.book();boolean cbr=validateClaim(source,admitted);verifyReflowAdmissionIdentity(admitted);
+            Book admitted=source.book();boolean cbr=validateClaim(source,admitted);verifyHistoricalAdmissionIdentity(admitted);
             ImportMatch match=matchOriginal(old,admitted,this::abandonedRetry);
             if(match.live!=null){verifyDuplicate(source,admitted,match.live);return new ImportResult(match.live,true);}
             if(!match.retired.isEmpty())return restoreOriginal(revision,old,admitted,source,match.retired);
             return importNew(revision,old,admitted,source,cbr);
         }
     }
-    private static void verifyReflowAdmissionIdentity(Book b)throws IOException{
-        if(!ProductDerivedTxtRestore.textFormat(b.format))return;
+    private static void verifyHistoricalAdmissionIdentity(Book b)throws IOException{
+        if(!ProductDerivedTxtRestore.textFormat(b.format)&&!("cbz".equals(b.format)&&b.refs.get("source").size<=SourceProof.LEGACY_LIMIT))return;
         try{if(!b.refs.get("source").sha.equals(new JSONObject(b.legacyMetadata).getString("contentHash")))throw new IOException("TXT admission fingerprint mismatch");}
         catch(JSONException e){throw new IOException("TXT admission metadata",e);}
     }
@@ -128,7 +128,7 @@ public final class ProductCatalogMutations {
     }
     private boolean abandonedRetry(Book retired,long revision)throws IOException{
         return store.abandonedImportRetry(retired,revision,(r,b,rev)->{
-            State state=authority.status();if(state.revision!=rev)throw new IOException("Derived TXT retry revision");derivedTxt.recheck(state,r,b,false);
+            State state=authority.status();if(state.revision!=rev)throw new IOException("Derived TXT retry revision");derivedTxt.recheck(state,r,b,false,()->!authority.documentCurrent());
         });
     }
     private void verifyConsumedDerived(State s,Book old,Receipt removed,RestoreRecord record)throws IOException{
@@ -143,13 +143,21 @@ public final class ProductCatalogMutations {
         authority.invalidateOwnerLeases(invalidateTranscript);if(!authority.documentCurrent())throw new IOException("Derived TXT admission revoked");
         Map<UUID,Book> pending=new LinkedHashMap<>(state.pending);pending.put(p.record.op,p.book);
         store.compareAndSetDerivedTxtRestore(state.revision,state.next(state.mode,state.exportDigest,state.books,pending),p.record,p.witness);
-        blobs.ingest(p.book.refs.get("source"),()->new java.io.ByteArrayInputStream(p.bytes));
+        ingestRebound(p);
         if(!authority.documentCurrent())throw new IOException("Derived TXT restore interrupted");return new ImportResult(commitDerivedTxt(p.record),false,p);
+    }
+    private void ingestRebound(ProductDerivedTxtRestore.Prepared p)throws IOException{
+        // MediaLab holds its root lock while it calls Source.open; acquire the old generation lease first.
+        if(!authority.documentCurrent())throw new IOException("Derived import revoked");
+        try(java.io.InputStream stream=p.envelope.source.open()){
+            if(!authority.documentCurrent())throw new IOException("Derived import revoked");java.util.concurrent.atomic.AtomicBoolean opened=new java.util.concurrent.atomic.AtomicBoolean();
+            blobs.ingest(p.book.refs.get("source"),()->{if(!opened.compareAndSet(false,true))throw new IOException("Derived stream replay");return stream;});
+        }
     }
     private Book commitDerivedTxt(RestoreRecord r)throws IOException{
         State s=authority.status();Book next=s.pending.get(r.op);RestoreRecord actual=store.restore(r.op);
         if(r.done||actual==null||actual.done||!actual.same(r)||s.revision!=r.before+1||s.pending.size()!=1||next==null)throw new IOException("Derived TXT restore intent");
-        verifyLiveSources(s);ProductDerivedTxtRestore.Witness proof=derivedTxt.recheck(s,r,next,true);
+        verifyLiveSources(s);ProductDerivedTxtRestore.Witness proof=derivedTxt.recheck(s,r,next,true,()->!authority.documentCurrent());
         Map<UUID,Book> books=new LinkedHashMap<>(s.books),pending=new LinkedHashMap<>(s.pending);books.put(next.id,next);pending.remove(r.op);
         if(!authority.documentCurrent())throw new IOException("Derived TXT restore revoked");store.compareAndSetDerivedTxtRestore(s.revision,s.next(s.mode,s.exportDigest,books,pending),r.completed(),proof);return next;
     }
@@ -169,7 +177,7 @@ public final class ProductCatalogMutations {
     private static boolean matchingDerivedHistory(Book existing,Book incoming)throws IOException{
         if(existing.representation==Representation.ORIGINAL||!existing.format.equals(incoming.format))return false;
         try{String hash=new JSONObject(incoming.legacyMetadata).optString("contentHash");
-            return !hash.isEmpty()&&(hash.equals(new JSONObject(existing.legacyMetadata).optString("contentHash"))||(ProductDerivedTxtRestore.textFormat(existing.format)&&existing.aliases.contains(hash)));
+            return !hash.isEmpty()&&(hash.equals(new JSONObject(existing.legacyMetadata).optString("contentHash"))||(ProductDerivedTxtRestore.rebindFormat(existing.format)&&existing.aliases.contains(hash)));
         }catch(JSONException failure){throw new IOException("Historical source metadata",failure);}
     }
     interface AbandonedImportProof {boolean retry(Book retired,long revision)throws IOException;}
@@ -247,7 +255,7 @@ public final class ProductCatalogMutations {
         if(!incomplete)throw new IOException("Verified source must be recovered, not abandoned");
         authority.invalidateOwnerLeases(invalidateTranscript);
         RestoreRecord intent=store.restore(operation);
-        if(intent!=null&&ProductDerivedTxtRestore.KIND.equals(intent.kind))store.abandonDerivedTxtRestore(revision,operation,pending,derivedTxt.recheck(s,intent,pending,false));
+        if(intent!=null&&ProductDerivedTxtRestore.KIND.equals(intent.kind))store.abandonDerivedTxtRestore(revision,operation,pending,derivedTxt.recheck(s,intent,pending,false,()->!authority.documentCurrent()));
         else if(intent!=null)store.abandonProductRestore(revision,operation,pending);else store.abandonProductPending(revision,operation,pending);
     }
     private LogicalRepository repository(){return new LogicalRepository(store,blobs,(t,o,m)->{throw new IOException("No import receipt");});}

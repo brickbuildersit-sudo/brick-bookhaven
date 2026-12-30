@@ -72,3 +72,11 @@ test('typed EPUB reflow rebind has an explicit format-specific ACK and raw sourc
  }
  const wrongProjection=await derivedRepository(ack,derived);await assert.rejects(wrongProjection.importNativeReceipt('saf',id(4),1));
 });
+
+test('CBZ decoded rebind ACK accepts large derived envelope but only full-SHA historical raw cap',async()=>{
+ const cbz={...derived,format:'cbz',source:{...derived.source,size:150*1024*1024}},proof={...rebind.derivedRebind,kind:'legacy-derived-cbz-rebind',rawSize:64*1024*1024},ack={...rebind,book:cbz,derivedRebind:proof};
+ const repo=await derivedRepository(ack,cbz);await repo.importNativeReceipt('saf',id(4),1);assert.equal(repo.initial.books.find(b=>b.entryId===cbz.id).format,'cbz');
+ for(const invalid of [{...ack,derivedRebind:{...proof,rawSize:64*1024*1024+1}},{...ack,derivedRebind:{...proof,kind:'legacy-derived-epub-rebind'}},{...ack,book:{...cbz,source:{...cbz.source,size:401*1024*1024+1}}},{...ack,book:{...cbz,format:'cbr'}}]){
+  const denied=await derivedRepository(invalid,cbz);await assert.rejects(denied.importNativeReceipt('saf',id(4),1));
+ }
+});

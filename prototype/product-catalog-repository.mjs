@@ -86,7 +86,7 @@ function validateLegacyRoomPreferences(legacyPrefs,legacyDemo){
 }
  function verifyDerivedRebind(r,origin,receipt,generation,before){
   const proof=r.derivedRebind,book=r.book;
-  ensure(['txt','epub'].includes(book?.format)&&proof?.kind===`legacy-derived-${book.format}-rebind`&&proof.origin===origin&&proof.receipt===receipt&&proof.generation===generation&&UUID.test(proof.op),'Recibo histórico nativo inválido.');
+  ensure(['txt','epub','cbz'].includes(book?.format)&&proof?.kind===`legacy-derived-${book.format}-rebind`&&proof.origin===origin&&proof.receipt===receipt&&proof.generation===generation&&UUID.test(proof.op),'Recibo histórico nativo inválido.');
   ensure(r.duplicate===false&&r.revision===before+2&&book?.representation==='LEGACY_DERIVED_V2','Restauración histórica no confirmada.');
   verifyDerivedOwner(proof,book);
   verifyDerivedHashes(proof,book);
@@ -94,10 +94,11 @@ function validateLegacyRoomPreferences(legacyPrefs,legacyDemo){
  function verifyDerivedOwner(proof,book){
   ensure(UUID.test(proof.oldEntry)&&UUID.test(proof.oldIncarnation)&&UUID.test(book.id)&&UUID.test(book.incarnation)&&new Set([proof.oldEntry,proof.oldIncarnation,book.id,book.incarnation,book.source?.id]).size===5,'Identidad histórica no confirmada.');
  }
+ function rebindRawLimit(format){return format==='txt'?1_000_000:format==='epub'?25*1024*1024:64*1024*1024;}
  function verifyDerivedHashes(proof,book){
   const sha=/^[a-f0-9]{64}$/;
-  ensure(UUID.test(book.source?.id)&&book.source?.kind==='application/x-bh-legacy-v2'&&sha.test(book.source.sha)&&Number.isSafeInteger(book.source.size)&&book.source.size>0&&book.source.size<=9*1024*1024+8,'Fuente histórica no confirmada.');
-  ensure(sha.test(proof.rawSha)&&proof.rawSha===book.summary?.contentHash&&proof.rawSha!==book.source.sha&&Number.isSafeInteger(proof.rawSize)&&proof.rawSize>0&&proof.rawSize<=(book.format==='txt'?1_000_000:25*1024*1024),'Huella histórica no confirmada.');
+  ensure(UUID.test(book.source?.id)&&book.source?.kind==='application/x-bh-legacy-v2'&&sha.test(book.source.sha)&&Number.isSafeInteger(book.source.size)&&book.source.size>0&&book.source.size<=(book.format==='cbz'?401*1024*1024:9*1024*1024+8),'Fuente histórica no confirmada.');
+  ensure(sha.test(proof.rawSha)&&proof.rawSha===book.summary?.contentHash&&proof.rawSha!==book.source.sha&&Number.isSafeInteger(proof.rawSize)&&proof.rawSize>0&&proof.rawSize<=rebindRawLimit(book.format),'Huella histórica no confirmada.');
  }
  function verifyDerivedProjection(reply,book){
   ensure(book?.entryId===reply.book.id&&book.incarnation===reply.book.incarnation&&book.representation==='LEGACY_DERIVED_V2'&&book.format===reply.book.format&&book.contentHash===reply.derivedRebind.rawSha,'Proyección histórica no confirmada.');

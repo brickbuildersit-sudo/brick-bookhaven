@@ -6,32 +6,48 @@ import java.util.*;
 import org.json.*;
 import static lab.bookhaven.logical.LogicalRepository.*;
 
-/** Native-only source-only TXT/EPUB reflow legacy rebind. Never labels decoded text as an original file. */
+/** Native-only TXT/EPUB reflow and CBZ decoded-page legacy rebind. Original archives are never reconstructed. */
 final class ProductDerivedTxtRestore {
     static final String KIND=ProductLegacyDerivedV2.KIND;
     private final NormalizedStateStore store;private final NativeBlobPort blobs;private final ProductMigrationJournal journal;
     ProductDerivedTxtRestore(NormalizedStateStore store,NativeBlobPort blobs,ProductMigrationJournal journal){this.store=store;this.blobs=blobs;this.journal=journal;}
     static void need(boolean ok,String reason)throws IOException{if(!ok)throw new IOException(reason);}
     static boolean textFormat(String format){return "txt".equals(format)||"epub".equals(format);}
-    static boolean profile(Book b){return b!=null&&b.representation==Representation.LEGACY_DERIVED_V2&&textFormat(b.format)&&b.refs.size()==1;}
-    static boolean sameRestored(Book old,Book next){
-        return profile(old)&&profile(next)&&old.format.equals(next.format)&&old.title.equals(next.title)&&old.page==next.page&&old.readerRecord.equals(next.readerRecord)&&old.legacyMetadata.equals(next.legacyMetadata)&&old.aliases.equals(next.aliases)&&old.collections.equals(next.collections);
+    static boolean rebindFormat(String format){return textFormat(format)||"cbz".equals(format);}
+    static boolean profile(Book b){
+        if(b==null||b.representation!=Representation.LEGACY_DERIVED_V2)return false;
+        if(textFormat(b.format))return b.refs.size()==1;
+        return "cbz".equals(b.format)&&Arrays.asList("source","coverFront","coverBack").containsAll(b.refs.keySet());
+    }
+    private static String restoredMetadata(Book old)throws IOException{
+        if(!"cbz".equals(old.format))return old.legacyMetadata;
+        if(old.refs.size()==1)try{
+            JSONObject m=new JSONObject(old.legacyMetadata);for(String role:Arrays.asList("coverFront","coverBack"))need(!m.has(role)&&!m.has(role+"Kind")&&!m.has(role+"Color"),"Unbound retired CBZ cover metadata");
+        }catch(JSONException e){throw new IOException("Retired CBZ cover metadata",e);}
+        return LogicalRepository.retiredCoverMetadata(old);
+    }
+    static boolean sameRestored(Book old,Book next)throws IOException{
+        return profile(old)&&profile(next)&&next.refs.size()==1&&old.format.equals(next.format)&&old.title.equals(next.title)&&old.page==next.page&&old.readerRecord.equals(next.readerRecord)&&restoredMetadata(old).equals(next.legacyMetadata)&&old.aliases.equals(next.aliases)&&old.collections.equals(next.collections);
     }
     private static String field(Book b,String name)throws IOException{
         try{return new JSONObject(b.legacyMetadata).getString(name);}catch(JSONException e){throw new IOException("Derived TXT metadata",e);}
     }
     private static final class Payload{
-        final JSONObject header;final byte[] body;final String raw,key;
-        Payload(JSONObject header,byte[] body,String raw,String key){this.header=header;this.body=body;this.raw=raw;this.key=key;}
+        final JSONObject header;final byte[] body;final ProductDerivedPages pages;final String raw,key;
+        Payload(JSONObject header,byte[] body,ProductDerivedPages pages,String raw,String key){this.header=header;this.body=body;this.pages=pages;this.raw=raw;this.key=key;}
+        boolean same(Payload other){return raw.equals(other.raw)&&key.equals(other.key)&&(pages==null?other.pages==null&&Arrays.equals(body,other.body):pages.same(other.pages));}
     }
     private Payload payload(Book b)throws IOException{
-        need(profile(b),"Derived TXT source-only profile");ProductLegacyDerivedV2.Header h=blobs.verifyProductDerived(b);
+        need(profile(b),"Derived rebind source profile");boolean cbz="cbz".equals(b.format);
+        NativeBlobPort.DerivedReadPermit permit=cbz?blobs.verifyDerivedRead(b):null;
+        ProductLegacyDerivedV2.Header h=cbz?permit.header():blobs.verifyProductDerived(b);
         try{
             JSONObject j=h.descriptor;String raw=j.getString("historicalHash"),key=j.getString("legacyKey");
-            need("semantic-text".equals(j.getString("profile"))&&raw.matches("[a-f0-9]{64}")&&raw.equals(field(b,"contentHash"))&&key.equals(field(b,"textKey")),"Derived TXT historical identity");
-            int size=j.getInt("size");need(size>0&&size<=8*1024*1024,"Derived TXT bound");byte[] body=readPayload(b.refs.get("source"),h.payloadOffset,size);
-            need(CatalogTranscriptStore.digest(body).equals(j.getString("sha")),"Derived TXT payload changed");verifyReader(b,body);return new Payload(j,body,raw,key);
-        }catch(JSONException e){throw new IOException("Derived TXT payload",e);}
+            need(raw.matches("[a-f0-9]{64}")&&raw.equals(field(b,"contentHash"))&&key.equals(field(b,cbz?"comicKey":"textKey")),"Derived historical identity");
+            if(cbz)return new Payload(j,null,new ProductDerivedPages(blobs,b,permit),raw,key);
+            need("semantic-text".equals(j.getString("profile")),"Derived reflow profile");int size=j.getInt("size");need(size>0&&size<=8*1024*1024,"Derived TXT bound");
+            byte[] body=readPayload(b.refs.get("source"),h.payloadOffset,size);need(CatalogTranscriptStore.digest(body).equals(j.getString("sha")),"Derived TXT payload changed");verifyReader(b,body);return new Payload(j,body,null,raw,key);
+        }catch(JSONException e){throw new IOException("Derived payload",e);}
     }
     private byte[] readPayload(Ref ref,long offset,int size)throws IOException{
         byte[] bytes=new byte[size];try(VerifiedRangeReader reader=blobs.openVerifiedRead(ref)){
@@ -101,12 +117,13 @@ final class ProductDerivedTxtRestore {
     private Payload proven(State s,Book old)throws IOException{
         Payload p=payload(old);Book root=root(s,old);ProductMigrationJournal.Witness w=journal.read();
         need(w!=null&&"ACTIVE".equals(w.phase)&&w.export.equals(s.exportDigest),"Derived TXT migration authority");ProductLegacyHistory history=journal.inventory(s.exportDigest);need(history!=null,"Derived TXT inventory absent");
-        UUID[] expected=history.uniqueDerivedTextRoot(old.format,p.raw,p.key);need(root.id.equals(expected[0])&&root.incarnation.equals(expected[1]),"Derived TXT root mismatch");
-        if(!root.id.equals(old.id)){Payload original=payload(root);need(original.raw.equals(p.raw)&&original.key.equals(p.key)&&Arrays.equals(original.body,p.body),"Derived TXT ancestry payload changed");}return p;
+        UUID[] expected=history.uniqueDerivedRoot(old.format,p.raw,p.key);need(root.id.equals(expected[0])&&root.incarnation.equals(expected[1]),"Derived TXT root mismatch");
+        if(!root.id.equals(old.id)){Payload original=payload(root);need(original.same(p),"Derived TXT ancestry payload changed");}return p;
     }
-    private static byte[] rebound(Payload p,UUID entry,UUID incarnation)throws IOException{
+    private static ProductDerivedPages.Envelope rebound(Payload p,UUID entry,UUID incarnation,java.util.function.BooleanSupplier revoked)throws IOException{
+        if(p.pages!=null)return p.pages.rebound(p.raw,p.key,entry,incarnation,revoked);
         try{JSONObject h=new JSONObject().put("version",2).put("representation","legacy-derived-v2").put("entryId",entry.toString()).put("incarnation",incarnation.toString()).put("format",p.header.getString("format")).put("historicalHash",p.raw).put("profile","semantic-text").put("legacyKey",p.key).put("size",p.header.getInt("size")).put("sha",p.header.getString("sha"));byte[] desc=h.toString().getBytes(StandardCharsets.UTF_8);
-            ByteArrayOutputStream out=new ByteArrayOutputStream(8+desc.length+p.body.length);DataOutputStream wire=new DataOutputStream(out);wire.writeInt(0x42484c32);wire.writeInt(desc.length);wire.write(desc);wire.write(p.body);wire.flush();return out.toByteArray();
+            ByteArrayOutputStream out=new ByteArrayOutputStream(8+desc.length+p.body.length);DataOutputStream wire=new DataOutputStream(out);wire.writeInt(0x42484c32);wire.writeInt(desc.length);wire.write(desc);wire.write(p.body);wire.flush();return ProductDerivedPages.Envelope.text(out.toByteArray());
         }catch(JSONException e){throw new IOException("Derived TXT rebind",e);}
     }
     enum Purpose{BEGIN,COMPLETE,ABANDON}
@@ -119,31 +136,32 @@ final class ProductDerivedTxtRestore {
         }
     }
     static final class Prepared{
-        final Book book;final byte[] bytes;final RestoreRecord record;final Witness witness;final String rawSha;final long rawSize;
-        Prepared(Book b,byte[] bytes,RestoreRecord r,Witness w,SourceProof raw){book=b;this.bytes=bytes;record=r;witness=w;rawSha=raw.rawSha;rawSize=raw.size;}
+        final Book book;final ProductDerivedPages.Envelope envelope;final RestoreRecord record;final Witness witness;final String rawSha;final long rawSize;
+        Prepared(Book b,ProductDerivedPages.Envelope envelope,RestoreRecord r,Witness w,SourceProof raw){book=b;this.envelope=envelope;record=r;witness=w;rawSha=raw.rawSha;rawSize=raw.size;}
     }
     Prepared prepare(State s,Book old,Book admitted,ProductCatalogMutations.ClaimedOriginal source,java.util.function.BooleanSupplier revoked)throws IOException{
         Payload p=proven(s,old);Receipt removed=removal(s,store,old);Ref raw=admitted.refs.get("source");
         need(admitted.representation==Representation.ORIGINAL&&old.format.equals(admitted.format)&&admitted.refs.size()==1&&p.raw.equals(raw.sha)&&p.raw.equals(field(admitted,"contentHash")),"Derived TXT incoming fingerprint");
+        if("cbz".equals(old.format))need(raw.size<=SourceProof.LEGACY_LIMIT,"Derived CBZ needs historical full SHA, not chunk fingerprint");
         SourceProof proof;try(InputStream in=source.consume(raw.id).open()){proof=SourceProof.read(in,raw.size,revoked);}
         need(proof.size==raw.size&&p.raw.equals(proof.rawSha)&&!revoked.getAsBoolean(),"Derived TXT raw admission changed");
-        byte[] bytes=rebound(p,admitted.id,admitted.incarnation);Ref ref=new Ref(UUID.randomUUID(),CatalogTranscriptStore.digest(bytes),KIND,bytes.length);
-        Book next=new Book(admitted.id,admitted.incarnation,old.title,old.format,old.aliases,old.collections,old.page,old.readerRecord,old.legacyMetadata,Collections.singletonMap("source",ref));
+        ProductDerivedPages.Envelope envelope=rebound(p,admitted.id,admitted.incarnation,revoked);Ref ref=new Ref(UUID.randomUUID(),envelope.sha,KIND,envelope.size);
+        Book next=new Book(admitted.id,admitted.incarnation,old.title,old.format,old.aliases,old.collections,old.page,old.readerRecord,restoredMetadata(old),Collections.singletonMap("source",ref));
         LogicalRepository.distinctRestore(s,next,ref);RestoreRecord r=new RestoreRecord(source.operation(),removed.op,old.id,old.incarnation,next.id,next.incarnation,ref.id,s.revision,ref.sha,KIND,ref.size,false);
-        return new Prepared(next,bytes,r,new Witness(s.revision,r,old,next,Purpose.BEGIN),proof);
+        return new Prepared(next,envelope,r,new Witness(s.revision,r,old,next,Purpose.BEGIN),proof);
     }
-    Witness recheck(State s,RestoreRecord r,Book next,boolean complete)throws IOException{
+    Witness recheck(State s,RestoreRecord r,Book next,boolean complete,java.util.function.BooleanSupplier revoked)throws IOException{
         Book old=s.retired.get(r.oldEntry);need(profile(old)&&sameRestored(old,next)&&KIND.equals(r.kind)&&!r.done&&old.incarnation.equals(r.oldIncarnation),"Derived TXT pending owner");
         Receipt removed=removal(s,store,old);need(removed.op.equals(r.removal)&&removed.after<=r.before,"Derived TXT pending removal");
-        Payload original=proven(s,old);byte[] expected=rebound(original,next.id,next.incarnation);Ref ref=next.refs.get("source");
+        Payload original=proven(s,old);ProductDerivedPages.Envelope expected=rebound(original,next.id,next.incarnation,revoked);Ref ref=next.refs.get("source");
         verifyReplacementRef(r,next,ref,expected);
-        if(complete){Payload actual=payload(next);need(Arrays.equals(original.body,actual.body)&&original.raw.equals(actual.raw)&&original.key.equals(actual.key),"Derived TXT committed payload changed");}
+        if(complete){Payload actual=payload(next);need(original.same(actual),"Derived TXT committed payload changed");}
         return new Witness(s.revision,r,old,next,complete?Purpose.COMPLETE:Purpose.ABANDON);
     }
-    private static void verifyReplacementRef(RestoreRecord r,Book next,Ref ref,byte[] expected)throws IOException{
-        need(ref.id.equals(r.media)&&next.id.equals(r.newEntry)&&next.incarnation.equals(r.newIncarnation)&&ref.sha.equals(r.sha)&&ref.size==r.size&&ref.sha.equals(CatalogTranscriptStore.digest(expected))&&ref.size==expected.length,"Derived TXT rebind proof changed");
+    private static void verifyReplacementRef(RestoreRecord r,Book next,Ref ref,ProductDerivedPages.Envelope expected)throws IOException{
+        need(ref.id.equals(r.media)&&next.id.equals(r.newEntry)&&next.incarnation.equals(r.newIncarnation)&&ref.sha.equals(r.sha)&&ref.size==r.size&&ref.sha.equals(expected.sha)&&ref.size==expected.size,"Derived TXT rebind proof changed");
     }
     void verifyConsumed(State s,Book old,Book child,RestoreRecord r)throws IOException{
-        need(old.format.equals(child.format),"Derived reflow ancestry format");edge(s,store,child,old,r);Payload a=proven(s,old),b=proven(s,child);need(a.raw.equals(b.raw)&&a.key.equals(b.key)&&Arrays.equals(a.body,b.body),"Derived TXT consumed payload changed");
+        need(old.format.equals(child.format),"Derived reflow ancestry format");edge(s,store,child,old,r);Payload a=proven(s,old),b=proven(s,child);need(a.same(b),"Derived TXT consumed payload changed");
     }
 }

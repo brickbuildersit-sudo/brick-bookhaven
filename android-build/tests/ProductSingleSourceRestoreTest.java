@@ -27,7 +27,8 @@ public final class ProductSingleSourceRestoreTest {
         try{action.run();throw new AssertionError("Unsafe operation accepted");}catch(IOException expected){}
     }
     private static final class Fault implements NormalizedStateStore.Fault {
-        int beforeRows=-1;boolean afterCommit=false,beforeCommit=false;
+        int beforeRows=-1;boolean afterCommit=false,beforeCommit=false,mediaChunk=false;
+        void media(String phase)throws IOException{if(mediaChunk&&"chunk".equals(phase)){mediaChunk=false;throw new IOException("Synthetic second-pass stream interruption");}}
         public void phase(String phase)throws IOException{
             if("rows-before-authority".equals(phase)&&beforeRows>0&&--beforeRows==0){beforeRows=-1;throw new IOException("Injected transaction failure");}
             if("authority-before-commit".equals(phase)&&beforeCommit){beforeCommit=false;throw new IOException("Injected archive transaction rollback");}
@@ -64,6 +65,9 @@ public final class ProductSingleSourceRestoreTest {
         Selected issueEpub(String title,byte[] raw)throws Exception{
             Selected s=new Selected(title,raw,false,"epub");receipts.put(s.receipt,s);return s;
         }
+        Selected issueCbz(String title,byte[] raw)throws Exception{
+            Selected s=new Selected(title,raw,false,"cbz");receipts.put(s.receipt,s);return s;
+        }
         public ProductCatalogMutations.ClaimedOriginal claim(String origin,UUID receipt,long generation)throws IOException{
             if(!"saf".equals(origin)||generation!=1)throw new IOException("Synthetic owner denied");
             Selected selected=receipts.remove(receipt);if(selected==null)throw new IOException("Synthetic receipt absent");return selected;
@@ -82,7 +86,7 @@ public final class ProductSingleSourceRestoreTest {
                 journal.transition(journal.read(),"COPYING","SEALED");
                 store.compareAndSet(1,new State(2,Mode.ACTIVE,EXPORT,Collections.emptyMap(),Collections.emptyMap()));journal.reconcile(store.read());
             }
-            blobs=new NativeBlobPort(root,vault,new ProductMediaPolicy(()->false),phase->{},()->false,true);
+            blobs=new NativeBlobPort(root,vault,new ProductMediaPolicy(()->false),fault::media,()->false,true);
             authority=new ProductCatalogAuthority(store,blobs,journal,UUID.randomUUID(),()->true);
             mutations=new ProductCatalogMutations(authority,admission,()->{});
         }
@@ -485,6 +489,87 @@ public final class ProductSingleSourceRestoreTest {
         try(Session s=new Session(root,false)){seedLegacyTxt(s,seed);verifyTypedRange(s,s.live(seed.book.id),seed.envelope);}
         System.out.println("PASS actual small BHL2 owner-bound range first/middle/last, close/revoke, wrong owner/ref/bounds denied");
     }
+    private static byte[] png(int color)throws IOException{
+        Bitmap bitmap=Bitmap.createBitmap(100,150,Bitmap.Config.ARGB_8888);try{bitmap.eraseColor(color);ByteArrayOutputStream out=new ByteArrayOutputStream();require(bitmap.compress(Bitmap.CompressFormat.PNG,100,out),"Synthetic comic PNG unavailable");return out.toByteArray();}finally{bitmap.recycle();}
+    }
+    private static void zipBytes(ZipOutputStream zip,String name,byte[] bytes)throws IOException{
+        CRC32 crc=new CRC32();crc.update(bytes);ZipEntry entry=new ZipEntry(name);entry.setMethod(ZipEntry.STORED);entry.setSize(bytes.length);entry.setCompressedSize(bytes.length);entry.setCrc(crc.getValue());entry.setTime(315532800000L);zip.putNextEntry(entry);zip.write(bytes);zip.closeEntry();
+    }
+    private static final class LegacyCbzSeed{
+        final Book book;final JSONObject legacy,withoutCover;final byte[] raw,envelope,cover;final byte[][] pages;
+        LegacyCbzSeed(boolean wrongHeader,boolean wrongPage,boolean wrongReader)throws Exception{
+            pages=new byte[][]{png(0xff123456),png(0xff987654)};ByteArrayOutputStream archive=new ByteArrayOutputStream();try(ZipOutputStream zip=new ZipOutputStream(archive)){
+                zipBytes(zip,"pages/2.png",pages[1]);zipBytes(zip,"pages/1.png",pages[0]);
+            }raw=archive.toByteArray();cover=jpeg(0xff123456);String rawSha=CatalogTranscriptStore.digest(raw);UUID entry=UUID.randomUUID(),inc=UUID.randomUUID(),key=UUID.randomUUID(),coverKey=UUID.randomUUID();
+            withoutCover=new JSONObject().put("entryId",entry.toString()).put("incarnation",inc.toString()).put("title","Migrated QA CBZ").put("format","cbz").put("contentHash",rawSha).put("comicKey",key.toString()).put("metadata",new JSONObject().put("pages",2).put("direction","rtl")).put("legacyShelfProgress",new JSONObject().put("position",0).put("bookmark",1).put("pdfPage",JSONObject.NULL));
+            legacy=new JSONObject(withoutCover.toString()).put("coverFront",coverKey.toString()).put("coverFrontKind","embedded").put("coverFrontColor","#123456");
+            JSONArray rows=new JSONArray();long offset=0;for(int i=0;i<pages.length;i++){
+                String pageSha=wrongPage&&i==0?String.join("",Collections.nCopies(64,"f")):CatalogTranscriptStore.digest(pages[i]);rows.put(new JSONObject().put("ordinal",i+1).put("name","pages/"+(i+1)+".png").put("width",100).put("height",150).put("mime","image/png").put("offset",offset).put("size",pages[i].length).put("sha",pageSha));offset+=pages[i].length;
+            }
+            byte[] descriptor=utf8(new JSONObject().put("version",2).put("representation","legacy-derived-v2").put("entryId",(wrongHeader?UUID.randomUUID():entry).toString()).put("incarnation",inc.toString()).put("format","cbz").put("historicalHash",rawSha).put("profile","decoded-pages").put("legacyKey",key.toString()).put("pages",rows));
+            ByteArrayOutputStream out=new ByteArrayOutputStream();DataOutputStream wire=new DataOutputStream(out);wire.writeInt(0x42484c32);wire.writeInt(descriptor.length);wire.write(descriptor);for(byte[] page:pages)wire.write(page);wire.flush();envelope=out.toByteArray();
+            Map<String,Ref> refs=new TreeMap<>();refs.put("source",new Ref(UUID.randomUUID(),CatalogTranscriptStore.digest(envelope),ProductLegacyDerivedV2.KIND,envelope.length));refs.put("coverFront",new Ref(UUID.randomUUID(),CatalogTranscriptStore.digest(cover),"image/jpeg",cover.length));
+            String reader=wrongReader?new JSONObject().put("graphic",graphic(2,"rtl")).toString():"{}";
+            book=new Book(entry,inc,"Migrated QA CBZ","cbz",Arrays.asList(rawSha,key.toString()),Collections.emptyList(),0,reader,legacy.toString(),refs);
+        }
+    }
+    private static JSONObject graphic(int index,String mode)throws JSONException{return new JSONObject().put("index",index).put("mode",mode).put("double",false).put("brightness",.9).put("margin",false);}
+    private static void seedLegacyCbz(Session s,LegacyCbzSeed seed)throws Exception{
+        LegacyExport export=new LegacyExport(Collections.singletonList(seed.book));JSONObject shelf=new JSONObject().put("books",new JSONArray().put(seed.legacy)).put("bookIndex",0);
+        byte[] inventory=utf8(new JSONObject().put("bookhaven-lab-state",shelf.toString()).put("bookhaven-lab-state-recovery-v1",JSONObject.NULL).put("bookhaven.reader.v2",JSONObject.NULL).put("bookhaven.comic.reader.v1",JSONObject.NULL));
+        ProductMigrationJournal journal=s.store.productMigrationJournal();LogicalRepository repository=new LogicalRepository(s.store,s.blobs,(t,o,m)->{throw new IOException("No native copy claim");});
+        ProductCatalogMigration migration=new ProductCatalogMigration(s.store,s.blobs,repository,journal);String browser=CatalogTranscriptStore.digest(inventory);
+        migration.begin(browser,EXPECT,export);journal.saveInventory(export.digest,inventory);migration.stage(export.digest,seed.book.refs.get("source").id,()->new ByteArrayInputStream(seed.envelope));migration.stage(export.digest,seed.book.refs.get("coverFront").id,()->new ByteArrayInputStream(seed.cover));
+        migration.cutover(export.digest,new ProductCatalogMigration.NativeCutoverGuard(){
+            public boolean browserFrozenAndCurrent(String digest){return browser.equals(digest);}
+            public boolean completeDerivedProof(String digest,String expectation)throws IOException{try{journal.inventory(digest).verifyLive(s.store.read());return export.digest.equals(digest)&&EXPECT.equals(expectation);}catch(JSONException e){throw new IOException(e);}}
+            public boolean authorized(){return true;}
+        });
+    }
+    private static Book advanceCbz(Session s,Book book,int index,String mode)throws Exception{
+        s.mutations.progress(s.state().revision,UUID.randomUUID(),book.id,book.incarnation,0,"graphic",graphic(index,mode),2);
+        s.mutations.move(s.state().revision,book.id,book.incarnation,Collections.singletonList(new JSONObject().put("id","cbz"+index).put("title","Coleccion QA "+index).toString()));return s.live(book.id);
+    }
+    private static void verifyCbzPages(Session s,Book book,LegacyCbzSeed seed)throws Exception{
+        NativeBlobPort.DerivedReadPermit permit=s.blobs.verifyDerivedRead(book);ProductLegacyDerivedV2.Header verified=permit.header();JSONArray rows=verified.descriptor.getJSONArray("pages");require(rows.length()==2,"CBZ page count changed");
+        try(VerifiedRangeReader reader=s.blobs.openVerifiedDerivedRead(permit)){
+            for(int i=0;i<rows.length();i++){JSONObject page=rows.getJSONObject(i);byte[] actual=new byte[page.getInt("size")];try(InputStream in=reader.range(verified.payloadOffset+page.getLong("offset"),actual.length)){new DataInputStream(in).readFully(actual);}
+                require(page.getInt("ordinal")==i+1&&page.getString("name").equals("pages/"+(i+1)+".png")&&page.getInt("width")==100&&page.getInt("height")==150&&"image/png".equals(page.getString("mime"))&&Arrays.equals(seed.pages[i],actual),"CBZ ordered decoded page proof changed");}
+        }
+    }
+    private static void assertCbzRestored(Session s,Book old,Selected raw,Book next,Receipt removed,LegacyCbzSeed seed)throws Exception{
+        require(next.id.equals(raw.book.id)&&next.incarnation.equals(raw.book.incarnation)&&!old.id.equals(next.id)&&next.refs.size()==1&&next.representation==Representation.LEGACY_DERIVED_V2,"CBZ owner/source profile changed");
+        Ref ref=next.refs.get("source");require(!ref.id.equals(old.refs.get("source").id)&&!ref.id.equals(raw.book.refs.get("source").id)&&!ref.sha.equals(old.refs.get("source").sha),"CBZ old ref reused");
+        require(next.legacyMetadata.equals(seed.withoutCover.toString())&&old.readerRecord.equals(next.readerRecord)&&old.collections.equals(next.collections)&&old.aliases.equals(next.aliases)&&next.page==0,"CBZ latest graphic/collection/metadata changed");
+        Book retired=s.state().retired.get(old.id);require(removed.digest.equals(Codec.digestBooks(Collections.singletonMap(retired.id,retired)))&&retired.refs.equals(old.refs),"CBZ retired receipt changed");
+        for(Ref oldRef:retired.refs.values())require(s.blobs.verify(oldRef),"CBZ immutable old media changed");verifyCbzPages(s,next,seed);
+    }
+    private static Selected issueCbz(Session s,String name,byte[] raw)throws Exception{Selected value=new Selected(name,raw,false,"cbz");s.admission.receipts.put(value.receipt,value);return value;}
+    private static void derivedCbzTimeline(Path parent)throws Exception{
+        Path root=Files.createTempDirectory(parent,"derived-cbz-restore-");LegacyCbzSeed seed=new LegacyCbzSeed(false,false,false);Path rawFile=root.resolve("qa-source.cbz");Files.write(rawFile,seed.raw,StandardOpenOption.CREATE_NEW);ProductOriginalPolicy.validate(rawFile,"cbz",()->false);Book latest;Receipt latestRemoval;Selected retry;
+        try(Session s=new Session(root,false)){
+            seedLegacyCbz(s,seed);Book old=advanceCbz(s,s.live(seed.book.id),1,"rtl");denyDerivedRetirement(s,old);Receipt first=remove(s,old);
+            Selected changed=issueCbz(s,"altered.cbz",seed.raw);changed.bytes[0]^=1;long rev=s.state().revision;denied(()->s.importSelected(changed));require(s.state().revision==rev,"Changed CBZ raw altered authority");
+            Selected one=issueCbz(s,"renamed.cbz",seed.raw);Book next=s.importSelected(one).book;assertCbzRestored(s,old,one,next,first,seed);
+            latest=advanceCbz(s,assignCover(s,assignCover(s,next,"coverFront",0xff123456),"coverBack",0xffabcdef),0,"vertical");latestRemoval=remove(s,latest);
+            Selected interrupted=issueCbz(s,"stream-interrupted.cbz",seed.raw);s.fault.mediaChunk=true;denied(()->s.importSelected(interrupted));State pending=s.state();require(pending.pending.containsKey(interrupted.op)&&!s.blobs.verify(pending.pending.get(interrupted.op).refs.get("source")),"Expected incomplete CBZ ingest");
+            verifyCbzPages(s,latest,seed); // reopening exact old generation proves prior streaming lease released
+            s.mutations.abandonIncomplete(pending.revision,interrupted.op);require(s.store.restorationForRemoval(latestRemoval.op)==null,"Abandoned CBZ consumed removal");
+            retry=issueCbz(s,"cold.cbz",seed.raw);s.fault.beforeRows=2;denied(()->s.importSelected(retry));require(s.state().pending.containsKey(retry.op),"Expected cold CBZ intent");
+        }
+        try(Session s=new Session(root,false)){
+            State pending=s.state();denyGenericDerivedPublication(s,pending,s.store.restore(retry.op),pending.pending.get(retry.op));
+            Book next=s.mutations.recoverComplete(pending.revision,retry.op);assertCbzRestored(s,latest,retry,next,latestRemoval,seed);
+            Receipt sourceOnlyRemoval=remove(s,next);Selected sourceOnly=issueCbz(s,"source-only.cbz",seed.raw);Book restored=s.importSelected(sourceOnly).book;assertCbzRestored(s,next,sourceOnly,restored,sourceOnlyRemoval,seed);
+        }
+    }
+    private static void denyDerivedCbz(Path parent,int mode)throws Exception{
+        Path root=Files.createTempDirectory(parent,"deny-derived-cbz-");LegacyCbzSeed seed=new LegacyCbzSeed(mode==0,mode==1,mode==2);
+        try(Session s=new Session(root,false)){
+            if(mode<2){denied(()->seedLegacyCbz(s,seed));require(s.state().mode==Mode.SHADOW,"Bad CBZ header/page activated");return;}
+            seedLegacyCbz(s,seed);remove(s,s.live(seed.book.id));long revision=s.state().revision;denied(()->s.importSelected(issueCbz(s,"bad-reader.cbz",seed.raw)));require(s.state().revision==revision&&s.state().pending.isEmpty(),"Invalid CBZ graphic record reattached");
+        }
+    }
     /** Seed two already-existing exact-copy owners in disposable state to model ambiguous retirements. */
     private static void ambiguousTimeline(Path parent)throws Exception{
         Path root=Files.createTempDirectory(parent,"ambiguous-restore-");
@@ -521,7 +606,7 @@ public final class ProductSingleSourceRestoreTest {
     }
     public static void main(String[] args)throws Exception{
         require(args.length==1&&args[0].startsWith("/data/local/tmp/bh-legacy-history-"),"Disposable Android root required");
-        largeDerivedProof(Paths.get(args[0]));derivedRangeOwnerContract(Paths.get(args[0]));restoreTimeline(Paths.get(args[0]));coverTimeline(Paths.get(args[0]));cacheOnlyPdfTimeline(Paths.get(args[0]));derivedTxtTimeline(Paths.get(args[0]));derivedEpubTimeline(Paths.get(args[0]));denyDerivedEpub(Paths.get(args[0]),"../outside.xhtml",false);denyDerivedEpub(Paths.get(args[0]),"https://external.invalid/a.xhtml",false);denyDerivedEpub(Paths.get(args[0]),null,true);for(int mode=0;mode<3;mode++)deniedDerivedRoot(Paths.get(args[0]),mode);ambiguousTimeline(Paths.get(args[0]));wrongDigestTimeline(Paths.get(args[0]));
+        largeDerivedProof(Paths.get(args[0]));derivedRangeOwnerContract(Paths.get(args[0]));restoreTimeline(Paths.get(args[0]));coverTimeline(Paths.get(args[0]));cacheOnlyPdfTimeline(Paths.get(args[0]));derivedTxtTimeline(Paths.get(args[0]));derivedEpubTimeline(Paths.get(args[0]));derivedCbzTimeline(Paths.get(args[0]));for(int mode=0;mode<3;mode++)denyDerivedCbz(Paths.get(args[0]),mode);denyDerivedEpub(Paths.get(args[0]),"../outside.xhtml",false);denyDerivedEpub(Paths.get(args[0]),"https://external.invalid/a.xhtml",false);denyDerivedEpub(Paths.get(args[0]),null,true);for(int mode=0;mode<3;mode++)deniedDerivedRoot(Paths.get(args[0]),mode);ambiguousTimeline(Paths.get(args[0]));wrongDigestTimeline(Paths.get(args[0]));
         System.out.println("PASS ProductSingleSourceRestore: actual SQLite/vault; two cycles, exact latest reader, abandon/cold retry and typed recovery");
     }
 }

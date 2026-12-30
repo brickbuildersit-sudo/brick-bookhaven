@@ -95,3 +95,27 @@ test('assigned EPUB source read denial has no embedded fallback',async()=>{
  const {repo,calls}=fake();repo.readCover=async()=>{throw Error('Cover hash mismatch');};
  assert.equal(await createNativeCoverLoader(repo)(book({format:'epub',coverFront:id(4),coverFrontKind:'assigned'})),null);assert.deepEqual(calls,[]);
 });
+
+async function derivedCbzCoverFixture({oversize=false,corrupt=false}={}){
+ const {packDerivedPages}=await import('../prototype/product-derived-media.mjs');
+ const rawSha='a'.repeat(64),first=new Blob([oversize?new Uint8Array(5*1024*1024+1):'first page'],{type:'image/png'}),second=new Blob(['second page'],{type:'image/png'});
+ const b=book({format:'cbz',representation:'LEGACY_DERIVED_V2',comicKey:id(3),contentHash:rawSha});
+ const packed=await packDerivedPages(b,[{blob:first,width:100,height:150,name:'pages/1.png'},{blob:second,width:100,height:150,name:'pages/2.png'}],{verifyImage:async()=>{}});
+ const bytes=new Uint8Array(await packed.blob.arrayBuffer()),base=8+new DataView(bytes.buffer).getUint32(4);if(corrupt)bytes[base]^=1;
+ b.source={id:id(3),sha:packed.sha,size:packed.size};let closed=0;const ranges=[];
+ const repo={nativeAuthority:true,revision:1,readCover:async()=>assert.fail('No old cover ref'),nativeRange:async owner=>{assert.equal(owner.entryId,b.entryId);assert.equal(owner.incarnation,b.incarnation);assert.deepEqual(owner.source,b.source);return {size:bytes.length,read:async(offset,n)=>{ranges.push([offset,n]);return bytes.slice(offset,offset+n);},close:async()=>{closed++;}};}};
+ return {repo,b,first,base,ranges,closed:()=>closed};
+}
+test('derived CBZ regenerated front uses exact verified first page, bounded normalization, no persistent cover',async()=>{
+ const f=await derivedCbzCoverFixture();let normalized=0;const load=createNativeCoverLoader(f.repo,{normalize:async input=>{normalized++;assert.deepEqual(new Uint8Array(await input.arrayBuffer()),new Uint8Array(await f.first.arrayBuffer()));return {blob:image,color:'#123456'};}});
+ assert.deepEqual(await load(f.b),{blob:image,color:'#123456',manual:false,provenance:'native-derived-cbz-first-page'});assert.equal(normalized,1);assert.equal(f.closed(),1);
+ assert.ok(f.ranges.some(([offset])=>offset===f.base));assert.equal(await load(f.b,{rear:true}),null);assert.equal(f.closed(),1);
+ f.repo.readCover=async()=>image;const assigned={...f.b,coverFront:id(5),coverFrontKind:'assigned',coverFrontColor:'#abcdef'};
+ assert.deepEqual(await load(assigned),{blob:image,color:'#abcdef',manual:true,provenance:'native-assigned'});assert.equal(normalized,1);assert.equal(f.closed(),1);
+});
+test('derived CBZ cover denies oversized page before payload read, bad hash, stale revision, and no manual fallback',async()=>{
+ for(const options of [{oversize:true},{corrupt:true}]){const f=await derivedCbzCoverFixture(options);const load=createNativeCoverLoader(f.repo,{normalize:async()=>assert.fail('Invalid image normalized')});assert.equal(await load(f.b),null);assert.equal(f.closed(),1);if(options.oversize)assert.ok(f.ranges.every(([offset])=>offset<f.base));}
+ const forged=await derivedCbzCoverFixture();assert.equal(await createNativeCoverLoader(forged.repo,{normalize:async()=>assert.fail('Forged owner normalized')})({...forged.b,entryId:id(99)}),null);assert.equal(forged.ranges.length,0);
+ const f=await derivedCbzCoverFixture();const stale=createNativeCoverLoader(f.repo,{normalize:async()=>{f.repo.revision++;return {blob:image,color:'#123456'};}});await assert.rejects(stale(f.b),/obsoleta/);assert.equal(f.closed(),1);
+ f.repo.readCover=async()=>null;assert.equal(await stale({...f.b,coverFront:id(5),coverFrontKind:'assigned'}),null);assert.equal(f.closed(),1);
+});

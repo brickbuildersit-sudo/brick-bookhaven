@@ -1,4 +1,6 @@
 import {renderPdfCovers,readEpubEmbeddedCover} from './book-covers.mjs';
+import {normalizeCoverBlob} from './cover-processing.mjs';
+import {openDerivedMedia} from './product-derived-media.mjs';
 
 const MAX_PENDING=32,MAX_CACHE=32,MAX_CACHE_BYTES=3*1024*1024,MAX_BLOB=8*1024*1024;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -41,7 +43,22 @@ async function readEpubCover(repository,book,rear,signal){
   return {blob:image,color:null,manual:false,provenance:'native-epub-embedded'};
   }catch{assertCurrent(repository,revision,signal);return null;}finally{await source.close();}
 }
-async function readCover(repository,book,rear,signal,render){
+function normalizedCbzCover(result){
+ return blob(result?.blob)&&result.blob.type==='image/jpeg'&&result.blob.size<=350*1024?{blob:result.blob,color:color(result.color),manual:false,provenance:'native-derived-cbz-first-page'}:null;
+}
+async function readDerivedCbzCover(repository,book,rear,signal,normalize){
+ if(rear||book.format!=='cbz'||book.representation!=='LEGACY_DERIVED_V2'||book.comicKey!==book.source.id)return null;
+ const revision=repository.revision;let comic,source;
+ try{
+  assertCurrent(repository,revision,signal);source=await repository.nativeRange(book);assertCurrent(repository,revision,signal);
+  comic=await openDerivedMedia(source,book,{signal});assertCurrent(repository,revision,signal);
+  const page=await comic.getPage(0,{signal,maxBytes:5*1024*1024});assertCurrent(repository,revision,signal);
+  if(!blob(page?.blob)||page.blob.size>5*1024*1024||page.width*page.height>25e6)return null;
+  const result=await normalize(page.blob);assertCurrent(repository,revision,signal);
+  return normalizedCbzCover(result);
+ }catch{assertCurrent(repository,revision,signal);return null;}finally{if(comic)await comic.close();else await source?.close();}
+}
+async function readCover(repository,book,rear,signal,render,normalize){
  if(confirmedCover(book,rear)){
   let value;try{value=await repository.readCover(book,rear,{signal});}catch(error){if(signal?.aborted)throw error;return null;}
   // Stored owner-bound cover is authoritative. Missing/corrupt is not a
@@ -50,6 +67,7 @@ async function readCover(repository,book,rear,signal,render){
   const role=rear?'coverBack':'coverFront';
   return {blob:value,color:color(book[role+'Color']),manual:true,provenance:'native-assigned'};
  }
+ if(book.format==='cbz')return readDerivedCbzCover(repository,book,rear,signal,normalize);
  return book.format==='epub'?readEpubCover(repository,book,rear,signal):readPdfCover(repository,book,rear,signal,render);
 }
 
@@ -62,7 +80,7 @@ function coverIdentity(repository,book,rear){
  return {revision,key:JSON.stringify([revision,book.entryId,book.incarnation,book.source.id,book.source.size,book.source.sha,book[role]??null,rear])};
 }
 /** Owned native cover presentation, bounded serialized range rendering. */
-export function createNativeCoverLoader(repository,{render=renderPdfCovers}={}){
+export function createNativeCoverLoader(repository,{render=renderPdfCovers,normalize=normalizeCoverBlob}={}){
  if(repository?.nativeAuthority!==true)throw Error('Autoridad nativa de cubiertas requerida.');
  let tail=Promise.resolve(),pending=0,bytes=0;
  const cache=new Map();
@@ -79,7 +97,7 @@ export function createNativeCoverLoader(repository,{render=renderPdfCovers}={}){
   pending++;
   const run=tail.then(async()=>{
    assertCurrent(repository,revision,signal);if(cache.has(key))return cache.get(key);
-   const value=await readCover(repository,book,rear,signal,render);assertCurrent(repository,revision,signal);
+   const value=await readCover(repository,book,rear,signal,render,normalize);assertCurrent(repository,revision,signal);
    store(key,value);return value;
   });
   tail=run.catch(()=>{});

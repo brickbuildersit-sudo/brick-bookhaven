@@ -79,7 +79,8 @@ for(const m of modules){for(const d of m.dependencies||[]){
   'prototype/product-cbr-reader.mjs':['prototype/product-sha256-stream.mjs'],
   'prototype/product-derived-media.mjs':['prototype/product-sha256-stream.mjs'],
   'prototype/product-library-bootstrap.mjs':['prototype/product-catalog-port.mjs'],
-  'prototype/product-native-cover-loader.mjs':['prototype/book-covers.mjs'],
+  // Verified derived page source and leaf cover normalization are explicit adapter dependencies.
+  'prototype/product-native-cover-loader.mjs':['prototype/book-covers.mjs','prototype/cover-processing.mjs','prototype/product-derived-media.mjs'],
   'prototype/product-native-library-ui.mjs':[],
   'prototype/product-native-reader-storage.mjs':['prototype/reader-storage-port.mjs'],
   'prototype/product-sha256-stream.mjs':[],
