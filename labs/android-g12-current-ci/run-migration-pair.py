@@ -484,7 +484,7 @@ CBR_SPECS={
 CBR_EXPECTED={
  'rar4':{'bytes':850,'page_sha256':['37eed28940b433845816a745f20a0145b5c98790c756412040a4a542059896cd','209b2260737cdcae9ec5d2eceab778fce55c13c4892261d08416064286c44fbc'],'page_rgb':[[30,100,200],[20,60,30]]},
  'rar5':{'bytes':816,'page_sha256':['a0b464ac6188175acc7841b89f0df413408d5728df869becda812dfe5af9c9e8','ca706b820666084fafc3329eb7271c912f435d02789a2b4dfb86317498eb5521'],'page_rgb':[[100,40,10],[70,90,20]]}}
-if a.cbr_original:MULTI_SPECS={'rar4':('small4.cbr','g12-h2-rar4.cbr','g12-h2-rar4',CBR_SPECS['rar4'][3])}
+if a.cbr_original:MULTI_SPECS={'rar4':CBR_SPECS['rar4']}
 if a.cbr_derived:
  MULTI_SPECS={**({'txt':MULTI_SPECS['txt']} if a.preferences else {}),a.cbr_derived:CBR_SPECS[a.cbr_derived]}
 MULTI_PHASES=('base','candidate','candidate_cold')
@@ -1467,20 +1467,115 @@ def verify_original_jni(v,candidate_arm):
    raw=archive.read(name)
    req(len(raw)==size and hashlib.sha256(raw).hexdigest()==digest and raw[:6]==b'\x7fELF\x02\x01' and int.from_bytes(raw[18:20],'little')==machine,'Original JNI APK bytes mismatch')
 
-def original_shelf_state(ns,view,imported):
- # Source: libraryView groups only if real collection path exists; these
- # two loose local books are logically Sin colección but the flat root is
- # the actual display. No external group or manual collection mutation.
+def original_library_inventory(ns,view):
  blocked=('Recuperar biblioteca','Migrar biblioteca','Verificar y migrar','Retirar importación incompleta','Confirmar biblioteca','Catálogo Drive','Resultados de búsqueda','Página siguiente del librero','Página anterior del librero')
  if any(graphic_visible_nodes(ns,view,x) for x in blocked):raise RuntimeError('ORIGINAL_PENDING_OR_AMBIGUOUS')
- required=('Colecciones','Todos','Libros','Cómics','Manuales','Abrir ficha de El búho de la luna',f'{2 if imported else 1} libros descargados')
- if any(len(graphic_visible_nodes(ns,view,x))!=1 for x in required):raise WitnessError('ORIGINAL_SHELF_SCOPE_UNVERIFIED')
- if graphic_visible_nodes(ns,view,f'{1 if imported else 2} libros descargados'):raise RuntimeError('ORIGINAL_SHELF_COUNT_CONTRADICTORY')
- titles=[n for n in own_visible_nodes(ns,view) if any(re.match(r'^Abrir (ficha de|colección) ',v) for v in reader_labels(n))]
- expected='Abrir ficha de g12-h2-rar4'
- if len(titles)!=(2 if imported else 1) or len(graphic_visible_nodes(ns,view,expected))!=int(imported):raise RuntimeError('ORIGINAL_SHELF_TITLES_UNVERIFIED')
- if any(any(v.startswith(('Abrir colección ','Colecciones / ')) for v in reader_labels(n)) for n in own_visible_nodes(ns,view)):raise RuntimeError('ORIGINAL_GROUP_SCOPE_AMBIGUOUS')
- return candidate_from_snapshot([expected if imported else 'Importar desde dispositivo'],{P},True,ns,view)[1]
+ labels=[v for n in own_visible_nodes(ns,view) for v in reader_labels(n) if v]
+ cards=sorted(v for v in labels if v.startswith(('Abrir ficha de ','Abrir colección ')))
+ crumbs=sorted(v for v in labels if v=='Colecciones' or v.startswith(('Colecciones / ','Cómics / ','Libros / ','Manuales / ')))
+ counts=sorted(v for v in labels if re.fullmatch(r'\d+ libros descargados',v))
+ return cards,crumbs,counts
+
+def original_shelf_state(ns,view,imported,comic_root=False):
+ # No-group fresh demo is flat. Real ComicInfo series creates a grouped
+ # root with no leaf-count badge (physical-shelf.mjs renderPager).
+ cards,crumbs,counts=original_library_inventory(ns,view)
+ if 'Colecciones' not in crumbs:raise WitnessError('ORIGINAL_ROOT_CRUMB_UNVERIFIED')
+ if crumbs!=['Colecciones']:raise RuntimeError('ORIGINAL_ROOT_CRUMB_MIXED')
+ if any(len(graphic_visible_nodes(ns,view,x))!=1 for x in ('Todos','Libros','Cómics','Manuales')):raise WitnessError('ORIGINAL_ROOT_TABS_UNVERIFIED')
+ if not imported:
+  if cards!=['Abrir ficha de El búho de la luna'] or counts!=['1 libros descargados']:raise RuntimeError('ORIGINAL_FRESH_SHELF_UNVERIFIED')
+  return candidate_from_snapshot(['Importar desde dispositivo'],{P},True,ns,view)[1]
+ # While native import is in-flight the exact empty demo may still show;
+ # read-only readiness may observe it but never tap or claim an import.
+ if cards==['Abrir ficha de El búho de la luna'] and counts==['1 libros descargados']:raise WitnessError('ORIGINAL_IMPORT_NOT_PRESENT')
+ expected=['Abrir colección Fixture'] if comic_root else ['Abrir colección Fixture','Abrir colección Sin colección']
+ if cards!=expected or counts:raise RuntimeError('ORIGINAL_GROUPED_ROOT_UNVERIFIED')
+ targets=[candidate_from_snapshot([label],{P},True,ns,view)[1] for label in expected]
+ if not comic_root:
+  if any_overlap(*targets):raise RuntimeError('ORIGINAL_ROOT_GROUP_TARGETS_OVERLAP')
+  return targets[0]
+ todos=candidate_from_snapshot(['Todos'],{P},True,ns,view)[1]
+ if any_overlap(todos,targets[0]):raise RuntimeError('ORIGINAL_COMIC_FILTER_TARGETS_OVERLAP')
+ return todos
+
+def original_group_state(ns,view,arrival=False,back=False):
+ cards,crumbs,counts=original_library_inventory(ns,view)
+ expected='Cómics / Fixture' if arrival else 'Colecciones / Fixture'
+ if expected not in crumbs:raise WitnessError('ORIGINAL_FIXTURE_CRUMB_UNVERIFIED')
+ if crumbs!=[expected]:raise RuntimeError('ORIGINAL_FIXTURE_CRUMB_MIXED')
+ if any(graphic_visible_nodes(ns,view,x) for x in ('Todos','Libros','Cómics','Manuales')):raise RuntimeError('ORIGINAL_FIXTURE_ROOT_TABS_VISIBLE')
+ if cards!=['Abrir ficha de QA RAR4'] or counts!=['1 libros descargados']:raise RuntimeError('ORIGINAL_FIXTURE_TITLE_OR_COUNT_UNVERIFIED')
+ back_rect=candidate_from_snapshot(['Volver a colección anterior'],{P},True,ns,view)[1]
+ title_rect=candidate_from_snapshot(['Abrir ficha de QA RAR4'],{P},True,ns,view)[1]
+ if any_overlap(back_rect,title_rect):raise RuntimeError('ORIGINAL_FIXTURE_TARGETS_OVERLAP')
+ return back_rect if back else title_rect
+
+def original_arrival_state(ns,view):
+ # Library arrival may navigate to the imported type + series. This is
+ # the exact source route, not a guessed alternative or filename fallback.
+ if graphic_visible_nodes(ns,view,'Cómics / Fixture'):
+  original_group_state(ns,view,arrival=True,back=True)
+  return 'COMIC_ARRIVAL'
+ original_shelf_state(ns,view,True)
+ return 'TODOS_ROOT'
+
+def original_metadata_target(ns,view,label,read):
+ # Exact same scoped selector used for the group witness, plus checked
+ # ancestry and hit rectangle. No foreign or unrelated overlapping action.
+ rect=read(ns,view)
+ hits=graphic_visible_nodes(ns,view,label)
+ if len(hits)!=1:raise WitnessError('ORIGINAL_METADATA_TARGET_NOT_UNIQUE')
+ leaf=hits[0];parents={c:n for n in ns for c in n};target=leaf
+ while target is not None and target.get('clickable')!='true':
+  if target.get('package')!=P or target.get('visible-to-user','').casefold()=='false' or target.get('enabled','true')!='true':raise WitnessError('ORIGINAL_METADATA_TARGET_CHAIN')
+  target=parents.get(target)
+ if target is None or target.get('package')!=P or target.get('enabled')!='true' or target.get('visible-to-user','').casefold()=='false':raise WitnessError('ORIGINAL_METADATA_TARGET_CHAIN')
+ if candidate_from_snapshot([label],{P},True,ns,view)!=(P,rect):raise WitnessError('ORIGINAL_METADATA_TARGET_RECT')
+ ancestors=set();node=parents.get(target)
+ while node is not None:
+  b=valid_bounds(node.get('bounds',''),view)
+  if node.get('package')!=P or node.get('visible-to-user','').casefold()=='false' or node.get('enabled','true')!='true' or not b or hit_intersection(rect,b)!=rect:raise WitnessError('ORIGINAL_METADATA_TARGET_ANCESTRY')
+  ancestors.add(node);node=parents.get(node)
+ structural={'android.webkit.WebView','android.view.ViewGroup','android.widget.FrameLayout','android.widget.LinearLayout','android.widget.RelativeLayout','android.widget.ListView','android.widget.GridView'}
+ for node in ns:
+  if node is target or node.get('visible-to-user','').casefold()=='false':continue
+  b=valid_bounds(node.get('bounds',''),view)
+  if not b or not any_overlap(rect,b):continue
+  if node.get('package')!=P:raise WitnessError('ORIGINAL_METADATA_FOREIGN_OVERLAP')
+  if not any(node.get(k)=='true' for k in ('clickable','long-clickable','checkable')):continue
+  if node in ancestors and node.get('class') in structural and not node.get('text','').strip() and not node.get('content-desc','').strip() and node.get('long-clickable')!='true' and node.get('checkable')!='true':continue
+  raise WitnessError('ORIGINAL_METADATA_ACTIONABLE_OVERLAP')
+ return rect
+
+def original_metadata_tap(read,label,expected_pid):
+ req(a.cbr_original and re.fullmatch(r'\d+',expected_pid),'ORIGINAL_METADATA_PROFILE_OR_PID')
+ def owner():
+  req(foreground({P}) and adb('shell','pidof',P)==expected_pid,'ORIGINAL_METADATA_OWNER_CHANGED')
+ verify_prompt_isolation('candidate');owner()
+ first=original_metadata_target(nodes({P}),viewport(),label,read)
+ second=original_metadata_target(nodes({P}),viewport(),label,read)
+ req(first==second,'ORIGINAL_METADATA_TARGET_MOVED')
+ verify_prompt_isolation('candidate');owner()
+ x,y,z,w=second;adb('shell','input','tap',str((x+z)//2),str((y+w)//2))
+
+def original_normalize_arrival(pid,arrived):
+ req(arrived in ('COMIC_ARRIVAL','TODOS_ROOT'),'ORIGINAL_UNKNOWN_ARRIVAL_ROUTE')
+ if arrived=='COMIC_ARRIVAL':
+  original_metadata_tap(lambda ns,view:original_group_state(ns,view,arrival=True,back=True),'Volver a colección anterior',pid)
+  filtered=lambda ns,view:original_shelf_state(ns,view,True,comic_root=True)
+  observed_pref(filtered,seconds=35)
+  original_metadata_tap(filtered,'Todos',pid)
+ observed_pref(lambda ns,view:original_shelf_state(ns,view,True),seconds=35)
+ receipt('original_metadata_route','arrival',{'status':'EXACT_GROUPED_ROOT','mode':arrived})
+
+def original_open_fixture(pid,arm):
+ root=lambda ns,view:original_shelf_state(ns,view,True)
+ observed_pref(root,seconds=35)
+ original_metadata_tap(root,'Abrir colección Fixture',pid)
+ observed_pref(original_group_state,seconds=35)
+ receipt('original_metadata_route',arm,{'status':'EXACT_FIXTURE_GROUP_AND_TITLE','series':'Fixture','title':'QA RAR4','leaf_count':1})
+ original_metadata_tap(original_group_state,'Abrir ficha de QA RAR4',pid)
 
 def original_worker_rows(raw):
  # Do not persist raw logcat; exact fixed tag and marker only.
@@ -1811,14 +1906,15 @@ def original_cbr_flow():
  try:original_saf_select(pid)
  except (RuntimeError,subprocess.SubprocessError,ET.ParseError):
   original_saf_failure_capture(pid);raise
- observed_pref(lambda ns,view:original_shelf_state(ns,view,True),seconds=60)
+ arrived=observed_pref(original_arrival_state,seconds=60)
  req(adb('shell','pidof',P)==pid and foreground({P}),'Original import owner changed')
  verify_prompt_isolation('candidate')
  req(original_worker_witness(prior,original_worker_log(),int(pid),int(m[1])),'NATIVE_ISOLATED_WORKER_SUCCESS_UNVERIFIED')
  receipt('native_original_worker','rar4',{'native_result':0,'distinct_uid':True,'distinct_pid':True,'one_new_marker':True})
+ original_normalize_arrival(pid,arrived)
  mark('candidate_original_saf_and_worker')
  begin_phase('candidate_rar4')
- exact_owned_tap(lambda ns,view:original_shelf_state(ns,view,True),expected_pid=pid)
+ original_open_fixture(pid,'candidate')
  click('Leer')
  capture_graphic_page('candidate','rar4',1)
  graphic_swipe_turn('candidate','rar4',1,2)
@@ -1831,8 +1927,7 @@ def original_cbr_flow():
  app_start();cold=adb('shell','pidof',P);req(re.fullmatch(r'\d+',cold) and cold!=pid,'Original cold PID unchanged')
  room_and_library(seconds=60)
  begin_phase('candidate_cold_rar4')
- observed_pref(lambda ns,view:original_shelf_state(ns,view,True),seconds=35)
- exact_owned_tap(lambda ns,view:original_shelf_state(ns,view,True),expected_pid=cold)
+ original_open_fixture(cold,'candidate_cold')
  click('Leer');capture_graphic_page('candidate_cold','rar4',2)
  mark('candidate_original_cold_page_two')
  report['status']='VISUAL_REVIEW_PENDING';report['visual_review']='PENDING_INDEPENDENT_QA'
