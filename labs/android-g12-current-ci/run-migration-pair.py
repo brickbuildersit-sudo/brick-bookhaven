@@ -73,6 +73,44 @@ def installed_hash():
  lines=adb('shell','pm','path',P).splitlines();req(len(lines)==1 and re.fullmatch(r'package:/data/app/[^ ]+/base\.apk',lines[0]),'Installed exact APK path unavailable')
  return adb('shell','sha256sum',lines[0][8:]).split()[0]
 def mark(k):report['steps'][k]='PASS'
+
+def candidate_start_failure():
+ """Bounded synthetic diagnostic; no raw AX labels, screenshots, app data or log lines leave runner."""
+ out={}
+ try:
+  pid=adb('shell','pidof',P)
+  out['pid_present']=bool(re.fullmatch(r'\d+',pid))
+  out['candidate_foreground']=foreground({P})
+ except Exception:
+  out['process_observation']='UNAVAILABLE'
+  pid=''
+ if out.get('candidate_foreground'):
+  try:
+   ns=[n for n in nodes({P}) if n.get('package')==P]
+   expected=('Migrar biblioteca','Verificar y migrar','Sala','Biblioteca','Ajustes','Recuperar biblioteca','Confirmar biblioteca',
+    'No se pudo iniciar BookHaven de forma segura.','Biblioteca nativa no disponible. Tus datos se conservan.',
+    'Biblioteca anterior dañada; se conserva intacta.','Biblioteca anterior requiere recuperación.','Autoridad de biblioteca inválida.',
+    'Biblioteca nativa no confirmada.','Catálogo anterior inválido.','No se pudo confirmar la biblioteca. Tus datos se conservan.',
+    'CATALOG_HOST_CLOSED','CATALOG_ACTIVATION_DENIED','CATALOG_COMMAND_DENIED','CATALOG_TIMEOUT')
+   observed={n.get(k,'').strip() for n in ns for k in ('text','content-desc')}
+   out['exact_known_labels']=[x for x in expected if x in observed]
+   out['candidate_ax_nodes']=len(ns)
+   out['webview_nodes']=sum(n.get('class')=='android.webkit.WebView' for n in ns)
+  except Exception:out['ax_observation']='UNAVAILABLE'
+ if re.fullmatch(r'\d+',pid):
+  try:
+   raw=adb('logcat','-d','--pid='+pid,'-t','400')
+   fixed=('MediaLab.java','ProductCatalogHost.java','NormalizedStateStore.java','IOException','CATALOG_ACTIVATION_DENIED',
+    'CATALOG_HOST_CLOSED','CATALOG_COMMAND_DENIED','CATALOG_TIMEOUT','Uncaught TypeError','Uncaught SyntaxError','Uncaught ReferenceError',
+    'Failed to load module script','Failed to fetch','FATAL EXCEPTION','net::ERR_')
+   out['known_process_log_markers']=[x for x in fixed if x in raw]
+  except Exception:out['process_log_observation']='UNAVAILABLE'
+ try:
+  raw=adb('logcat','-d','-b','crash','-t','100')
+  out['candidate_crash_record']=bool(re.search(r'Process:\s*'+re.escape(P)+r',\s*PID:',raw))
+ except Exception:out['crash_observation']='UNAVAILABLE'
+ return out
+
 try:
  req(a.serial.startswith('emulator-') and adb('shell','getprop','ro.kernel.qemu')=='1','Refuse non-AVD')
  req(adb('emu','avd','name').splitlines()[0].strip()==a.avd_name and a.avd_name in ('BookHavenLabCI35','BookHavenLab35PlayUser'),'Wrong AVD')
@@ -111,8 +149,13 @@ try:
  excerpt='Párrafo 1. '+'La luz ilumina el rincón de lectura. Un personaje descubre una página y continúa su camino. '*6
  visible(excerpt.strip(),seconds=12);mark('base_fixture_text')
  req(foreground({P}),'Base foreground changed before update');adb('shell','am','force-stop',P);req(not adb('shell','pidof '+P+' || true'),'Base PID survived')
- adb('install','-r',B['apk'],timeout=90);req(installed_hash()==B['apk_sha256'],'Candidate update mismatch');mark('in_place_update');app_start()
- visible('Migrar biblioteca',seconds=30);mark('migration_prompt')
+ adb('install','-r',B['apk'],timeout=90);req(installed_hash()==B['apk_sha256'],'Candidate update mismatch');mark('in_place_update')
+ try:
+  app_start()
+  visible('Migrar biblioteca',seconds=30);mark('migration_prompt')
+ except Exception:
+  report['candidate_start_diagnostic']=candidate_start_failure()
+  raise
  click('Verificar y migrar')
  # Native confirmation only for the exact one-book synthetic migration and exact package.
  visible('Confirmar biblioteca',seconds=45)

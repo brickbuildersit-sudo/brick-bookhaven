@@ -70,7 +70,7 @@ public final class ProductCatalogHost implements ProductCatalogTransport {
     /** Must be called on host serial storage worker only, not UI. */
     public static ProductCatalogHost create(Context context,UUID navigation,BooleanSupplier current,ProductCatalogMutations.NativeAdmission admission,long transcriptQuota)throws IOException{
         if(!"org.brick.bookhaven.refactorcandidate".equals(context.getPackageName())||!current.getAsBoolean()||transcriptQuota<1)throw new IOException("Candidate package denied");
-        Path root=context.getNoBackupFilesDir().toPath().resolve("bookhaven-product-catalog-v5");
+        Path root=context.getNoBackupFilesDir().getCanonicalFile().toPath().resolve("bookhaven-product-catalog-v5");
         NormalizedStateStore store=NormalizedStateStore.openProduct(root,p->{});
         AndroidCatalog vault=null;TranscriptPort transcript=null;
         try{
