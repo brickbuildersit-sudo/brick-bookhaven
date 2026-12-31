@@ -167,7 +167,9 @@ cv.addEventListener('keydown',e=>{
 });
 $('openbook').onclick=()=>openReader();$('listen').onclick=()=>openReader(true);$('popup').onclick=story;
 const backgroundRegions=[...document.querySelectorAll('.app > .room-scroll')];
-const sheetInert=()=>backgroundRegions.forEach(el=>el.inert=!$('sheet').hidden);
+const dock=document.querySelector('.app > nav');
+const sheetInert=()=>{const panel=$('sheet');backgroundRegions.forEach(el=>el.inert=!panel.hidden);dock.inert=!panel.hidden&&['reader','reader-v2'].includes(panel.dataset.panel);};
+dock.addEventListener('click',e=>{if(dock.inert){e.preventDefault();e.stopImmediatePropagation();}},true);
 let sheetReturnFocus=null;
 function rememberSheetOpener(){
  const panel=$('sheet'),focused=document.activeElement;
@@ -201,9 +203,11 @@ function closeToRoom(){
    libraryCamera=cv.animate([{transform:'translateX(-35%) scale(2.5)',transformOrigin:'92% 25%'},{transform:'none',transformOrigin:'92% 25%'}],{duration:450,easing:'cubic-bezier(.2,.7,.2,1)'});
  }
 }
-$('close').onclick=()=>{if(readerReturnLibrary&&['Lectura','Audiolibro','PDF original'].includes($('sheetTitle').textContent)){readerReturnLibrary=false;showLibrary('local');return;}closeToRoom();};
+function closeCurrentSheet(){if(readerReturnLibrary&&['Lectura','Audiolibro','PDF original'].includes($('sheetTitle').textContent)){readerReturnLibrary=false;showLibrary('local');return;}closeToRoom();}
+async function closeAfterReaderAck(close){const player=localPlayer;if(player?.flush){const completion=player.flush(),wasPending=player.hasPending?.();const ack=await completion.catch(()=>false);if(player!==localPlayer||!ack&&wasPending)return;if(!ack)msg('No se confirmó el progreso. Vuelve a abrir el libro para reintentar.');}close();}
+$('close').onclick=()=>closeAfterReaderAck(closeCurrentSheet);
 window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('sheet').hidden&&!document.querySelector('.r49-drive-dialog'))$('close').click();});
-$('room').onclick=closeToRoom;
+$('room').onclick=()=>closeAfterReaderAck(closeToRoom);
 function pages(){let text=books[bookIndex].content||'',arr=[],rest=text;while(rest.length>460){let i=rest.lastIndexOf(' ',460);if(i<100)i=460;arr.push(rest.slice(0,i));rest=rest.slice(i).trimStart();}arr.push(rest);return arr;}
 function readingStatus(current){
   const anchor=readAnchor(current),block=current.structure?.blocks.find(x=>x.id===anchor?.block);

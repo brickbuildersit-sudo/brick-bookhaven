@@ -13,7 +13,7 @@ export function createGraphicReaderSession({pdfMode,direction,record,initialPage
   if(typeof initialPage==='number'&&Number.isFinite(initialPage))state.index=Math.max(0,initialPage-1);
  }
  let zoom=1,panel=-1;
- const save=()=>{persist({...state});onProgress(state.index,getTotal());};
+ const save=()=>{const index=state.index,total=getTotal(),result=persist({...state});if(result instanceof Promise)return result.then(ack=>{if(ack===true)onProgress(index,total);return ack;});onProgress(index,total);return result;};
  /** @param {number} value */
  const setIndex=value=>{state.index=value;};
  /** @param {number} value */

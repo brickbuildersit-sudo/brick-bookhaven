@@ -29,3 +29,19 @@ test('native mark DENY keeps confirmed empty through pending TTS and rejects sub
  assert.deepEqual(session.readModel.marks,[]);gate.reject(Error('DENIED'));assert.equal(await mark,false);assert.equal(await port.flush(),false);assert.deepEqual(session.readModel.marks,[]);assert.deepEqual(port.text().marks,[]);
  assert.equal(await session.addMark(),false);assert.equal(calls.length,1);
 });
+
+import {createGraphicReaderSession} from '../../prototype/graphic-reader-session.mjs';
+test('native graphic progress callback waits for ACK; fresh storage reads confirmed position only',async()=>{
+ const book={comicKey:'cbr'},gate=deferred(),progress=[],calls=[];let record={};
+ const repo={readReaderRecord:async()=>({page:0,record:structuredClone(record)}),saveReaderRecord:async(_b,page,kind,delta)=>{calls.push({page,kind,delta});await gate.promise;record[kind]=delta;return true;}};
+ const storage=await createNativeReaderStorage(repo,book,{preferences:prefs});
+ const s=createGraphicReaderSession({pdfMode:false,record:storage.graphic(book),getTotal:()=>2,isPanoramic:()=>false,persist:v=>storage.saveGraphic(book,v),onProgress:i=>progress.push(i)});
+ s.setIndex(s.targetIndex(1));const ack=s.save();await Promise.resolve();assert.equal(calls[0].page,0);assert.equal(calls[0].delta.index,1);assert.deepEqual(progress,[]);assert.equal(storage.graphic(book),null);
+ gate.resolve();assert.equal(await ack,true);assert.equal(await storage.flush(),true);assert.deepEqual(progress,[1]);
+ const reopened=await createNativeReaderStorage(repo,book,{preferences:prefs});assert.equal(reopened.graphic(book).index,1);
+});
+test('negative native graphic ACK never reports progress',async()=>{
+ const book={comicKey:'cbr'},progress=[];const storage=await createNativeReaderStorage({readReaderRecord:async()=>({record:{graphic:{index:0}}}),saveReaderRecord:async()=>false},book,{preferences:prefs});
+ const s=createGraphicReaderSession({pdfMode:false,record:storage.graphic(book),getTotal:()=>2,isPanoramic:()=>false,persist:v=>storage.saveGraphic(book,v),onProgress:i=>progress.push(i)});
+ s.setIndex(1);assert.equal(await s.save(),false);assert.deepEqual(progress,[]);assert.equal(storage.graphic(book).index,0);
+});

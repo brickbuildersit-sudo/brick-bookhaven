@@ -216,3 +216,18 @@ test('verified PDF restoration starts at the proved historical source page rathe
   assert.equal(view.snapshot().page,1);assert.deepEqual(opened,[1]);view.destroy();
  }finally{globalThis.document=oldDoc;}
 });
+
+test('native graphic reopen waits for pending mutation and reads confirmed new revision',async()=>{
+ const {createNativeProductRepository}=await import('../../prototype/product-catalog-repository.mjs');
+ const id='12345678-1234-1234-1234-123456789abc';let rev=2,record={},release,started,reads=0;
+ const gate=new Promise(resolve=>release=resolve),mutationStarted=new Promise(resolve=>started=resolve);
+ const row={id,incarnation:id,title:'QA',format:'cbr',page:0,collections:[],representation:'ORIGINAL',source:{id,sha:'a'.repeat(64),size:10}};
+ const host={readRange:async()=>new Uint8Array(10),call:async(op,...args)=>{switch(op){
+ case 'catalogStatus':return {mode:'ACTIVE',revision:rev,pending:0,books:1};case 'catalogList':return {revision:rev,nextOffset:-1,books:[row]};case 'catalogLegacyDemo':case 'catalogLegacyRoomPreferences':return null;
+ case 'catalogProgress':assert.equal(args[0],rev);started();await gate;record.graphic=args[5].delta;return {revision:++rev};
+ case 'catalogReaderRecord':reads++;assert.equal(args[0],rev);return {page:0,readerRecord:JSON.stringify(record)};
+ default:throw Error(op);}}};
+ const repo=await createNativeProductRepository({host,state:{mode:'ACTIVE',revision:2},storage:{getItem:()=>null,setItem:()=>{}}}),book=repo.initial.books.find(b=>b.entryId===id);
+ const write=repo.saveReaderRecord(book,0,'graphic',{index:1});await mutationStarted;const read=repo.readReaderRecord(book);await Promise.resolve();assert.equal(reads,0);
+ release();await write;assert.deepEqual((await read).record.graphic,{index:1});assert.equal(reads,1);assert.equal(repo.revision,3);
+});

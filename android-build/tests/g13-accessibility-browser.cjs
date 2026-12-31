@@ -8,7 +8,7 @@ function asset(url){
  const w=scenery?1448:cabinet?900:200,h=scenery?1086:cabinet?1300:240;
  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="#784a38"/></svg>`;
 }
-(async()=>{const browser=await chromium.launch({headless:true,executablePath:await portable.executablePath(),args:portable.args});try{
+(async()=>{const browser=await chromium.launch({headless:true,executablePath:process.env.BOOKHAVEN_LAB_CHROME||await portable.executablePath(),args:process.env.BOOKHAVEN_LAB_CHROME?[]:portable.args});try{
  const errors=[],external=[];
  const ctx=await browser.newContext({viewport:{width:393,height:852},reducedMotion:'reduce'}),page=await ctx.newPage();
  page.on('pageerror',e=>errors.push(String(e)));
@@ -30,6 +30,12 @@ function asset(url){
  await page.keyboard.press('Tab');assert.equal(await page.evaluate(()=>document.activeElement.id),'close');
  await page.keyboard.press('Tab');assert.equal(await page.evaluate(()=>!!document.activeElement.closest('#sheet')),true);
  await page.keyboard.press('Escape');await page.waitForFunction(()=>document.querySelector('#sheet').hidden&&document.activeElement.id==='settings');
+ await page.locator('#openbook').focus();await page.keyboard.press('Enter');await page.waitForFunction(()=>!document.querySelector('#sheet').hidden&&['reader','reader-v2'].includes(document.querySelector('#sheet').dataset.panel));
+ assert.equal(await page.locator('.app > nav').evaluate(el=>el.inert),true);
+ const readerTitle=await page.locator('#sheetTitle').textContent();await page.evaluate(()=>{for(const id of ['library','decorate','character','shop','room'])document.getElementById(id).click();});
+ assert.equal(await page.locator('#sheetTitle').textContent(),readerTitle);assert.equal(await page.locator('#sheet').evaluate(el=>el.hidden),false);
+ await page.locator('#sheet').focus();await page.keyboard.press('Tab');assert.equal(await page.evaluate(()=>!!document.activeElement.closest('#sheet')),true);
+ await page.keyboard.press('Escape');await page.waitForFunction(()=>document.querySelector('#sheet').hidden&&!document.querySelector('.app > nav').inert);
  await page.setViewportSize({width:320,height:568});
  const cdp=await ctx.newCDPSession(page);await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
  await page.evaluate(()=>{window.qaTouch=false;document.addEventListener('pointerup',e=>{if(e.pointerType==='touch')window.qaTouch=true;},{capture:true});});

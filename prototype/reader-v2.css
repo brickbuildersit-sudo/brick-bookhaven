@@ -33,6 +33,9 @@
 .cr2-top,.cr2-bar{display:flex;position:absolute;z-index:2;left:10px;right:10px;padding:4px;align-items:center;justify-content:center;gap:3px;background:#22170ee3;border:1px solid #967343;border-radius:11px;backdrop-filter:blur(8px)}
 .cr2-top{top:10px}.cr2-bar{bottom:10px}.cr2-bar input{min-width:0;flex:1;accent-color:#d3a960}.cr2-bar input:last-child{max-width:60px}
 .cr2-status{position:absolute;z-index:2;bottom:72px;left:10px;right:10px;text-align:center;text-shadow:0 1px 4px #000;font-size:13px;pointer-events:none;background:#0006}
+.cr2-save-status{position:absolute;z-index:3;bottom:88px;left:12px;right:12px;padding:6px;text-align:center;font-size:13px;color:#fff;background:#22170eef;border-radius:6px;pointer-events:none}
+.cr2-save-status[hidden]{display:none}
+.cr2[data-progress-lock="true"] .cr2-body{overflow:hidden;touch-action:none}
 .cr2[data-chrome="false"] .cr2-top,.cr2[data-chrome="false"] .cr2-bar,.cr2[data-chrome="false"] .cr2-status{visibility:hidden;pointer-events:none}
 /* Controls are shown outside the text flow, never over a line of prose. */
 .rv2[data-chrome="true"] .rv2-page{padding-top:68px}

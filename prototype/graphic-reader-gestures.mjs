@@ -32,6 +32,12 @@ export function mountGraphicReaderGestures({stageBody,p,pdfMode,surface,isPrepar
   if(g.drag){g.fold.release(e.clientX,e.clientY,Math.abs(dx)>stageBody.clientWidth*.42&&g.physical===(dx<0?1:-1));return;}
   completeSwipe(dx,dy);
  });
- let scrollTimer=0,ignoreScrollUntil=0;listen('scroll',()=>{if(p.mode!=='vertical'||surface.isRendering()||getTurn()||performance.now()<ignoreScrollUntil)return;clearTimeout(scrollTimer);const token=surface.token();scrollTimer=setTimeout(()=>{if(isDead()||surface.isRendering()||getTurn()||token!==surface.token())return;const items=[...stageBody.querySelectorAll('.cr2-page')],middle=stageBody.getBoundingClientRect().top+stageBody.clientHeight*.4;const distance=n=>{const r=n.getBoundingClientRect();return middle<r.top?r.top-middle:middle>=r.bottom?middle-r.bottom:0;};const near=items.reduce((best,n)=>!best||distance(n)<distance(best)?n:best,null);if(near){const i=Number(near.dataset.index);if(i!==p.index){onPageVisible(i,i>=Number(items.at(-1)?.dataset.index)-1&&i<max()-1);}}},180);});
- return Object.freeze({beforeRender:()=>clearTimeout(scrollTimer),scrollAdjusted:value=>{ignoreScrollUntil=value;},destroy:()=>{clearTimeout(scrollTimer);pointers.clear();gesture=null;listeners.forEach(remove=>remove());}});
+ let scrollTimer=0,ignoreScrollUntil=0;
+ function captureVisible(){clearTimeout(scrollTimer);if(isDead()||p.mode!=='vertical'||surface.isRendering()||getTurn())return;
+  const items=[...stageBody.querySelectorAll('.cr2-page')],middle=stageBody.getBoundingClientRect().top+stageBody.clientHeight*.4;
+  const distance=n=>{const r=n.getBoundingClientRect();return middle<r.top?r.top-middle:middle>=r.bottom?middle-r.bottom:0;};
+  const near=items.reduce((best,n)=>!best||distance(n)<distance(best)?n:best,null);if(near){const i=Number(near.dataset.index);if(i!==p.index)onPageVisible(i,i>=Number(items.at(-1)?.dataset.index)-1&&i<max()-1);}
+ }
+ listen('scroll',()=>{if(p.mode!=='vertical'||surface.isRendering()||getTurn()||performance.now()<ignoreScrollUntil)return;clearTimeout(scrollTimer);const token=surface.token();scrollTimer=setTimeout(()=>{if(token===surface.token())captureVisible();},180);});
+ return Object.freeze({captureVisible,beforeRender:()=>clearTimeout(scrollTimer),scrollAdjusted:value=>{ignoreScrollUntil=value;},destroy:()=>{clearTimeout(scrollTimer);pointers.clear();gesture=null;listeners.forEach(remove=>remove());}});
 }
