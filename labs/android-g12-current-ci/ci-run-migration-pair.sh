@@ -5,8 +5,9 @@ test "$GITHUB_EVENT_NAME" = push
 test "$GITHUB_REF" = refs/heads/refactor/nexo-h1
 test "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" = "$GITHUB_SHA"
 message=$(git -C "$GITHUB_WORKSPACE" log -1 --format=%B)
-marker_hits=$(printf '%s\n' "$message" | grep -Fio -e '[qa-focused-original-cbr-rar4]' -e '[qa-final-full-swipe]' -e '[qa-focused-prefs]' -e '[qa-focused-prefs-cbr-rar4]' -e '[qa-focused-cbr-rar4]' || true)
+marker_hits=$(printf '%s\n' "$message" | grep -Fio -e '[qa-native-contract-only]' -e '[qa-focused-original-cbr-rar4]' -e '[qa-final-full-swipe]' -e '[qa-focused-prefs]' -e '[qa-focused-prefs-cbr-rar4]' -e '[qa-focused-cbr-rar4]' || true)
 case "${BH_MIGRATION_PROFILE:?}" in
+  native-contract-only) test "$marker_hits" = '[qa-native-contract-only]'; profile_args=() ;;
   multi-format) test -z "$marker_hits"; profile_args=(--multi-format) ;;
   final-full-swipe) test "$marker_hits" = '[qa-final-full-swipe]'; profile_args=(--multi-format --final-full-swipe) ;;
   prefs-only) test "$marker_hits" = '[qa-focused-prefs]'; profile_args=(--preferences) ;;
@@ -96,5 +97,11 @@ printf '%s\n' '{"status":"PASS","scope":"actual Android SQLite/vault typed singl
 "${A[@]}" shell rm -f "$remote"
 "${A[@]}" shell rm -rf "$remote_root"
 trap - EXIT
+if test "$BH_MIGRATION_PROFILE" = native-contract-only; then
+  pass='PASS ProductCbrPackCapacity: actual Android available space, impossible capacity/error denied, sanitized import phase'
+  test "$(printf '%s\n' "$result" | grep -Fxc "$pass" || true)" = 1
+  printf '%s\n' '{"status":"PASS","scope":"Android native shell StatFs and storage contracts only","apkBuild":"NOT_RUN","app":"NOT_RUN","binder":"NOT_RUN","saf":"NOT_RUN"}' > "$R/evidence/native-capacity-contract.json"
+  exit 0
+fi
 python labs/android-g12-current-ci/run-migration-pair.py --adb "$(command -v adb)" --adb-port 5037 --serial "$ANDROID_SERIAL" --avd-name BookHavenLabCI35 --aapt2 "$R/sdk/android-15/aapt2" --apksigner "$R/sdk/android-15/apksigner" --build "$GITHUB_WORKSPACE/h2-migration-build/G12-migration-build.json" --fixture "$GITHUB_WORKSPACE/h2-migration-stage/base/external-fixtures/new.txt" --report "$R/evidence/runtime-migration.json" "${profile_args[@]}"
 test "$native_fd_rc" = 0

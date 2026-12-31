@@ -247,6 +247,19 @@ class OriginalGuards(unittest.TestCase):
         self.assertIn('original-cbr-rar4) test "$marker_hits" = \'[qa-focused-original-cbr-rar4]\'; profile_args=(--cbr-original --cbr-provider',runner)
         workflow=(HERE.parent.parent/'.github/workflows/android-g12-current-lab.yml').read_text()
         self.assertIn('if [[ "$BH_MIGRATION_PROFILE" == original-cbr-rar4 ]]; then\n            bash "$H/build-cbr-fixture-provider.sh"',workflow)
+    def test_native_contract_only_profile(self):
+        runner=(HERE/'ci-run-migration-pair.sh').read_text()
+        workflow=(HERE.parent.parent/'.github/workflows/android-g12-current-lab.yml').read_text()
+        marker='[qa-native-contract-only]'
+        for text in (runner,workflow):
+            self.assertIn("grep -Fio -e '"+marker+"'",text)
+            self.assertIn("native-contract-only) test \"$marker_hits\" = '"+marker+"'",text)
+        self.assertIn("'ambiguous' || github.ref",workflow)
+        check=runner.index("PASS ProductCbrPackCapacity:")
+        self.assertLess(check,runner.index("python labs/android-g12-current-ci/run-migration-pair.py"))
+        self.assertIn('"app":"NOT_RUN","binder":"NOT_RUN","saf":"NOT_RUN"',runner)
+        gate=workflow.index('Native contracts only: APK build and runtime UI NOT_RUN')
+        self.assertLess(gate,workflow.index('node "$H/stage-migration-pair.mjs"'))
     def test_native_marker_strict(self):
         parse=scope['original_worker_rows'];witness=scope['original_worker_witness']
         row=parse('I/BH_CBRFD_WORKER(  22): native result=0 uid=99001 pid=22')
