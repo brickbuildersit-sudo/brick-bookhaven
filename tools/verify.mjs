@@ -178,7 +178,7 @@ try{
   const sources=walk('android-build/src').filter(file=>file.endsWith('.java')).sort();
   const orgTests=[
    'UpdateBridgeTest','NativeReadingBridgeTest','PreviewRangeTest','G17NativeBoundaryTest','DriveReadGrantTest',
-   'ProductCatalogFrameTest','ProductPickerResultGateTest','ProductPickerMetadataTest','ProductNavigationEpochTest','RoomMusicControllerTest','WavValidatorTest',
+   'ProductCatalogFrameTest','ProductPickerResultGateTest','ProductPickerMetadataTest','ProductPickerAcquisitionTest','ProductNavigationEpochTest','RoomMusicControllerTest','WavValidatorTest',
    'OriginalDriveClientTest','OriginalDrivePreviewTest','OriginalDriveRangeTest','OriginalDriveV2Test','ProductDriveWindowSessionTest','ProductDriveTransferProtocolTest','ReaderOwnerTest',
   ].map(name=>['android-build/tests/'+name+'.java','org.brick.bookhaven.r13.'+name]).concat([['android-build/tests/ProductCbrPipeReaderTest.java','lab.bookhaven.cbr.ProductCbrPipeReaderTest']]);
   const protocolTests=[

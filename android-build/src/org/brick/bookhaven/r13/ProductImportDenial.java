@@ -9,6 +9,7 @@ final class ProductImportDenial {
             if(failure instanceof java.util.concurrent.TimeoutException)return "CATALOG_PICK_RESULT_TIMEOUT";
             return "CATALOG_PICK_DENIED";
         }
+        if(("catalogStageLocal".equals(operation)||"catalogPickCover".equals(operation))&&failure instanceof ProductPickerAcquisition.Failure)return "CATALOG_"+((ProductPickerAcquisition.Failure)failure).phase.name();
         if("catalogStageLocal".equals(operation)){
             if(failure instanceof ProductCbrPreparer.Failure)
                 return "CATALOG_"+((ProductCbrPreparer.Failure)failure).phase.name();

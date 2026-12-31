@@ -55,9 +55,9 @@ final class ProductCatalogPicker {
     }
     Object stage(UUID id,long owner)throws Exception{
         require();if(owner!=generation)throw new IOException("Selection generation");Selected item=selected.remove(id);if(item==null)throw new IOException("Selection receipt denied");
-        File file=File.createTempFile("bookhaven-catalog-saf-","."+item.format,activity.getCacheDir());boolean issued=false;
+        Acquired acquired=copy(item,owner);File file=acquired.file;boolean issued=false;
         try{
-            long size=copy(item,file,owner);String metadata=new JSONObject().put("sourceName",item.name).toString();
+            long size=acquired.size;String metadata=new JSONObject().put("sourceName",item.name).toString();
             UUID receipt=admission.issue("saf",owner,file,item.name,item.format,size,Collections.emptyList(),Collections.emptyList(),metadata,()->live()&&generation==owner);issued=true;
             return new JSONObject().put("receipt",receipt.toString()).put("generation",owner);
         }finally{if(!issued)file.delete();}
@@ -66,15 +66,32 @@ final class ProductCatalogPicker {
         require();if(!ProductCoverAdmission.validRole(role))throw new IOException("Cover role");long owner=++coverGeneration;
         Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/jpeg","image/png","image/webp"});
         List<Uri> uris=choose(intent);require();if(uris.isEmpty())return new JSONObject().put("cancelled",true);if(uris.size()!=1)throw new IOException("Cover selection");
-        File raw=File.createTempFile("bookhaven-cover-",".input",activity.getCacheDir()),normalized=null;boolean issued=false;
-        try{normalized=File.createTempFile("bookhaven-cover-",".jpg",activity.getCacheDir());copyBounded(uris.get(0),raw,5*1024*1024L,()->live()&&coverGeneration==owner);String color=ProductCoverNormalizer.normalize(raw,normalized);require();UUID receipt=covers.issue(revision,entry,incarnation,role,owner,normalized,color);issued=true;return new JSONObject().put("receipt",receipt.toString()).put("generation",owner);}finally{raw.delete();if(!issued&&normalized!=null)normalized.delete();}
+        File raw=acquire(uris.get(0),"bookhaven-cover-",".input",5*1024*1024L,()->live()&&coverGeneration==owner).file,normalized=null;boolean issued=false;
+        try{normalized=File.createTempFile("bookhaven-cover-",".jpg",activity.getCacheDir());String color=ProductCoverNormalizer.normalize(raw,normalized);require();UUID receipt=covers.issue(revision,entry,incarnation,role,owner,normalized,color);issued=true;return new JSONObject().put("receipt",receipt.toString()).put("generation",owner);}finally{raw.delete();if(!issued&&normalized!=null)normalized.delete();}
     }
-    private long copy(Selected item,File file,long owner)throws IOException{
-        return copyBounded(item.uri,file,Math.min(OriginalDriveClient.capFor(item.format),activity.getCacheDir().getUsableSpace()/2),()->live()&&generation==owner);
+    private static final class Acquired {final File file;final long size;Acquired(File f,long n){file=f;size=n;}}
+    private Acquired copy(Selected item,long owner)throws IOException{
+        return acquire(item.uri,"bookhaven-catalog-saf-","."+item.format,Math.min(OriginalDriveClient.capFor(item.format),activity.getCacheDir().getUsableSpace()/2),()->live()&&generation==owner);
     }
-    private long copyBounded(Uri uri,File file,long cap,BooleanSupplier guard)throws IOException{
-        long total=0;byte[] buf=new byte[65536];try(InputStream in=activity.getContentResolver().openInputStream(uri);FileOutputStream out=new FileOutputStream(file)){
-            if(in==null)throw new IOException("Picker source inaccessible");for(;;){if(!guard.getAsBoolean())throw new IOException("Selection retired");int k=in.read(buf);if(k<0)break;if(k==0||k>cap-total)throw new IOException("Source size or space limit");out.write(buf,0,k);total+=k;}out.getFD().sync();
+    private Acquired acquire(Uri uri,String prefix,String suffix,long cap,BooleanSupplier guard)throws IOException{
+        File file=File.createTempFile(prefix,suffix,activity.getCacheDir());CancellationSignal signal=new CancellationSignal();
+        java.util.concurrent.atomic.AtomicReference<InputStream> active=new java.util.concurrent.atomic.AtomicReference<>();
+        long size=ProductPickerAcquisition.run(file,current->copyBounded(uri,file,cap,current,signal,active),guard,()->cancelCopy(signal,active),TimeUnit.SECONDS.toNanos(40));
+        return new Acquired(file,size);
+    }
+    private static void cancelCopy(CancellationSignal signal,java.util.concurrent.atomic.AtomicReference<InputStream> active){
+        try{signal.cancel();}finally{InputStream in=active.get();if(in!=null)try{in.close();}catch(IOException ignored){}}
+    }
+    private long copyBounded(Uri uri,File file,long cap,BooleanSupplier guard,CancellationSignal signal,java.util.concurrent.atomic.AtomicReference<InputStream> active)throws IOException{
+        long total=0;byte[] buf=new byte[65536];
+        if(!guard.getAsBoolean())throw new IOException("Selection retired");
+        try(android.content.res.AssetFileDescriptor afd=activity.getContentResolver().openAssetFileDescriptor(uri,"r",signal)){
+            if(afd==null)throw new IOException("Picker source inaccessible");
+            if(!guard.getAsBoolean())throw new IOException("Selection retired");
+            try(InputStream in=afd.createInputStream();FileOutputStream out=new FileOutputStream(file)){
+                active.set(in);
+                for(;;){if(!guard.getAsBoolean())throw new IOException("Selection retired");int k=in.read(buf);if(!guard.getAsBoolean())throw new IOException("Selection retired");if(k<0)break;if(k==0||k>cap-total)throw new IOException("Source size or space limit");out.write(buf,0,k);total+=k;}out.getFD().sync();
+            }finally{active.set(null);}
         }if(total<1)throw new IOException("Empty source");return total;
     }
     void pause(){resultGate.pause();}
