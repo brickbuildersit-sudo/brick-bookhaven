@@ -913,12 +913,55 @@ def graphic_turn(arm,kind,current,next_page):
   counts[reason]=counts.get(reason,0)+1;time.sleep(.5)
  receipt('graphic_actions',key,{**evidence,'status':'POST_PAGE_UNVERIFIED','observations':counts,'graphic_scope_counts':last})
  raise RuntimeError('Expected graphic reader/page not verified after single guarded tap')
+def point_metrics(pss,cpu,events,pid):
+ # A single main-process point, not total app/WebView memory or a p95.
+ headers=re.findall(r'^\s*\*\* MEMINFO in pid (\d+) \[([^\]\r\n]+)\] \*\*\s*$',pss,re.MULTILINE)
+ totals=re.findall(r'^\s*TOTAL PSS:\s*(\d+)\b',pss,re.MULTILINE)
+ samples=re.findall(r'^\s*(\d+(?:\.\d+)?)%\s+'+re.escape(pid+'/'+P)+r':',cpu,re.MULTILINE)
+ rows=[x.strip() for x in events.splitlines() if x.strip() and x.strip()!='--------- beginning of events']
+ matches=[re.match(r'^\[(\d+),(\d+),([^,\]\r\n]+),',x) for x in rows]
+ return {
+  'main_process_pss_kib':int(totals[0]) if headers==[(pid,P)] and len(totals)==1 else None,
+  'main_process_cpu_percent_reported_window':float(samples[0]) if len(samples)==1 else None,
+  # Bounded log slice; counts - not proof of ANR absence or unique incidents.
+  'main_process_anr_matching_rows_last_200_events':sum(m.group(2)==pid and m.group(3)==P for m in matches) if all(matches) else None,
+ }
+def final_graphic_point(arm):
+ global observation_deadline
+ key=arm+'_pdf_page2'
+ result={'status':'NOT_RUN','scope':'synthetic API35 main process point; not p95, total app memory, ANR absence, or release certification'}
+ # Existing synthetic screenshot succeeded immediately before this read-only observation.
+ if not final_full_swipe() or not a.multi_format or arm not in ('base','candidate','candidate_cold'):return
+ if os.environ.get('GITHUB_ACTIONS')!='true' or a.avd_name!='BookHavenLabCI35' or report['steps'].get('preflight')!='PASS':return
+ if key in report.get('resource_points',{}):return
+ if deadline-time.monotonic()<=60:
+  receipt('resource_points',key,{**result,'reason':'DEADLINE_RESERVE'});return
+ previous=observation_deadline
+ observation_deadline=min(time.monotonic()+15,previous) if previous is not None else time.monotonic()+15
+ try:
+  apk_arm='base' if arm=='base' else 'candidate'
+  verify_prompt_isolation(apk_arm)
+  pid=adb('shell','pidof',P,timeout=5)
+  req(re.fullmatch(r'\d+',pid) and foreground({P}),'Resource owner unavailable')
+  pss=adb('shell','dumpsys','meminfo',pid,timeout=5)
+  cpu=adb('shell','dumpsys','cpuinfo',timeout=5)
+  events=adb('shell','logcat','-d','-b','events','-v','raw','-t','200','-s','am_anr:I','*:S',timeout=5)
+  verify_prompt_isolation(apk_arm)
+  req(foreground({P}) and adb('shell','pidof',P,timeout=5)==pid,'Resource owner changed')
+  values=point_metrics(pss,cpu,events,pid)
+  result={**result,'status':'POINT_SAMPLE_ONLY' if any(v is not None for v in values.values()) else 'NOT_AVAILABLE',**values}
+ except Exception:
+  result={**result,'reason':'BOUNDED_OBSERVATION_OR_OWNER_UNAVAILABLE'}
+ finally:
+  observation_deadline=previous
+ receipt('resource_points',key,result)
 def capture_graphic_page(phase,kind,page,ready=False):
  if not ready:wait_grouped([f'Página {page} / 2',f'Página {page}'],seconds=45,action=False)
  key=f'{phase}-{kind}-p{page}';receipt=capture_reader_failure(key,arm='base' if phase=='base' else 'candidate',graphic=(kind,page))
  report.setdefault('graphic_visual',{})[key]=receipt;checkpoint('GRAPHIC_RECEIPT')
  req(receipt['status']=='CAPTURED_SYNTHETIC_ONLY','Graphic page pixels not captured for independent QA')
  mark(f'{phase}_{kind}_page{page}_labels_and_pixels')
+ if kind=='pdf' and page==2:final_graphic_point(phase)
 def final_full_swipe():return getattr(a,'final_full_swipe',False)
 final_graphic_pages={}
 def final_graphic_turn(arm,kind,current,next_page):
