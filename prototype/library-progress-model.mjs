@@ -4,6 +4,7 @@ function busyLabel(s){
  if(s.cancelRequested)return 'Finalizando importación…';
  if(s.paused)return s.networkPaused?s.message:'Importación en pausa';
  if(s.pauseRequested)return 'Pausando después de este libro…';
+ if(s.phase==='selecting')return 'Seleccionando archivo…';
  if(s.phase==='connecting')return 'Conectando Drive…';
  if(s.phase==='refreshing')return 'Buscando libros nuevos…';
  return s.total?'Importando '+s.done+' de '+s.total:'Preparando biblioteca…';

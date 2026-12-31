@@ -62,7 +62,7 @@ assert.ok(modules.length>50,'Unexpectedly incomplete dependency graph');
 for(const m of modules){for(const d of m.dependencies||[]){
  assert.ok(!d.circular,'Cyclic dependency: '+m.source+' -> '+d.resolved);
  if(d.couldNotResolve&&d.module.startsWith('.'))assert.ok(d.module.includes('/vendor/'),'Unresolved internal module: '+m.source+' -> '+d.module);
- const pure=['prototype/shelf-storage.mjs','prototype/library-batch.mjs','prototype/library-import.mjs','prototype/pdf-preparation-state.mjs','prototype/book-formats.mjs','prototype/library-catalog-r49.mjs','prototype/library-navigation.mjs','prototype/library-selectors.mjs','prototype/shelf-organization.mjs','prototype/actor-route-plan.mjs','prototype/book-identity.mjs','prototype/content-fingerprint.mjs','prototype/reader-records.mjs','prototype/reader-document.mjs','prototype/voice-policy.mjs','prototype/library-use-cases.mjs','prototype/library-download-use-case.mjs','prototype/library-import-workflow.mjs','prototype/library-management.mjs','prototype/reader-document.mjs','prototype/reader-pagination.mjs','prototype/reader-session.mjs','prototype/graphic-reader-session.mjs','prototype/graphic-document-session.mjs','prototype/prepared-page-session.mjs','prototype/reader-narration-controller.mjs','prototype/reader-narration-policy.mjs','prototype/source-page-turn.mjs','prototype/actor-layer-compositor.mjs','prototype/actor-blend-director.mjs','prototype/book-hydrator.mjs','prototype/pack-manifest.mjs','prototype/library-progress-model.mjs','prototype/room-audio-director.mjs'];
+ const pure=['prototype/shelf-storage.mjs','prototype/library-batch.mjs','prototype/library-local-selection.mjs','prototype/library-import.mjs','prototype/pdf-preparation-state.mjs','prototype/book-formats.mjs','prototype/library-catalog-r49.mjs','prototype/library-navigation.mjs','prototype/library-selectors.mjs','prototype/shelf-organization.mjs','prototype/actor-route-plan.mjs','prototype/book-identity.mjs','prototype/content-fingerprint.mjs','prototype/reader-records.mjs','prototype/reader-document.mjs','prototype/voice-policy.mjs','prototype/library-use-cases.mjs','prototype/library-download-use-case.mjs','prototype/library-import-workflow.mjs','prototype/library-management.mjs','prototype/reader-document.mjs','prototype/reader-pagination.mjs','prototype/reader-session.mjs','prototype/graphic-reader-session.mjs','prototype/graphic-document-session.mjs','prototype/prepared-page-session.mjs','prototype/reader-narration-controller.mjs','prototype/reader-narration-policy.mjs','prototype/source-page-turn.mjs','prototype/actor-layer-compositor.mjs','prototype/actor-blend-director.mjs','prototype/book-hydrator.mjs','prototype/pack-manifest.mjs','prototype/library-progress-model.mjs','prototype/room-audio-director.mjs'];
  if(pure.includes(m.source)&&d.resolved?.startsWith('prototype/'))assert.ok(pure.includes(d.resolved),'Pure domain module imports a platform module: '+m.source);
  const boundaries={
   'prototype/native-transcript-contract.mjs':[],
@@ -95,7 +95,7 @@ for(const m of modules){for(const d of m.dependencies||[]){
   'prototype/library-navigation.mjs':['prototype/library-catalog-r49.mjs','prototype/library-selectors.mjs'],
   'prototype/library-import-workflow.mjs':['prototype/library-download-use-case.mjs'],
   'prototype/library-management.mjs':[],
-  'prototype/library-screen.mjs':['prototype/library-progress-view.mjs','prototype/physical-shelf.mjs','prototype/library-catalog-r49.mjs','prototype/library-drive-dialog-r49.mjs','prototype/library-organize-r495.mjs','prototype/radial-icons.mjs'],
+  'prototype/library-screen.mjs':['prototype/library-local-selection.mjs','prototype/library-progress-view.mjs','prototype/physical-shelf.mjs','prototype/library-catalog-r49.mjs','prototype/library-drive-dialog-r49.mjs','prototype/library-organize-r495.mjs','prototype/radial-icons.mjs'],
   'prototype/reader-panes.mjs':['prototype/reader-document.mjs'],
   'prototype/reader-session.mjs':['prototype/reader-pagination.mjs'],
   'prototype/graphic-reader-session.mjs':[],
@@ -178,7 +178,7 @@ try{
   const sources=walk('android-build/src').filter(file=>file.endsWith('.java')).sort();
   const orgTests=[
    'UpdateBridgeTest','NativeReadingBridgeTest','PreviewRangeTest','G17NativeBoundaryTest','DriveReadGrantTest',
-   'ProductCatalogFrameTest','ProductNavigationEpochTest','RoomMusicControllerTest','WavValidatorTest',
+   'ProductCatalogFrameTest','ProductPickerResultGateTest','ProductPickerMetadataTest','ProductNavigationEpochTest','RoomMusicControllerTest','WavValidatorTest',
    'OriginalDriveClientTest','OriginalDrivePreviewTest','OriginalDriveRangeTest','OriginalDriveV2Test','ProductDriveWindowSessionTest','ProductDriveTransferProtocolTest','ReaderOwnerTest',
   ].map(name=>['android-build/tests/'+name+'.java','org.brick.bookhaven.r13.'+name]).concat([['android-build/tests/ProductCbrPipeReaderTest.java','lab.bookhaven.cbr.ProductCbrPipeReaderTest']]);
   const protocolTests=[

@@ -1,3 +1,4 @@
+import {createLocalSelection} from './library-local-selection.mjs';
 import {mountImportProgress} from './library-progress-view.mjs';
 import {mountShelf} from './physical-shelf.mjs';
 import {types,numberOf} from './library-catalog-r49.mjs';
@@ -22,16 +23,19 @@ export function mountLibraryScreen({body:b,panel,close,navigation,workflow,manag
   const sourceIcon=el('span',null,'library-sync-source'),track=el('div',null,'library-sync-track'),line=el('div',null,'library-sync-line'),status=el('p',null,'library-sync-title'),sub=el('p',null,'library-sync-detail'),bar=el('progress',null,'library-sync-progress'),percent=el('span',null,'library-sync-percent'),controls=el('div',null,'library-sync-controls');
   status.setAttribute('role','status');status.setAttribute('aria-live','polite');bar.setAttribute('aria-label','Archivos procesados');line.append(status,percent);track.append(line,bar,sub);strip.append(sourceIcon,track,controls);b.append(strip);
   const shelfHost=el('div',null,'library-cabinet-host');b.append(shelfHost);
-  let unmountLocal,active=true,dialog=null,viewKind=null,choosing=false,coverPrompt=null;
-  const {state,driveState,placeholders:placeholderState}=workflow;const busy=()=>choosing||workflow.busy();
-  async function runLocal(){if(busy())return;if(!chooseLocal){input.click();return;}choosing=true;drawShelf();try{const files=await chooseLocal();if(active&&files.length)workflow.startLocal(files);}catch(error){if(active)notify(error.message||'No se confirmó la selección de archivos.');}finally{choosing=false;if(active)drawShelf();}}
+  let unmountLocal,active=true,dialog=null,viewKind=null,coverPrompt=null;
+  const {state,driveState,placeholders:placeholderState}=workflow;
+  const picker=createLocalSelection({choose:chooseLocal,isBusy:workflow.busy,isActive:()=>active,render:()=>drawShelf(),start:workflow.startLocal,notify});
+  const busy=()=>picker.selecting()||workflow.busy();
+  function runLocal(){if(busy())return;if(!chooseLocal){input.click();return;}void picker.run();}
   function syncFilter(){search.value=navigation.snapshot().query;tools.hidden=!search.value;}
   function clearFilter(){navigation.clearFilter();syncFilter();}
   function setDialogInert(value){nav.inert=value;shelfHost.inert=value;tools.inert=value;}
   function runDrive(forceRefresh=false){
-    if(dialog||choosing)return;
+    if(dialog||picker.selecting())return;
     const session=workflow.prepareDrive(forceRefresh,syncFilter);
     if(!session)return;
+    picker.clearOutcome();
     dialog=mountDriveSelection(panel,{...session.dialog,onClose:()=>{
       dialog=null;session.close();setDialogInert(false);drawShelf();
     }});
@@ -70,8 +74,13 @@ export function mountLibraryScreen({body:b,panel,close,navigation,workflow,manag
     tabs.hidden=!sortBar.hidden;
   }
 
+  function visibleImportState(){
+    if(picker.selecting())return {source:'local',busy:true,phase:'selecting',total:0,done:0};
+    const current=state(),outcome=picker.outcome();
+    return !current.busy&&outcome?{source:'local',busy:false,total:0,done:0,...outcome}:current;
+  }
   const progressView=mountImportProgress({nodes:{badge,strip,sourceIcon,status,bar,percent,sub,controls},
-    getDriveState:driveState,getState:state,history,icon:actionIcon,command:importCommand});
+    getDriveState:driveState,getState:visibleImportState,history,icon:actionIcon,command:importCommand});
   const displayProgress=()=>progressView.render();
   async function showArrival(record,source){
     if(record&&!dialog&&unmountLocal?.animateArrival){

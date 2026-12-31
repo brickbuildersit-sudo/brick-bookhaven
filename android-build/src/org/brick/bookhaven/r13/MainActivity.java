@@ -202,8 +202,8 @@ public final class MainActivity extends Activity {
         if(view==null||!trustedDrivePage()){super.onBackPressed();return;}
         view.evaluateJavascript("(function(){var x=document.getElementById('sheet');if(x&&!x.hidden){var y=document.getElementById('close');if(y){y.click();return true;}}return false;})();",result->{if(!"true".equals(result))finish();});
     }
-    @Override protected void onPause(){if(speech!=null)speech.pause();if(!ReaderService.hasSession()&&view!=null)view.onPause();super.onPause();}
-    @Override protected void onResume(){super.onResume();if(view!=null){view.onResume();if(trustedDrivePage())view.evaluateJavascript("window.dispatchEvent(new Event('bh-native-resume'));",null);}if(speech!=null)speech.resume();}
+    @Override protected void onPause(){if(catalogPicker!=null)catalogPicker.pause();if(speech!=null)speech.pause();if(!ReaderService.hasSession()&&view!=null)view.onPause();super.onPause();}
+    @Override protected void onResume(){super.onResume();if(view!=null){view.onResume();if(catalogPicker!=null)catalogPicker.resume();if(trustedDrivePage())view.evaluateJavascript("window.dispatchEvent(new Event('bh-native-resume'));",null);}if(speech!=null)speech.resume();}
     private lab.bookhaven.logical.ProductCatalogHost createCatalogHost(java.util.UUID nonce,ProductNativeAdmission admission,ProductCoverAdmission covers,ProductMigrationConsent consent)throws Exception{
         lab.bookhaven.logical.ProductCatalogHost host=lab.bookhaven.logical.ProductCatalogHost.create(this,nonce,this::trustedBridgeCall,admission,lab.bookhaven.AndroidCatalog.availableSpace(getNoBackupFilesDir().toPath()));
         host.permitFreshCandidateEmpty(document->nativeCatalogRequired&&nonce.equals(document)&&trustedBridgeCall());
