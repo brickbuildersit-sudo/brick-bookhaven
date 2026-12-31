@@ -556,7 +556,6 @@ export function mountShelf(host,books,opts={}){
      const i=books.findIndex(book=>book.id===selected.book.id);
      if(i<0||Math.floor(i/capacity)!==page||i%capacity!==selected.row*columns+selected.col){
        selected=null;menu=null;yaw=0;hinge=0;frontLayer.tabIndex=-1;setDim(false);setPhase('ready');
-   refreshNativeRear(entry);
        frontLayer.removeAttribute('aria-label');drawDetails(false);onSelect?.(null);
      }
    }

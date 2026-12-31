@@ -38,6 +38,24 @@ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42
   await page.evaluate(()=>shelf.returnBook({focus:false}));
   assert.equal(await page.evaluate(()=>shelf.getState().selectedId),null);
   assert.equal(await page.evaluate(()=>shelf.getState().phase),'ready');
+  // A selected book may change slot or disappear after a confirmed catalog mutation.
+  await page.getByRole('button',{name:'Abrir ficha de Original B'}).click({force:true});
+  await page.waitForFunction(()=>shelf.getState().phase==='inspecting');
+  await page.evaluate(()=>shelf.updateBooks([original[1],original[0],{id:'c',title:'New C',availability:'local'}]));
+  assert.equal(await page.evaluate(()=>shelf.getState().selectedId),null);
+  assert.equal(await page.evaluate(()=>shelf.getState().phase),'ready');
+  assert.equal(await page.locator('.physical-shelf-front .physical-book-object').count(),0);
+  await page.getByRole('button',{name:'Abrir ficha de Original B'}).click({force:true});
+  await page.waitForFunction(()=>shelf.getState().phase==='inspecting');
+  await page.evaluate(()=>shelf.updateBooks([original[0],{id:'c',title:'New C',availability:'local'}]));
+  assert.equal(await page.evaluate(()=>shelf.getState().selectedId),null);
+  assert.equal(await page.evaluate(()=>shelf.getState().phase),'ready');
+  assert.equal(await page.evaluate(()=>shelf.getState().bookCount),2);
+  assert.equal(await page.evaluate(()=>events.at(-1)),null);
+  assert.equal(await page.locator('.physical-shelf-front .physical-book-object').count(),0);
+  await page.getByRole('button',{name:'Abrir ficha de Original A'}).click({force:true});
+  await page.waitForFunction(()=>shelf.getState().phase==='inspecting');
+  await page.evaluate(()=>shelf.returnBook({focus:false}));
   // Click the moon again: opened cabinet menu is dismissed before door close.
   await page.getByRole('button',{name:'Luna del librero'}).click();
   await page.waitForFunction(()=>!shelf.getState().doorsOpen&&shelf.getState().phase==='ready');
