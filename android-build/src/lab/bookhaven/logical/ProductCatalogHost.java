@@ -118,24 +118,39 @@ public final class ProductCatalogHost implements ProductCatalogTransport {
                     try(CatalogPdfLease lease=blobs.openTranscriptPdf(ref,owner,fingerprint,()->!authority.documentCurrent())){return lease.owner.pages;}
                 }
             }
+            if(book.representation==Representation.LEGACY_DERIVED_V2)return independentRangePageCount(authority,book,s.revision);
+            if("txt".equals(book.format))return 1200; // bounded reflow anchor domain, not physical page claim
+            if("cbr".equals(book.format)&&book.representation==Representation.ORIGINAL)return originalCbrPageCount(authority,cbr,book,s.revision);
+            if("cbz".equals(book.format)||"epub".equals(book.format))return independentRangePageCount(authority,book,s.revision);
+            throw new IOException("Native page proof unavailable for format");
+        }catch(JSONException e){throw new IOException("Native page proof",e);}
+    }
+    static int independentRangePageCount(ProductCatalogAuthority authority,Book book,long revision)throws IOException{
+        Ref ref=book.refs.get("source");
+        authority.admit(new SourceRangeSession.Owner(authority.navigation(),book.id,book.incarnation,ref.id,revision));
+        // Same immutable source may be held by a current range reader. Only after exact
+        // admission, retire the source lease before the independent full proof.
+        authority.invalidateOwnerLeases(null);
+        try{
             if(book.representation==Representation.LEGACY_DERIVED_V2){
-                JSONObject descriptor=blobs.verifyProductDerived(book).descriptor;
+                JSONObject descriptor=authority.blobPort().verifyProductDerived(book).descriptor;
                 if("decoded-pages".equals(descriptor.getString("profile")))return descriptor.getJSONArray("pages").length();
                 if("semantic-text".equals(descriptor.getString("profile")))return 1200;
                 throw new IOException("Derived page proof");
             }
-            if("txt".equals(book.format))return 1200; // bounded reflow anchor domain, not physical page claim
-            if("cbr".equals(book.format)&&book.representation==Representation.ORIGINAL)return originalCbrPageCount(authority,book,s.revision);
-            if("cbz".equals(book.format)||"epub".equals(book.format))return blobs.productOriginalPageProof(ref);
-            throw new IOException("Native page proof unavailable for format");
+            if("cbz".equals(book.format)||"epub".equals(book.format))return authority.blobPort().productOriginalPageProof(ref);
+            throw new IOException("Range page proof unavailable for format");
         }catch(JSONException e){throw new IOException("Native page proof",e);}
     }
-    static int originalCbrPageCount(ProductCatalogAuthority authority,Book book,long revision)throws IOException{
+    static int originalCbrPageCount(ProductCatalogAuthority authority,ProductCbrReader reader,Book book,long revision)throws IOException{
         try{
             Ref ref=book.refs.get("source"),pack=book.refs.get("comicPages");
             JSONObject metadata=new JSONObject(book.legacyMetadata);
             CbrPageSession.Owner owner=new CbrPageSession.Owner(authority.navigation(),book.id,book.incarnation,ref.id,pack.id,revision);
             if(!authority.nativeStore().cbrOwnerCurrent(owner,book,ref,pack))throw new IOException("CBR owner");
+            // Serialized host: the current/retired reader may own the same immutable generation.
+            // Release it before acquiring the independent page proof; keep non-overlap fail closed.
+            reader.close();
             try(CbrPackLease lease=authority.blobPort().openCbrPack(pack,new CbrPack.Source(ref.sha,ref.size),metadata.getString("cbrIndexSha"),authority::documentCurrent)){
                 if(lease.index.pages.size()!=metadata.getInt("cbrPageCount"))throw new IOException("CBR count witness");return lease.index.pages.size();
             }

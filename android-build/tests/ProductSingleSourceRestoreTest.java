@@ -1275,11 +1275,14 @@ public final class ProductSingleSourceRestoreTest {
             require(!restored.refs.get("coverFront").id.equals(manual.id)&&!restored.refs.get("coverFront").id.equals(fresh.refs.get("coverFront").id)&&s.blobs.verify(manual),"Original CBR reused/lost old cover");
         }
     }
-    private static ProductCatalogPort originalCbrProgressPort(Session s,Path root,ProductCatalogMutations mutations){
+    private static ProductCatalogPort progressPort(Session s,Path root,ProductCatalogMutations mutations,ProductCatalogPort.NativePageProof proof){
         LogicalRepository repo=new LogicalRepository(s.store,s.blobs,(t,o,m)->{throw new IOException("Synthetic direct claim denied");});
         ProductCatalogMigration migration=new ProductCatalogMigration(s.store,s.blobs,repo,s.authority.journal());
         ProductCatalogPort port=new ProductCatalogPort(s.authority,migration,root.resolve("progress-stage"));
-        port.enableMutations(mutations,b->ProductCatalogHost.originalCbrPageCount(s.authority,b,s.state().revision));return port;
+        port.enableMutations(mutations,proof);return port;
+    }
+    private static ProductCatalogPort originalCbrProgressPort(Session s,Path root,ProductCatalogMutations mutations,ProductCbrReader reader){
+        return progressPort(s,root,mutations,b->ProductCatalogHost.originalCbrPageCount(s.authority,reader,b,s.state().revision));
     }
     private static JSONArray cbrProgressArgs(long revision,UUID op,UUID entry,UUID incarnation,int index)throws JSONException{
         return new JSONArray().put(revision).put(op.toString()).put(entry.toString()).put(incarnation.toString()).put(0).put(new JSONObject().put("kind","graphic").put("delta",graphic(index,"ltr")));
@@ -1288,30 +1291,83 @@ public final class ProductSingleSourceRestoreTest {
         JSONObject answer=(JSONObject)port.invoke("catalogReaderRecord",new JSONArray().put(revision).put(entry.toString()).put(incarnation.toString()));
         require(answer.getInt("page")==0,"CBR physical page field changed");return new JSONObject(answer.getString("readerRecord"));
     }
+    private static void assertCbrProgressPage(ProductCbrReader reader,UUID handle,long revision,int ordinal)throws Exception{
+        JSONObject row=reader.list(handle,0).getJSONArray("rows").getJSONObject(ordinal);
+        JSONObject selected=reader.select(handle,ordinal,revision);int size=selected.getInt("size");
+        ProductCatalogWindow window=reader.read(UUID.fromString(selected.getString("handle")),revision,0,size);
+        require(window.length()==size&&CatalogTranscriptStore.digest(window.payload()).equals(row.getString("sha")),"CBR live page witness");
+        require(reader.deliver(window,()->{}),"CBR live delivery witness");
+    }
     private static void originalCbrProgressTimeline(Path parent)throws Exception{
         Path root=Files.createTempDirectory(parent,"original-cbr-progress-");UUID entry,incarnation;long revision;
-        try(Session s=new Session(root,true);ProductCbrMetadataNativeTest.Admission admission=new ProductCbrMetadataNativeTest.Admission(root,CBR_RAW)){
-            ProductCatalogMutations mutations=new ProductCatalogMutations(s.authority,admission,()->{});
+        try(Session s=new Session(root,true);ProductCbrMetadataNativeTest.Admission admission=new ProductCbrMetadataNativeTest.Admission(root,CBR_RAW);ProductCbrReader reader=new ProductCbrReader(s.authority)){
+            ProductCatalogMutations mutations=new ProductCatalogMutations(s.authority,admission,reader::invalidate);
             Book book=mutations.importOriginal(s.state().revision,"saf",admission.issue("saf","progress.cbr",Collections.emptyList()),1).book;
-            entry=book.id;incarnation=book.incarnation;long before=s.state().revision;ProductCatalogPort port=originalCbrProgressPort(s,root,mutations);
+            entry=book.id;incarnation=book.incarnation;long before=s.state().revision;ProductCatalogPort port=originalCbrProgressPort(s,root,mutations,reader);
             require(!cbrReaderRecord(port,before,entry,incarnation).has("graphic"),"Fresh CBR unexpectedly had progress");
+            Ref raw=book.refs.get("source"),pack=book.refs.get("comicPages");JSONObject metadata=new JSONObject(book.legacyMetadata);
+            JSONObject opened=reader.open(before,entry,incarnation,raw.id);UUID originalHandle=UUID.fromString(opened.getString("handle"));
+            assertCbrProgressPage(reader,originalHandle,before,0);
+            // Witness the precise denial the old count proof hit while the reader held its generation.
+            try(CbrPackLease unexpected=s.blobs.openCbrPack(pack,new CbrPack.Source(raw.sha,raw.size),metadata.getString("cbrIndexSha"),s.authority::documentCurrent)){
+                throw new AssertionError("Concurrent CBR proof unexpectedly acquired generation");
+            }catch(IOException overlap){require("Local generation busy".equals(overlap.getMessage()),"Wrong pre-fix overlap denial");}
             UUID op=UUID.randomUUID();JSONObject receipt=(JSONObject)port.invoke("catalogProgress",cbrProgressArgs(before,op,entry,incarnation,1));revision=receipt.getLong("revision");
+            denied(()->reader.list(originalHandle,0));
+            JSONObject rebound=reader.open(revision,entry,incarnation,raw.id);UUID reboundHandle=UUID.fromString(rebound.getString("handle"));
+            require(!originalHandle.equals(reboundHandle)&&rebound.getLong("revision")==revision,"CBR reader did not rebind");
+            assertCbrProgressPage(reader,reboundHandle,revision,1);
             require(revision==before+1&&s.store.receipt(op)!=null&&cbrReaderRecord(port,revision,entry,incarnation).getJSONObject("graphic").getInt("index")==1,"CBR progress receipt or record missing");
             UUID wrong=UUID.randomUUID(),out=UUID.randomUUID(),stale=UUID.randomUUID();
             denied(()->port.invoke("catalogProgress",cbrProgressArgs(revision,wrong,entry,UUID.randomUUID(),0)));
+            require(reader.list(reboundHandle,0).getJSONArray("rows").length()==2,"Wrong owner retired current reader");
             denied(()->port.invoke("catalogProgress",cbrProgressArgs(revision,out,entry,incarnation,2)));
             denied(()->port.invoke("catalogProgress",cbrProgressArgs(before,stale,entry,incarnation,0)));
             require(s.state().revision==revision&&s.store.receipt(wrong)==null&&s.store.receipt(out)==null&&s.store.receipt(stale)==null&&cbrReaderRecord(port,revision,entry,incarnation).getJSONObject("graphic").getInt("index")==1,"Denied CBR progress changed state");
         }
-        try(Session s=new Session(root,false)){
-            ProductCatalogPort port=originalCbrProgressPort(s,root,s.mutations);
+        try(Session s=new Session(root,false);ProductCbrReader reader=new ProductCbrReader(s.authority)){
+            ProductCatalogPort port=originalCbrProgressPort(s,root,s.mutations,reader);
             require(s.state().revision==revision&&cbrReaderRecord(port,revision,entry,incarnation).getJSONObject("graphic").getInt("index")==1,"Cold CBR progress missing");
         }
-        System.out.println("PASS ProductOriginalCbrProgress: actual native port/pack count, exact receipt, denial and cold record");
+        System.out.println("PASS ProductOriginalCbrProgress: live reader overlap reproduced, exact port receipt, revoked/rebound handle, denial and cold record");
+    }
+    private static ProductCatalogPort rangeProgressPort(Session s,Path root){
+        return progressPort(s,root,s.mutations,b->ProductCatalogHost.independentRangePageCount(s.authority,b,s.state().revision));
+    }
+    private static void witnessRangeProgressPage(Session s,String purpose,UUID handle,long revision,byte[] expected)throws Exception{
+        ProductCatalogWindow window=s.authority.readWindow(purpose,handle,revision,0,16);
+        require(Arrays.equals(window.payload(),Arrays.copyOf(expected,16))&&s.authority.deliverWindow(window,()->{}),"Range progress page witness");
+    }
+    private static void rangeProgressTimeline(Path parent,String format,boolean derived)throws Exception{
+        Path root=Files.createTempDirectory(parent,"range-progress-");LegacyCbzSeed seed=new LegacyCbzSeed(format,false,false,false,0);
+        UUID entry,incarnation;long revision;String purpose=derived?"derived":"original";byte[] bytes=derived?seed.envelope:seed.raw;
+        try(Session s=new Session(root,!derived)){
+            Book book;
+            if(derived){seedLegacyCbz(s,seed);book=s.live(seed.book.id);}
+            else book=s.importSelected("cbz".equals(format)?s.admission.issueCbz("progress.cbz",seed.raw):s.admission.issueEpub("progress.epub",seed.raw)).book;
+            Ref ref=book.refs.get("source");entry=book.id;incarnation=book.incarnation;long before=s.state().revision;
+            ProductCatalogPort port=rangeProgressPort(s,root);
+            UUID handle=derived?s.authority.openDerived(before,entry,incarnation,ref.id):s.authority.openOriginal(before,entry,incarnation,ref.id);
+            witnessRangeProgressPage(s,purpose,handle,before,bytes);
+            try{if(derived)s.blobs.verifyProductDerived(book);else s.blobs.productOriginalPageProof(ref);throw new AssertionError("Concurrent range proof unexpectedly acquired generation");}
+            catch(IOException overlap){require("Local generation busy".equals(overlap.getMessage()),"Wrong range overlap denial");}
+            UUID op=UUID.randomUUID();JSONObject receipt=(JSONObject)port.invoke("catalogProgress",cbrProgressArgs(before,op,entry,incarnation,1));revision=receipt.getLong("revision");
+            require(revision==before+1&&s.store.receipt(op)!=null&&cbrReaderRecord(port,revision,entry,incarnation).getJSONObject("graphic").getInt("index")==1,"Range progress receipt/record missing");
+            denied(()->s.authority.readWindow(purpose,handle,before,0,16));
+            UUID rebound=derived?s.authority.openDerived(revision,entry,incarnation,ref.id):s.authority.openOriginal(revision,entry,incarnation,ref.id);
+            require(!handle.equals(rebound),"Range handle reused");witnessRangeProgressPage(s,purpose,rebound,revision,bytes);
+            UUID wrong=UUID.randomUUID();denied(()->port.invoke("catalogProgress",cbrProgressArgs(revision,wrong,entry,UUID.randomUUID(),0)));
+            require(s.state().revision==revision&&s.store.receipt(wrong)==null&&cbrReaderRecord(port,revision,entry,incarnation).getJSONObject("graphic").getInt("index")==1,"Wrong range owner mutated state");
+            witnessRangeProgressPage(s,purpose,rebound,revision,bytes);
+        }
+        try(Session s=new Session(root,false)){
+            require(s.state().revision==revision&&cbrReaderRecord(rangeProgressPort(s,root),revision,entry,incarnation).getJSONObject("graphic").getInt("index")==1,"Cold range progress missing");
+        }
+        System.out.println("PASS ProductRangeProgress: "+format+" "+purpose+" live overlap, receipt, rebind and cold record");
     }
     public static void main(String[] args)throws Exception{
         require(args.length==1&&args[0].startsWith("/data/local/tmp/bh-legacy-history-"),"Disposable Android root required");
-        largeDerivedProof(Paths.get(args[0]));derivedRangeOwnerContract(Paths.get(args[0]));restoreTimeline(Paths.get(args[0]));coverTimeline(Paths.get(args[0]));cacheOnlyPdfTimeline(Paths.get(args[0]));for(int mode=0;mode<12;mode++)preparedPdfTimeline(Paths.get(args[0]),mode);missingPdfHistory(Paths.get(args[0]));derivedTxtTimeline(Paths.get(args[0]));derivedEpubTimeline(Paths.get(args[0]));ProductEpubCoverNativeTest.extraction(Paths.get(args[0]));for(int mode=0;mode<8;mode++)epubEmbeddedTimeline(Paths.get(args[0]),mode);derivedCbzTimeline(Paths.get(args[0]));graphicalEpubTimeline(Paths.get(args[0]));for(int mode=0;mode<6;mode++)denyGraphicalEpub(Paths.get(args[0]),mode);for(int mode=0;mode<3;mode++)denyDerivedCbz(Paths.get(args[0]),mode);denyDerivedEpub(Paths.get(args[0]),"../outside.xhtml",false);denyDerivedEpub(Paths.get(args[0]),"https://external.invalid/a.xhtml",false);denyDerivedEpub(Paths.get(args[0]),null,true);derivedDifferentBytes(Paths.get(args[0]));for(int mode=0;mode<3;mode++)derivedDuplicateAmbiguity(Paths.get(args[0]),mode);for(int mode=0;mode<3;mode++)deniedDerivedRoot(Paths.get(args[0]),mode);ambiguousTimeline(Paths.get(args[0]));wrongDigestTimeline(Paths.get(args[0]));denyCbrMigrationBypass(Paths.get(args[0]));cbrTimeline(Paths.get(args[0]));oldRandomCbrTimeline(Paths.get(args[0]));wrongCbrDigestTimeline(Paths.get(args[0]));cbrMetadataTimeline(Paths.get(args[0]));originalCbrProgressTimeline(Paths.get(args[0]));ProductCbrMetadataNativeTest.coverClaims(Paths.get(args[0]),CBR_RAW);originalCbrCoverFault(Paths.get(args[0]),false);originalCbrCoverFault(Paths.get(args[0]),true);System.out.println("PASS ProductOriginalCbrCover: exact verified first page, separate receipt, no duplicate mutation, fault reconciliation");System.out.println("PASS ProductCbrMetadata: exact pinned ComicInfo, native receipt, local series, safe fallback and historical dedupe/reimport");derivedCbrTimeline(Paths.get(args[0]));for(int mode=1;mode<=3;mode++)denyDerivedCbrRoot(Paths.get(args[0]),mode);System.out.println("PASS ProductDerivedCbrStorage: exact RAR4+native prepared pack, migrated root, no-op, typed restore, cold archive (JNI not exercised)");System.out.println("PASS ProductOriginalCbrStorage: synthetic native admission, actual SQLite/vault, exact ordered pack, latest reader, generic CAS denials and cold recovery (JNI not exercised)");
+        largeDerivedProof(Paths.get(args[0]));derivedRangeOwnerContract(Paths.get(args[0]));restoreTimeline(Paths.get(args[0]));coverTimeline(Paths.get(args[0]));cacheOnlyPdfTimeline(Paths.get(args[0]));for(int mode=0;mode<12;mode++)preparedPdfTimeline(Paths.get(args[0]),mode);missingPdfHistory(Paths.get(args[0]));derivedTxtTimeline(Paths.get(args[0]));derivedEpubTimeline(Paths.get(args[0]));ProductEpubCoverNativeTest.extraction(Paths.get(args[0]));for(int mode=0;mode<8;mode++)epubEmbeddedTimeline(Paths.get(args[0]),mode);derivedCbzTimeline(Paths.get(args[0]));graphicalEpubTimeline(Paths.get(args[0]));for(int mode=0;mode<6;mode++)denyGraphicalEpub(Paths.get(args[0]),mode);for(int mode=0;mode<3;mode++)denyDerivedCbz(Paths.get(args[0]),mode);denyDerivedEpub(Paths.get(args[0]),"../outside.xhtml",false);denyDerivedEpub(Paths.get(args[0]),"https://external.invalid/a.xhtml",false);denyDerivedEpub(Paths.get(args[0]),null,true);derivedDifferentBytes(Paths.get(args[0]));for(int mode=0;mode<3;mode++)derivedDuplicateAmbiguity(Paths.get(args[0]),mode);for(int mode=0;mode<3;mode++)deniedDerivedRoot(Paths.get(args[0]),mode);ambiguousTimeline(Paths.get(args[0]));wrongDigestTimeline(Paths.get(args[0]));denyCbrMigrationBypass(Paths.get(args[0]));cbrTimeline(Paths.get(args[0]));oldRandomCbrTimeline(Paths.get(args[0]));wrongCbrDigestTimeline(Paths.get(args[0]));cbrMetadataTimeline(Paths.get(args[0]));originalCbrProgressTimeline(Paths.get(args[0]));for(String format:Arrays.asList("cbz","epub","cbr"))rangeProgressTimeline(Paths.get(args[0]),format,true);for(String format:Arrays.asList("cbz","epub"))rangeProgressTimeline(Paths.get(args[0]),format,false);ProductCbrMetadataNativeTest.coverClaims(Paths.get(args[0]),CBR_RAW);originalCbrCoverFault(Paths.get(args[0]),false);originalCbrCoverFault(Paths.get(args[0]),true);System.out.println("PASS ProductOriginalCbrCover: exact verified first page, separate receipt, no duplicate mutation, fault reconciliation");System.out.println("PASS ProductCbrMetadata: exact pinned ComicInfo, native receipt, local series, safe fallback and historical dedupe/reimport");derivedCbrTimeline(Paths.get(args[0]));for(int mode=1;mode<=3;mode++)denyDerivedCbrRoot(Paths.get(args[0]),mode);System.out.println("PASS ProductDerivedCbrStorage: exact RAR4+native prepared pack, migrated root, no-op, typed restore, cold archive (JNI not exercised)");System.out.println("PASS ProductOriginalCbrStorage: synthetic native admission, actual SQLite/vault, exact ordered pack, latest reader, generic CAS denials and cold recovery (JNI not exercised)");
         System.out.println("PASS ProductSingleSourceRestore: actual SQLite/vault; two cycles, exact latest reader, abandon/cold retry and typed recovery");
     }
 }
