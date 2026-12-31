@@ -52,25 +52,25 @@ return Collections.unmodifiableMap(map);}
     private void receiveJson(String raw,JavaScriptReplyProxy reply){
         try{if(raw==null||raw.length()>MAX_JSON||raw.getBytes(StandardCharsets.UTF_8).length>MAX_JSON)return;ProductStrictJson.check(raw);JSONObject r=new JSONObject(raw);if(r.length()!=4||!nav.equals(r.opt("nav"))||!(r.opt("op") instanceof String)||!(r.opt("args") instanceof JSONArray))return;
             long id=whole(r.opt("id"),ProductCatalogWindow.MAX_SAFE);String op=r.getString("op");JSONArray args=r.getJSONArray("args");if(id<=last||arity(op)!=args.length())return;last=id;
-            if("readWindow".equals(op)){try{read(id,args,reply);}catch(Exception denied){error(reply,id,"CATALOG_DENIED");}return;}enqueue(id,reply,false,()->port.invoke(op,args));
+            if("readWindow".equals(op)){try{read(id,args,reply);}catch(Exception denied){error(reply,id,"CATALOG_DENIED");}return;}enqueue(id,reply,false,op,()->port.invoke(op,args));
         }catch(Exception denied){/* No request identity exposed for malformed input. */}
     }
-    private void receiveUpload(byte[] bytes,JavaScriptReplyProxy reply){try{ProductCatalogFrame.Decoded d=ProductCatalogFrame.decode(bytes,ProductCatalogFrame.UPLOAD);if(!navId.equals(d.nav)||d.request<=last||!"migration".equals(d.window.purpose))return;last=d.request;enqueue(d.request,reply,false,()->port.appendWindow(d.window));}catch(Exception denied){}}
+    private void receiveUpload(byte[] bytes,JavaScriptReplyProxy reply){try{ProductCatalogFrame.Decoded d=ProductCatalogFrame.decode(bytes,ProductCatalogFrame.UPLOAD);if(!navId.equals(d.nav)||d.request<=last||!"migration".equals(d.window.purpose))return;last=d.request;enqueue(d.request,reply,false,"",()->port.appendWindow(d.window));}catch(Exception denied){}}
     private void read(long id,JSONArray args,JavaScriptReplyProxy reply)throws Exception{
         Object p=args.get(0);if(!"original".equals(p)&&!"transcript".equals(p)&&!"derived".equals(p)&&!"comicPage".equals(p)&&!"cover".equals(p))throw new IllegalArgumentException("purpose");String purpose=(String)p;UUID handle=uuid(args.get(1));long revision=whole(args.get(2),ProductCatalogWindow.MAX_SAFE),offset=whole(args.get(3),ProductCatalogWindow.MAX_SAFE);int count=(int)whole(args.get(4),ProductCatalogWindow.MAX_WINDOW);if(count<1||offset>ProductCatalogWindow.MAX_SAFE-count)throw new IllegalArgumentException("range");
-        enqueue(id,reply,true,()->{ProductCatalogWindow w=port.readWindow(purpose,handle,revision,offset,count);if(!matches(w,purpose,handle,revision,offset,count)){if(w!=null)port.retireWindow(w);throw new IllegalStateException("window mismatch");}return w;});
+        enqueue(id,reply,true,"",()->{ProductCatalogWindow w=port.readWindow(purpose,handle,revision,offset,count);if(!matches(w,purpose,handle,revision,offset,count)){if(w!=null)port.retireWindow(w);throw new IllegalStateException("window mismatch");}return w;});
     }
     private static boolean matches(ProductCatalogWindow w,String p,UUID h,long rev,long off,int count){return w!=null&&p.equals(w.purpose)&&h.equals(w.handle)&&rev==w.revision&&off==w.offset&&count==w.length();}
     interface Work{Object run()throws Exception;}
-    private void enqueue(long id,JavaScriptReplyProxy reply,boolean binary,Work job){
+    private void enqueue(long id,JavaScriptReplyProxy reply,boolean binary,String operation,Work job){
         if(closed){error(reply,id,"CATALOG_CLOSED");return;}if(pending.incrementAndGet()>MAX_PENDING){pending.decrementAndGet();error(reply,id,"CATALOG_BUSY");return;}
-        try{work.execute(()->execute(id,reply,binary,job));}catch(RejectedExecutionException denied){pending.decrementAndGet();error(reply,id,"CATALOG_CLOSED");}
+        try{work.execute(()->execute(id,reply,binary,operation,job));}catch(RejectedExecutionException denied){pending.decrementAndGet();error(reply,id,"CATALOG_CLOSED");}
     }
     private boolean completeOnUi(Runnable response){if(view.post(()->{try{response.run();}finally{pending.decrementAndGet();}}))return true;pending.decrementAndGet();return false;}
-    private void execute(long id,JavaScriptReplyProxy reply,boolean binary,Work job){
+    private void execute(long id,JavaScriptReplyProxy reply,boolean binary,String operation,Work job){
         if(closed){pending.decrementAndGet();return;}
         try{Object result=job.run();if(binary){if(!(result instanceof ProductCatalogWindow))throw new IllegalStateException("binary result");ProductCatalogWindow w=(ProductCatalogWindow)result;postWindow(reply,id,w);}else{if(result instanceof ProductCatalogWindow)throw new IllegalStateException("JSON result");completeOnUi(()->respond(reply,id,result));}}
-        catch(Exception denied){completeOnUi(()->error(reply,id,"CATALOG_DENIED"));}
+        catch(Exception denied){completeOnUi(()->error(reply,id,ProductImportDenial.operationDenial(operation,denied)));}
     }
     private void postWindow(JavaScriptReplyProxy reply,long id,ProductCatalogWindow w){try{byte[] frame=ProductCatalogFrame.encode(navId,id,w,ProductCatalogFrame.READ);if(!completeOnUi(()->deliver(reply,id,w,frame)))port.retireWindow(w);}catch(RuntimeException denied){port.retireWindow(w);throw denied;}}
     private void deliver(JavaScriptReplyProxy reply,long id,ProductCatalogWindow w,byte[] frame){boolean delivered=false;try{if(active())delivered=port.deliverWindow(w,()->reply.postMessage(frame));}catch(RuntimeException denied){}finally{if(!delivered)port.retireWindow(w);}if(!delivered)error(reply,id,"CATALOG_REVOKED");}

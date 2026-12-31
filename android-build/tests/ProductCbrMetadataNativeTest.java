@@ -129,8 +129,31 @@ public final class ProductCbrMetadataNativeTest {
         Path noRead=root.resolve("nonexistent-large-page.png");CbrPack.StagedPage oversized=new CbrPack.StagedPage(noRead,"page.png","image/png",100,150,5*1024*1024+1,RAW);
         need(!ProductNativeAdmission.cbrCoverEligible(oversized.page)&&!Files.exists(noRead),"CBR byte cap must deny before reading page");
     }
+    private static void packCapacity(Path root)throws Exception{
+        Path stage=Files.createTempDirectory(root,"actual-capacity-");
+        try{
+            ProductCbrPreparer.requirePackSpace(stage,623);
+            for(long bytes:new long[]{0,Long.MAX_VALUE}){
+                try{ProductCbrPreparer.requirePackSpace(stage,bytes);throw new AssertionError("Unsafe capacity accepted");}
+                catch(ProductCbrPreparer.Failure failure){
+                    need("CATALOG_CBR_CAPACITY".equals(ProductImportDenial.operationDenial("catalogStageLocal",failure)),"Capacity phase not sanitized");
+                }
+            }
+        }finally{Files.delete(stage);}
+        try{ProductCbrPreparer.requirePackSpace(stage,623);throw new AssertionError("Missing capacity path accepted");}
+        catch(ProductCbrPreparer.Failure failure){
+            need("CATALOG_CBR_CAPACITY".equals(ProductImportDenial.operationDenial("catalogStageLocal",failure)),"Capacity probe failure not sanitized");
+        }
+        IOException privateCause=new IOException("/private/source.cbr");
+        need("CATALOG_STAGE_DENIED".equals(ProductImportDenial.operationDenial("catalogStageLocal",privateCause)),"SAF stage diagnosis");
+        need("CATALOG_IMPORT_DENIED".equals(ProductImportDenial.operationDenial("catalogImport",privateCause)),"Commit diagnosis");
+        need("CATALOG_DENIED".equals(ProductImportDenial.operationDenial("catalogList",privateCause)),"Non-import disclosure");
+        for(ProductCbrPreparer.Phase phase:ProductCbrPreparer.Phase.values())
+            need(("CATALOG_"+phase.name()).equals(ProductImportDenial.operationDenial("catalogStageLocal",new ProductCbrPreparer.Failure(phase,privateCause))),"CBR phase diagnosis");
+        System.out.println("PASS ProductCbrPackCapacity: actual Android available space, impossible capacity/error denied, sanitized import phase");
+    }
     public static void display(Path root,byte[] raw)throws Exception{
-        parser();mergeBlankWorkerRows(root);Map<String,String> fields=parse("<ComicInfo><Title>Comic title</Title><Series>Saga</Series><Number>2.5</Number><Volume>3</Volume><Writer>Writer</Writer><Manga>YesAndRightToLeft</Manga></ComicInfo>");
+        packCapacity(root);parser();mergeBlankWorkerRows(root);Map<String,String> fields=parse("<ComicInfo><Title>Comic title</Title><Series>Saga</Series><Number>2.5</Number><Volume>3</Volume><Writer>Writer</Writer><Manga>YesAndRightToLeft</Manga></ComicInfo>");
         CbrPackPreparer.Prepared rich=prepare(root,raw,new CbrPack.Source(RAW,raw.length),fields);JSONObject record=new JSONObject().put("contentHash",RAW);
         ProductCbrMetadata display=ProductCbrMetadata.apply("saf","file.cbr",Collections.emptyList(),record,rich);JSONObject metadata=record.getJSONObject("metadata");
         need(display.title.equals("Comic title")&&metadata.getString("number").equals("2.5")&&metadata.getString("volume").equals("3")&&metadata.getString("author").equals("Writer")&&metadata.getString("direction").equals("rtl")&&metadata.getInt("pages")==2&&record.getString("contentHash").equals(RAW),"ComicInfo rich presentation/identity");

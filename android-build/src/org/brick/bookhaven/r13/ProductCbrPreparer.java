@@ -16,6 +16,11 @@ import lab.bookhaven.cbr.CbrService;
 
 /** Actual selected descriptor → isolated parser → verified private stage+pack. */
 final class ProductCbrPreparer implements CbrPackPreparer {
+    enum Phase { CBR_WORKER, CBR_DECODE, CBR_PACK, CBR_CAPACITY }
+    static final class Failure extends IOException {
+        final Phase phase;
+        Failure(Phase phase,Throwable cause){super(phase.name(),cause);this.phase=phase;}
+    }
     private final Context context;
     ProductCbrPreparer(Context context){this.context=context.getApplicationContext();}
     @Override public Prepared prepare(FileInputStream selected,CbrPack.Source source,BooleanSupplier cancelled)throws IOException{
@@ -28,14 +33,16 @@ final class ProductCbrPreparer implements CbrPackPreparer {
             public void onNullBinding(ComponentName name){ready.countDown();}
         };
         boolean bound=context.bindService(new Intent(context,CbrService.class),connection,Context.BIND_AUTO_CREATE);
-        if(!bound){deleteStage(stage,null);throw new IOException("CBR worker unavailable");}
+        if(!bound){deleteStage(stage,null);throw new Failure(Phase.CBR_WORKER,null);}
         ScheduledExecutorService timer=Executors.newSingleThreadScheduledExecutor();
+        Phase phase=Phase.CBR_WORKER;
         try{
             if(!ready.await(10,TimeUnit.SECONDS)||binder.get()==null||cancelled.getAsBoolean())throw new IOException("CBR worker timeout");
-            receivePages(selected,stage,pages,comicInfo,binder.get(),timer,cancelled);
-            Prepared result=buildPack(stage,root,source,pages,comicInfo,cancelled);published=true;return result;
-        }catch(InterruptedException interrupted){Thread.currentThread().interrupt();throw new IOException("CBR preparation interrupted",interrupted);}
-        catch(Exception failure){throw new IOException("CBR preparation failed",failure);}
+            phase=Phase.CBR_DECODE;receivePages(selected,stage,pages,comicInfo,binder.get(),timer,cancelled);
+            phase=Phase.CBR_PACK;Prepared result=buildPack(stage,root,source,pages,comicInfo,cancelled);published=true;return result;
+        }catch(InterruptedException interrupted){Thread.currentThread().interrupt();throw new Failure(phase,interrupted);}
+        catch(Failure failure){throw failure;}
+        catch(Exception failure){throw new Failure(phase,failure);}
         finally{timer.shutdownNow();context.unbindService(connection);if(!published)deleteStage(stage,null);}
     }
     private static void receivePages(FileInputStream selected,Path stage,List<CbrPack.StagedPage> pages,Map<String,String> comicInfo,IBinder worker,ScheduledExecutorService timer,BooleanSupplier retired)throws Exception{
@@ -62,9 +69,17 @@ final class ProductCbrPreparer implements CbrPackPreparer {
     }
     private static Prepared buildPack(Path stage,Path root,CbrPack.Source source,List<CbrPack.StagedPage> pages,Map<String,String> comicInfo,BooleanSupplier cancelled)throws IOException{
         if(cancelled.getAsBoolean())throw new IOException("CBR preparation retired");sortPages(pages);long bytes=0;for(CbrPack.StagedPage page:pages)bytes+=page.page.size;
-        if(Files.getFileStore(stage).getUsableSpace()<bytes+2L*1024*1024)throw new IOException("CBR pack space");
+        requirePackSpace(stage,bytes);
         Path pack=stage.resolve("pages.bhp");CbrPack.Built proof=CbrPack.build(pack,source,pages);
         if(cancelled.getAsBoolean())throw new IOException("CBR preparation retired");lab.bookhaven.AndroidCatalog.forceDirectory(stage);lab.bookhaven.AndroidCatalog.forceDirectory(root);deleteStage(stage,pack);return new Prepared(pack,proof,comicInfo);
+    }
+    /** Android's Files.getFileStore can require inaccessible mount-table reads.
+     * Use the same checked available-byte probe as the native catalog vault. */
+    static void requirePackSpace(Path stage,long bytes)throws IOException{
+        try{
+            long available=lab.bookhaven.AndroidCatalog.availableSpace(stage);
+            if(bytes<1||available<2L*1024*1024||bytes>available-2L*1024*1024)throw new IOException("CBR pack space");
+        }catch(IOException|RuntimeException denied){throw new Failure(Phase.CBR_CAPACITY,denied);}
     }
     private static void sortPages(List<CbrPack.StagedPage> pages){
         android.icu.text.RuleBasedCollator order=(android.icu.text.RuleBasedCollator)android.icu.text.Collator.getInstance(Locale.ENGLISH);
