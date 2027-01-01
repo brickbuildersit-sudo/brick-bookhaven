@@ -2,6 +2,11 @@
 # Packaging only: source assets are read-only, staging is under android-build.
 # Usage: ./build.sh [source-directory] [output-filename]
 set -euo pipefail
+# The refactored official package requires native-product-v1. The frozen
+# R50.5 legacy signer path is not a valid product builder on this branch.
+printf '%s\n' 'Legacy build disabled on the refactor branch. Use android-build/build-product-candidate.py (unsigned PRODUCT candidate). For R50.5 legacy packaging use frozen commit 4d84849711d51963e719a6e50d749e483e4dec2f.' >&2
+exit 2
+
 cd "$(dirname "$0")"
 BUILD="$PWD"
 SRCROOT="$(realpath "${1:-..}")"

@@ -69,7 +69,19 @@ public final class ProductCatalogHost implements ProductCatalogTransport {
     }
     /** Must be called on host serial storage worker only, not UI. */
     public static ProductCatalogHost create(Context context,UUID navigation,BooleanSupplier current,ProductCatalogMutations.NativeAdmission admission,long transcriptQuota)throws IOException{
-        if(!"org.brick.bookhaven.refactorcandidate".equals(context.getPackageName())||!current.getAsBoolean()||transcriptQuota<1)throw new IOException("Candidate package denied");
+        String installed=context.getPackageName();
+        if(org.brick.bookhaven.r13.ProductCatalogMode.OFFICIAL.equals(installed)){
+            try{
+                android.os.Bundle meta=context.getPackageManager().getApplicationInfo(installed,android.content.pm.PackageManager.GET_META_DATA).metaData;
+                if(!org.brick.bookhaven.r13.ProductCatalogMode.required(installed,
+                    meta==null?null:meta.getString(org.brick.bookhaven.r13.ProductCatalogMode.KEY),
+                    meta==null?null:meta.getString(org.brick.bookhaven.r13.ProductCatalogMode.PACKAGE_KEY)))
+                    throw new IOException("Product catalog authority denied");
+            }catch(android.content.pm.PackageManager.NameNotFoundException|IllegalStateException denied){
+                throw new IOException("Product catalog authority denied",denied);
+            }
+        }else if(!"org.brick.bookhaven.refactorcandidate".equals(installed))throw new IOException("Candidate package denied");
+        if(!current.getAsBoolean()||transcriptQuota<1)throw new IOException("Catalog host admission denied");
         Path root=context.getNoBackupFilesDir().getCanonicalFile().toPath().resolve("bookhaven-product-catalog-v5");
         NormalizedStateStore store=NormalizedStateStore.openProduct(root,p->{});
         AndroidCatalog vault=null;TranscriptPort transcript=null;
