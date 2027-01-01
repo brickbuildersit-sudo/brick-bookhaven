@@ -32,3 +32,18 @@ Bad synthetic password rejected; post-logout client download denied; replay of p
 
 ## Independent QA
 PASS scoped to JVM → isolated TLS → exact router → real Google Drive API. QA independently reviewed source/pins and acceptance criteria and reviewed the execution receipt; it did not independently re-run the live test. This does **not** prove Android UI/Binder integration, APK import/read through this profile, actual production authentication, official signing/migration, or release readiness. Android end-to-end remains outstanding; no change to frozen main, gift installation, production Worker, personal libraries, or organization repositories.
+
+## Physical Android follow-up — 2027-01-01 UTC
+**PASS scoped to actual real Drive → native Android import → cold local reading/advance, 6/6.**
+- Isolated QA package `org.brick.bookhaven.refactorcandidate.driveqa` versionCode 1, distinct from QA7007 and official release. Exact signed APK SHA256 `f43d9b5855f57dea705db144b7683d33689536cdf31ae73c036274e81015cba0`; v2/v3 existing QA signer and 16 KiB alignment verified. Exact QA7007 APK SHA preserved.
+- Local provider harness SHA256 `60f33eaa72a2a07cdef4482e9327511ddea14ad63f3d5ca704197d682b9df949`. Official portable CLI verified, isolated config, ephemeral read-only token only in provider process; loopback TLS plus adb reverse only to authorized test device; no external listener. Provider result:
+```json
+{"scope":"real Android QA six synthetic fixtures","requests":9,"login":1,"logout":0,"media":6,"denied":1,"outside":0,"metadata":43,"lists":1,"guardProbeDenials":2,"replayDenied":0,"fullHashes":["CBZ","EPUB","PDF","RAR4","RAR5","TXT"],"completeSix":true}
+```
+- Invalid synthetic key rejected, valid catalog shows six exact files, selected all six, native queue imported six. Shelf showed seven books (one seeded demo and six distinct test books). Actual provider HTTP206 bytes hash and size matched all six expected fixture pins above; this is not a direct private-device storage digest measurement.
+- Removed scoped adb reverse, stopped local provider and verified port not listening, cleared isolated OAuth config. Forced stop of isolated QA package only, cold relaunch with new PID. Six books remained intact without server. Evidence screenshot SHA256 `6ec0ad7e54cbdae7c03586740aa16031289f882494505368b06995da37a281ae`.
+- Actual offline reading advanced all six: TXT paragraph 5→6, 22→27%; PDF literal synthetic page 1→2; EPUB paragraphs 1.1–1.3→1.4–1.7, 0→13%; CBZ blue→purple frame; CBR RAR4 exact blue→green; CBR RAR5 exact brown→olive. Normal close/return to shelf; final screenshot SHA256 `fa2e1ad0d268ea77d5b2ef240a9566decf65a549f7a83103a095c6433f6cf3b4`. Independent QA reviewed AX and visual content including exact CBR center RGB values.
+- Emulators blocked beforehand (host QEMU access violation, alternate software renderer failed shelf reachability); physical QA recovered that blocker, not a Drive failure. Phone released; no official or personal-library changes.
+
+### Explicit limitations
+Physical UI has no reachable logout action: logout/replay **NOT_RUN** in physical flow; previous real JVM logout/replay PASS remains distinct. Remote catalog reopen after import was not independently completed; local cold shelf proved persisted six. Newly advanced progress was not reverified after a second cold restart. The isolated QA composition is deliberately not the full R50.5 appearance, sound or private asset package; no visual/skin/room/effects/music parity, OCR/audio, full preferences, full stability, official migration/signing/promotion or production authentication are inferred. No official release.
