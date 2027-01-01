@@ -122,3 +122,34 @@ Promoción aprobada el 25 de diciembre de 2026. `package-stable-r496.py` toma R4
 
 ## R50.5 aprobada
 APK Android firmada con identidad original, paquete org.brick.bookhaven, 0.50.5 (5050), min SDK 26, target SDK 35; 126000425 bytes, SHA-256 24f78648ad5b54f98d65b1eabe40689d9de9eae457040d53f23701c772a87a6a. No reconstruir ni firmar de nuevo el binario probado para publicar la misma revisión. Recuperación manual 5010→5040 verificada en Android 15 y confirmada por el propietario en su teléfono; actualización interna 5040→5050 confirmada por el propietario el 25 dic. 2026. Véase docs/RELEASE-R50.5.md.
+
+## Gate obligatorio de tipografía en composiciones reales
+
+Una composición **EXPERIENCE/PRODUCT** con la apariencia de R50.5 debe conservar
+la tipografía Cormorant Garamond y su aviso OFL-1.1 exactos. No basta con que
+la lista de assets empaquetados coincida con una etapa incompleta.
+
+`build.sh` ejecuta `verify-experience-font.py` sobre el árbol de insumos, el
+APK alineado sin firmar (antes de acceder a la clave) y el APK firmado final.
+Para cualquier compositor real independiente (incluido selected vendor B),
+ejecutar obligatoriamente el mismo gate antes de firmar y nuevamente sobre
+el APK final:
+
+```sh
+python3 android-build/verify-experience-font.py --apk /ruta/candidata.apk
+```
+
+Si se compone a partir de un árbol privado, comprobar primero los insumos:
+
+```sh
+python3 android-build/verify-experience-font.py --source /ruta/insumos-autorizados
+```
+
+El gate exige el pin exacto registrado en `private-assets-manifest.json`, la
+licencia original fijada, la firma TTF, la referencia CSS y el nombre ZIP
+sin duplicados. Si falta alguno, falla sin descargar ni generar sustitutos.
+La tipografía y los demás recursos privados se restauran desde los insumos
+autorizados; no se agregan binarios al repositorio. Los stages sintéticos
+A/B de CI siguen siendo fixtures, no composiciones reales, y no invocan
+este gate. El gate no reemplaza el SBOM, la validación del vendor seleccionado
+ni las pruebas de experiencia en Android.

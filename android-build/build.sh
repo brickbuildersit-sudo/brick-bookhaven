@@ -23,6 +23,8 @@ ANDROID_JAR="$BUILD/toolchain/android-35/android.jar"
 ECJ="$BUILD/toolchain/ecj-3.40.0.jar"
 for f in "$BT/aapt2" "$BT/d8" "$BT/zipalign" "$BT/apksigner" "$ANDROID_JAR" "$ECJ"; do test -f "$f" || { echo "Run bootstrap-tools.sh first";exit 2;}; done
 test -f "$SRCROOT/prototype/index.html"; test -f "$SRCROOT/prototype/game.mjs"
+# Real experience only: never build/sign a package with an absent or substituted font.
+python "$BUILD/verify-experience-font.py" --source "$SRCROOT"
 for f in assets/music/herbs.ogg assets/music/snow-queen.ogg assets/music/MUSIC-SOURCES.txt assets/audio/SOUND-SOURCES.txt; do test -s "$SRCROOT/$f" || { echo "Restore approved private audio pack: $f"; exit 2; }; done
 for f in prototype/vendor/libarchive-r49/bsdtar-core.js prototype/vendor/libarchive-r49/bsdtar-core.wasm prototype/vendor/libarchive-r49/LICENSE; do test -s "$SRCROOT/$f" || { echo "Restore CBR vendor: sh prototype/vendor/prepare-libarchive-r49.sh"; exit 2; }; done
 for f in prototype/vendor/ocr/worker.min.js prototype/vendor/ocr/models/spa.traineddata.gz prototype/vendor/ocr/models/eng.traineddata.gz; do test -s "$SRCROOT/$f" || { echo "Restore offline OCR: bash tools/prepare-ocr-vendor.sh"; exit 2; }; done
@@ -71,6 +73,7 @@ java -jar "$ECJ" -8 -proc:none -nowarn -classpath "$ANDROID_JAR" -d "$STAGE/clas
 cp "$STAGE/unsigned-res.apk" "$STAGE/unsigned.apk"
 (cd "$STAGE/dex"; zip -q -X -0 "$STAGE/unsigned.apk" classes.dex)
 "$BT/zipalign" -f -p 4 "$STAGE/unsigned.apk" "$STAGE/aligned.apk"
+python "$BUILD/verify-experience-font.py" --apk "$STAGE/aligned.apk"
 # Stable Android identity: never generate a new signing key for subsequent updates.
 # The private release key is restored separately from the source checkout.
 test -s "$BUILD/signing/bookhaven-release.p12" || { echo "Missing stable release signing key"; exit 4; }
@@ -84,6 +87,7 @@ APK="$BUILD/dist/$OUTFILE"
 "$BT/aapt2" dump badging "$APK" > "$BUILD/dist/$OUTFILE.badging.txt"
 "$BT/aapt2" dump permissions "$APK" > "$BUILD/dist/$OUTFILE.permissions.txt"
 "$BT/zipalign" -c -p 4 "$APK"
+python "$BUILD/verify-experience-font.py" --apk "$APK"
 python "$BUILD/verify-apk.py" "$APK" "$STAGE/assets" "$BUILD/dist/$OUTFILE.badging.txt" "$BUILD/dist/$OUTFILE.permissions.txt" "$SRCROOT" > "$BUILD/dist/$OUTFILE.verify.json"
 sha256sum "$APK" > "$BUILD/dist/$OUTFILE.sha256"
 echo "APK=$APK"
